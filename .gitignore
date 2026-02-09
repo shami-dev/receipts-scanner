@@ -9,3 +9,5 @@
 
 #db
 db/data/*.db
+db/data/*-shm
+db/data/*-wal
