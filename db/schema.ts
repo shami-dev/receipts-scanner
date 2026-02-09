@@ -2,21 +2,112 @@ import { relations, sql } from "drizzle-orm";
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /* =========================
-   User
+   Better Auth: User
 ========================= */
 
-export const users = sqliteTable("users", {
+export const user = sqliteTable("user", {
 	id: text("id").primaryKey(),
-	email: text("email").notNull().unique(),
 	name: text("name"),
+	email: text("email").notNull().unique(),
+	emailVerified: integer("email_verified", { mode: "boolean" })
+		.notNull()
+		.default(false),
+	image: text("image"),
 	createdAt: integer("created_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+	updatedAt: integer("updated_at", { mode: "timestamp" })
 		.notNull()
 		.default(sql`(unixepoch())`),
 });
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const userRelations = relations(user, ({ many }) => ({
 	receipts: many(receipts),
+	sessions: many(session),
+	accounts: many(account),
 }));
+
+/* =========================
+   Better Auth: Session
+========================= */
+
+export const session = sqliteTable("session", {
+	id: text("id").primaryKey(),
+	userId: text("user_id")
+		.notNull()
+		.references(() => user.id, { onDelete: "cascade" }),
+	token: text("token").notNull().unique(),
+	expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+	ipAddress: text("ip_address"),
+	userAgent: text("user_agent"),
+	createdAt: integer("created_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+	updatedAt: integer("updated_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+});
+
+export const sessionRelations = relations(session, ({ one }) => ({
+	user: one(user, {
+		fields: [session.userId],
+		references: [user.id],
+	}),
+}));
+
+/* =========================
+   Better Auth: Account
+========================= */
+
+export const account = sqliteTable("account", {
+	id: text("id").primaryKey(),
+	userId: text("user_id")
+		.notNull()
+		.references(() => user.id, { onDelete: "cascade" }),
+	accountId: text("account_id").notNull(),
+	providerId: text("provider_id").notNull(),
+	accessToken: text("access_token"),
+	refreshToken: text("refresh_token"),
+	accessTokenExpiresAt: integer("access_token_expires_at", {
+		mode: "timestamp",
+	}),
+	refreshTokenExpiresAt: integer("refresh_token_expires_at", {
+		mode: "timestamp",
+	}),
+	scope: text("scope"),
+	idToken: text("id_token"),
+	password: text("password"),
+	createdAt: integer("created_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+	updatedAt: integer("updated_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+});
+
+export const accountRelations = relations(account, ({ one }) => ({
+	user: one(user, {
+		fields: [account.userId],
+		references: [user.id],
+	}),
+}));
+
+/* =========================
+   Better Auth: Verification
+========================= */
+
+export const verification = sqliteTable("verification", {
+	id: text("id").primaryKey(),
+	identifier: text("identifier").notNull(),
+	value: text("value").notNull(),
+	expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+	createdAt: integer("created_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+	updatedAt: integer("updated_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+});
 
 /* =========================
    Store
@@ -120,10 +211,9 @@ export const receipts = sqliteTable("receipts", {
 
 	userId: text("user_id")
 		.notNull()
-		.references(() => users.id),
+		.references(() => user.id),
 
-	transactionDate: integer("transaction_date", { mode: "timestamp" })
-		.notNull(),
+	transactionDate: integer("transaction_date", { mode: "timestamp" }).notNull(),
 
 	storeId: text("store_id")
 		.notNull()
@@ -134,9 +224,9 @@ export const receipts = sqliteTable("receipts", {
 });
 
 export const receiptsRelations = relations(receipts, ({ one, many }) => ({
-	user: one(users, {
+	user: one(user, {
 		fields: [receipts.userId],
-		references: [users.id],
+		references: [user.id],
 	}),
 	store: one(stores, {
 		fields: [receipts.storeId],

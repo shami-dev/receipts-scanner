@@ -6,6 +6,7 @@ import {
 } from "@react-router/dev/routes";
 
 export default [
+	route("/api/auth/*", "routes/api/auth.ts"),
 	index("routes/marketing.tsx"),
 	route("dashboard", "routes/dashboard.tsx"),
 	layout("routes/auth/layout.tsx", [

@@ -1,12 +1,12 @@
-import 'dotenv/config';
-import { defineConfig } from 'drizzle-kit';
-import { requireEnv } from 'env.server';
+import "dotenv/config";
+import { defineConfig } from "drizzle-kit";
+import { requireEnv } from "env.server";
 
 export default defineConfig({
-  out: './drizzle',
-  schema: './db/schema.ts',
-  dialect: 'sqlite',
-  dbCredentials: {
-    url: requireEnv("DB_FILE_NAME"),
-  },
+	out: "./drizzle",
+	schema: "./db/schema.ts",
+	dialect: "sqlite",
+	dbCredentials: {
+		url: requireEnv("DB_FILE_NAME"),
+	},
 });
