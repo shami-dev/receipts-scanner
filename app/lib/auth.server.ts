@@ -8,5 +8,5 @@ export const auth = betterAuth({
 	session: {
 		expiresIn: 60 * 10,
 		disableSessionRefresh: true,
-	}
+	},
 });
