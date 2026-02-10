@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { type ChangeEvent, useRef, useState } from "react";
 import {
 	Form,
@@ -11,12 +12,96 @@ import { authClient } from "~/lib/auth-client";
 
 import type { Route } from "./+types/upload";
 
+const MAX_FILES = 10;
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export async function loader({ request }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
 		return redirect("/login");
 	}
 	return { user: session.user };
+}
+
+export async function action({ request }: Route.ActionArgs) {
+	const session = await auth.api.getSession({ headers: request.headers });
+	if (!session) {
+		return redirect("/login");
+	}
+
+	const formData = await request.formData();
+	const entries = formData.getAll("files");
+
+	const files = entries.filter((entry): entry is File => entry instanceof File);
+
+	if (files.length === 0) {
+		return new Response(
+			JSON.stringify({ error: "Please upload at least one PDF file." }),
+			{
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			},
+		);
+	}
+
+	if (files.length > MAX_FILES) {
+		return new Response(
+			JSON.stringify({
+				error: `You can upload up to ${MAX_FILES} PDF files at a time.`,
+			}),
+			{
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			},
+		);
+	}
+
+	for (const file of files) {
+		const isPdfMime = file.type === "application/pdf";
+		const hasPdfExtension = file.name.toLowerCase().endsWith(".pdf");
+
+		if (!isPdfMime && !hasPdfExtension) {
+			return new Response(
+				JSON.stringify({ error: "Only PDF files are allowed." }),
+				{
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				},
+			);
+		}
+
+		if (file.size > MAX_FILE_SIZE_BYTES) {
+			return new Response(
+				JSON.stringify({
+					error:
+						"One or more files are too large. Please keep each file under 10 MB.",
+				}),
+				{
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				},
+			);
+		}
+	}
+
+	const pdfPayloads = await Promise.all(
+		files.map(async (file) => {
+			const arrayBuffer = await file.arrayBuffer();
+			const data = Buffer.from(arrayBuffer);
+
+			return {
+				filename: file.name,
+				data,
+			};
+		}),
+	);
+
+	// TODO: Pass pdfPayloads and session.user.id to extractReceiptFromPdf
+	// once the OpenAI extraction helper is implemented.
+	void pdfPayloads;
+
+	// For now, simply redirect to the dashboard after successful validation.
+	return redirect("/dashboard");
 }
 
 export default function Upload({ loaderData }: Route.ComponentProps) {
