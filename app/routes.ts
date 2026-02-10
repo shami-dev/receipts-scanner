@@ -13,4 +13,5 @@ export default [
 		route("login", "routes/auth/login.tsx"),
 		route("register", "routes/auth/register.tsx"),
 	]),
+	route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;
