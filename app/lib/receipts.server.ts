@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
@@ -12,6 +12,24 @@ const {
 	receipts,
 	receiptItems,
 } = schema;
+
+export async function getTotalsForUser(userId: string): Promise<{
+	totalSpentCents: number;
+	receiptCount: number;
+}> {
+	const [row] = await db
+		.select({
+			totalSpentCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
+			receiptCount: sql<number>`count(*)`,
+		})
+		.from(receipts)
+		.where(eq(receipts.userId, userId));
+
+	return {
+		totalSpentCents: Number(row?.totalSpentCents ?? 0),
+		receiptCount: Number(row?.receiptCount ?? 0),
+	};
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
