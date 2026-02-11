@@ -9,6 +9,10 @@ import {
 } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
+import {
+	type ExtractedReceipt,
+	extractReceiptFromPdf,
+} from "~/lib/openai.server";
 
 import type { Route } from "./+types/upload";
 
@@ -96,11 +100,26 @@ export async function action({ request }: Route.ActionArgs) {
 		}),
 	);
 
-	// TODO: Pass pdfPayloads and session.user.id to extractReceiptFromPdf
-	// once the OpenAI extraction helper is implemented.
-	void pdfPayloads;
+	let extractedReceipts: ExtractedReceipt[];
+	try {
+		extractedReceipts = await extractReceiptFromPdf(
+			pdfPayloads,
+			session.user.id,
+		);
+	} catch (err) {
+		const message =
+			err instanceof Error ? err.message : "Receipt extraction failed.";
+		return new Response(JSON.stringify({ error: message }), {
+			status: 500,
+			headers: { "Content-Type": "application/json" },
+		});
+	}
 
-	// For now, simply redirect to the dashboard after successful validation.
+	// TODO: Persist extractedReceipts to DB (persist-receipts-db to-do).
+	console.log(extractedReceipts);
+	console.log(extractedReceipts.flatMap((receipt) => receipt.receipt.items));
+	void extractedReceipts;
+
 	return redirect("/dashboard");
 }
 
