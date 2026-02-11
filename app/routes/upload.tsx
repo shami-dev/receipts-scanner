@@ -13,6 +13,7 @@ import {
 	type ExtractedReceipt,
 	extractReceiptFromPdf,
 } from "~/lib/openai.server";
+import { persistExtractedReceipts } from "~/lib/receipts.server";
 
 import type { Route } from "./+types/upload";
 
@@ -115,10 +116,18 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	// TODO: Persist extractedReceipts to DB (persist-receipts-db to-do).
-	console.log(extractedReceipts);
-	console.log(extractedReceipts.flatMap((receipt) => receipt.receipt.items));
-	void extractedReceipts;
+	try {
+		await persistExtractedReceipts(extractedReceipts, session.user.id);
+	} catch (err) {
+		const message =
+			err instanceof Error
+				? err.message
+				: "Saving extracted receipts to the database failed.";
+		return new Response(JSON.stringify({ error: message }), {
+			status: 500,
+			headers: { "Content-Type": "application/json" },
+		});
+	}
 
 	return redirect("/dashboard");
 }

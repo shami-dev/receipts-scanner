@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import { db, schema } from "../../db";
+
+const {
+	stores,
+	categories,
+	subcategories,
+	productTypes,
+	products,
+	receipts,
+	receiptItems,
+} = schema;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function normalizeIdPart(value: string): string {
+	return value.trim().toLowerCase().replace(/\s+/g, "-");
+}
+
+async function findOrCreateStore(
+	tx: Tx,
+	store: ExtractedReceipt["store"],
+): Promise<string> {
+	const { name, address } = store;
+
+	const where =
+		address === null
+			? and(eq(stores.name, name), isNull(stores.address))
+			: and(eq(stores.name, name), eq(stores.address, address));
+
+	const existing = await tx.select().from(stores).where(where).limit(1);
+
+	if (existing.length > 0) {
+		return existing[0].id;
+	}
+
+	const [inserted] = await tx
+		.insert(stores)
+		.values({
+			id: randomUUID(),
+			name,
+			address,
+		})
+		.returning();
+
+	return inserted.id;
+}
+
+async function findOrCreateCategory(
+	tx: Tx,
+	categoryId: string,
+): Promise<string> {
+	const existing = await tx
+		.select()
+		.from(categories)
+		.where(eq(categories.id, categoryId))
+		.limit(1);
+
+	if (existing.length > 0) return existing[0].id;
+
+	const [inserted] = await tx
+		.insert(categories)
+		.values({
+			id: categoryId,
+			name: categoryId,
+		})
+		.returning();
+
+	return inserted.id;
+}
+
+async function findOrCreateSubcategory(
+	tx: Tx,
+	categoryId: string,
+	name: string,
+): Promise<string> {
+	const existing = await tx
+		.select()
+		.from(subcategories)
+		.where(
+			and(
+				eq(subcategories.categoryId, categoryId),
+				eq(subcategories.name, name),
+			),
+		)
+		.limit(1);
+
+	if (existing.length > 0) return existing[0].id;
+
+	const id = `${categoryId}:${normalizeIdPart(name)}`;
+
+	const [inserted] = await tx
+		.insert(subcategories)
+		.values({
+			id,
+			name,
+			categoryId,
+		})
+		.returning();
+
+	return inserted.id;
+}
+
+async function findOrCreateProductType(
+	tx: Tx,
+	subcategoryId: string,
+	name: string,
+): Promise<string> {
+	const existing = await tx
+		.select()
+		.from(productTypes)
+		.where(
+			and(
+				eq(productTypes.subcategoryId, subcategoryId),
+				eq(productTypes.name, name),
+			),
+		)
+		.limit(1);
+
+	if (existing.length > 0) return existing[0].id;
+
+	const id = `${subcategoryId}:${normalizeIdPart(name)}`;
+
+	const [inserted] = await tx
+		.insert(productTypes)
+		.values({
+			id,
+			name,
+			subcategoryId,
+		})
+		.returning();
+
+	return inserted.id;
+}
+
+async function findOrCreateProduct(
+	tx: Tx,
+	productTypeId: string,
+	rawName: string,
+): Promise<string> {
+	const existing = await tx
+		.select()
+		.from(products)
+		.where(
+			and(
+				eq(products.productTypeId, productTypeId),
+				eq(products.rawName, rawName),
+			),
+		)
+		.limit(1);
+
+	if (existing.length > 0) return existing[0].id;
+
+	const [inserted] = await tx
+		.insert(products)
+		.values({
+			id: randomUUID(),
+			rawName,
+			productTypeId,
+		})
+		.returning();
+
+	return inserted.id;
+}
+
+export async function persistExtractedReceipts(
+	extracted: ExtractedReceipt[],
+	userId: string,
+): Promise<void> {
+	for (const receiptData of extracted) {
+		await db.transaction(async (tx) => {
+			const storeId = await findOrCreateStore(tx, receiptData.store);
+
+			const transactionDate = new Date(receiptData.receipt.transactionDate);
+
+			const [receiptRow] = await tx
+				.insert(receipts)
+				.values({
+					id: randomUUID(),
+					userId,
+					storeId,
+					transactionDate,
+					totalPaidCents: receiptData.receipt.totalPaidCents,
+					currency: receiptData.receipt.currency,
+				})
+				.returning();
+
+			for (const item of receiptData.receipt.items) {
+				const categoryId = await findOrCreateCategory(tx, item.category);
+				const subcategoryId = await findOrCreateSubcategory(
+					tx,
+					categoryId,
+					item.subcategory,
+				);
+				const productTypeId = await findOrCreateProductType(
+					tx,
+					subcategoryId,
+					item.productType,
+				);
+				const productId = await findOrCreateProduct(
+					tx,
+					productTypeId,
+					item.rawName,
+				);
+
+				await tx.insert(receiptItems).values({
+					id: randomUUID(),
+					receiptId: receiptRow.id,
+					productId,
+					quantity: item.quantity,
+					unitPriceCents: item.unitPriceCents,
+					totalPriceCents: item.totalPriceCents,
+				});
+			}
+		});
+	}
+}

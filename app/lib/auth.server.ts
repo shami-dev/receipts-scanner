@@ -6,7 +6,7 @@ export const auth = betterAuth({
 	database: drizzleAdapter(db, { provider: "sqlite" }),
 	emailAndPassword: { enabled: true },
 	session: {
-		expiresIn: 60 * 10,
+		expiresIn: 60 * 60 * 12,
 		disableSessionRefresh: true,
 	},
 });
