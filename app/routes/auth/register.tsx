@@ -10,7 +10,7 @@ export default function Register() {
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 
-	const { data: session, isPending } = authClient.useSession();
+	const { data: session, isPending, refetch } = authClient.useSession();
 
 	if (isPending) {
 		return (
@@ -45,6 +45,7 @@ export default function Register() {
 		}
 
 		if (data) {
+			await refetch();
 			navigate("/dashboard", { replace: true });
 		}
 	}
