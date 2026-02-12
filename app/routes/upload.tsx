@@ -9,6 +9,7 @@ import {
 } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
+import { uploadReceiptPdf } from "~/lib/cloudinary.server";
 import {
 	type ExtractedReceipt,
 	extractReceiptFromPdf,
@@ -101,12 +102,33 @@ export async function action({ request }: Route.ActionArgs) {
 		}),
 	);
 
+	const userId = session.user.id;
+	const uploadResults = await Promise.all(
+		pdfPayloads.map((payload) =>
+			uploadReceiptPdf(payload.data, userId).then((result) => ({
+				payload,
+				...result,
+			})),
+		),
+	);
+
+	const toProcess = uploadResults.filter((r) => !r.isDuplicate);
+	const duplicates = uploadResults.filter((r) => r.isDuplicate);
+	const duplicateCount = duplicates.length;
+
+	if (toProcess.length === 0) {
+		// All files were duplicates
+		const duplicateNames = duplicates.map((d) => d.payload.filename).join(",");
+		return redirect(
+			`/dashboard?all_duplicates=1&files=${encodeURIComponent(duplicateNames)}`,
+		);
+	}
+
+	const pdfPayloadsToScan = toProcess.map((r) => r.payload);
+
 	let extractedReceipts: ExtractedReceipt[];
 	try {
-		extractedReceipts = await extractReceiptFromPdf(
-			pdfPayloads,
-			session.user.id,
-		);
+		extractedReceipts = await extractReceiptFromPdf(pdfPayloadsToScan, userId);
 	} catch (err) {
 		const message =
 			err instanceof Error ? err.message : "Receipt extraction failed.";
@@ -117,7 +139,7 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	try {
-		await persistExtractedReceipts(extractedReceipts, session.user.id);
+		await persistExtractedReceipts(extractedReceipts, userId);
 	} catch (err) {
 		const message =
 			err instanceof Error
@@ -127,6 +149,13 @@ export async function action({ request }: Route.ActionArgs) {
 			status: 500,
 			headers: { "Content-Type": "application/json" },
 		});
+	}
+
+	if (duplicateCount > 0) {
+		const duplicateNames = duplicates.map((d) => d.payload.filename).join(",");
+		return redirect(
+			`/dashboard?duplicates_skipped=1&files=${encodeURIComponent(duplicateNames)}`,
+		);
 	}
 
 	return redirect("/dashboard");
