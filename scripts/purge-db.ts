@@ -20,8 +20,9 @@ const {
  * Uses DB_URL / DB_FILE_NAME and DB_AUTH_TOKEN from env (local .env or production).
  */
 async function purgeDb() {
-	const target =
-		process.env.DB_AUTH_TOKEN ? process.env.DB_URL : process.env.DB_FILE_NAME ?? "file:db/data/local.db";
+	const target = process.env.DB_AUTH_TOKEN
+		? process.env.DB_URL
+		: (process.env.DB_FILE_NAME ?? "file:db/data/local.db");
 	console.log("Purging database:", target?.replace(/\/\/.*@/, "//***@"));
 
 	// Delete in dependency order (children first)

@@ -128,7 +128,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					</div>
 				)}
 
-
 				<h1 className="text-2xl font-bold mb-4">Dashboard</h1>
 				<p className="text-base-content/70 mb-6">
 					Welcome back, {user?.name ?? user?.email}! You are signed in.
