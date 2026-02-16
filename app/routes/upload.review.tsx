@@ -261,6 +261,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 						{user?.name ?? user?.email}
 					</span>
 					<button
+						id="sign-out"
 						type="button"
 						className="btn btn-ghost btn-sm"
 						onClick={handleSignOut}
@@ -373,6 +374,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 							<div className="flex items-center justify-between mb-4">
 								<h2 className="card-title text-lg">Items</h2>
 								<button
+									id="add-item"
 									type="button"
 									className="btn btn-sm btn-outline"
 									onClick={addItem}
@@ -402,6 +404,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 												>
 													<td>
 														<input
+															id={`item-${index}-rawName`}
 															type="text"
 															className="input input-bordered input-sm w-full min-w-24"
 															value={item.rawName}
@@ -413,6 +416,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<select
+															id={`item-${index}-category`}
 															className="select select-bordered select-sm min-w-28"
 															value={item.category}
 															onChange={(e) =>
@@ -429,6 +433,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<input
+															id={`item-${index}-subcategory`}
 															type="text"
 															className="input input-bordered input-sm w-full min-w-24"
 															list={`subcategory-${index}`}
@@ -448,6 +453,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<input
+															id={`item-${index}-productType`}
 															type="text"
 															className="input input-bordered input-sm w-full min-w-20"
 															value={item.productType}
@@ -459,6 +465,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<input
+															id={`item-${index}-quantity`}
 															type="number"
 															min={0}
 															step={0.001}
@@ -476,6 +483,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<input
+															id={`item-${index}-unitPrice`}
 															type="number"
 															min={0}
 															step={0.01}
@@ -495,6 +503,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<input
+															id={`item-${index}-totalPrice`}
 															type="number"
 															min={0}
 															step={0.01}
@@ -514,6 +523,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 													</td>
 													<td>
 														<button
+															id={`item-${index}-remove`}
 															type="button"
 															className="btn btn-ghost btn-sm btn-square text-error"
 															onClick={() => removeItem(index)}
@@ -534,6 +544,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 
 					<div className="flex flex-wrap gap-4">
 						<button
+							id="save-receipt"
 							type="submit"
 							className="btn btn-primary"
 							disabled={isSaving}

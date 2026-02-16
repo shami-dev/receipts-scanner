@@ -259,6 +259,7 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 					)}
 
 					<label
+						htmlFor="receipt-files"
 						className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
 							isDragging
 								? "border-primary bg-base-200"
@@ -274,6 +275,7 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 						}}
 					>
 						<input
+							id="receipt-files"
 							ref={fileInputRef}
 							type="file"
 							name="files"
@@ -320,6 +322,7 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 
 					<div className="flex flex-col gap-2">
 						<button
+							id="scan-receipt"
 							type="submit"
 							className="btn btn-primary w-full sm:w-auto"
 							disabled={
