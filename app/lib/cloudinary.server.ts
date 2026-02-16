@@ -22,6 +22,15 @@ function getPublicId(userId: string, contentHash: string): string {
 	return `receipts/${userId}/${contentHash}`;
 }
 
+/**
+ * Cloudinary appends the file extension to public_id for raw uploads when
+ * filename_override is used. We use "receipt.pdf", so the stored resource is
+ * at {publicId}.pdf. Use this when checking existence.
+ */
+function getStoredPublicId(userId: string, contentHash: string): string {
+	return `${getPublicId(userId, contentHash)}.pdf`;
+}
+
 export type UploadReceiptResult =
 	| { isDuplicate: true; publicId: string }
 	| { isDuplicate: false; publicId: string };
@@ -48,6 +57,22 @@ async function resourceExists(publicId: string): Promise<boolean> {
 }
 
 /**
+ * Returns true if a receipt with the same content (by hash) already exists in
+ * Cloudinary for this user. Use this before calling OpenAI to avoid spending
+ * tokens on duplicates.
+ */
+export async function checkReceiptDuplicate(
+	data: Buffer,
+	userId: string,
+): Promise<boolean> {
+	const config = getConfig();
+	cloudinary.config(config);
+	const contentHash = computeContentHash(data);
+	const storedPublicId = getStoredPublicId(userId, contentHash);
+	return resourceExists(storedPublicId);
+}
+
+/**
  * Uploads a receipt PDF to Cloudinary and detects duplicates by content hash.
  * Uses a deterministic public_id (receipts/{userId}/{sha256}) so the same file
  * always maps to the same resource. If the resource already exists, returns
@@ -62,10 +87,11 @@ export async function uploadReceiptPdf(
 
 	const contentHash = computeContentHash(data);
 	const publicId = getPublicId(userId, contentHash);
+	const storedPublicId = getStoredPublicId(userId, contentHash);
 
-	const exists = await resourceExists(publicId);
+	const exists = await resourceExists(storedPublicId);
 	if (exists) {
-		return { isDuplicate: true, publicId };
+		return { isDuplicate: true, publicId: storedPublicId };
 	}
 
 	return new Promise((resolve, reject) => {

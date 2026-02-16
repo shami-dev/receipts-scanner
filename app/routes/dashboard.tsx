@@ -26,6 +26,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 
 	const allDuplicates = searchParams.get("all_duplicates") === "1";
 	const duplicatesSkipped = searchParams.get("duplicates_skipped") === "1";
+	const duplicateFromReview = searchParams.get("duplicate") === "1";
 	const filesParam = searchParams.get("files");
 	const duplicateFiles = filesParam ? filesParam.split(",") : [];
 
@@ -92,6 +93,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 								</ul>
 							</div>
 						</div>
+					</div>
+				)}
+
+				{duplicateFromReview && (
+					<div className="alert alert-info mb-6">
+						<span>
+							This receipt was already uploaded. It was not saved again.
+						</span>
 					</div>
 				)}
 
