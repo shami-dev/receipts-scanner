@@ -1,34 +1,165 @@
 import { Link, redirect, useSearchParams } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
-import { getTotalsForUser } from "~/lib/receipts.server";
+import { getTotalsForUserInRange } from "~/lib/receipts.server";
 
 import type { Route } from "./+types/dashboard";
+
+function startOfDay(d: Date): Date {
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+}
+
+function endOfDay(d: Date): Date {
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+}
+
+function getPreviousCalendarMonthRange(): {
+	from: Date;
+	to: Date;
+	label: string;
+} {
+	const now = new Date();
+	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+	const lastOfPrevMonth = new Date(firstOfThisMonth.getTime() - 1);
+	const firstOfPrevMonth = new Date(
+		lastOfPrevMonth.getFullYear(),
+		lastOfPrevMonth.getMonth(),
+		1,
+	);
+	const from = startOfDay(firstOfPrevMonth);
+	const to = endOfDay(lastOfPrevMonth);
+	const label = firstOfPrevMonth.toLocaleDateString("en-US", {
+		month: "long",
+		year: "numeric",
+	});
+	return { from, to, label };
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
 		return redirect("/login");
 	}
-	const { totalSpentCents, receiptCount } = await getTotalsForUser(
+
+	const url = new URL(request.url);
+	const rangeParam = url.searchParams.get("range") ?? "all";
+	const fromParam = url.searchParams.get("from") ?? "";
+	const toParam = url.searchParams.get("to") ?? "";
+
+	let from: Date | undefined;
+	let to: Date | undefined;
+	let rangeLabel: string;
+
+	const now = new Date();
+	const todayEnd = endOfDay(now);
+
+	switch (rangeParam) {
+		case "month": {
+			const { from: f, to: t, label } = getPreviousCalendarMonthRange();
+			from = f;
+			to = t;
+			rangeLabel = label;
+			break;
+		}
+		case "6months": {
+			const d = new Date(now);
+			d.setDate(d.getDate() - 180);
+			from = startOfDay(d);
+			to = todayEnd;
+			rangeLabel = "Last 6 months";
+			break;
+		}
+		case "year": {
+			const d = new Date(now);
+			d.setDate(d.getDate() - 365);
+			from = startOfDay(d);
+			to = todayEnd;
+			rangeLabel = "Last year";
+			break;
+		}
+		case "custom": {
+			const fromParsed = fromParam
+				? Date.parse(`${fromParam}T00:00:00`)
+				: NaN;
+			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
+			if (
+				Number.isNaN(fromParsed) ||
+				Number.isNaN(toParsed) ||
+				fromParsed > toParsed
+			) {
+				from = undefined;
+				to = undefined;
+				rangeLabel = "All time";
+				break;
+			}
+			from = startOfDay(new Date(fromParsed));
+			to = endOfDay(new Date(toParsed));
+			rangeLabel = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+			break;
+		}
+		default: {
+			rangeLabel = "All time";
+			break;
+		}
+	}
+
+	const { totalSpentCents, receiptCount } = await getTotalsForUserInRange(
 		session.user.id,
+		from,
+		to,
 	);
+
 	return {
 		user: session.user,
 		totalSpentCents,
 		receiptCount,
+		rangeLabel,
+		rangeParam,
+		customFrom: rangeParam === "custom" ? fromParam : "",
+		customTo: rangeParam === "custom" ? toParam : "",
 	};
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { user } = loaderData;
-	const [searchParams] = useSearchParams();
+	const { user, rangeLabel, rangeParam, customFrom, customTo } = loaderData;
+	const [searchParams, setSearchParams] = useSearchParams();
 
 	const allDuplicates = searchParams.get("all_duplicates") === "1";
 	const duplicatesSkipped = searchParams.get("duplicates_skipped") === "1";
 	const duplicateFromReview = searchParams.get("duplicate") === "1";
 	const filesParam = searchParams.get("files");
 	const duplicateFiles = filesParam ? filesParam.split(",") : [];
+
+	function setRange(range: string, from?: string, to?: string) {
+		const next = new URLSearchParams(searchParams);
+		next.set("range", range);
+		next.delete("from");
+		next.delete("to");
+		if (range === "custom" && from && to) {
+			next.set("from", from);
+			next.set("to", to);
+		}
+		setSearchParams(next, { replace: true });
+	}
+
+	function handleCustomApply(e: React.FormEvent<HTMLFormElement>) {
+		e.preventDefault();
+		const formData = new FormData(e.currentTarget);
+		const from = (formData.get("customFrom") as string | null)?.trim();
+		const to = (formData.get("customTo") as string | null)?.trim();
+		if (from && to) {
+			setSearchParams(
+				(prev) => {
+					const next = new URLSearchParams(prev);
+					next.set("range", "custom");
+					next.set("from", from);
+					next.set("to", to);
+					return next;
+				},
+				{ replace: true },
+			);
+		}
+	}
 
 	async function handleSignOut() {
 		await authClient.signOut({
@@ -142,6 +273,86 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					Welcome back, {user?.name ?? user?.email}! You are signed in.
 				</p>
 
+				<div className="mb-6">
+					<p className="text-sm font-medium text-base-content/70 mb-2">
+						Spending period
+					</p>
+					<div
+						role="tablist"
+						className="tabs tabs-boxed bg-base-200 p-1 rounded-lg inline-flex flex-wrap gap-1"
+					>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "all" ? "tab-active" : ""}`}
+							onClick={() => setRange("all")}
+						>
+							All time
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "month" ? "tab-active" : ""}`}
+							onClick={() => setRange("month")}
+						>
+							Last month
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "6months" ? "tab-active" : ""}`}
+							onClick={() => setRange("6months")}
+						>
+							Last 6 months
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "year" ? "tab-active" : ""}`}
+							onClick={() => setRange("year")}
+						>
+							Last year
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
+							onClick={() => setRange("custom")}
+						>
+							Custom
+						</button>
+					</div>
+
+					{rangeParam === "custom" && (
+						<form
+							onSubmit={handleCustomApply}
+							className="mt-3 flex flex-wrap items-end gap-3"
+						>
+							<label className="form-control">
+								<span className="label-text">From</span>
+								<input
+									type="date"
+									name="customFrom"
+									className="input input-bordered input-sm w-40"
+									defaultValue={customFrom}
+								/>
+							</label>
+							<label className="form-control">
+								<span className="label-text">To</span>
+								<input
+									type="date"
+									name="customTo"
+									className="input input-bordered input-sm w-40"
+									defaultValue={customTo}
+								/>
+							</label>
+							<button type="submit" className="btn btn-primary btn-sm">
+								Apply
+							</button>
+						</form>
+					)}
+				</div>
+
 				<div className="stats shadow bg-base-200 mb-6">
 					<div className="stat">
 						<div className="stat-title">Total spent</div>
@@ -155,6 +366,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							{loaderData.receiptCount} receipt
 							{loaderData.receiptCount === 1 ? "" : "s"} processed
 						</div>
+						<div className="stat-desc text-base-content/60">{rangeLabel}</div>
 					</div>
 				</div>
 

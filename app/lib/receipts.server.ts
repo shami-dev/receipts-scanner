@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
@@ -13,22 +13,34 @@ const {
 	receiptItems,
 } = schema;
 
-export async function getTotalsForUser(userId: string): Promise<{
-	totalSpentCents: number;
-	receiptCount: number;
-}> {
+export async function getTotalsForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<{ totalSpentCents: number; receiptCount: number }> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
 	const [row] = await db
 		.select({
 			totalSpentCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
 			receiptCount: sql<number>`count(*)`,
 		})
 		.from(receipts)
-		.where(eq(receipts.userId, userId));
+		.where(and(...conditions));
 
 	return {
 		totalSpentCents: Number(row?.totalSpentCents ?? 0),
 		receiptCount: Number(row?.receiptCount ?? 0),
 	};
+}
+
+export async function getTotalsForUser(userId: string): Promise<{
+	totalSpentCents: number;
+	receiptCount: number;
+}> {
+	return getTotalsForUserInRange(userId);
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
