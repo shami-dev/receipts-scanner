@@ -18,6 +18,20 @@ export const CATEGORY_IDS = [
 
 export type CategoryId = (typeof CATEGORY_IDS)[number];
 
+/** Display names for categories (UI labels). */
+export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
+	PROD: "Produce",
+	DAIRY: "Dairy",
+	BAKERY: "Bakery",
+	MEAT: "Meat",
+	FROZEN: "Frozen",
+	BEVERAGES: "Beverages",
+	PANTRY: "Pantry",
+	CLEANING: "Cleaning",
+	PERSONAL: "Personal",
+	OTHER: "Other",
+};
+
 /** Subcategory names per category (non-exhaustive; model may return others we accept). */
 export const SUBCATEGORIES_BY_CATEGORY: Record<CategoryId, readonly string[]> =
 	{

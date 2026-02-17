@@ -1,7 +1,14 @@
 import { Link, redirect, useSearchParams } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
-import { getTotalsForUserInRange } from "~/lib/receipts.server";
+import {
+	CATEGORY_DISPLAY_NAMES,
+	type CategoryId,
+} from "~/lib/receipt-taxonomy";
+import {
+	getSpendingsByCategoryForUserInRange,
+	getTotalsForUserInRange,
+} from "~/lib/receipts.server";
 
 import type { Route } from "./+types/dashboard";
 
@@ -78,9 +85,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 			break;
 		}
 		case "custom": {
-			const fromParsed = fromParam
-				? Date.parse(`${fromParam}T00:00:00`)
-				: NaN;
+			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
 			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
 			if (
 				Number.isNaN(fromParsed) ||
@@ -103,16 +108,16 @@ export async function loader({ request }: Route.LoaderArgs) {
 		}
 	}
 
-	const { totalSpentCents, receiptCount } = await getTotalsForUserInRange(
-		session.user.id,
-		from,
-		to,
-	);
+	const [totals, spendingsByCategory] = await Promise.all([
+		getTotalsForUserInRange(session.user.id, from, to),
+		getSpendingsByCategoryForUserInRange(session.user.id, from, to),
+	]);
 
 	return {
 		user: session.user,
-		totalSpentCents,
-		receiptCount,
+		totalSpentCents: totals.totalSpentCents,
+		receiptCount: totals.receiptCount,
+		spendingsByCategory,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -368,6 +373,46 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						</div>
 						<div className="stat-desc text-base-content/60">{rangeLabel}</div>
 					</div>
+				</div>
+
+				<div className="mb-6">
+					<h2 className="text-lg font-semibold mb-3">Spending by category</h2>
+					<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+					{loaderData.spendingsByCategory.length === 0 ? (
+						<p className="text-base-content/70">
+							No categorized spending in this period.
+						</p>
+					) : (
+						<div className="overflow-x-auto">
+							<table className="table table-zebra bg-base-200 rounded-lg">
+								<thead>
+									<tr>
+										<th>Category</th>
+										<th className="text-right">Amount</th>
+									</tr>
+								</thead>
+								<tbody>
+									{[...loaderData.spendingsByCategory]
+										.sort((a, b) => b.totalCents - a.totalCents)
+										.map((row) => (
+											<tr key={row.categoryId}>
+												<td>
+													{CATEGORY_DISPLAY_NAMES[
+														row.categoryId as CategoryId
+													] ?? row.categoryName}
+												</td>
+												<td className="text-right font-medium">
+													{new Intl.NumberFormat("de-DE", {
+														style: "currency",
+														currency: "EUR",
+													}).format(row.totalCents / 100)}
+												</td>
+											</tr>
+										))}
+								</tbody>
+							</table>
+						</div>
+					)}
 				</div>
 
 				<Link to="/upload" className="btn btn-primary">

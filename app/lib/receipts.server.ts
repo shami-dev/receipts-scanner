@@ -43,6 +43,43 @@ export async function getTotalsForUser(userId: string): Promise<{
 	return getTotalsForUserInRange(userId);
 }
 
+export type SpendingByCategoryRow = {
+	categoryId: string;
+	categoryName: string;
+	totalCents: number;
+};
+
+export async function getSpendingsByCategoryForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<SpendingByCategoryRow[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			categoryId: categories.id,
+			categoryName: categories.name,
+			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
+		.innerJoin(categories, eq(subcategories.categoryId, categories.id))
+		.where(and(...conditions))
+		.groupBy(categories.id, categories.name);
+
+	return rows.map((row) => ({
+		categoryId: row.categoryId,
+		categoryName: row.categoryName,
+		totalCents: Number(row.totalCents ?? 0),
+	}));
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function normalizeIdPart(value: string): string {

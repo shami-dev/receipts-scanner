@@ -49,7 +49,9 @@ export default function Login() {
 					<form onSubmit={handleSubmit} className="space-y-4">
 						{resetSuccess && (
 							<div className="alert alert-success">
-								<span>Your password has been reset. Sign in with your new password.</span>
+								<span>
+									Your password has been reset. Sign in with your new password.
+								</span>
 							</div>
 						)}
 						{error && (

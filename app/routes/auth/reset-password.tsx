@@ -35,7 +35,8 @@ export default function ResetPassword() {
 					<div className="card-body">
 						<h1 className="card-title text-2xl">Link invalid or expired</h1>
 						<p className="text-base-content/70">
-							This reset link is invalid or has expired. Request a new one below.
+							This reset link is invalid or has expired. Request a new one
+							below.
 						</p>
 						<div className="card-actions mt-6 flex flex-col gap-2">
 							<Link
@@ -95,9 +96,7 @@ export default function ResetPassword() {
 			<div className="card w-full max-w-md bg-base-100 shadow-xl">
 				<div className="card-body">
 					<h1 className="card-title text-2xl">Set new password</h1>
-					<p className="text-base-content/70">
-						Enter your new password below.
-					</p>
+					<p className="text-base-content/70">Enter your new password below.</p>
 
 					<form onSubmit={handleSubmit} className="space-y-4">
 						{error && (
