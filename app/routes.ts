@@ -15,6 +15,8 @@ export default [
 	layout("routes/auth/layout.tsx", [
 		route("login", "routes/auth/login.tsx"),
 		route("register", "routes/auth/register.tsx"),
+		route("forgot-password", "routes/auth/forgot-password.tsx"),
+		route("reset-password", "routes/auth/reset-password.tsx"),
 	]),
 	route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

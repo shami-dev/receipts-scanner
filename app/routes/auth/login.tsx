@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "~/lib/auth-client";
 
 export default function Login() {
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
+	const resetSuccess = searchParams.get("reset") === "success";
 
 	const { data: session, isPending } = authClient.useSession();
 
@@ -57,6 +59,11 @@ export default function Login() {
 					</p>
 
 					<form onSubmit={handleSubmit} className="space-y-4">
+						{resetSuccess && (
+							<div className="alert alert-success">
+								<span>Your password has been reset. Sign in with your new password.</span>
+							</div>
+						)}
 						{error && (
 							<div className="alert alert-error">
 								<span>{error}</span>
@@ -92,6 +99,14 @@ export default function Login() {
 								required
 								autoComplete="current-password"
 							/>
+							<div className="label">
+								<Link
+									to="/forgot-password"
+									className="label-text-alt link link-hover"
+								>
+									Forgot password?
+								</Link>
+							</div>
 						</div>
 
 						<div className="card-actions mt-6 flex flex-col gap-2">
