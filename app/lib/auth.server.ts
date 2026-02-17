@@ -4,6 +4,7 @@ import { db } from "../../db";
 import { sendResetEmail } from "./email.server";
 
 export const auth = betterAuth({
+	basePath: "/api/auth",
 	database: drizzleAdapter(db, { provider: "sqlite" }),
 	emailAndPassword: {
 		enabled: true,

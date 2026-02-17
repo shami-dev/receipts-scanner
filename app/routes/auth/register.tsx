@@ -1,29 +1,16 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { authClient } from "~/lib/auth-client";
 
 export default function Register() {
-	const navigate = useNavigate();
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 
-	const { data: session, isPending } = authClient.useSession();
-
-	if (isPending) {
-		return (
-			<div className="flex min-h-screen items-center justify-center">
-				<span className="loading loading-spinner loading-lg" />
-			</div>
-		);
-	}
-
-	if (session) {
-		navigate("/dashboard", { replace: true });
-		return null;
-	}
+	// Redirect when already logged in is handled by auth layout loader (server-side).
+	// We avoid client-side useSession() + navigate() to prevent redirect loops.
 
 	async function handleSubmit(e: React.FormEvent) {
 		e.preventDefault();
@@ -45,7 +32,8 @@ export default function Register() {
 		}
 
 		if (data) {
-			window.location.href = "/dashboard";
+			// Full page redirect so the next request sends the session cookie; avoids loop.
+			window.location.replace("/dashboard");
 		}
 	}
 
