@@ -80,6 +80,54 @@ export async function getSpendingsByCategoryForUserInRange(
 	}));
 }
 
+export type SpendingBySubcategoryRow = {
+	categoryId: string;
+	categoryName: string;
+	subcategoryId: string;
+	subcategoryName: string;
+	totalCents: number;
+};
+
+export async function getSpendingsBySubcategoryForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<SpendingBySubcategoryRow[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			categoryId: categories.id,
+			categoryName: categories.name,
+			subcategoryId: subcategories.id,
+			subcategoryName: subcategories.name,
+			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
+		.innerJoin(categories, eq(subcategories.categoryId, categories.id))
+		.where(and(...conditions))
+		.groupBy(
+			categories.id,
+			categories.name,
+			subcategories.id,
+			subcategories.name,
+		);
+
+	return rows.map((row) => ({
+		categoryId: row.categoryId,
+		categoryName: row.categoryName,
+		subcategoryId: row.subcategoryId,
+		subcategoryName: row.subcategoryName,
+		totalCents: Number(row.totalCents ?? 0),
+	}));
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function normalizeIdPart(value: string): string {
