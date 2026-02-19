@@ -310,7 +310,12 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					</div>
 				)}
 
-				<h1 className="text-2xl font-bold mb-4">Dashboard</h1>
+				<div className="flex justify-between items-center mb-4">
+					<h1 className="text-2xl font-bold">Dashboard</h1>
+					<Link to="/upload" className="btn btn-primary">
+						Upload receipts
+					</Link>
+				</div>
 				<p className="text-base-content/70 mb-6">
 					Welcome back, {user?.name ?? user?.email}! You are signed in.
 				</p>
@@ -527,10 +532,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						</div>
 					)}
 				</div>
-
-				<Link to="/upload" className="btn btn-primary">
-					Upload receipts
-				</Link>
 			</main>
 		</div>
 	);
