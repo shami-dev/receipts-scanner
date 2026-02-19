@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Link,
 	redirect,
@@ -13,6 +13,7 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
 	getPendingReceipt,
+	PENDING_TTL_MS,
 } from "~/lib/pending-receipt.server";
 import {
 	CATEGORY_IDS,
@@ -32,6 +33,8 @@ type ReviewLoaderData = {
 	token: string;
 	filename: string;
 	extracted: ExtractedReceipt;
+	/** Unix timestamp (ms) when the review session expires */
+	expiresAt: number;
 };
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -56,6 +59,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		token,
 		filename: pending.filename,
 		extracted: pending.extracted,
+		expiresAt: pending.createdAt + PENDING_TTL_MS,
 	};
 }
 
@@ -139,10 +143,28 @@ function fromDateInputValue(value: string): string {
 	return value ? `${value}T12:00:00.000Z` : "";
 }
 
+function formatTimeRemaining(expiresAt: number): string {
+	const remaining = Math.max(0, expiresAt - Date.now());
+	const totalMinutes = Math.ceil(remaining / 60_000);
+	if (totalMinutes <= 0) return "less than a minute";
+	if (totalMinutes === 1) return "1 minute";
+	return `${totalMinutes} minutes`;
+}
+
 export default function UploadReview({ loaderData }: Route.ComponentProps) {
-	const { user, token, filename, extracted } =
+	const { user, token, filename, extracted, expiresAt } =
 		loaderData as unknown as ReviewLoaderData;
+	const [timeRemaining, setTimeRemaining] = useState(() =>
+		formatTimeRemaining(expiresAt),
+	);
 	const actionData = useActionData();
+
+	useEffect(() => {
+		const update = () => setTimeRemaining(formatTimeRemaining(expiresAt));
+		update();
+		const interval = setInterval(update, 60_000); // Update every minute
+		return () => clearInterval(interval);
+	}, [expiresAt]);
 	const navigation = useNavigation();
 	const [form, setForm] = useState<ExtractedReceipt>(extracted);
 	const submit = useSubmit();
@@ -296,8 +318,9 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 
 			// Rebuild itemIdMap: get IDs in current order, reorder them the same way
 			const oldIdMap = itemIdMap.current;
-			const ids = Array.from({ length: prev.receipt.items.length }, (_, i) =>
-				oldIdMap.get(i) ?? i,
+			const ids = Array.from(
+				{ length: prev.receipt.items.length },
+				(_, i) => oldIdMap.get(i) ?? i,
 			);
 			const [movedId] = ids.splice(fromIndex, 1);
 			ids.splice(toIndex, 0, movedId);
@@ -330,26 +353,32 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 		setDraggedIndex(index);
 	}, []);
 
-	const handleDragOver = useCallback((e: React.DragEvent, index: number) => {
-		e.preventDefault();
-		e.dataTransfer.dropEffect = "move";
-		if (draggedIndex !== null && draggedIndex !== index) {
-			setDragOverIndex(index);
-		}
-	}, [draggedIndex]);
+	const handleDragOver = useCallback(
+		(e: React.DragEvent, index: number) => {
+			e.preventDefault();
+			e.dataTransfer.dropEffect = "move";
+			if (draggedIndex !== null && draggedIndex !== index) {
+				setDragOverIndex(index);
+			}
+		},
+		[draggedIndex],
+	);
 
 	const handleDragLeave = useCallback(() => {
 		setDragOverIndex(null);
 	}, []);
 
-	const handleDrop = useCallback((e: React.DragEvent, dropIndex: number) => {
-		e.preventDefault();
-		if (draggedIndex !== null && draggedIndex !== dropIndex) {
-			reorderItems(draggedIndex, dropIndex);
-		}
-		setDraggedIndex(null);
-		setDragOverIndex(null);
-	}, [draggedIndex, reorderItems]);
+	const handleDrop = useCallback(
+		(e: React.DragEvent, dropIndex: number) => {
+			e.preventDefault();
+			if (draggedIndex !== null && draggedIndex !== dropIndex) {
+				reorderItems(draggedIndex, dropIndex);
+			}
+			setDraggedIndex(null);
+			setDragOverIndex(null);
+		},
+		[draggedIndex, reorderItems],
+	);
 
 	const handleDragEnd = useCallback(() => {
 		setDraggedIndex(null);
@@ -415,6 +444,13 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 				<p className="mb-6 text-base-content/70">
 					Receipt: <strong>{filename}</strong>
 				</p>
+
+				<div className="alert alert-info mb-6">
+					<span>
+						You have <strong>{timeRemaining}</strong> to complete your review.
+						Save your receipt before the session expires.
+					</span>
+				</div>
 
 				<form onSubmit={handleSubmit} className="space-y-8">
 					{(clientError || serverError) && (

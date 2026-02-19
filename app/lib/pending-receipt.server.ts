@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 
-const PENDING_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const PENDING_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 export type PendingReceiptEntry = {
 	filename: string;
