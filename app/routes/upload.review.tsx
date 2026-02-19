@@ -169,6 +169,9 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 	const itemIdMap = useRef<Map<number, number>>(
 		new Map(extracted.receipt.items.map((_, idx) => [idx, idx])),
 	);
+	// Drag and drop state
+	const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+	const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
 	const isSaving = navigation.state === "submitting";
 
@@ -281,6 +284,76 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 				},
 			};
 		});
+	}, []);
+
+	const reorderItems = useCallback((fromIndex: number, toIndex: number) => {
+		if (fromIndex === toIndex) return;
+
+		setForm((prev: ExtractedReceipt) => {
+			const items = [...prev.receipt.items];
+			const [movedItem] = items.splice(fromIndex, 1);
+			items.splice(toIndex, 0, movedItem);
+
+			// Rebuild itemIdMap: get IDs in current order, reorder them the same way
+			const oldIdMap = itemIdMap.current;
+			const ids = Array.from({ length: prev.receipt.items.length }, (_, i) =>
+				oldIdMap.get(i) ?? i,
+			);
+			const [movedId] = ids.splice(fromIndex, 1);
+			ids.splice(toIndex, 0, movedId);
+
+			// Rebuild the map with new order
+			const newIdMap = new Map<number, number>();
+			ids.forEach((id, idx) => {
+				newIdMap.set(idx, id);
+			});
+			itemIdMap.current = newIdMap;
+
+			// Rebuild itemInputs based on new items array
+			setItemInputs(
+				new Map(
+					items.map((item, idx) => [
+						idx,
+						{
+							unit: (item.unitPriceCents / 100).toFixed(2),
+							total: (item.totalPriceCents / 100).toFixed(2),
+						},
+					]),
+				),
+			);
+
+			return { ...prev, receipt: { ...prev.receipt, items } };
+		});
+	}, []);
+
+	const handleDragStart = useCallback((index: number) => {
+		setDraggedIndex(index);
+	}, []);
+
+	const handleDragOver = useCallback((e: React.DragEvent, index: number) => {
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "move";
+		if (draggedIndex !== null && draggedIndex !== index) {
+			setDragOverIndex(index);
+		}
+	}, [draggedIndex]);
+
+	const handleDragLeave = useCallback(() => {
+		setDragOverIndex(null);
+	}, []);
+
+	const handleDrop = useCallback((e: React.DragEvent, dropIndex: number) => {
+		e.preventDefault();
+		if (draggedIndex !== null && draggedIndex !== dropIndex) {
+			reorderItems(draggedIndex, dropIndex);
+		}
+		setDraggedIndex(null);
+		setDragOverIndex(null);
+	}, [draggedIndex, reorderItems]);
+
+	const handleDragEnd = useCallback(() => {
+		setDraggedIndex(null);
+		setDragOverIndex(null);
 	}, []);
 
 	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -461,10 +534,11 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 									Add item
 								</button>
 							</div>
-							<div className="overflow-x-auto">
-								<table className="table table-zebra">
+							<div className="overflow-x-auto md:overflow-x-visible">
+								<table className="table table-zebra w-full">
 									<thead>
 										<tr>
+											<th className="w-8" aria-label="Drag handle" />
 											<th>Product / raw name</th>
 											<th>Category</th>
 											<th>Subcategory</th>
@@ -480,7 +554,52 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 											(item: ReceiptItem, index: number) => (
 												<tr
 													key={`item-${itemIdMap.current.get(index) ?? index}`}
+													draggable
+													onDragStart={(e) => {
+														// Prevent dragging when clicking on inputs, selects, or buttons
+														const target = e.target as HTMLElement;
+														if (
+															target.tagName === "INPUT" ||
+															target.tagName === "SELECT" ||
+															target.tagName === "BUTTON" ||
+															target.closest("input, select, button")
+														) {
+															e.preventDefault();
+															return;
+														}
+														handleDragStart(index);
+														e.dataTransfer.effectAllowed = "move";
+													}}
+													onDragOver={(e) => handleDragOver(e, index)}
+													onDragLeave={handleDragLeave}
+													onDrop={(e) => handleDrop(e, index)}
+													onDragEnd={handleDragEnd}
+													className={`${
+														draggedIndex === index ? "opacity-50" : ""
+													} ${
+														dragOverIndex === index
+															? "border-t-2 border-primary"
+															: ""
+													}`}
 												>
+													<td className="w-8 drag-handle cursor-move">
+														<svg
+															xmlns="http://www.w3.org/2000/svg"
+															fill="none"
+															viewBox="0 0 24 24"
+															strokeWidth={1.5}
+															stroke="currentColor"
+															className="w-5 h-5 text-base-content/40"
+															aria-label="Drag to reorder"
+														>
+															<title>Drag to reorder</title>
+															<path
+																strokeLinecap="round"
+																strokeLinejoin="round"
+																d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+															/>
+														</svg>
+													</td>
 													<td>
 														<input
 															id={`item-${index}-rawName`}
