@@ -197,7 +197,10 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	}
 
 	// Group subcategories by category
-	const subcategoriesByCategory = new Map<string, typeof loaderData.spendingsBySubcategory>();
+	const subcategoriesByCategory = new Map<
+		string,
+		typeof loaderData.spendingsBySubcategory
+	>();
 	for (const subcat of loaderData.spendingsBySubcategory) {
 		if (!subcategoriesByCategory.has(subcat.categoryId)) {
 			subcategoriesByCategory.set(subcat.categoryId, []);
@@ -439,8 +442,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 											categoryRow.categoryId,
 										);
 										const subcategories =
-											subcategoriesByCategory.get(categoryRow.categoryId) ||
-											[];
+											subcategoriesByCategory.get(categoryRow.categoryId) || [];
 										const sortedSubcategories = [...subcategories].sort(
 											(a, b) => b.totalCents - a.totalCents,
 										);
@@ -462,9 +464,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 																<svg
 																	xmlns="http://www.w3.org/2000/svg"
 																	className={`h-4 w-4 transition-transform ${
-																		isExpanded
-																			? "rotate-90"
-																			: ""
+																		isExpanded ? "rotate-90" : ""
 																	}`}
 																	fill="none"
 																	viewBox="0 0 24 24"
@@ -476,9 +476,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 																			: "Expand subcategories"
 																	}
 																>
-																	<title>
-																		Toggle subcategories
-																	</title>
+																	<title>Toggle subcategories</title>
 																	<path
 																		strokeLinecap="round"
 																		strokeLinejoin="round"
@@ -486,9 +484,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 																	/>
 																</svg>
 															)}
-															{!hasSubcategories && (
-																<span className="w-4" />
-															)}
+															{!hasSubcategories && <span className="w-4" />}
 															<span className="font-medium">
 																{CATEGORY_DISPLAY_NAMES[
 																	categoryRow.categoryId as CategoryId

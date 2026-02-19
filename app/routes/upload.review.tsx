@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
 	Link,
 	redirect,
@@ -147,6 +147,28 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 	const [form, setForm] = useState<ExtractedReceipt>(extracted);
 	const submit = useSubmit();
 	const [clientError, setClientError] = useState<string | null>(null);
+	// Local state for number inputs to allow partial input
+	const [totalPaidInput, setTotalPaidInput] = useState<string>(
+		(extracted.receipt.totalPaidCents / 100).toFixed(2),
+	);
+	const [itemInputs, setItemInputs] = useState<
+		Map<number, { unit: string; total: string }>
+	>(
+		new Map(
+			extracted.receipt.items.map((item, idx) => [
+				idx,
+				{
+					unit: (item.unitPriceCents / 100).toFixed(2),
+					total: (item.totalPriceCents / 100).toFixed(2),
+				},
+			]),
+		),
+	);
+	// Track unique IDs for items to use as stable keys
+	const itemIdCounter = useRef(extracted.receipt.items.length);
+	const itemIdMap = useRef<Map<number, number>>(
+		new Map(extracted.receipt.items.map((_, idx) => [idx, idx])),
+	);
 
 	const isSaving = navigation.state === "submitting";
 
@@ -193,28 +215,72 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 			const items = prev.receipt.items.filter(
 				(_: ReceiptItem, i: number) => i !== index,
 			);
+			// Update itemIdMap - remove the deleted item and reindex
+			const oldIdMap = new Map(itemIdMap.current);
+			oldIdMap.delete(index);
+			// Rebuild map with new indices
+			const newIdMap = new Map<number, number>();
+			let newIdx = 0;
+			for (let i = 0; i < prev.receipt.items.length; i++) {
+				if (i !== index && oldIdMap.has(i)) {
+					const id = oldIdMap.get(i);
+					if (id !== undefined) {
+						newIdMap.set(newIdx, id);
+						newIdx++;
+					}
+				}
+			}
+			itemIdMap.current = newIdMap;
+			// Rebuild itemInputs based on new items array
+			setItemInputs(
+				new Map(
+					items.map((item, idx) => [
+						idx,
+						{
+							unit: (item.unitPriceCents / 100).toFixed(2),
+							total: (item.totalPriceCents / 100).toFixed(2),
+						},
+					]),
+				),
+			);
 			return { ...prev, receipt: { ...prev.receipt, items } };
 		});
 	}, []);
 	const addItem = useCallback(() => {
-		setForm((prev: ExtractedReceipt) => ({
-			...prev,
-			receipt: {
-				...prev.receipt,
-				items: [
-					...prev.receipt.items,
-					{
-						rawName: "",
-						category: "OTHER",
-						subcategory: "Uncategorized",
-						productType: "",
-						quantity: 1,
-						unitPriceCents: 0,
-						totalPriceCents: 0,
-					},
-				],
-			},
-		}));
+		const newId = itemIdCounter.current++;
+		setForm((prev: ExtractedReceipt) => {
+			const newIndex = prev.receipt.items.length;
+			itemIdMap.current.set(newIndex, newId);
+			const newItem: ReceiptItem = {
+				rawName: "",
+				category: "OTHER",
+				subcategory: "Uncategorized",
+				productType: "",
+				quantity: 1,
+				unitPriceCents: 0,
+				totalPriceCents: 0,
+			};
+			const newItems = [...prev.receipt.items, newItem];
+			// Rebuild itemInputs based on new items array
+			setItemInputs(
+				new Map(
+					newItems.map((item, idx) => [
+						idx,
+						{
+							unit: (item.unitPriceCents / 100).toFixed(2),
+							total: (item.totalPriceCents / 100).toFixed(2),
+						},
+					]),
+				),
+			);
+			return {
+				...prev,
+				receipt: {
+					...prev.receipt,
+					items: newItems,
+				},
+			};
+		});
 	}, []);
 
 	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -350,13 +416,26 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 										min={0}
 										step={0.01}
 										className="input input-bordered w-full"
-										value={(form.receipt.totalPaidCents / 100).toFixed(2)}
-										onChange={(e) =>
-											updateReceipt(
-												"totalPaidCents",
-												Math.round(parseFloat(e.target.value || "0") * 100),
-											)
-										}
+										value={totalPaidInput}
+										onChange={(e) => {
+											const value = e.target.value;
+											setTotalPaidInput(value);
+											const numValue = parseFloat(value || "0");
+											if (!Number.isNaN(numValue)) {
+												updateReceipt(
+													"totalPaidCents",
+													Math.round(numValue * 100),
+												);
+											}
+										}}
+										onBlur={(e) => {
+											const value = parseFloat(e.target.value || "0");
+											const formatted = Number.isNaN(value)
+												? "0.00"
+												: value.toFixed(2);
+											setTotalPaidInput(formatted);
+											updateReceipt("totalPaidCents", Math.round(value * 100));
+										}}
 										required
 									/>
 								</div>
@@ -400,7 +479,7 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 										{form.receipt.items.map(
 											(item: ReceiptItem, index: number) => (
 												<tr
-													key={`${index}-${item.rawName}-${item.unitPriceCents}-${item.totalPriceCents}`}
+													key={`item-${itemIdMap.current.get(index) ?? index}`}
 												>
 													<td>
 														<input
@@ -488,16 +567,50 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 															min={0}
 															step={0.01}
 															className="input input-bordered input-sm w-20"
-															value={(item.unitPriceCents / 100).toFixed(2)}
-															onChange={(e) =>
+															value={itemInputs.get(index)?.unit ?? "0.00"}
+															onChange={(e) => {
+																const value = e.target.value;
+																setItemInputs((prev) => {
+																	const next = new Map(prev);
+																	const current = next.get(index) || {
+																		unit: "0.00",
+																		total: "0.00",
+																	};
+																	next.set(index, { ...current, unit: value });
+																	return next;
+																});
+																const numValue = parseFloat(value || "0");
+																if (!Number.isNaN(numValue)) {
+																	updateItem(
+																		index,
+																		"unitPriceCents",
+																		Math.round(numValue * 100),
+																	);
+																}
+															}}
+															onBlur={(e) => {
+																const value = parseFloat(e.target.value || "0");
+																const formatted = Number.isNaN(value)
+																	? "0.00"
+																	: value.toFixed(2);
+																setItemInputs((prev) => {
+																	const next = new Map(prev);
+																	const current = next.get(index) || {
+																		unit: "0.00",
+																		total: "0.00",
+																	};
+																	next.set(index, {
+																		...current,
+																		unit: formatted,
+																	});
+																	return next;
+																});
 																updateItem(
 																	index,
 																	"unitPriceCents",
-																	Math.round(
-																		parseFloat(e.target.value || "0") * 100,
-																	),
-																)
-															}
+																	Math.round(value * 100),
+																);
+															}}
 															aria-label={`Item ${index + 1} unit price`}
 														/>
 													</td>
@@ -508,16 +621,50 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 															min={0}
 															step={0.01}
 															className="input input-bordered input-sm w-20"
-															value={(item.totalPriceCents / 100).toFixed(2)}
-															onChange={(e) =>
+															value={itemInputs.get(index)?.total ?? "0.00"}
+															onChange={(e) => {
+																const value = e.target.value;
+																setItemInputs((prev) => {
+																	const next = new Map(prev);
+																	const current = next.get(index) || {
+																		unit: "0.00",
+																		total: "0.00",
+																	};
+																	next.set(index, { ...current, total: value });
+																	return next;
+																});
+																const numValue = parseFloat(value || "0");
+																if (!Number.isNaN(numValue)) {
+																	updateItem(
+																		index,
+																		"totalPriceCents",
+																		Math.round(numValue * 100),
+																	);
+																}
+															}}
+															onBlur={(e) => {
+																const value = parseFloat(e.target.value || "0");
+																const formatted = Number.isNaN(value)
+																	? "0.00"
+																	: value.toFixed(2);
+																setItemInputs((prev) => {
+																	const next = new Map(prev);
+																	const current = next.get(index) || {
+																		unit: "0.00",
+																		total: "0.00",
+																	};
+																	next.set(index, {
+																		...current,
+																		total: formatted,
+																	});
+																	return next;
+																});
 																updateItem(
 																	index,
 																	"totalPriceCents",
-																	Math.round(
-																		parseFloat(e.target.value || "0") * 100,
-																	),
-																)
-															}
+																	Math.round(value * 100),
+																);
+															}}
 															aria-label={`Item ${index + 1} total price`}
 														/>
 													</td>
