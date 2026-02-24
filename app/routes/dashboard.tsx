@@ -1,6 +1,7 @@
 import type React from "react";
 import { useState } from "react";
 import { Link, redirect, useSearchParams } from "react-router";
+import { ProductsBreakdown } from "~/components/products-breakdown";
 import {
 	SpendingBreakdown,
 	type SpendingRow,
@@ -520,7 +521,25 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					<div className="mb-6">
 						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
 						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						<p className="text-base-content/70">Coming soon...</p>
+						{/* Mock product data; replace with real data when available */}
+						<ProductsBreakdown
+							title="Products"
+							items={[
+								{
+									id: "p1",
+									name: "Product A",
+									purchaseCount: 8,
+									totalCents: 12345,
+								},
+								{
+									id: "p2",
+									name: "Product B",
+									purchaseCount: 3,
+									totalCents: 6789,
+								},
+							]}
+							emptyMessage="No product purchases in this period."
+						/>
 					</div>
 				)}
 			</main>
