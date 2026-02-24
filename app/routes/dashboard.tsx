@@ -189,6 +189,9 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
 		new Set(),
 	);
+	const [activeTab, setActiveTab] = useState<
+		"categories" | "subcategories" | "products"
+	>("categories");
 
 	const allDuplicates = searchParams.get("all_duplicates") === "1";
 	const duplicatesSkipped = searchParams.get("duplicates_skipped") === "1";
@@ -483,114 +486,162 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					</div>
 				</div>
 
-				<div className="mb-6">
-					<h2 className="text-lg font-semibold mb-3">Spending by category</h2>
-					<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-					{sortedCategories.length === 0 ? (
-						<p className="text-base-content/70">
-							No categorized spending in this period.
-						</p>
-					) : (
-						<div className="overflow-x-auto">
-							<table className="table table-zebra bg-base-200 rounded-lg">
-								<thead>
-									<tr>
-										<th>Category</th>
-										<th className="text-right">Amount</th>
-									</tr>
-								</thead>
-								<tbody>
-									{sortedCategories.map((categoryRow) => {
-										const isExpanded = expandedCategories.has(
-											categoryRow.categoryId,
-										);
-										const subcategories =
-											subcategoriesByCategory.get(categoryRow.categoryId) || [];
-										const sortedSubcategories = [...subcategories].sort(
-											(a, b) => b.totalCents - a.totalCents,
-										);
-										const hasSubcategories = sortedSubcategories.length > 0;
-
-										return (
-											<React.Fragment key={categoryRow.categoryId}>
-												<tr
-													key={categoryRow.categoryId}
-													className="cursor-pointer hover:bg-base-300"
-													onClick={() =>
-														hasSubcategories &&
-														toggleCategory(categoryRow.categoryId)
-													}
-												>
-													<td>
-														<div className="flex items-center gap-2">
-															{hasSubcategories && (
-																<svg
-																	xmlns="http://www.w3.org/2000/svg"
-																	className={`h-4 w-4 transition-transform ${
-																		isExpanded ? "rotate-90" : ""
-																	}`}
-																	fill="none"
-																	viewBox="0 0 24 24"
-																	stroke="currentColor"
-																	strokeWidth="2"
-																	aria-label={
-																		isExpanded
-																			? "Collapse subcategories"
-																			: "Expand subcategories"
-																	}
-																>
-																	<title>Toggle subcategories</title>
-																	<path
-																		strokeLinecap="round"
-																		strokeLinejoin="round"
-																		d="M9 5l7 7-7 7"
-																	/>
-																</svg>
-															)}
-															{!hasSubcategories && <span className="w-4" />}
-															<span className="font-medium">
-																{CATEGORY_DISPLAY_NAMES[
-																	categoryRow.categoryId as CategoryId
-																] ?? categoryRow.categoryName}
-															</span>
-														</div>
-													</td>
-													<td className="text-right font-medium">
-														{new Intl.NumberFormat("de-DE", {
-															style: "currency",
-															currency: "EUR",
-														}).format(categoryRow.totalCents / 100)}
-													</td>
-												</tr>
-												{isExpanded &&
-													sortedSubcategories.map((subcatRow) => (
-														<tr
-															key={`${categoryRow.categoryId}-${subcatRow.subcategoryId}`}
-															className="bg-base-100/50"
-														>
-															<td>
-																<div className="flex items-center gap-6 pl-6">
-																	<span className="text-sm text-base-content/80">
-																		{subcatRow.subcategoryName}
-																	</span>
-																</div>
-															</td>
-															<td className="text-right text-sm">
-																{new Intl.NumberFormat("de-DE", {
-																	style: "currency",
-																	currency: "EUR",
-																}).format(subcatRow.totalCents / 100)}
-															</td>
-														</tr>
-													))}
-											</React.Fragment>
-										);
-									})}
-								</tbody>
-							</table>
-						</div>
-					)}
+				<div role="tablist" className="tabs tabs-bordered mb-6">
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${activeTab === "categories" ? "tab-active" : ""}`}
+						onClick={() => setActiveTab("categories")}
+					>
+						Categories
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${activeTab === "subcategories" ? "tab-active" : ""}`}
+						onClick={() => setActiveTab("subcategories")}
+					>
+						Subcategories
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${activeTab === "products" ? "tab-active" : ""}`}
+						onClick={() => setActiveTab("products")}
+					>
+						Products
+					</button>
 				</div>
+
+				{activeTab === "categories" && (
+					<div className="mb-6">
+						<h2 className="text-lg font-semibold mb-3">Spending by category</h2>
+						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+						{sortedCategories.length === 0 ? (
+							<p className="text-base-content/70">
+								No categorized spending in this period.
+							</p>
+						) : (
+							<div className="overflow-x-auto">
+								<table className="table table-zebra bg-base-200 rounded-lg">
+									<thead>
+										<tr>
+											<th>Category</th>
+											<th className="text-right">Amount</th>
+										</tr>
+									</thead>
+									<tbody>
+										{sortedCategories.map((categoryRow) => {
+											const isExpanded = expandedCategories.has(
+												categoryRow.categoryId,
+											);
+											const subcategories =
+												subcategoriesByCategory.get(categoryRow.categoryId) ||
+												[];
+											const sortedSubcategories = [...subcategories].sort(
+												(a, b) => b.totalCents - a.totalCents,
+											);
+											const hasSubcategories = sortedSubcategories.length > 0;
+
+											return (
+												<React.Fragment key={categoryRow.categoryId}>
+													<tr
+														key={categoryRow.categoryId}
+														className="cursor-pointer hover:bg-base-300"
+														onClick={() =>
+															hasSubcategories &&
+															toggleCategory(categoryRow.categoryId)
+														}
+													>
+														<td>
+															<div className="flex items-center gap-2">
+																{hasSubcategories && (
+																	<svg
+																		xmlns="http://www.w3.org/2000/svg"
+																		className={`h-4 w-4 transition-transform ${
+																			isExpanded ? "rotate-90" : ""
+																		}`}
+																		fill="none"
+																		viewBox="0 0 24 24"
+																		stroke="currentColor"
+																		strokeWidth="2"
+																		aria-label={
+																			isExpanded
+																				? "Collapse subcategories"
+																				: "Expand subcategories"
+																		}
+																	>
+																		<title>Toggle subcategories</title>
+																		<path
+																			strokeLinecap="round"
+																			strokeLinejoin="round"
+																			d="M9 5l7 7-7 7"
+																		/>
+																	</svg>
+																)}
+																{!hasSubcategories && <span className="w-4" />}
+																<span className="font-medium">
+																	{CATEGORY_DISPLAY_NAMES[
+																		categoryRow.categoryId as CategoryId
+																	] ?? categoryRow.categoryName}
+																</span>
+															</div>
+														</td>
+														<td className="text-right font-medium">
+															{new Intl.NumberFormat("de-DE", {
+																style: "currency",
+																currency: "EUR",
+															}).format(categoryRow.totalCents / 100)}
+														</td>
+													</tr>
+													{isExpanded &&
+														sortedSubcategories.map((subcatRow) => (
+															<tr
+																key={`${categoryRow.categoryId}-${subcatRow.subcategoryId}`}
+																className="bg-base-100/50"
+															>
+																<td>
+																	<div className="flex items-center gap-6 pl-6">
+																		<span className="text-sm text-base-content/80">
+																			{subcatRow.subcategoryName}
+																		</span>
+																	</div>
+																</td>
+																<td className="text-right text-sm">
+																	{new Intl.NumberFormat("de-DE", {
+																		style: "currency",
+																		currency: "EUR",
+																	}).format(subcatRow.totalCents / 100)}
+																</td>
+															</tr>
+														))}
+												</React.Fragment>
+											);
+										})}
+									</tbody>
+								</table>
+							</div>
+						)}
+					</div>
+				)}
+
+				{activeTab === "subcategories" && (
+					<div className="mb-6">
+						<h2 className="text-lg font-semibold mb-3">
+							Spending by subcategory
+						</h2>
+						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+						<p className="text-base-content/70">Coming soon...</p>
+					</div>
+				)}
+
+				{activeTab === "products" && (
+					<div className="mb-6">
+						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
+						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+						<p className="text-base-content/70">Coming soon...</p>
+					</div>
+				)}
 			</main>
 		</div>
 	);
