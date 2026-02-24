@@ -128,6 +128,43 @@ export async function getSpendingsBySubcategoryForUserInRange(
 	}));
 }
 
+export type SpendingByProductRow = {
+	id: string;
+	name: string;
+	purchaseCount: number;
+	totalCents: number;
+};
+
+export async function getSpendingsByProductForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<SpendingByProductRow[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			id: products.id,
+			name: products.rawName,
+			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+			purchaseCount: sql<number>`count(${receiptItems.id})`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.where(and(...conditions))
+		.groupBy(products.id, products.rawName);
+
+	return rows.map((row) => ({
+		id: row.id,
+		name: row.name,
+		totalCents: Number(row.totalCents ?? 0),
+		purchaseCount: Number(row.purchaseCount ?? 0),
+	}));
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function normalizeIdPart(value: string): string {

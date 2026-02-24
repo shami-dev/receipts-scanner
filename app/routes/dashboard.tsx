@@ -14,6 +14,7 @@ import {
 } from "~/lib/receipt-taxonomy";
 import {
 	getSpendingsByCategoryForUserInRange,
+	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
@@ -156,13 +157,19 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const { from: ytdFrom, to: ytdTo } = getYearToDateRange();
 
-	const [totals, spendingsByCategory, spendingsBySubcategory, ytdTotals] =
-		await Promise.all([
-			getTotalsForUserInRange(session.user.id, from, to),
-			getSpendingsByCategoryForUserInRange(session.user.id, from, to),
-			getSpendingsBySubcategoryForUserInRange(session.user.id, from, to),
-			getTotalsForUserInRange(session.user.id, ytdFrom, ytdTo),
-		]);
+	const [
+		totals,
+		spendingsByCategory,
+		spendingsBySubcategory,
+		spendingsByProduct,
+		ytdTotals,
+	] = await Promise.all([
+		getTotalsForUserInRange(session.user.id, from, to),
+		getSpendingsByCategoryForUserInRange(session.user.id, from, to),
+		getSpendingsBySubcategoryForUserInRange(session.user.id, from, to),
+		getSpendingsByProductForUserInRange(session.user.id, from, to),
+		getTotalsForUserInRange(session.user.id, ytdFrom, ytdTo),
+	]);
 
 	const currentMonthIndex = now.getMonth();
 	const monthCount = currentMonthIndex + 1;
@@ -175,6 +182,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		avgMonthlySpentCents,
 		spendingsByCategory,
 		spendingsBySubcategory,
+		spendingsByProduct,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -255,6 +263,11 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 			name: s.subcategoryName ?? s.subcategoryId,
 			totalCents: s.totalCents,
 		}));
+
+	// Prepare product rows for ProductsBreakdown
+	const productRows = [...loaderData.spendingsByProduct].sort(
+		(a, b) => b.totalCents - a.totalCents,
+	);
 
 	return (
 		<div className="min-h-screen p-4">
@@ -521,23 +534,9 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					<div className="mb-6">
 						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
 						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						{/* Mock product data; replace with real data when available */}
 						<ProductsBreakdown
 							title="Products"
-							items={[
-								{
-									id: "p1",
-									name: "Product A",
-									purchaseCount: 8,
-									totalCents: 12345,
-								},
-								{
-									id: "p2",
-									name: "Product B",
-									purchaseCount: 3,
-									totalCents: 6789,
-								},
-							]}
+							items={productRows}
 							emptyMessage="No product purchases in this period."
 						/>
 					</div>
