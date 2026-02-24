@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import type React from "react";
+import { useState } from "react";
 import { Link, redirect, useSearchParams } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
@@ -177,18 +178,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const {
-		user,
-		rangeLabel,
-		rangeParam,
-		customFrom,
-		customTo,
-		avgMonthlySpentCents,
-	} = loaderData;
+	const { user, rangeLabel, rangeParam, customFrom, customTo } = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
-	const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-		new Set(),
-	);
+
 	const [activeTab, setActiveTab] = useState<
 		"categories" | "subcategories" | "products"
 	>("categories");
@@ -237,18 +229,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					window.location.href = "/";
 				},
 			},
-		});
-	}
-
-	function toggleCategory(categoryId: string) {
-		setExpandedCategories((prev) => {
-			const next = new Set(prev);
-			if (next.has(categoryId)) {
-				next.delete(categoryId);
-			} else {
-				next.add(categoryId);
-			}
-			return next;
 		});
 	}
 
@@ -515,112 +495,159 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 
 				{activeTab === "categories" && (
 					<div className="mb-6">
-						<h2 className="text-lg font-semibold mb-3">Spending by category</h2>
-						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
 						{sortedCategories.length === 0 ? (
 							<p className="text-base-content/70">
 								No categorized spending in this period.
 							</p>
 						) : (
-							<div className="overflow-x-auto">
-								<table className="table table-zebra bg-base-200 rounded-lg">
-									<thead>
-										<tr>
-											<th>Category</th>
-											<th className="text-right">Amount</th>
-										</tr>
-									</thead>
-									<tbody>
-										{sortedCategories.map((categoryRow) => {
-											const isExpanded = expandedCategories.has(
-												categoryRow.categoryId,
-											);
-											const subcategories =
-												subcategoriesByCategory.get(categoryRow.categoryId) ||
-												[];
-											const sortedSubcategories = [...subcategories].sort(
-												(a, b) => b.totalCents - a.totalCents,
-											);
-											const hasSubcategories = sortedSubcategories.length > 0;
+							(() => {
+								const PASTEL_COLORS = [
+									"#BFDBFE", // blue
+									"#BBF7D0", // green
+									"#FECACA", // pink/red
+									"#FEF08A", // yellow
+									"#E9D5FF", // purple
+									"#BAE6FD", // sky
+									"#D1FAE5", // emerald
+									"#FECDD3", // rose
+									"#FEF9C3", // pale yellow
+								];
+								const totalCents = sortedCategories.reduce(
+									(sum, c) => sum + c.totalCents,
+									0,
+								);
+
+								return (
+									<div
+										style={{
+											background: "white",
+											borderRadius: "1rem",
+											border: "1.5px solid #d1d5db",
+											padding: "1rem 1.25rem 1.25rem",
+											maxWidth: "520px",
+										}}
+									>
+										{/* Header */}
+										<div
+											style={{
+												display: "flex",
+												justifyContent: "space-between",
+												marginBottom: "0.5rem",
+											}}
+										>
+											<span
+												style={{
+													fontWeight: 700,
+													fontSize: "1rem",
+													color: "#111827",
+												}}
+											>
+												Categories
+											</span>
+											<span
+												style={{
+													fontWeight: 700,
+													fontSize: "1rem",
+													color: "#111827",
+												}}
+											>
+												Total Spending
+											</span>
+										</div>
+										<hr
+											style={{
+												borderColor: "#e5e7eb",
+												marginBottom: "0.75rem",
+											}}
+										/>
+
+										{/* Category rows */}
+										{sortedCategories.map((categoryRow, index) => {
+											const color = PASTEL_COLORS[index % PASTEL_COLORS.length];
+											const pct =
+												totalCents > 0
+													? Math.round(
+															(categoryRow.totalCents / totalCents) * 100,
+														)
+													: 0;
+											const formattedAmount = new Intl.NumberFormat("de-DE", {
+												style: "currency",
+												currency: "EUR",
+											}).format(categoryRow.totalCents / 100);
+											const displayName =
+												CATEGORY_DISPLAY_NAMES[
+													categoryRow.categoryId as CategoryId
+												] ?? categoryRow.categoryName;
 
 											return (
-												<React.Fragment key={categoryRow.categoryId}>
-													<tr
-														key={categoryRow.categoryId}
-														className="cursor-pointer hover:bg-base-300"
-														onClick={() =>
-															hasSubcategories &&
-															toggleCategory(categoryRow.categoryId)
-														}
+												<div
+													key={categoryRow.categoryId}
+													style={{ marginBottom: "1rem" }}
+												>
+													{/* Name + Amount */}
+													<div
+														style={{
+															display: "flex",
+															justifyContent: "space-between",
+															marginBottom: "0.3rem",
+														}}
 													>
-														<td>
-															<div className="flex items-center gap-2">
-																{hasSubcategories && (
-																	<svg
-																		xmlns="http://www.w3.org/2000/svg"
-																		className={`h-4 w-4 transition-transform ${
-																			isExpanded ? "rotate-90" : ""
-																		}`}
-																		fill="none"
-																		viewBox="0 0 24 24"
-																		stroke="currentColor"
-																		strokeWidth="2"
-																		aria-label={
-																			isExpanded
-																				? "Collapse subcategories"
-																				: "Expand subcategories"
-																		}
-																	>
-																		<title>Toggle subcategories</title>
-																		<path
-																			strokeLinecap="round"
-																			strokeLinejoin="round"
-																			d="M9 5l7 7-7 7"
-																		/>
-																	</svg>
-																)}
-																{!hasSubcategories && <span className="w-4" />}
-																<span className="font-medium">
-																	{CATEGORY_DISPLAY_NAMES[
-																		categoryRow.categoryId as CategoryId
-																	] ?? categoryRow.categoryName}
-																</span>
-															</div>
-														</td>
-														<td className="text-right font-medium">
-															{new Intl.NumberFormat("de-DE", {
-																style: "currency",
-																currency: "EUR",
-															}).format(categoryRow.totalCents / 100)}
-														</td>
-													</tr>
-													{isExpanded &&
-														sortedSubcategories.map((subcatRow) => (
-															<tr
-																key={`${categoryRow.categoryId}-${subcatRow.subcategoryId}`}
-																className="bg-base-100/50"
-															>
-																<td>
-																	<div className="flex items-center gap-6 pl-6">
-																		<span className="text-sm text-base-content/80">
-																			{subcatRow.subcategoryName}
-																		</span>
-																	</div>
-																</td>
-																<td className="text-right text-sm">
-																	{new Intl.NumberFormat("de-DE", {
-																		style: "currency",
-																		currency: "EUR",
-																	}).format(subcatRow.totalCents / 100)}
-																</td>
-															</tr>
-														))}
-												</React.Fragment>
+														<span style={{ fontWeight: 500, color: "#111827" }}>
+															{displayName}
+														</span>
+														<span style={{ fontWeight: 500, color: "#111827" }}>
+															{formattedAmount}
+														</span>
+													</div>
+
+													{/* Progress bar */}
+													<div
+														style={{
+															width: "100%",
+															height: "2rem",
+															borderRadius: "0.5rem",
+															border: "1.5px solid #d1d5db",
+															background: "white",
+															display: "flex",
+															alignItems: "center",
+															overflow: "hidden",
+															position: "relative",
+														}}
+													>
+														{/* Colored fill — slightly inset so it looks like a pill inside a pill */}
+														<div
+															style={{
+																position: "absolute",
+																top: "3px",
+																bottom: "3px",
+																left: "3px",
+																width: `calc(${pct}% - 3px)`,
+																background: color,
+																borderRadius: "0.35rem",
+																minWidth: pct > 0 ? "1.5rem" : "0",
+																transition:
+																	"width 0.6s cubic-bezier(0.4,0,0.2,1)",
+															}}
+														/>
+														{/* % label — sits just after the fill */}
+														<span
+															style={{
+																position: "absolute",
+																left: `calc(${pct}% + 0.35rem)`,
+																fontSize: "0.8rem",
+																color: "#6b7280",
+																whiteSpace: "nowrap",
+															}}
+														>
+															{pct}%
+														</span>
+													</div>
+												</div>
 											);
 										})}
-									</tbody>
-								</table>
-							</div>
+									</div>
+								);
+							})()
 						)}
 					</div>
 				)}
