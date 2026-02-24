@@ -60,6 +60,17 @@ function getPreviousCalendarMonthRange(): {
 	return { from, to, label };
 }
 
+function getYearToDateRange(): {
+	from: Date;
+	to: Date;
+} {
+	const now = new Date();
+	const firstOfJan = new Date(now.getFullYear(), 0, 1);
+	const from = startOfDay(firstOfJan);
+	const to = endOfDay(now);
+	return { from, to };
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
@@ -137,17 +148,25 @@ export async function loader({ request }: Route.LoaderArgs) {
 		}
 	}
 
-	const [totals, spendingsByCategory, spendingsBySubcategory] =
+	const { from: ytdFrom, to: ytdTo } = getYearToDateRange();
+
+	const [totals, spendingsByCategory, spendingsBySubcategory, ytdTotals] =
 		await Promise.all([
 			getTotalsForUserInRange(session.user.id, from, to),
 			getSpendingsByCategoryForUserInRange(session.user.id, from, to),
 			getSpendingsBySubcategoryForUserInRange(session.user.id, from, to),
+			getTotalsForUserInRange(session.user.id, ytdFrom, ytdTo),
 		]);
+
+	const currentMonthIndex = now.getMonth();
+	const monthCount = currentMonthIndex + 1;
+	const avgMonthlySpentCents = ytdTotals.totalSpentCents / monthCount;
 
 	return {
 		user: session.user,
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
+		avgMonthlySpentCents,
 		spendingsByCategory,
 		spendingsBySubcategory,
 		rangeLabel,
@@ -158,7 +177,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { user, rangeLabel, rangeParam, customFrom, customTo } = loaderData;
+	const {
+		user,
+		rangeLabel,
+		rangeParam,
+		customFrom,
+		customTo,
+		avgMonthlySpentCents,
+	} = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
 		new Set(),
@@ -346,9 +372,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						Upload receipts
 					</Link>
 				</div>
-				<p className="text-base-content/70 mb-6">
-					Welcome back, {user?.name ?? user?.email}! You are signed in.
-				</p>
 
 				<div className="mb-6">
 					<p className="text-sm font-medium text-base-content/70 mb-2">
@@ -430,7 +453,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					)}
 				</div>
 
-				<div className="stats shadow bg-base-200 mb-6">
+				<div className="stats shadow bg-base-200 mb-6 w-full lg:w-auto">
 					<div className="stat">
 						<div className="stat-title">Total spent</div>
 						<div className="stat-value text-primary">
@@ -444,6 +467,19 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							{loaderData.receiptCount === 1 ? "" : "s"} processed
 						</div>
 						<div className="stat-desc text-base-content/60">{rangeLabel}</div>
+					</div>
+
+					<div className="stat">
+						<div className="stat-title">Avg. monthly spendings</div>
+						<div className="stat-value text-secondary">
+							{new Intl.NumberFormat("de-DE", {
+								style: "currency",
+								currency: "EUR",
+							}).format(loaderData.avgMonthlySpentCents / 100)}
+						</div>
+						<div className="stat-desc">
+							Since Jan 1, {new Date().getFullYear()}
+						</div>
 					</div>
 				</div>
 
