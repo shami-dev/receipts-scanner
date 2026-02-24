@@ -1,6 +1,10 @@
 import type React from "react";
 import { useState } from "react";
 import { Link, redirect, useSearchParams } from "react-router";
+import {
+	SpendingBreakdown,
+	type SpendingRow,
+} from "~/components/spending-breakdown";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
 import {
@@ -232,25 +236,24 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		});
 	}
 
-	// Group subcategories by category
-	const subcategoriesByCategory = new Map<
-		string,
-		typeof loaderData.spendingsBySubcategory
-	>();
-	for (const subcat of loaderData.spendingsBySubcategory) {
-		if (!subcategoriesByCategory.has(subcat.categoryId)) {
-			subcategoriesByCategory.set(subcat.categoryId, []);
-		}
-		const categorySubcats = subcategoriesByCategory.get(subcat.categoryId);
-		if (categorySubcats) {
-			categorySubcats.push(subcat);
-		}
-	}
+	// Prepare category rows for SpendingBreakdown
+	const categoryRows: SpendingRow[] = [...loaderData.spendingsByCategory]
+		.sort((a, b) => b.totalCents - a.totalCents)
+		.map((c) => ({
+			id: c.categoryId,
+			name:
+				CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ?? c.categoryName,
+			totalCents: c.totalCents,
+		}));
 
-	// Sort categories by total amount
-	const sortedCategories = [...loaderData.spendingsByCategory].sort(
-		(a, b) => b.totalCents - a.totalCents,
-	);
+	// Prepare subcategory rows for SpendingBreakdown (flat list, no category grouping)
+	const subcategoryRows: SpendingRow[] = [...loaderData.spendingsBySubcategory]
+		.sort((a, b) => b.totalCents - a.totalCents)
+		.map((s) => ({
+			id: s.subcategoryId,
+			name: s.subcategoryName ?? s.subcategoryId,
+			totalCents: s.totalCents,
+		}));
 
 	return (
 		<div className="min-h-screen p-4">
@@ -495,170 +498,21 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 
 				{activeTab === "categories" && (
 					<div className="mb-6">
-						{sortedCategories.length === 0 ? (
-							<p className="text-base-content/70">
-								No categorized spending in this period.
-							</p>
-						) : (
-							(() => {
-								const PASTEL_COLORS = [
-									"#BFDBFE", // blue
-									"#BBF7D0", // green
-									"#FECACA", // pink/red
-									"#FEF08A", // yellow
-									"#E9D5FF", // purple
-									"#BAE6FD", // sky
-									"#D1FAE5", // emerald
-									"#FECDD3", // rose
-									"#FEF9C3", // pale yellow
-								];
-								const totalCents = sortedCategories.reduce(
-									(sum, c) => sum + c.totalCents,
-									0,
-								);
-
-								return (
-									<div
-										style={{
-											background: "white",
-											borderRadius: "1rem",
-											border: "1.5px solid #d1d5db",
-											padding: "1rem 1.25rem 1.25rem",
-											maxWidth: "520px",
-										}}
-									>
-										{/* Header */}
-										<div
-											style={{
-												display: "flex",
-												justifyContent: "space-between",
-												marginBottom: "0.5rem",
-											}}
-										>
-											<span
-												style={{
-													fontWeight: 700,
-													fontSize: "1rem",
-													color: "#111827",
-												}}
-											>
-												Categories
-											</span>
-											<span
-												style={{
-													fontWeight: 700,
-													fontSize: "1rem",
-													color: "#111827",
-												}}
-											>
-												Total Spending
-											</span>
-										</div>
-										<hr
-											style={{
-												borderColor: "#e5e7eb",
-												marginBottom: "0.75rem",
-											}}
-										/>
-
-										{/* Category rows */}
-										{sortedCategories.map((categoryRow, index) => {
-											const color = PASTEL_COLORS[index % PASTEL_COLORS.length];
-											const pct =
-												totalCents > 0
-													? Math.round(
-															(categoryRow.totalCents / totalCents) * 100,
-														)
-													: 0;
-											const formattedAmount = new Intl.NumberFormat("de-DE", {
-												style: "currency",
-												currency: "EUR",
-											}).format(categoryRow.totalCents / 100);
-											const displayName =
-												CATEGORY_DISPLAY_NAMES[
-													categoryRow.categoryId as CategoryId
-												] ?? categoryRow.categoryName;
-
-											return (
-												<div
-													key={categoryRow.categoryId}
-													style={{ marginBottom: "1rem" }}
-												>
-													{/* Name + Amount */}
-													<div
-														style={{
-															display: "flex",
-															justifyContent: "space-between",
-															marginBottom: "0.3rem",
-														}}
-													>
-														<span style={{ fontWeight: 500, color: "#111827" }}>
-															{displayName}
-														</span>
-														<span style={{ fontWeight: 500, color: "#111827" }}>
-															{formattedAmount}
-														</span>
-													</div>
-
-													{/* Progress bar */}
-													<div
-														style={{
-															width: "100%",
-															height: "2rem",
-															borderRadius: "0.5rem",
-															border: "1.5px solid #d1d5db",
-															background: "white",
-															display: "flex",
-															alignItems: "center",
-															overflow: "hidden",
-															position: "relative",
-														}}
-													>
-														{/* Colored fill — slightly inset so it looks like a pill inside a pill */}
-														<div
-															style={{
-																position: "absolute",
-																top: "3px",
-																bottom: "3px",
-																left: "3px",
-																width: `calc(${pct}% - 3px)`,
-																background: color,
-																borderRadius: "0.35rem",
-																minWidth: pct > 0 ? "1.5rem" : "0",
-																transition:
-																	"width 0.6s cubic-bezier(0.4,0,0.2,1)",
-															}}
-														/>
-														{/* % label — sits just after the fill */}
-														<span
-															style={{
-																position: "absolute",
-																left: `calc(${pct}% + 0.35rem)`,
-																fontSize: "0.8rem",
-																color: "#6b7280",
-																whiteSpace: "nowrap",
-															}}
-														>
-															{pct}%
-														</span>
-													</div>
-												</div>
-											);
-										})}
-									</div>
-								);
-							})()
-						)}
+						<SpendingBreakdown
+							title="Categories"
+							items={categoryRows}
+							emptyMessage="No categorized spending in this period."
+						/>
 					</div>
 				)}
 
 				{activeTab === "subcategories" && (
 					<div className="mb-6">
-						<h2 className="text-lg font-semibold mb-3">
-							Spending by subcategory
-						</h2>
-						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						<p className="text-base-content/70">Coming soon...</p>
+						<SpendingBreakdown
+							title="Subcategories"
+							items={subcategoryRows}
+							emptyMessage="No subcategory spending in this period."
+						/>
 					</div>
 				)}
 
