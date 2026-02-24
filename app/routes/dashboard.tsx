@@ -22,6 +22,22 @@ function endOfDay(d: Date): Date {
 	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 }
 
+function getCurrentMonthRange(): {
+	from: Date;
+	to: Date;
+	label: string;
+} {
+	const now = new Date();
+	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+	const from = startOfDay(firstOfThisMonth);
+	const to = endOfDay(now);
+	const label = now.toLocaleDateString("en-US", {
+		month: "long",
+		year: "numeric",
+	});
+	return { from, to, label };
+}
+
 function getPreviousCalendarMonthRange(): {
 	from: Date;
 	to: Date;
@@ -51,7 +67,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	}
 
 	const url = new URL(request.url);
-	const rangeParam = url.searchParams.get("range") ?? "all";
+	const rangeParam = url.searchParams.get("range") ?? "current-month";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
 
@@ -63,11 +79,37 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const todayEnd = endOfDay(now);
 
 	switch (rangeParam) {
+		case "current-month": {
+			const { from: f, to: t, label } = getCurrentMonthRange();
+			from = f;
+			to = t;
+			rangeLabel = label;
+			break;
+		}
 		case "month": {
 			const { from: f, to: t, label } = getPreviousCalendarMonthRange();
 			from = f;
 			to = t;
 			rangeLabel = label;
+			break;
+		}
+		case "custom": {
+			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
+			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
+			if (
+				Number.isNaN(fromParsed) ||
+				Number.isNaN(toParsed) ||
+				fromParsed > toParsed
+			) {
+				const { from: f, to: t, label } = getCurrentMonthRange();
+				from = f;
+				to = t;
+				rangeLabel = label;
+				break;
+			}
+			from = startOfDay(new Date(fromParsed));
+			to = endOfDay(new Date(toParsed));
+			rangeLabel = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 			break;
 		}
 		case "6months": {
@@ -86,26 +128,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 			rangeLabel = "Last year";
 			break;
 		}
-		case "custom": {
-			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
-			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
-			if (
-				Number.isNaN(fromParsed) ||
-				Number.isNaN(toParsed) ||
-				fromParsed > toParsed
-			) {
-				from = undefined;
-				to = undefined;
-				rangeLabel = "All time";
-				break;
-			}
-			from = startOfDay(new Date(fromParsed));
-			to = endOfDay(new Date(toParsed));
-			rangeLabel = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-			break;
-		}
 		default: {
-			rangeLabel = "All time";
+			const { from: f, to: t, label } = getCurrentMonthRange();
+			from = f;
+			to = t;
+			rangeLabel = label;
 			break;
 		}
 	}
@@ -334,10 +361,10 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						<button
 							type="button"
 							role="tab"
-							className={`tab ${rangeParam === "all" ? "tab-active" : ""}`}
-							onClick={() => setRange("all")}
+							className={`tab ${rangeParam === "current-month" ? "tab-active" : ""}`}
+							onClick={() => setRange("current-month")}
 						>
-							All time
+							Current month
 						</button>
 						<button
 							type="button"
@@ -346,6 +373,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							onClick={() => setRange("month")}
 						>
 							Last month
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
+							onClick={() => setRange("custom")}
+						>
+							Custom
 						</button>
 						<button
 							type="button"
@@ -362,14 +397,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							onClick={() => setRange("year")}
 						>
 							Last year
-						</button>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
-							onClick={() => setRange("custom")}
-						>
-							Custom
 						</button>
 					</div>
 
