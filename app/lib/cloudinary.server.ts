@@ -1,17 +1,13 @@
 import { createHash } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
-
-const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME;
-const API_KEY = process.env.CLOUDINARY_API_KEY;
-const API_SECRET = process.env.CLOUDINARY_API_SECRET;
+import { env } from "./env.server";
 
 function getConfig() {
-	if (!CLOUD_NAME || !API_KEY || !API_SECRET) {
-		throw new Error(
-			"Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in your environment.",
-		);
-	}
-	return { cloud_name: CLOUD_NAME, api_key: API_KEY, api_secret: API_SECRET };
+	return {
+		cloud_name: env.CLOUDINARY_CLOUD_NAME,
+		api_key: env.CLOUDINARY_API_KEY,
+		api_secret: env.CLOUDINARY_API_SECRET,
+	};
 }
 
 function computeContentHash(data: Buffer): string {

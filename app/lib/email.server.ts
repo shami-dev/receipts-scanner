@@ -1,9 +1,9 @@
 import { Resend } from "resend";
+import { env } from "./env.server";
 
-const resendApiKey = process.env.RESEND_API_KEY;
-const resend = resendApiKey ? new Resend(resendApiKey) : null;
+const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? "onboarding@resend.dev";
+const FROM_EMAIL = env.RESEND_FROM_EMAIL;
 
 /**
  * Sends a password reset email. Uses Resend when RESEND_API_KEY is set;

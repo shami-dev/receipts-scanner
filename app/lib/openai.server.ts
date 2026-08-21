@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import { env } from "./env.server";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
@@ -8,15 +9,8 @@ import {
 	isValidSubcategory,
 } from "./receipt-taxonomy";
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
-
 function getOpenAIClient(): OpenAI {
-	if (!OPENAI_API_KEY || OPENAI_API_KEY.trim() === "") {
-		throw new Error(
-			"OPENAI_API_KEY is not set. Add it to your environment to use receipt extraction.",
-		);
-	}
-	return new OpenAI({ apiKey: OPENAI_API_KEY });
+	return new OpenAI({ apiKey: env.OPENAI_API_KEY });
 }
 
 /* ---------- Extraction JSON schema (Zod) ---------- */
