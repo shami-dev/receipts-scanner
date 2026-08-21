@@ -8,6 +8,7 @@ import {
 } from "~/components/spending-breakdown";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
+import { getYearToDateRange, resolveDateRange } from "~/lib/date-range";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
@@ -21,63 +22,6 @@ import {
 
 import type { Route } from "./+types/dashboard";
 
-function startOfDay(d: Date): Date {
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-}
-
-function endOfDay(d: Date): Date {
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
-}
-
-function getCurrentMonthRange(): {
-	from: Date;
-	to: Date;
-	label: string;
-} {
-	const now = new Date();
-	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-	const from = startOfDay(firstOfThisMonth);
-	const to = endOfDay(now);
-	const label = now.toLocaleDateString("en-US", {
-		month: "long",
-		year: "numeric",
-	});
-	return { from, to, label };
-}
-
-function getPreviousCalendarMonthRange(): {
-	from: Date;
-	to: Date;
-	label: string;
-} {
-	const now = new Date();
-	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-	const lastOfPrevMonth = new Date(firstOfThisMonth.getTime() - 1);
-	const firstOfPrevMonth = new Date(
-		lastOfPrevMonth.getFullYear(),
-		lastOfPrevMonth.getMonth(),
-		1,
-	);
-	const from = startOfDay(firstOfPrevMonth);
-	const to = endOfDay(lastOfPrevMonth);
-	const label = firstOfPrevMonth.toLocaleDateString("en-US", {
-		month: "long",
-		year: "numeric",
-	});
-	return { from, to, label };
-}
-
-function getYearToDateRange(): {
-	from: Date;
-	to: Date;
-} {
-	const now = new Date();
-	const firstOfJan = new Date(now.getFullYear(), 0, 1);
-	const from = startOfDay(firstOfJan);
-	const to = endOfDay(now);
-	return { from, to };
-}
-
 export async function loader({ request }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
@@ -89,73 +33,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
 
-	let from: Date | undefined;
-	let to: Date | undefined;
-	let rangeLabel: string;
-
 	const now = new Date();
-	const todayEnd = endOfDay(now);
+	const {
+		from,
+		to,
+		label: rangeLabel,
+	} = resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	switch (rangeParam) {
-		case "current-month": {
-			const { from: f, to: t, label } = getCurrentMonthRange();
-			from = f;
-			to = t;
-			rangeLabel = label;
-			break;
-		}
-		case "month": {
-			const { from: f, to: t, label } = getPreviousCalendarMonthRange();
-			from = f;
-			to = t;
-			rangeLabel = label;
-			break;
-		}
-		case "custom": {
-			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
-			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
-			if (
-				Number.isNaN(fromParsed) ||
-				Number.isNaN(toParsed) ||
-				fromParsed > toParsed
-			) {
-				const { from: f, to: t, label } = getCurrentMonthRange();
-				from = f;
-				to = t;
-				rangeLabel = label;
-				break;
-			}
-			from = startOfDay(new Date(fromParsed));
-			to = endOfDay(new Date(toParsed));
-			rangeLabel = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-			break;
-		}
-		case "6months": {
-			const d = new Date(now);
-			d.setDate(d.getDate() - 180);
-			from = startOfDay(d);
-			to = todayEnd;
-			rangeLabel = "Last 6 months";
-			break;
-		}
-		case "year": {
-			const d = new Date(now);
-			d.setDate(d.getDate() - 365);
-			from = startOfDay(d);
-			to = todayEnd;
-			rangeLabel = "Last year";
-			break;
-		}
-		default: {
-			const { from: f, to: t, label } = getCurrentMonthRange();
-			from = f;
-			to = t;
-			rangeLabel = label;
-			break;
-		}
-	}
-
-	const { from: ytdFrom, to: ytdTo } = getYearToDateRange();
+	const { from: ytdFrom, to: ytdTo } = getYearToDateRange(now);
 
 	const [
 		totals,
