@@ -96,6 +96,23 @@ The app runs at http://localhost:5173. Register an account and you are in — th
 `.env.example` use a local SQLite file at `db/data/local.db`, so nothing external is needed
 to browse the app, sign in, and see an empty dashboard.
 
+### Development never touches the remote database
+
+Outside `NODE_ENV=production`, every command resolves `DB_FILE_NAME` and a remote URL is
+*refused*, not opened — the error names the database it declined. Turso's `DB_URL` and
+`DB_AUTH_TOKEN` therefore do not belong in `.env`; put them in `.env.remote` (see
+[`.env.remote.example`](.env.remote.example)), which is read only under an explicit opt-in:
+
+```bash
+USE_REMOTE_DB=1 npm run db:migrate            # apply migrations to Turso
+USE_REMOTE_DB=1 npm run db:studio             # browse Turso
+USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
+```
+
+`db:purge` needs `--remote` on top of the opt-in: making the remote database *reachable*
+should not by itself make it *erasable*. Resolution lives in one place,
+[`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and both scripts.
+
 To go further you need keys, and each one gates exactly one thing:
 
 | Missing key | What breaks |
@@ -115,10 +132,13 @@ Every variable is documented in [`.env.example`](.env.example).
 | `npm start` | Serve the build |
 | `npm run typecheck` | `react-router typegen` then `tsc` |
 | `npm run lint` / `lint:fix` | Biome check, optionally writing fixes |
-| `npm run db:migrate` | Apply migrations in `drizzle/` |
+| `npm run db:migrate` | Apply migrations in `drizzle/` to the local database |
 | `npm run db:generate` | Generate a migration from `db/schema.ts` |
-| `npm run db:studio` | Drizzle Studio |
-| `npm run db:purge` | Wipe receipt data (destructive) |
+| `npm run db:studio` | Drizzle Studio against the local database |
+| `npm run db:purge` | Wipe the local database (destructive) |
+
+The three that connect resolve the *local* database unless `USE_REMOTE_DB=1` is set —
+see [Development never touches the remote database](#development-never-touches-the-remote-database).
 
 CI runs lint, typecheck, tests and build on every pull request and on `main`
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run `npm run lint`,
@@ -133,7 +153,7 @@ app/
   lib/
     *.server.ts      server-only: auth, db queries, OpenAI, Cloudinary, email
     receipt-taxonomy.ts   category → subcategory allow-list, shared by prompt and validator
-db/                  Drizzle schema and client
+db/                  Drizzle schema, client, and the local/remote target resolver
 drizzle/             generated SQL migrations
 ```
 
@@ -147,8 +167,10 @@ Vercel, via the `@vercel/react-router` preset in
 preview per pull request, production on merge to `main`. GitHub Actions runs CI only and
 never deploys — one deploy path, not two.
 
-Set the same variables from `.env.example` in the Vercel project, with `DB_URL` and
+Set the variables from `.env.example` in the Vercel project, plus `DB_URL` and
 `DB_AUTH_TOKEN` pointing at Turso and `BETTER_AUTH_URL` set to the production origin.
+Vercel builds with `NODE_ENV=production`, where `DB_URL` wins over `DB_FILE_NAME` and no
+opt-in is required — `USE_REMOTE_DB` is a development-only escape hatch.
 
 ## Known limitations
 
