@@ -1,35 +1,86 @@
 import { z } from "zod";
 
 /**
+ * Environment validation, scoped by blast radius.
+ *
+ * The distinction matters more than the validation does: anything checked at
+ * import time takes down *every* route when it is absent, because
+ * `auth.server.ts` is on the path of all of them. So only keys the whole app
+ * genuinely cannot serve a request without belong in `env` — a key that one
+ * feature needs is validated when that feature runs, and its absence breaks
+ * that feature alone.
+ *
  * Database env vars (DB_FILE_NAME, DB_URL, DB_AUTH_TOKEN, USE_REMOTE_DB) are
  * validated separately in db/config.ts, which already fails loudly with a
  * local/remote-specific message — this schema deliberately does not
  * duplicate that.
  */
-const envSchema = z.object({
-	OPENAI_API_KEY: z.string().min(1, "required to extract receipts"),
-	CLOUDINARY_CLOUD_NAME: z.string().min(1, "required to store receipt PDFs"),
-	CLOUDINARY_API_KEY: z.string().min(1, "required to store receipt PDFs"),
-	CLOUDINARY_API_SECRET: z.string().min(1, "required to store receipt PDFs"),
+
+const globalSchema = z.object({
 	BETTER_AUTH_SECRET: z.string().min(1, "required to sign sessions"),
-	BETTER_AUTH_URL: z.string().min(1, "required to match the app's origin"),
+	// Optional on purpose. Better Auth infers its base URL from the incoming
+	// request when this is unset, which is how production ran before it was
+	// ever validated. Requiring it took the whole site down on a deployment
+	// that had never needed it. Worth setting explicitly all the same — an
+	// inferred base URL is derived from the Host header, which also builds
+	// password-reset links.
+	BETTER_AUTH_URL: z.string().min(1).optional(),
 	RESEND_API_KEY: z.string().min(1).optional(),
 	RESEND_FROM_EMAIL: z.string().min(1).default("onboarding@resend.dev"),
 });
 
-export type Env = z.infer<typeof envSchema>;
+const openaiSchema = z.object({
+	OPENAI_API_KEY: z.string().min(1, "required to extract receipts"),
+});
 
-export function parseEnv(source: NodeJS.ProcessEnv): Env {
-	const result = envSchema.safeParse(source);
+const cloudinarySchema = z.object({
+	CLOUDINARY_CLOUD_NAME: z.string().min(1, "required to store receipt PDFs"),
+	CLOUDINARY_API_KEY: z.string().min(1, "required to store receipt PDFs"),
+	CLOUDINARY_API_SECRET: z.string().min(1, "required to store receipt PDFs"),
+});
+
+export type Env = z.infer<typeof globalSchema>;
+export type OpenAIEnv = z.infer<typeof openaiSchema>;
+export type CloudinaryEnv = z.infer<typeof cloudinarySchema>;
+
+export function parseEnv<T extends z.ZodType>(
+	schema: T,
+	source: NodeJS.ProcessEnv,
+	feature?: string,
+): z.infer<T> {
+	const result = schema.safeParse(source);
 	if (!result.success) {
 		const missing = result.error.issues
 			.map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`)
 			.join("\n");
+		const scope = feature ? ` for ${feature}` : "";
 		throw new Error(
-			`Invalid environment configuration:\n${missing}\n\nCheck .env against .env.example.`,
+			`Invalid environment configuration${scope}:\n${missing}\n\nCheck .env against .env.example.`,
 		);
 	}
 	return result.data;
 }
 
-export const env = parseEnv(process.env);
+/** Checked at import: without these the app cannot serve any request. */
+export const env: Env = parseEnv(globalSchema, process.env);
+
+/**
+ * Feature-scoped accessors. Each throws only when the feature is used, so a
+ * missing key degrades that feature instead of the whole deployment. Memoized
+ * so a valid environment is parsed once.
+ */
+function once<T>(read: () => T): () => T {
+	let value: T | undefined;
+	return () => {
+		if (value === undefined) value = read();
+		return value;
+	};
+}
+
+export const requireOpenAIEnv = once(() =>
+	parseEnv(openaiSchema, process.env, "receipt extraction"),
+);
+
+export const requireCloudinaryEnv = once(() =>
+	parseEnv(cloudinarySchema, process.env, "receipt storage"),
+);

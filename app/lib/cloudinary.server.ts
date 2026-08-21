@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
-import { env } from "./env.server";
+import { requireCloudinaryEnv } from "./env.server";
 
 function getConfig() {
+	const env = requireCloudinaryEnv();
 	return {
 		cloud_name: env.CLOUDINARY_CLOUD_NAME,
 		api_key: env.CLOUDINARY_API_KEY,

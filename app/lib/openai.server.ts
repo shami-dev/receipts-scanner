@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { env } from "./env.server";
+import { requireOpenAIEnv } from "./env.server";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
@@ -10,7 +10,7 @@ import {
 } from "./receipt-taxonomy";
 
 function getOpenAIClient(): OpenAI {
-	return new OpenAI({ apiKey: env.OPENAI_API_KEY });
+	return new OpenAI({ apiKey: requireOpenAIEnv().OPENAI_API_KEY });
 }
 
 /* ---------- Extraction JSON schema (Zod) ---------- */
