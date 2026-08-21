@@ -1,5 +1,9 @@
 .DS_Store
+
+# Env files: .env.remote holds the Turso credentials — never commit it.
 .env
+.env.*
+!.env*.example
 /node_modules/
 .netlify
 .vercel

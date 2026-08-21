@@ -1,5 +1,5 @@
-import "dotenv/config";
 import { db, schema } from "../db";
+import { describeDbUrl, resolveDbConfig } from "../db/config";
 
 const {
 	receiptItems,
@@ -15,15 +15,28 @@ const {
 	user,
 } = schema;
 
+const REMOTE_FLAG = "--remote";
+
 /**
  * Full DB reset: deletes all data from app + auth tables in FK-safe order.
- * Uses DB_URL / DB_FILE_NAME and DB_AUTH_TOKEN from env (local .env or production).
+ *
+ * The target comes from `resolveDbConfig`, so in development this is the local
+ * file unless `USE_REMOTE_DB=1`. Wiping a remote database additionally requires
+ * `--remote` on the command line: the opt-in that makes Turso *reachable* must
+ * not by itself make it *erasable*.
  */
 async function purgeDb() {
-	const target = process.env.DB_AUTH_TOKEN
-		? process.env.DB_URL
-		: (process.env.DB_FILE_NAME ?? "file:db/data/local.db");
-	console.log("Purging database:", target?.replace(/\/\/.*@/, "//***@"));
+	const { url, isRemote } = resolveDbConfig();
+	const target = describeDbUrl(url);
+
+	if (isRemote && !process.argv.slice(2).includes(REMOTE_FLAG)) {
+		throw new Error(
+			`Refusing to purge the remote database ${target} without ` +
+				`${REMOTE_FLAG}. Re-run as: npm run db:purge -- ${REMOTE_FLAG}`,
+		);
+	}
+
+	console.log("Purging database:", target);
 
 	// Delete in dependency order (children first)
 	await db.delete(receiptItems);
@@ -53,6 +66,6 @@ async function purgeDb() {
 }
 
 purgeDb().catch((err) => {
-	console.error("Purge failed:", err);
+	console.error("Purge failed:", err instanceof Error ? err.message : err);
 	process.exit(1);
 });
