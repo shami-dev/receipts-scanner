@@ -6,8 +6,11 @@
  table is rebuilt instead, backfilling existing rows with the synthetic issuer
  Better Auth generates for providers that have none of their own:
  `local:{providerId}` — `local:credential` for every email/password account.
+
+ No `PRAGMA foreign_keys` guard: nothing references `account`, and libSQL runs
+ migrations inside a transaction, where that pragma is invalid — it stalls
+ `drizzle-kit migrate` against Turso instead of failing loudly.
 */
-PRAGMA foreign_keys=OFF;--> statement-breakpoint
 CREATE TABLE `__new_account` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -39,5 +42,4 @@ SELECT
 FROM `account`;--> statement-breakpoint
 DROP TABLE `account`;--> statement-breakpoint
 ALTER TABLE `__new_account` RENAME TO `account`;--> statement-breakpoint
-PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE UNIQUE INDEX `account_issuer_account_id_idx` ON `account` (`issuer`,`account_id`);
