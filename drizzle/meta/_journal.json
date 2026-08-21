@@ -8,6 +8,13 @@
 			"when": 1770152806146,
 			"tag": "0000_first_falcon",
 			"breakpoints": true
+		},
+		{
+			"idx": 1,
+			"version": "6",
+			"when": 1787331246990,
+			"tag": "0001_daily_skaar",
+			"breakpoints": true
 		}
 	]
 }
