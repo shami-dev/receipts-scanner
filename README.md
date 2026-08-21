@@ -1,87 +1,164 @@
-# Welcome to React Router!
+# Receipts Scanner
 
-A modern, production-ready template for building full-stack React applications using React Router.
+[![CI](https://github.com/shami-dev/receipts-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/shami-dev/receipts-scanner/actions/workflows/ci.yml)
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)
+Upload a grocery receipt as a PDF, let a vision model read it, correct anything it got
+wrong, and watch where your money actually goes — by category, by subcategory, and down
+to the individual product.
 
-## Features
+Most expense trackers stop at "Supermarket — €54.30". This one goes one level deeper:
+every line item on the receipt is classified into a three-level taxonomy
+(category → subcategory → product type), so "€54.30 at Lidl" becomes "€12.40 dairy,
+€9.10 produce, €4.20 of it milk."
 
-- 🚀 Server-side rendering
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
+## How it works
 
-## Getting Started
+An upload never writes to the database on its own. The extraction is a *proposal* that a
+human confirms, because a model misreading a price should not silently become a data
+point in your spending history.
 
-### Installation
-
-Install the dependencies:
-
-```bash
-npm install
+```mermaid
+flowchart LR
+    A["PDF upload"] --> B{"Duplicate?"}
+    B -- yes --> B1["Rejected before<br/>any API spend"]
+    B -- no --> C["OpenAI extraction<br/>gpt-4o, JSON mode"]
+    C --> D["Zod validation<br/>+ taxonomy check"]
+    D --> E["Held in memory<br/>1h TTL, no DB write"]
+    E --> F["Human review<br/>edit every field"]
+    F --> G["Cloudinary<br/>PDF blob + hash index"]
+    G --> H[("Turso / libSQL<br/>via Drizzle")]
+    H --> I["Dashboard"]
 ```
 
-### Development
+Two details worth calling out:
 
-Start the development server with HMR:
+- **Deduplication happens before the model runs.** Each PDF is hashed (SHA-256) and stored
+  in Cloudinary at the deterministic public id `receipts/{userId}/{hash}`. Re-uploading the
+  same file is a cheap existence check, not a wasted extraction. The blob store doubles as
+  the dedupe index, so there is no second source of truth to keep in sync.
+- **Money is integer cents, end to end.** The model is prompted to return cents, the Zod
+  schema requires `z.number().int()`, the columns are `INTEGER`, and formatting to `€10.50`
+  happens only at render time. No float ever touches a price.
+
+## Data model
+
+```mermaid
+erDiagram
+    user ||--o{ receipts : owns
+    stores ||--o{ receipts : "sold at"
+    receipts ||--o{ receipt_items : contains
+    products ||--o{ receipt_items : "appears as"
+    product_types ||--o{ products : groups
+    subcategories ||--o{ product_types : groups
+    categories ||--o{ subcategories : groups
+```
+
+The taxonomy tables (`categories` → `subcategories` → `product_types` → `products`) are
+shared and grow as receipts are scanned: a raw line like `PAO TRIGO DA AVO` becomes a
+`products` row pointing at a `product_types` row, which rolls up to Bakery. That is what
+makes the dashboard's three breakdowns a single query shape at three depths rather than
+three different features.
+
+`receipts` and `receipt_items` are the only user-owned tables, and **every query is scoped
+by `userId`** — see [`app/lib/receipts.server.ts`](app/lib/receipts.server.ts).
+
+Better Auth owns `user`, `session`, `account` and `verification`
+([`db/schema.ts`](db/schema.ts)); sessions last 12 hours and do not auto-refresh.
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Framework | React Router 7 (SSR, framework mode) |
+| Language | TypeScript, strict — route types generated via `./+types/*` |
+| Database | Turso / libSQL + Drizzle ORM |
+| Auth | Better Auth (email + password) |
+| Extraction | OpenAI `gpt-4o`, JSON mode, Zod-validated |
+| Blob store | Cloudinary (raw uploads, content-hash public ids) |
+| Email | Resend (password reset only) |
+| UI | Tailwind CSS 4 + daisyUI 5 |
+| Tooling | Biome (lint + format), GitHub Actions CI, Vercel deploys |
+
+## Running it locally
+
+Requires Node 20+ (Node 22 recommended).
 
 ```bash
+git clone https://github.com/shami-dev/receipts-scanner.git
+cd receipts-scanner
+npm install
+cp .env.example .env
+npm run db:migrate
 npm run dev
 ```
 
-Your application will be available at `http://localhost:5173`.
+The app runs at http://localhost:5173. Register an account and you are in — the defaults in
+`.env.example` use a local SQLite file at `db/data/local.db`, so nothing external is needed
+to browse the app, sign in, and see an empty dashboard.
 
-## Building for Production
+To go further you need keys, and each one gates exactly one thing:
 
-Create a production build:
+| Missing key | What breaks |
+| --- | --- |
+| `OPENAI_API_KEY` | Uploading a receipt — extraction returns an error |
+| `CLOUDINARY_*` (all three) | Saving a reviewed receipt, and duplicate detection |
+| `RESEND_API_KEY` | Password reset emails — in dev the link is logged to the console instead |
 
-```bash
-npm run build
+Every variable is documented in [`.env.example`](.env.example).
+
+## Scripts
+
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Dev server with HMR |
+| `npm run build` | Production build |
+| `npm start` | Serve the build |
+| `npm run typecheck` | `react-router typegen` then `tsc` |
+| `npm run lint` / `lint:fix` | Biome check, optionally writing fixes |
+| `npm run db:migrate` | Apply migrations in `drizzle/` |
+| `npm run db:generate` | Generate a migration from `db/schema.ts` |
+| `npm run db:studio` | Drizzle Studio |
+| `npm run db:purge` | Wipe receipt data (destructive) |
+
+CI runs lint, typecheck, tests and build on every pull request and on `main`
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run `npm run lint`,
+`npm run typecheck` and `npm run build` before pushing.
+
+## Layout
+
 ```
+app/
+  routes/            marketing, dashboard, upload, upload/review, auth/*, api/*
+  components/        spending-breakdown, products-breakdown
+  lib/
+    *.server.ts      server-only: auth, db queries, OpenAI, Cloudinary, email
+    receipt-taxonomy.ts   category → subcategory allow-list, shared by prompt and validator
+db/                  Drizzle schema and client
+drizzle/             generated SQL migrations
+```
+
+Server-only code lives in `*.server.ts` so React Router's build keeps it out of the client
+bundle — the OpenAI and Cloudinary credentials never have a path to the browser.
 
 ## Deployment
 
-### Docker Deployment
+Vercel, via the `@vercel/react-router` preset in
+[`react-router.config.ts`](react-router.config.ts). Vercel's GitHub app handles CD: a
+preview per pull request, production on merge to `main`. GitHub Actions runs CI only and
+never deploys — one deploy path, not two.
 
-To build and run using Docker:
+Set the same variables from `.env.example` in the Vercel project, with `DB_URL` and
+`DB_AUTH_TOKEN` pointing at Turso and `BETTER_AUTH_URL` set to the production origin.
 
-```bash
-docker build -t my-app .
+## Known limitations
 
-# Run the container
-docker run -p 3000:3000 my-app
-```
+- **Pending receipts are held in a module-level `Map`** ([`pending-receipt.server.ts`](app/lib/pending-receipt.server.ts)).
+  That is correct on a single long-lived server and wrong on serverless, where the review
+  request can land on a different instance than the upload.
+- **PDFs are validated by MIME type and extension**, not by inspecting magic bytes.
+- **No rate limiting** on the upload route, which is the one that costs money per request.
 
-The containerized application can be deployed to any platform that supports Docker, including:
+## Contributing
 
-- AWS ECS
-- Google Cloud Run
-- Azure Container Apps
-- Digital Ocean App Platform
-- Fly.io
-- Railway
-
-### DIY Deployment
-
-If you're familiar with deploying Node applications, the built-in app server is production-ready.
-
-Make sure to deploy the output of `npm run build`
-
-```
-├── package.json
-├── package-lock.json (or pnpm-lock.yaml, or bun.lockb)
-├── build/
-│   ├── client/    # Static assets
-│   └── server/    # Server-side code
-```
-
-## Styling
-
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
-
----
-
-Built with ❤️ using React Router.
+See [`CLAUDE.md`](CLAUDE.md) for conventions. One change per branch, Conventional Commit
+subjects, squash-merged.
