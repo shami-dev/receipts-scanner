@@ -5,30 +5,60 @@ import {
 	checkReceiptDuplicate,
 	receiptPublicId,
 } from "~/lib/cloudinary.server";
+import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/pdf";
 import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
+import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
+
+/**
+ * The client's pre-flight check before spending an upload on a file the user
+ * already scanned. It answers with `duplicate`, never with the receipt.
+ *
+ * Every field of the response is JSON because the caller is `fetch`, not a
+ * navigation — this route has no component.
+ */
+function json(body: Record<string, unknown>, status: number) {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+}
 
 export async function action({ request }: ActionFunctionArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
-		return new Response(JSON.stringify({ error: "Unauthorized" }), {
-			status: 401,
-			headers: { "Content-Type": "application/json" },
-		});
+		return json({ error: "Unauthorized" }, 401);
 	}
 
 	const formData = await request.formData();
 	const file = formData.get("file");
 
 	if (!(file instanceof File) || file.size === 0) {
-		return new Response(
-			JSON.stringify({ error: "No file provided.", duplicate: false }),
-			{ status: 400, headers: { "Content-Type": "application/json" } },
-		);
+		return json({ error: "No file provided.", duplicate: false }, 400);
 	}
 
 	const arrayBuffer = await file.arrayBuffer();
 	const data = Buffer.from(arrayBuffer);
 	const userId = session.user.id;
+
+	// Same rule as the upload action: the bytes decide, not the filename. A
+	// non-PDF has no business reaching Cloudinary's Admin API either.
+	if (!isPdf(data)) {
+		return json({ error: NOT_A_PDF_MESSAGE, duplicate: false }, 400);
+	}
+
+	// This route is authenticated but otherwise unbounded, and each call costs
+	// an Admin API request against the account's rate limit. Counted after the
+	// free checks so a rejected file does not spend a slot.
+	const quota = await consumeDailyQuota(userId, "duplicate_check");
+	if (!quota.allowed) {
+		return json(
+			{
+				error: dailyLimitMessage(quota, "duplicate_check"),
+				duplicate: false,
+			},
+			429,
+		);
+	}
 
 	try {
 		// A file whose review is still open is not a duplicate: its PDF is in
@@ -39,21 +69,12 @@ export async function action({ request }: ActionFunctionArgs) {
 			receiptPublicId(data, userId),
 		);
 		if (resumable) {
-			return new Response(JSON.stringify({ duplicate: false }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			});
+			return json({ duplicate: false }, 200);
 		}
 
 		const isDuplicate = await checkReceiptDuplicate(data, userId);
-		return new Response(JSON.stringify({ duplicate: isDuplicate }), {
-			status: 200,
-			headers: { "Content-Type": "application/json" },
-		});
+		return json({ duplicate: isDuplicate }, 200);
 	} catch {
-		return new Response(
-			JSON.stringify({ error: "Could not check receipt.", duplicate: false }),
-			{ status: 500, headers: { "Content-Type": "application/json" } },
-		);
+		return json({ error: "Could not check receipt.", duplicate: false }, 500);
 	}
 }

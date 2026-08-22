@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemRow } from "~/components/receipt-item-row";
+import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
@@ -250,5 +251,17 @@ export default function UploadReview({
 				</div>
 			</form>
 		</main>
+	);
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+	return (
+		<RouteErrorBoundary
+			error={error}
+			title="Could not load this review"
+			description="Nothing was saved. Upload the receipt again to start a new review."
+			to="/upload"
+			label="Back to upload"
+		/>
 	);
 }

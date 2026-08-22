@@ -19,14 +19,15 @@ point in your spending history.
 
 ```mermaid
 flowchart LR
-    A["PDF upload"] --> B{"Duplicate?"}
-    B -- yes --> B1["Rejected before<br/>any API spend"]
+    A["PDF upload"] --> A1{"%PDF header?<br/>Daily cap left?"}
+    A1 -- no --> A2["Rejected before<br/>any API spend"]
+    A1 -- yes --> B{"Duplicate?"}
+    B -- yes --> A2
     B -- no --> C["OpenAI extraction<br/>gpt-4o, JSON mode"]
     C --> D["Zod validation<br/>+ taxonomy check"]
-    D --> E["Held in memory<br/>1h TTL, no DB write"]
+    D --> E["Cloudinary blob +<br/>pending row, 1h TTL"]
     E --> F["Human review<br/>edit every field"]
-    F --> G["Cloudinary<br/>PDF blob + hash index"]
-    G --> H[("Turso / libSQL<br/>via Drizzle")]
+    F --> H[("Turso / libSQL<br/>via Drizzle")]
     H --> I["Dashboard"]
 ```
 
@@ -36,6 +37,11 @@ Two details worth calling out:
   in Cloudinary at the deterministic public id `receipts/{userId}/{hash}`. Re-uploading the
   same file is a cheap existence check, not a wasted extraction. The blob store doubles as
   the dedupe index, so there is no second source of truth to keep in sync.
+- **Nothing client-controlled decides whether a request costs money.** The file is
+  sniffed by its `%PDF` magic bytes rather than by `file.type` or the extension — both are
+  whatever the caller says they are — and each user gets a per-day cap on extractions and
+  duplicate checks, counted in a `daily_usage` row so it still holds when consecutive
+  requests land on different lambdas.
 - **Money is integer cents, end to end.** The model is prompted to return cents, the Zod
   schema requires `z.number().int()`, the columns are `INTEGER`, and formatting to `€10.50`
   happens only at render time. No float ever touches a price.
@@ -174,11 +180,13 @@ opt-in is required — `USE_REMOTE_DB` is a development-only escape hatch.
 
 ## Known limitations
 
-- **Pending receipts are held in a module-level `Map`** ([`pending-receipt.server.ts`](app/lib/pending-receipt.server.ts)).
-  That is correct on a single long-lived server and wrong on serverless, where the review
-  request can land on a different instance than the upload.
-- **PDFs are validated by MIME type and extension**, not by inspecting magic bytes.
-- **No rate limiting** on the upload route, which is the one that costs money per request.
+- **One receipt per upload.** Batch upload was removed rather than half-supported; the
+  review step is per-receipt and a multi-file queue is a different product decision.
+- **The daily caps are constants, not configuration** ([`rate-limit.server.ts`](app/lib/rate-limit.server.ts)).
+  There are no plans or per-user overrides, because there are no plans.
+- **No end-to-end browser test.** The pure logic — date ranges, the receipt draft model,
+  PDF sniffing, the quota counter — is unit tested; the login → upload → review → dashboard
+  path is not.
 
 ## Contributing
 
