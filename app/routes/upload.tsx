@@ -10,10 +10,18 @@ import {
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
 import {
+	deleteReceiptPdf,
+	receiptPublicId,
+	uploadReceiptPdf,
+} from "~/lib/cloudinary.server";
+import {
 	type ExtractedReceipt,
 	extractReceiptFromPdf,
 } from "~/lib/openai.server";
-import { setPendingReceipt } from "~/lib/pending-receipt.server";
+import {
+	findPendingReceiptByPublicId,
+	setPendingReceipt,
+} from "~/lib/pending-receipt.server";
 
 import type { Route } from "./+types/upload";
 
@@ -84,6 +92,15 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const userId = session.user.id;
 
+	// A review that was started for this exact file and abandoned is resumed
+	// rather than extracted again: its PDF is already in Cloudinary, so the
+	// second upload would otherwise be reported as a duplicate of itself.
+	const publicId = receiptPublicId(pdfPayload.data, userId);
+	const resumable = await findPendingReceiptByPublicId(userId, publicId);
+	if (resumable) {
+		return redirect(`/upload/review?token=${encodeURIComponent(resumable.id)}`);
+	}
+
 	let extractedReceipts: ExtractedReceipt[];
 	try {
 		extractedReceipts = await extractReceiptFromPdf([pdfPayload], userId);
@@ -96,11 +113,41 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	const token = setPendingReceipt({
-		filename: pdfPayload.filename,
-		pdfBuffer: pdfPayload.data,
-		extracted: extractedReceipts[0],
-	});
+	// Store the PDF and the extraction before handing off to the review page.
+	// The review used to read both from a module-level Map, which only works
+	// when the same lambda serves both requests — it usually does not.
+	let token: string;
+	try {
+		const uploadResult = await uploadReceiptPdf(pdfPayload.data, userId);
+		if (uploadResult.isDuplicate) {
+			return new Response(JSON.stringify({ error: DUPLICATE_MESSAGE }), {
+				status: 409,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+
+		try {
+			token = await setPendingReceipt({
+				userId,
+				filename: pdfPayload.filename,
+				cloudinaryPublicId: uploadResult.publicId,
+				extracted: extractedReceipts[0],
+			});
+		} catch (err) {
+			// Without the row nothing will ever reference this blob, and leaving
+			// it behind would make the next upload of the same file a duplicate
+			// of a receipt that was never saved.
+			await deleteReceiptPdf(uploadResult.publicId).catch(() => {});
+			throw err;
+		}
+	} catch {
+		return new Response(
+			JSON.stringify({
+				error: "Could not store your receipt. Please try again.",
+			}),
+			{ status: 500, headers: { "Content-Type": "application/json" } },
+		);
+	}
 
 	return redirect(`/upload/review?token=${encodeURIComponent(token)}`);
 }

@@ -1,7 +1,11 @@
 import { Buffer } from "node:buffer";
 import type { ActionFunctionArgs } from "react-router";
 import { auth } from "~/lib/auth.server";
-import { checkReceiptDuplicate } from "~/lib/cloudinary.server";
+import {
+	checkReceiptDuplicate,
+	receiptPublicId,
+} from "~/lib/cloudinary.server";
+import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
 
 export async function action({ request }: ActionFunctionArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
@@ -27,6 +31,20 @@ export async function action({ request }: ActionFunctionArgs) {
 	const userId = session.user.id;
 
 	try {
+		// A file whose review is still open is not a duplicate: its PDF is in
+		// Cloudinary only because the upload now stores it before the review,
+		// and uploading it again resumes that review.
+		const resumable = await findPendingReceiptByPublicId(
+			userId,
+			receiptPublicId(data, userId),
+		);
+		if (resumable) {
+			return new Response(JSON.stringify({ duplicate: false }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+
 		const isDuplicate = await checkReceiptDuplicate(data, userId);
 		return new Response(JSON.stringify({ duplicate: isDuplicate }), {
 			status: 200,

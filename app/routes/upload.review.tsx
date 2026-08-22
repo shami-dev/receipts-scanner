@@ -8,12 +8,10 @@ import {
 } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
-import { uploadReceiptPdf } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
 	getPendingReceipt,
-	PENDING_TTL_MS,
 } from "~/lib/pending-receipt.server";
 import {
 	CATEGORY_IDS,
@@ -49,7 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return redirect("/upload?expired=1");
 	}
 
-	const pending = getPendingReceipt(token);
+	const pending = await getPendingReceipt(token, session.user.id);
 	if (!pending) {
 		return redirect("/upload?expired=1");
 	}
@@ -59,7 +57,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		token,
 		filename: pending.filename,
 		extracted: pending.extracted,
-		expiresAt: pending.createdAt + PENDING_TTL_MS,
+		expiresAt: pending.expiresAt.getTime(),
 	};
 }
 
@@ -87,7 +85,7 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	const pending = getPendingReceipt(token);
+	const pending = await getPendingReceipt(token, session.user.id);
 	if (!pending) {
 		return redirect("/upload?expired=1");
 	}
@@ -115,14 +113,10 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const userId = session.user.id;
 
+	// The PDF is already in Cloudinary — it was stored, and checked against the
+	// user's existing receipts, before this review page was ever rendered. All
+	// that is left is to persist the edited extraction.
 	try {
-		const uploadResult = await uploadReceiptPdf(pending.pdfBuffer, userId);
-
-		if (uploadResult.isDuplicate) {
-			deletePendingReceipt(token);
-			return redirect("/dashboard?duplicate=1");
-		}
-
 		await persistExtractedReceipts([edited], userId);
 	} catch {
 		return new Response(JSON.stringify({ error: ERROR_MESSAGE }), {
@@ -131,7 +125,9 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	deletePendingReceipt(token);
+	// Ends the review only: the stored PDF stays, and is what makes a later
+	// upload of the same file a duplicate.
+	await deletePendingReceipt(token, userId);
 	return redirect("/dashboard");
 }
 
