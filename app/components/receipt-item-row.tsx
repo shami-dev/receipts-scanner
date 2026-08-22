@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ItemDragHandlers } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type { PriceField, ReceiptItemDraft } from "~/lib/receipt-draft";
@@ -26,17 +27,6 @@ interface ReceiptItemRowProps {
 	drag: ItemDragHandlers;
 }
 
-/** Anything focusable inside the row must stay usable, so it cannot start a drag. */
-function isInteractiveTarget(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	return (
-		target.tagName === "INPUT" ||
-		target.tagName === "SELECT" ||
-		target.tagName === "BUTTON" ||
-		target.closest("input, select, button") !== null
-	);
-}
-
 export function ReceiptItemRow({
 	entry,
 	index,
@@ -51,27 +41,31 @@ export function ReceiptItemRow({
 }: ReceiptItemRowProps) {
 	const { id, item } = entry;
 	const label = `Item ${index + 1}`;
+	const [isHandleHeld, setIsHandleHeld] = useState(false);
 
 	return (
 		<tr
-			draggable
+			draggable={isHandleHeld}
 			onDragStart={(e) => {
-				if (isInteractiveTarget(e.target)) {
-					e.preventDefault();
-					return;
-				}
 				drag.onDragStart(index);
 				e.dataTransfer.effectAllowed = "move";
 			}}
 			onDragOver={(e) => drag.onDragOver(e, index)}
 			onDragLeave={drag.onDragLeave}
 			onDrop={(e) => drag.onDrop(e, index)}
-			onDragEnd={drag.onDragEnd}
+			onDragEnd={() => {
+				setIsHandleHeld(false);
+				drag.onDragEnd();
+			}}
 			className={`${isDragging ? "opacity-50" : ""} ${
 				isDropTarget ? "border-t-2 border-primary" : ""
 			}`}
 		>
-			<td className="w-8 drag-handle cursor-move">
+			<td
+				className="w-8 drag-handle cursor-move"
+				onMouseDown={() => setIsHandleHeld(true)}
+				onMouseUp={() => setIsHandleHeld(false)}
+			>
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
 					fill="none"
