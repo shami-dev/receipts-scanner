@@ -317,11 +317,19 @@ async function findOrCreateProduct(
 	return inserted.id;
 }
 
+/** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */
+export type ReceiptSource = {
+	/** Cloudinary `public_id` of the already-uploaded source file. */
+	publicId: string;
+	filename: string;
+	contentType: string;
+};
+
 export async function persistExtractedReceipts(
-	extracted: ExtractedReceipt[],
+	extracted: { data: ExtractedReceipt; source: ReceiptSource }[],
 	userId: string,
 ): Promise<void> {
-	for (const receiptData of extracted) {
+	for (const { data: receiptData, source } of extracted) {
 		await db.transaction(async (tx) => {
 			const storeId = await findOrCreateStore(tx, receiptData.store);
 
@@ -336,6 +344,9 @@ export async function persistExtractedReceipts(
 					transactionDate,
 					totalPaidCents: receiptData.receipt.totalPaidCents,
 					currency: receiptData.receipt.currency,
+					sourcePublicId: source.publicId,
+					sourceFilename: source.filename,
+					sourceContentType: source.contentType,
 				})
 				.returning();
 

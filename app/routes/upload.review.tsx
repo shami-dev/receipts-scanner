@@ -5,6 +5,7 @@ import { ReceiptItemRow } from "~/components/receipt-item-row";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { PDF_CONTENT_TYPE } from "~/lib/pdf";
 import {
 	deletePendingReceipt,
 	getPendingReceipt,
@@ -85,9 +86,22 @@ export async function action({ request }: Route.ActionArgs) {
 
 	// The PDF is already in Cloudinary — it was stored, and checked against the
 	// user's existing receipts, before this review page was ever rendered. All
-	// that is left is to persist the edited extraction.
+	// that is left is to persist the edited extraction alongside a pointer back
+	// to that stored file.
 	try {
-		await persistExtractedReceipts([edited], userId);
+		await persistExtractedReceipts(
+			[
+				{
+					data: edited,
+					source: {
+						publicId: pending.cloudinaryPublicId,
+						filename: pending.filename,
+						contentType: PDF_CONTENT_TYPE,
+					},
+				},
+			],
+			userId,
+		);
 	} catch {
 		return actionError(500);
 	}

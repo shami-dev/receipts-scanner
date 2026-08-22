@@ -47,3 +47,6 @@ export function isPdf(data: Uint8Array): boolean {
 /** Shown to the user when a file fails {@link isPdf}. */
 export const NOT_A_PDF_MESSAGE =
 	"That file is not a PDF. Please upload a real PDF receipt.";
+
+/** The only content type {@link isPdf} accepts. */
+export const PDF_CONTENT_TYPE = "application/pdf";
