@@ -1,7 +1,6 @@
 import type React from "react";
 import { useState } from "react";
 import { Link, redirect, useSearchParams } from "react-router";
-import { ProductsBreakdown } from "~/components/products-breakdown";
 import {
 	SpendingBreakdown,
 	type SpendingRow,
@@ -144,7 +143,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 			totalCents: s.totalCents,
 		}));
 
-	// Prepare product rows for ProductsBreakdown
+	// Prepare product rows for SpendingBreakdown
 	const productRows = [...loaderData.spendingsByProduct].sort(
 		(a, b) => b.totalCents - a.totalCents,
 	);
@@ -334,10 +333,15 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					<div className="mb-6">
 						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
 						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						<ProductsBreakdown
+						<SpendingBreakdown
 							title="Products"
 							items={productRows}
 							emptyMessage="No product purchases in this period."
+							renderMeta={(row) =>
+								`Purchased ${row.purchaseCount} ${
+									row.purchaseCount === 1 ? "time" : "times"
+								}`
+							}
 						/>
 					</div>
 				)}

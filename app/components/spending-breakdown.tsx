@@ -1,15 +1,20 @@
+import type { CSSProperties, ReactNode } from "react";
 import { formatCurrency } from "~/lib/format";
 
-const PASTEL_COLORS = [
-	"#BFDBFE", // blue
-	"#BBF7D0", // green
-	"#FECACA", // pink/red
-	"#FEF08A", // yellow
-	"#E9D5FF", // purple
-	"#BAE6FD", // sky
-	"#D1FAE5", // emerald
-	"#FECDD3", // rose
-	"#FEF9C3", // pale yellow
+/**
+ * Bar fills, expressed in daisyUI semantic tokens so they follow the active
+ * theme instead of being pinned to a light-mode pastel palette.
+ */
+const BAR_COLORS = [
+	"bg-primary/40",
+	"bg-secondary/40",
+	"bg-accent/40",
+	"bg-info/40",
+	"bg-success/40",
+	"bg-warning/40",
+	"bg-error/40",
+	"bg-primary/20",
+	"bg-accent/20",
 ];
 
 export interface SpendingRow {
@@ -18,134 +23,71 @@ export interface SpendingRow {
 	totalCents: number;
 }
 
-interface SpendingBreakdownProps {
+interface SpendingBreakdownProps<Row extends SpendingRow> {
 	title: string;
-	items: SpendingRow[];
+	items: Row[];
 	emptyMessage?: string;
+	/** Optional extra line rendered under a row's bar. */
+	renderMeta?: (row: Row) => ReactNode;
 }
 
-export function SpendingBreakdown({
+export function SpendingBreakdown<Row extends SpendingRow>({
 	title,
 	items,
 	emptyMessage = "No spending data in this period.",
-}: SpendingBreakdownProps) {
+	renderMeta,
+}: SpendingBreakdownProps<Row>) {
 	if (items.length === 0) {
 		return <p className="text-base-content/70">{emptyMessage}</p>;
 	}
 
 	const sorted = [...items].sort((a, b) => b.totalCents - a.totalCents);
-	const totalCents = sorted.reduce((sum, r) => sum + r.totalCents, 0);
+	const totalCents = sorted.reduce((sum, row) => sum + row.totalCents, 0);
 
 	return (
-		<div
-			style={{
-				background: "white",
-				borderRadius: "1rem",
-				border: "1.5px solid #d1d5db",
-				padding: "1rem 1.25rem 1.25rem",
-				maxWidth: "520px",
-			}}
-		>
-			{/* Header */}
-			<div
-				style={{
-					display: "flex",
-					justifyContent: "space-between",
-					marginBottom: "0.5rem",
-				}}
-			>
-				<span
-					style={{
-						fontWeight: 700,
-						fontSize: "1rem",
-						color: "#111827",
-					}}
-				>
-					{title}
-				</span>
-				<span
-					style={{
-						fontWeight: 700,
-						fontSize: "1rem",
-						color: "#111827",
-					}}
-				>
-					Total Spending
-				</span>
+		<div className="max-w-[520px] rounded-2xl border border-base-300 bg-base-100 px-5 pt-4 pb-5">
+			<div className="mb-2 flex justify-between font-bold text-base-content">
+				<span>{title}</span>
+				<span>Total Spending</span>
 			</div>
-			<hr
-				style={{
-					borderColor: "#e5e7eb",
-					marginBottom: "0.75rem",
-				}}
-			/>
+			<hr className="mb-3 border-base-300" />
 
-			{/* Rows */}
 			{sorted.map((row, index) => {
-				const color = PASTEL_COLORS[index % PASTEL_COLORS.length];
 				const pct =
 					totalCents > 0 ? Math.round((row.totalCents / totalCents) * 100) : 0;
-				const formattedAmount = formatCurrency(row.totalCents);
+				// One custom property drives both the fill width and the label offset.
+				const rowStyle = { "--pct": `${pct}%` } as CSSProperties;
 
 				return (
-					<div key={row.id} style={{ marginBottom: "1rem" }}>
-						{/* Name + Amount */}
-						<div
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								marginBottom: "0.3rem",
-							}}
-						>
-							<span style={{ fontWeight: 500, color: "#111827" }}>
-								{row.name}
-							</span>
-							<span style={{ fontWeight: 500, color: "#111827" }}>
-								{formattedAmount}
-							</span>
+					<div key={row.id} className="mb-4 last:mb-0" style={rowStyle}>
+						<div className="mb-1 flex justify-between font-medium text-base-content">
+							<span>{row.name}</span>
+							<span>{formatCurrency(row.totalCents)}</span>
 						</div>
 
-						{/* Progress bar */}
 						<div
-							style={{
-								width: "100%",
-								height: "2rem",
-								borderRadius: "0.5rem",
-								border: "1.5px solid #d1d5db",
-								background: "white",
-								display: "flex",
-								alignItems: "center",
-								overflow: "hidden",
-								position: "relative",
-							}}
+							className="relative flex h-8 items-center overflow-hidden rounded-lg border border-base-300 bg-base-200"
+							role="progressbar"
+							aria-label={`${row.name} share of total spending`}
+							aria-valuenow={pct}
+							aria-valuemin={0}
+							aria-valuemax={100}
 						>
-							{/* Colored fill */}
 							<div
-								style={{
-									position: "absolute",
-									top: "3px",
-									bottom: "3px",
-									left: "3px",
-									width: `calc(${pct}% - 3px)`,
-									background: color,
-									borderRadius: "0.35rem",
-									minWidth: pct > 0 ? "1.5rem" : "0",
-									transition: "width 0.6s cubic-bezier(0.4,0,0.2,1)",
-								}}
+								className={`absolute inset-y-[3px] left-[3px] w-[calc(var(--pct)_-_3px)] rounded-md transition-[width] duration-[600ms] ease-in-out ${
+									pct > 0 ? "min-w-6" : "min-w-0"
+								} ${BAR_COLORS[index % BAR_COLORS.length]}`}
 							/>
-							{/* % label */}
-							<span
-								style={{
-									position: "absolute",
-									left: `calc(${pct}% + 0.35rem)`,
-									fontSize: "0.8rem",
-									color: "#6b7280",
-									whiteSpace: "nowrap",
-								}}
-							>
+							<span className="absolute left-[calc(var(--pct)_+_0.35rem)] whitespace-nowrap text-xs text-base-content/60">
 								{pct}%
 							</span>
 						</div>
+
+						{renderMeta ? (
+							<p className="mt-1 text-sm text-base-content/70">
+								{renderMeta(row)}
+							</p>
+						) : null}
 					</div>
 				);
 			})}
