@@ -1,12 +1,10 @@
 import type React from "react";
 import { useState } from "react";
-import { Link, redirect, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
 	SpendingBreakdown,
 	type SpendingRow,
 } from "~/components/spending-breakdown";
-import { auth } from "~/lib/auth.server";
-import { authClient } from "~/lib/auth-client";
 import { getYearToDateRange, resolveDateRange } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
@@ -19,14 +17,12 @@ import {
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
+import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/dashboard";
 
 export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) {
-		return redirect("/login");
-	}
+	const user = await requireUser(request);
 
 	const url = new URL(request.url);
 	const rangeParam = url.searchParams.get("range") ?? "current-month";
@@ -49,11 +45,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 		spendingsByProduct,
 		ytdTotals,
 	] = await Promise.all([
-		getTotalsForUserInRange(session.user.id, from, to),
-		getSpendingsByCategoryForUserInRange(session.user.id, from, to),
-		getSpendingsBySubcategoryForUserInRange(session.user.id, from, to),
-		getSpendingsByProductForUserInRange(session.user.id, from, to),
-		getTotalsForUserInRange(session.user.id, ytdFrom, ytdTo),
+		getTotalsForUserInRange(user.id, from, to),
+		getSpendingsByCategoryForUserInRange(user.id, from, to),
+		getSpendingsBySubcategoryForUserInRange(user.id, from, to),
+		getSpendingsByProductForUserInRange(user.id, from, to),
+		getTotalsForUserInRange(user.id, ytdFrom, ytdTo),
 	]);
 
 	const currentMonthIndex = now.getMonth();
@@ -61,7 +57,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const avgMonthlySpentCents = ytdTotals.totalSpentCents / monthCount;
 
 	return {
-		user: session.user,
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
 		avgMonthlySpentCents,
@@ -76,7 +71,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { user, rangeLabel, rangeParam, customFrom, customTo } = loaderData;
+	const { rangeLabel, rangeParam, customFrom, customTo } = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	const [activeTab, setActiveTab] = useState<
@@ -114,16 +109,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		}
 	}
 
-	async function handleSignOut() {
-		await authClient.signOut({
-			fetchOptions: {
-				onSuccess: () => {
-					window.location.href = "/";
-				},
-			},
-		});
-	}
-
 	// Prepare category rows for SpendingBreakdown
 	const categoryRows: SpendingRow[] = [...loaderData.spendingsByCategory]
 		.sort((a, b) => b.totalCents - a.totalCents)
@@ -149,203 +134,181 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	);
 
 	return (
-		<div className="min-h-screen p-4">
-			<nav className="navbar bg-base-200 rounded-lg mb-6">
-				<div className="flex-1">
-					<Link to="/" className="btn btn-ghost text-xl">
-						Receipts Scanner
-					</Link>
-				</div>
-				<div className="flex-none gap-2">
-					<span className="text-sm text-base-content/70">
-						{user?.name ?? user?.email}
-					</span>
+		<main className="container mx-auto">
+			<div className="flex justify-between items-center mb-4">
+				<h1 className="text-2xl font-bold">Dashboard</h1>
+				<Link to="/upload" className="btn btn-primary">
+					Upload receipts
+				</Link>
+			</div>
+
+			<div className="mb-6">
+				<p className="text-sm font-medium text-base-content/70 mb-2">
+					Spending period
+				</p>
+				<div
+					role="tablist"
+					className="tabs tabs-boxed bg-base-200 p-1 rounded-lg inline-flex flex-wrap gap-1"
+				>
 					<button
 						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={handleSignOut}
+						role="tab"
+						className={`tab ${rangeParam === "current-month" ? "tab-active" : ""}`}
+						onClick={() => setRange("current-month")}
 					>
-						Sign out
+						Current month
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${rangeParam === "month" ? "tab-active" : ""}`}
+						onClick={() => setRange("month")}
+					>
+						Last month
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
+						onClick={() => setRange("custom")}
+					>
+						Custom
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${rangeParam === "6months" ? "tab-active" : ""}`}
+						onClick={() => setRange("6months")}
+					>
+						Last 6 months
+					</button>
+					<button
+						type="button"
+						role="tab"
+						className={`tab ${rangeParam === "year" ? "tab-active" : ""}`}
+						onClick={() => setRange("year")}
+					>
+						Last year
 					</button>
 				</div>
-			</nav>
 
-			<main className="container mx-auto">
-				<div className="flex justify-between items-center mb-4">
-					<h1 className="text-2xl font-bold">Dashboard</h1>
-					<Link to="/upload" className="btn btn-primary">
-						Upload receipts
-					</Link>
+				{rangeParam === "custom" && (
+					<form
+						onSubmit={handleCustomApply}
+						className="mt-3 flex flex-wrap items-end gap-3"
+					>
+						<label className="form-control">
+							<span className="label-text">From</span>
+							<input
+								type="date"
+								name="customFrom"
+								className="input input-bordered input-sm w-40"
+								defaultValue={customFrom}
+							/>
+						</label>
+						<label className="form-control">
+							<span className="label-text">To</span>
+							<input
+								type="date"
+								name="customTo"
+								className="input input-bordered input-sm w-40"
+								defaultValue={customTo}
+							/>
+						</label>
+						<button type="submit" className="btn btn-primary btn-sm">
+							Apply
+						</button>
+					</form>
+				)}
+			</div>
+
+			<div className="stats shadow bg-base-200 mb-6 w-full lg:w-auto">
+				<div className="stat">
+					<div className="stat-title">Total spent</div>
+					<div className="stat-value text-primary">
+						{formatCurrency(loaderData.totalSpentCents)}
+					</div>
+					<div className="stat-desc">
+						{loaderData.receiptCount} receipt
+						{loaderData.receiptCount === 1 ? "" : "s"} processed
+					</div>
+					<div className="stat-desc text-base-content/60">{rangeLabel}</div>
 				</div>
 
+				<div className="stat">
+					<div className="stat-title">Avg. monthly spendings</div>
+					<div className="stat-value text-secondary">
+						{formatCurrency(loaderData.avgMonthlySpentCents)}
+					</div>
+					<div className="stat-desc">
+						Since Jan 1, {new Date().getFullYear()}
+					</div>
+				</div>
+			</div>
+
+			<div role="tablist" className="tabs tabs-bordered mb-6">
+				<button
+					type="button"
+					role="tab"
+					className={`tab ${activeTab === "categories" ? "tab-active" : ""}`}
+					onClick={() => setActiveTab("categories")}
+				>
+					Categories
+				</button>
+				<button
+					type="button"
+					role="tab"
+					className={`tab ${activeTab === "subcategories" ? "tab-active" : ""}`}
+					onClick={() => setActiveTab("subcategories")}
+				>
+					Subcategories
+				</button>
+				<button
+					type="button"
+					role="tab"
+					className={`tab ${activeTab === "products" ? "tab-active" : ""}`}
+					onClick={() => setActiveTab("products")}
+				>
+					Products
+				</button>
+			</div>
+
+			{activeTab === "categories" && (
 				<div className="mb-6">
-					<p className="text-sm font-medium text-base-content/70 mb-2">
-						Spending period
-					</p>
-					<div
-						role="tablist"
-						className="tabs tabs-boxed bg-base-200 p-1 rounded-lg inline-flex flex-wrap gap-1"
-					>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "current-month" ? "tab-active" : ""}`}
-							onClick={() => setRange("current-month")}
-						>
-							Current month
-						</button>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "month" ? "tab-active" : ""}`}
-							onClick={() => setRange("month")}
-						>
-							Last month
-						</button>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
-							onClick={() => setRange("custom")}
-						>
-							Custom
-						</button>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "6months" ? "tab-active" : ""}`}
-							onClick={() => setRange("6months")}
-						>
-							Last 6 months
-						</button>
-						<button
-							type="button"
-							role="tab"
-							className={`tab ${rangeParam === "year" ? "tab-active" : ""}`}
-							onClick={() => setRange("year")}
-						>
-							Last year
-						</button>
-					</div>
-
-					{rangeParam === "custom" && (
-						<form
-							onSubmit={handleCustomApply}
-							className="mt-3 flex flex-wrap items-end gap-3"
-						>
-							<label className="form-control">
-								<span className="label-text">From</span>
-								<input
-									type="date"
-									name="customFrom"
-									className="input input-bordered input-sm w-40"
-									defaultValue={customFrom}
-								/>
-							</label>
-							<label className="form-control">
-								<span className="label-text">To</span>
-								<input
-									type="date"
-									name="customTo"
-									className="input input-bordered input-sm w-40"
-									defaultValue={customTo}
-								/>
-							</label>
-							<button type="submit" className="btn btn-primary btn-sm">
-								Apply
-							</button>
-						</form>
-					)}
+					<SpendingBreakdown
+						title="Categories"
+						items={categoryRows}
+						emptyMessage="No categorized spending in this period."
+					/>
 				</div>
+			)}
 
-				<div className="stats shadow bg-base-200 mb-6 w-full lg:w-auto">
-					<div className="stat">
-						<div className="stat-title">Total spent</div>
-						<div className="stat-value text-primary">
-							{formatCurrency(loaderData.totalSpentCents)}
-						</div>
-						<div className="stat-desc">
-							{loaderData.receiptCount} receipt
-							{loaderData.receiptCount === 1 ? "" : "s"} processed
-						</div>
-						<div className="stat-desc text-base-content/60">{rangeLabel}</div>
-					</div>
-
-					<div className="stat">
-						<div className="stat-title">Avg. monthly spendings</div>
-						<div className="stat-value text-secondary">
-							{formatCurrency(loaderData.avgMonthlySpentCents)}
-						</div>
-						<div className="stat-desc">
-							Since Jan 1, {new Date().getFullYear()}
-						</div>
-					</div>
+			{activeTab === "subcategories" && (
+				<div className="mb-6">
+					<SpendingBreakdown
+						title="Subcategories"
+						items={subcategoryRows}
+						emptyMessage="No subcategory spending in this period."
+					/>
 				</div>
+			)}
 
-				<div role="tablist" className="tabs tabs-bordered mb-6">
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${activeTab === "categories" ? "tab-active" : ""}`}
-						onClick={() => setActiveTab("categories")}
-					>
-						Categories
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${activeTab === "subcategories" ? "tab-active" : ""}`}
-						onClick={() => setActiveTab("subcategories")}
-					>
-						Subcategories
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${activeTab === "products" ? "tab-active" : ""}`}
-						onClick={() => setActiveTab("products")}
-					>
-						Products
-					</button>
+			{activeTab === "products" && (
+				<div className="mb-6">
+					<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
+					<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+					<SpendingBreakdown
+						title="Products"
+						items={productRows}
+						emptyMessage="No product purchases in this period."
+						renderMeta={(row) =>
+							`Purchased ${row.purchaseCount} ${
+								row.purchaseCount === 1 ? "time" : "times"
+							}`
+						}
+					/>
 				</div>
-
-				{activeTab === "categories" && (
-					<div className="mb-6">
-						<SpendingBreakdown
-							title="Categories"
-							items={categoryRows}
-							emptyMessage="No categorized spending in this period."
-						/>
-					</div>
-				)}
-
-				{activeTab === "subcategories" && (
-					<div className="mb-6">
-						<SpendingBreakdown
-							title="Subcategories"
-							items={subcategoryRows}
-							emptyMessage="No subcategory spending in this period."
-						/>
-					</div>
-				)}
-
-				{activeTab === "products" && (
-					<div className="mb-6">
-						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
-						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						<SpendingBreakdown
-							title="Products"
-							items={productRows}
-							emptyMessage="No product purchases in this period."
-							renderMeta={(row) =>
-								`Purchased ${row.purchaseCount} ${
-									row.purchaseCount === 1 ? "time" : "times"
-								}`
-							}
-						/>
-					</div>
-				)}
-			</main>
-		</div>
+			)}
+		</main>
 	);
 }
