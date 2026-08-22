@@ -9,6 +9,7 @@ import {
 import { auth } from "~/lib/auth.server";
 import { authClient } from "~/lib/auth-client";
 import { getYearToDateRange, resolveDateRange } from "~/lib/date-range";
+import { formatCurrency } from "~/lib/format";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
@@ -262,10 +263,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					<div className="stat">
 						<div className="stat-title">Total spent</div>
 						<div className="stat-value text-primary">
-							{new Intl.NumberFormat("de-DE", {
-								style: "currency",
-								currency: "EUR",
-							}).format(loaderData.totalSpentCents / 100)}
+							{formatCurrency(loaderData.totalSpentCents)}
 						</div>
 						<div className="stat-desc">
 							{loaderData.receiptCount} receipt
@@ -277,10 +275,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					<div className="stat">
 						<div className="stat-title">Avg. monthly spendings</div>
 						<div className="stat-value text-secondary">
-							{new Intl.NumberFormat("de-DE", {
-								style: "currency",
-								currency: "EUR",
-							}).format(loaderData.avgMonthlySpentCents / 100)}
+							{formatCurrency(loaderData.avgMonthlySpentCents)}
 						</div>
 						<div className="stat-desc">
 							Since Jan 1, {new Date().getFullYear()}
