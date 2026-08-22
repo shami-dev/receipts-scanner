@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState } from "react";
+import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
 	SpendingBreakdown,
@@ -16,10 +16,73 @@ import {
 	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
+	type SpendingByProductRow,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/dashboard";
+
+const TABS = [
+	{ id: "categories", label: "Categories" },
+	{ id: "subcategories", label: "Subcategories" },
+	{ id: "products", label: "Products" },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+
+type BreakdownResult =
+	| { tab: "categories"; rows: SpendingRow[] }
+	| { tab: "subcategories"; rows: SpendingRow[] }
+	| { tab: "products"; rows: SpendingByProductRow[] };
+
+async function loadBreakdown(
+	tab: TabId,
+	userId: string,
+	from: Date | undefined,
+	to: Date | undefined,
+): Promise<BreakdownResult> {
+	switch (tab) {
+		case "subcategories": {
+			const rows = await getSpendingsBySubcategoryForUserInRange(
+				userId,
+				from,
+				to,
+			);
+			return {
+				tab,
+				rows: rows
+					.map((s) => ({
+						id: s.subcategoryId,
+						name: s.subcategoryName ?? s.subcategoryId,
+						totalCents: s.totalCents,
+					}))
+					.sort((a, b) => b.totalCents - a.totalCents),
+			};
+		}
+		case "products": {
+			const rows = await getSpendingsByProductForUserInRange(userId, from, to);
+			return {
+				tab,
+				rows: [...rows].sort((a, b) => b.totalCents - a.totalCents),
+			};
+		}
+		default: {
+			const rows = await getSpendingsByCategoryForUserInRange(userId, from, to);
+			return {
+				tab: "categories",
+				rows: rows
+					.map((c) => ({
+						id: c.categoryId,
+						name:
+							CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ??
+							c.categoryName,
+						totalCents: c.totalCents,
+					}))
+					.sort((a, b) => b.totalCents - a.totalCents),
+			};
+		}
+	}
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
@@ -28,6 +91,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const rangeParam = url.searchParams.get("range") ?? "current-month";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
+	const tabParam = url.searchParams.get("tab") ?? "";
+	const tab: TabId = TABS.some((t) => t.id === tabParam)
+		? (tabParam as TabId)
+		: "categories";
 
 	const now = new Date();
 	const {
@@ -38,17 +105,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const { from: ytdFrom, to: ytdTo } = getYearToDateRange(now);
 
-	const [
-		totals,
-		spendingsByCategory,
-		spendingsBySubcategory,
-		spendingsByProduct,
-		ytdTotals,
-	] = await Promise.all([
+	const [totals, breakdown, ytdTotals] = await Promise.all([
 		getTotalsForUserInRange(user.id, from, to),
-		getSpendingsByCategoryForUserInRange(user.id, from, to),
-		getSpendingsBySubcategoryForUserInRange(user.id, from, to),
-		getSpendingsByProductForUserInRange(user.id, from, to),
+		loadBreakdown(tab, user.id, from, to),
 		getTotalsForUserInRange(user.id, ytdFrom, ytdTo),
 	]);
 
@@ -60,9 +119,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
 		avgMonthlySpentCents,
-		spendingsByCategory,
-		spendingsBySubcategory,
-		spendingsByProduct,
+		breakdown,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -71,12 +128,33 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { rangeLabel, rangeParam, customFrom, customTo } = loaderData;
+	const { rangeLabel, rangeParam, customFrom, customTo, breakdown } =
+		loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
+	const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-	const [activeTab, setActiveTab] = useState<
-		"categories" | "subcategories" | "products"
-	>("categories");
+	function setTab(tab: TabId) {
+		const next = new URLSearchParams(searchParams);
+		next.set("tab", tab);
+		setSearchParams(next);
+	}
+
+	function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+		const currentIndex = TABS.findIndex((t) => t.id === breakdown.tab);
+		let nextIndex: number | null = null;
+		if (e.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
+		else if (e.key === "ArrowLeft")
+			nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+		else if (e.key === "Home") nextIndex = 0;
+		else if (e.key === "End") nextIndex = TABS.length - 1;
+
+		if (nextIndex !== null) {
+			e.preventDefault();
+			const nextTab = TABS[nextIndex].id;
+			setTab(nextTab);
+			tabRefs.current[nextIndex]?.focus();
+		}
+	}
 
 	function setRange(range: string, from?: string, to?: string) {
 		const next = new URLSearchParams(searchParams);
@@ -108,30 +186,6 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 			);
 		}
 	}
-
-	// Prepare category rows for SpendingBreakdown
-	const categoryRows: SpendingRow[] = [...loaderData.spendingsByCategory]
-		.sort((a, b) => b.totalCents - a.totalCents)
-		.map((c) => ({
-			id: c.categoryId,
-			name:
-				CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ?? c.categoryName,
-			totalCents: c.totalCents,
-		}));
-
-	// Prepare subcategory rows for SpendingBreakdown (flat list, no category grouping)
-	const subcategoryRows: SpendingRow[] = [...loaderData.spendingsBySubcategory]
-		.sort((a, b) => b.totalCents - a.totalCents)
-		.map((s) => ({
-			id: s.subcategoryId,
-			name: s.subcategoryName ?? s.subcategoryId,
-			totalCents: s.totalCents,
-		}));
-
-	// Prepare product rows for SpendingBreakdown
-	const productRows = [...loaderData.spendingsByProduct].sort(
-		(a, b) => b.totalCents - a.totalCents,
-	);
 
 	return (
 		<main className="container mx-auto">
@@ -246,69 +300,70 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 				</div>
 			</div>
 
-			<div role="tablist" className="tabs tabs-bordered mb-6">
-				<button
-					type="button"
-					role="tab"
-					className={`tab ${activeTab === "categories" ? "tab-active" : ""}`}
-					onClick={() => setActiveTab("categories")}
-				>
-					Categories
-				</button>
-				<button
-					type="button"
-					role="tab"
-					className={`tab ${activeTab === "subcategories" ? "tab-active" : ""}`}
-					onClick={() => setActiveTab("subcategories")}
-				>
-					Subcategories
-				</button>
-				<button
-					type="button"
-					role="tab"
-					className={`tab ${activeTab === "products" ? "tab-active" : ""}`}
-					onClick={() => setActiveTab("products")}
-				>
-					Products
-				</button>
+			<div
+				role="tablist"
+				className="tabs tabs-bordered mb-6"
+				onKeyDown={handleTabKeyDown}
+			>
+				{TABS.map((t, i) => (
+					<button
+						key={t.id}
+						ref={(el) => {
+							tabRefs.current[i] = el;
+						}}
+						type="button"
+						role="tab"
+						id={`tab-${t.id}`}
+						aria-selected={breakdown.tab === t.id}
+						aria-controls={`panel-${t.id}`}
+						tabIndex={breakdown.tab === t.id ? 0 : -1}
+						className={`tab ${breakdown.tab === t.id ? "tab-active" : ""}`}
+						onClick={() => setTab(t.id)}
+					>
+						{t.label}
+					</button>
+				))}
 			</div>
 
-			{activeTab === "categories" && (
-				<div className="mb-6">
+			<div
+				role="tabpanel"
+				id={`panel-${breakdown.tab}`}
+				aria-labelledby={`tab-${breakdown.tab}`}
+				className="mb-6"
+			>
+				{breakdown.tab === "categories" && (
 					<SpendingBreakdown
 						title="Categories"
-						items={categoryRows}
+						items={breakdown.rows}
 						emptyMessage="No categorized spending in this period."
 					/>
-				</div>
-			)}
+				)}
 
-			{activeTab === "subcategories" && (
-				<div className="mb-6">
+				{breakdown.tab === "subcategories" && (
 					<SpendingBreakdown
 						title="Subcategories"
-						items={subcategoryRows}
+						items={breakdown.rows}
 						emptyMessage="No subcategory spending in this period."
 					/>
-				</div>
-			)}
+				)}
 
-			{activeTab === "products" && (
-				<div className="mb-6">
-					<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
-					<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-					<SpendingBreakdown
-						title="Products"
-						items={productRows}
-						emptyMessage="No product purchases in this period."
-						renderMeta={(row) =>
-							`Purchased ${row.purchaseCount} ${
-								row.purchaseCount === 1 ? "time" : "times"
-							}`
-						}
-					/>
-				</div>
-			)}
+				{breakdown.tab === "products" && (
+					<>
+						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
+						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
+						<SpendingBreakdown
+							title="Products"
+							items={breakdown.rows}
+							emptyMessage="No product purchases in this period."
+							renderMeta={(row) =>
+								`Purchased ${row.purchaseCount} ${
+									row.purchaseCount === 1 ? "time" : "times"
+								}`
+							}
+						/>
+					</>
+				)}
+			</div>
 		</main>
 	);
 }
