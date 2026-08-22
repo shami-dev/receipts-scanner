@@ -127,3 +127,30 @@ export async function uploadReceiptPdf(
 		stream.end();
 	});
 }
+
+/**
+ * The `public_id` a receipt PDF has, or would have once uploaded.
+ *
+ * Pure and local — no Cloudinary call — because the id is derived from the
+ * file's content hash. Callers use it to look up the pending review that
+ * already owns this file before deciding that an existing blob is a duplicate.
+ */
+export function receiptPublicId(data: Buffer, userId: string): string {
+	return getStoredPublicId(userId, computeContentHash(data));
+}
+
+/**
+ * Deletes a receipt PDF.
+ *
+ * Only ever called for a blob whose pending review expired: once a receipt is
+ * saved, its PDF is what makes a re-upload of the same file a duplicate, so it
+ * must outlive the review.
+ */
+export async function deleteReceiptPdf(publicId: string): Promise<void> {
+	const config = getConfig();
+	cloudinary.config(config);
+	await cloudinary.uploader.destroy(publicId, {
+		resource_type: "raw",
+		invalidate: true,
+	});
+}

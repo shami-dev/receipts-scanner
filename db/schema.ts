@@ -284,3 +284,62 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
 		references: [products.id],
 	}),
 }));
+
+/* =========================
+   Pending Receipt
+========================= */
+
+/**
+ * A receipt that has been extracted and stored, but not yet confirmed by the
+ * user on `/upload/review`.
+ *
+ * This lives in the database rather than in a module-level `Map` because
+ * `vercelPreset()` spreads requests across lambdas: the process that handled
+ * the upload is usually not the one that serves the review page, so an
+ * in-memory handoff loses the extraction and the review bounces to
+ * `/upload?expired=1`. The PDF itself is not stored here — it is uploaded to
+ * Cloudinary first and referenced by `cloudinaryPublicId`, so no request has
+ * to carry the buffer.
+ */
+export const pendingReceipts = sqliteTable(
+	"pending_receipts",
+	{
+		id: text("id").primaryKey(),
+
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+
+		/** Cloudinary `public_id` of the already-uploaded PDF. */
+		cloudinaryPublicId: text("cloudinary_public_id").notNull(),
+
+		filename: text("filename").notNull(),
+
+		/** The OpenAI extraction, as returned to the review page. */
+		extracted: text("extracted", { mode: "json" }).notNull(),
+
+		createdAt: integer("created_at", { mode: "timestamp" })
+			.notNull()
+			.default(sql`(unixepoch())`),
+
+		expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+	},
+	(table) => [
+		// One pending row per uploaded file per user: re-uploading a PDF whose
+		// review was abandoned resumes that row instead of colliding with it.
+		uniqueIndex("pending_receipts_user_public_id_idx").on(
+			table.userId,
+			table.cloudinaryPublicId,
+		),
+	],
+);
+
+export const pendingReceiptsRelations = relations(
+	pendingReceipts,
+	({ one }) => ({
+		user: one(user, {
+			fields: [pendingReceipts.userId],
+			references: [user.id],
+		}),
+	}),
+);
