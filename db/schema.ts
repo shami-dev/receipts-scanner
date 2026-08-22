@@ -241,6 +241,19 @@ export const receipts = sqliteTable("receipts", {
 
 	totalPaidCents: integer("total_paid_cents").notNull(),
 	currency: text("currency").notNull().default("EUR"),
+
+	/**
+	 * Cloudinary `public_id` of the source file this receipt was extracted
+	 * from. Confirming a receipt used to drop this even though the blob
+	 * survives in Cloudinary — kept so a confirmed receipt can be traced back
+	 * to (and later re-extracted from) the file it came from.
+	 *
+	 * Nullable: receipts confirmed before this column existed have no known
+	 * source to backfill.
+	 */
+	sourcePublicId: text("source_public_id"),
+	sourceFilename: text("source_filename"),
+	sourceContentType: text("source_content_type"),
 });
 
 export const receiptsRelations = relations(receipts, ({ one, many }) => ({
