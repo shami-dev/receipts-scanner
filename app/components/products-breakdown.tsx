@@ -1,4 +1,5 @@
 import type React from "react";
+import { formatCurrency } from "~/lib/format";
 
 interface ProductRow {
 	id: string;
@@ -85,10 +86,7 @@ export const ProductsBreakdown: React.FC<ProductsBreakdownProps> = ({
 				][index % 9];
 				const pct =
 					totalCents > 0 ? Math.round((row.totalCents / totalCents) * 100) : 0;
-				const formattedAmount = new Intl.NumberFormat("de-DE", {
-					style: "currency",
-					currency: "EUR",
-				}).format(row.totalCents / 100);
+				const formattedAmount = formatCurrency(row.totalCents);
 				return (
 					<div key={row.id} style={{ marginBottom: "1rem" }}>
 						{/* Name + Amount + Count */}
