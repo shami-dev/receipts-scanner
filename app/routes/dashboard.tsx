@@ -1,6 +1,7 @@
 import type React from "react";
 import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
+import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
 	SpendingBreakdown,
 	type SpendingRow,
@@ -365,5 +366,17 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 				)}
 			</div>
 		</main>
+	);
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+	return (
+		<RouteErrorBoundary
+			error={error}
+			title="Could not load your spending"
+			description="Your receipts are safe — only this page failed to load. Try again in a moment."
+			to="/dashboard"
+			label="Reload dashboard"
+		/>
 	);
 }

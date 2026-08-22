@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
 	integer,
+	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -343,3 +344,46 @@ export const pendingReceiptsRelations = relations(
 		}),
 	}),
 );
+
+/* =========================
+   Daily Usage
+========================= */
+
+/**
+ * Per-user, per-day counters for the operations that cost money.
+ *
+ * Every authenticated upload spends OpenAI tokens and Cloudinary quota, so an
+ * unbounded loop is a billing incident rather than a nuisance. The counter is
+ * a row rather than an in-memory bucket for the same reason
+ * {@link pendingReceipts} is: consecutive requests rarely reach the same
+ * lambda, so process state caps nothing.
+ *
+ * `day` is a UTC `YYYY-MM-DD` string — comparable and sortable as text, which
+ * is all the sweep of stale rows needs, and free of any timezone the server
+ * happens to run in. Rows for past days are deleted as a user is counted.
+ */
+export const dailyUsage = sqliteTable(
+	"daily_usage",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+
+		/** UTC calendar day, `YYYY-MM-DD`. */
+		day: text("day").notNull(),
+
+		kind: text("kind", {
+			enum: ["receipt_upload", "duplicate_check"],
+		}).notNull(),
+
+		count: integer("count").notNull().default(0),
+	},
+	(table) => [primaryKey({ columns: [table.userId, table.day, table.kind] })],
+);
+
+export const dailyUsageRelations = relations(dailyUsage, ({ one }) => ({
+	user: one(user, {
+		fields: [dailyUsage.userId],
+		references: [user.id],
+	}),
+}));

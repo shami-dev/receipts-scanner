@@ -1,11 +1,7 @@
 import { Buffer } from "node:buffer";
 import { type ChangeEvent, useRef, useState } from "react";
-import {
-	redirect,
-	useActionData,
-	useNavigation,
-	useSubmit,
-} from "react-router";
+import { data, redirect, useNavigation, useSubmit } from "react-router";
+import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
 	deleteReceiptPdf,
 	receiptPublicId,
@@ -15,15 +11,22 @@ import {
 	type ExtractedReceipt,
 	extractReceiptFromPdf,
 } from "~/lib/openai.server";
+import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/pdf";
 import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
+import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/upload";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+/** The action's only non-redirect outcome, typed once so callers need no cast. */
+function actionError(error: string, status: number) {
+	return data({ error }, { status });
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
 	const url = new URL(request.url);
@@ -39,40 +42,20 @@ export async function action({ request }: Route.ActionArgs) {
 	const files = entries.filter((entry): entry is File => entry instanceof File);
 
 	if (files.length === 0) {
-		return new Response(
-			JSON.stringify({ error: "Please upload a PDF file." }),
-			{ status: 400, headers: { "Content-Type": "application/json" } },
-		);
+		return actionError("Please upload a PDF file.", 400);
 	}
 
 	if (files.length > 1) {
-		return new Response(
-			JSON.stringify({
-				error:
-					"Only one PDF can be uploaded at a time. Please select a single file.",
-			}),
-			{ status: 400, headers: { "Content-Type": "application/json" } },
+		return actionError(
+			"Only one PDF can be uploaded at a time. Please select a single file.",
+			400,
 		);
 	}
 
 	const file = files[0];
-	const isPdfMime = file.type === "application/pdf";
-	const hasPdfExtension = file.name.toLowerCase().endsWith(".pdf");
-
-	if (!isPdfMime && !hasPdfExtension) {
-		return new Response(
-			JSON.stringify({ error: "Only PDF files are allowed." }),
-			{ status: 400, headers: { "Content-Type": "application/json" } },
-		);
-	}
 
 	if (file.size > MAX_FILE_SIZE_BYTES) {
-		return new Response(
-			JSON.stringify({
-				error: "File is too large. Please keep it under 10 MB.",
-			}),
-			{ status: 400, headers: { "Content-Type": "application/json" } },
-		);
+		return actionError("File is too large. Please keep it under 10 MB.", 400);
 	}
 
 	const arrayBuffer = await file.arrayBuffer();
@@ -80,6 +63,12 @@ export async function action({ request }: Route.ActionArgs) {
 		filename: file.name,
 		data: Buffer.from(arrayBuffer),
 	};
+
+	// `file.type` and the extension are both set by the client. The bytes are
+	// not, and this is the last point before the file costs money.
+	if (!isPdf(pdfPayload.data)) {
+		return actionError(NOT_A_PDF_MESSAGE, 400);
+	}
 
 	const userId = user.id;
 
@@ -92,16 +81,25 @@ export async function action({ request }: Route.ActionArgs) {
 		return redirect(`/upload/review?token=${encodeURIComponent(resumable.id)}`);
 	}
 
+	// Counted here rather than at the top of the action: everything above is
+	// free, and resuming a review the user already paid for should not cost a
+	// second slot. Everything below spends OpenAI and Cloudinary quota.
+	//
+	// A failed extraction still consumes its slot. Refunding one would make
+	// "cause an error" the way around the cap, and the request that fails
+	// validation *after* the model answered has already been paid for.
+	const quota = await consumeDailyQuota(userId, "receipt_upload");
+	if (!quota.allowed) {
+		return actionError(dailyLimitMessage(quota, "receipt_upload"), 429);
+	}
+
 	let extractedReceipts: ExtractedReceipt[];
 	try {
 		extractedReceipts = await extractReceiptFromPdf([pdfPayload], userId);
 	} catch (err) {
 		const message =
 			err instanceof Error ? err.message : "Receipt extraction failed.";
-		return new Response(JSON.stringify({ error: message }), {
-			status: 500,
-			headers: { "Content-Type": "application/json" },
-		});
+		return actionError(message, 500);
 	}
 
 	// Store the PDF and the extraction before handing off to the review page.
@@ -111,10 +109,7 @@ export async function action({ request }: Route.ActionArgs) {
 	try {
 		const uploadResult = await uploadReceiptPdf(pdfPayload.data, userId);
 		if (uploadResult.isDuplicate) {
-			return new Response(JSON.stringify({ error: DUPLICATE_MESSAGE }), {
-				status: 409,
-				headers: { "Content-Type": "application/json" },
-			});
+			return actionError(DUPLICATE_MESSAGE, 409);
 		}
 
 		try {
@@ -132,12 +127,7 @@ export async function action({ request }: Route.ActionArgs) {
 			throw err;
 		}
 	} catch {
-		return new Response(
-			JSON.stringify({
-				error: "Could not store your receipt. Please try again.",
-			}),
-			{ status: 500, headers: { "Content-Type": "application/json" } },
-		);
+		return actionError("Could not store your receipt. Please try again.", 500);
 	}
 
 	return redirect(`/upload/review?token=${encodeURIComponent(token)}`);
@@ -146,8 +136,10 @@ export async function action({ request }: Route.ActionArgs) {
 const DUPLICATE_MESSAGE =
 	"This receipt was already uploaded. Please upload a different file.";
 
-export default function Upload({ loaderData }: Route.ComponentProps) {
-	const actionData = useActionData();
+export default function Upload({
+	loaderData,
+	actionData,
+}: Route.ComponentProps) {
 	const { expired } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -159,7 +151,7 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 	const submit = useSubmit();
 	const isSubmitting = navigation.state === "submitting";
 
-	const serverError = (actionData as { error?: string } | undefined)?.error;
+	const serverError = actionData?.error;
 
 	function handleFilesSelected(e: ChangeEvent<HTMLInputElement>) {
 		const files = Array.from(e.currentTarget.files ?? []);
@@ -170,11 +162,12 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 
 		// Only one file allowed; take the first if user selected multiple (e.g. via drag)
 		const file = files[0];
-		const isPdf =
+		// A hint, not a check: the server decides on the file's bytes.
+		const looksLikePdf =
 			file.type === "application/pdf" ||
 			file.name.toLowerCase().endsWith(".pdf");
 
-		if (!isPdf) {
+		if (!looksLikePdf) {
 			setClientError("Only PDF files are allowed.");
 			e.currentTarget.value = "";
 			setSelectedFiles([]);
@@ -202,16 +195,16 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 				body: checkForm,
 				credentials: "same-origin",
 			});
-			const data = (await res.json()) as {
+			const result = (await res.json()) as {
 				duplicate?: boolean;
 				error?: string;
 			};
-			if (data.duplicate === true) {
+			if (result.duplicate === true) {
 				setClientError(DUPLICATE_MESSAGE);
 				return;
 			}
-			if (data.error && !res.ok) {
-				setClientError(data.error);
+			if (result.error && !res.ok) {
+				setClientError(result.error);
 				return;
 			}
 		} catch {
@@ -355,5 +348,17 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 				</div>
 			</form>
 		</main>
+	);
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+	return (
+		<RouteErrorBoundary
+			error={error}
+			title="Upload failed"
+			description="Your receipt was not processed and nothing was saved. Please try uploading it again."
+			to="/upload"
+			label="Back to upload"
+		/>
 	);
 }
