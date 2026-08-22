@@ -6,8 +6,6 @@ import {
 	useNavigation,
 	useSubmit,
 } from "react-router";
-import { auth } from "~/lib/auth.server";
-import { authClient } from "~/lib/auth-client";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -19,6 +17,7 @@ import {
 	getSubcategoriesForCategory,
 } from "~/lib/receipt-taxonomy";
 import { persistExtractedReceipts } from "~/lib/receipts.server";
+import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/upload.review";
 
@@ -27,7 +26,6 @@ const ERROR_MESSAGE =
 
 /** Loader data when the page is shown (loader did not redirect). */
 type ReviewLoaderData = {
-	user: { id: string; name: string | null; email: string };
 	token: string;
 	filename: string;
 	extracted: ExtractedReceipt;
@@ -36,10 +34,7 @@ type ReviewLoaderData = {
 };
 
 export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) {
-		return redirect("/login");
-	}
+	const user = await requireUser(request);
 
 	const url = new URL(request.url);
 	const token = url.searchParams.get("token");
@@ -47,13 +42,12 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return redirect("/upload?expired=1");
 	}
 
-	const pending = await getPendingReceipt(token, session.user.id);
+	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
 		return redirect("/upload?expired=1");
 	}
 
 	return {
-		user: session.user,
 		token,
 		filename: pending.filename,
 		extracted: pending.extracted,
@@ -62,10 +56,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) {
-		return redirect("/login");
-	}
+	const user = await requireUser(request);
 
 	if (request.method !== "POST") {
 		return new Response(JSON.stringify({ error: ERROR_MESSAGE }), {
@@ -85,7 +76,7 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	const pending = await getPendingReceipt(token, session.user.id);
+	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
 		return redirect("/upload?expired=1");
 	}
@@ -111,7 +102,7 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 	}
 
-	const userId = session.user.id;
+	const userId = user.id;
 
 	// The PDF is already in Cloudinary — it was stored, and checked against the
 	// user's existing receipts, before this review page was ever rendered. All
@@ -148,7 +139,7 @@ function formatTimeRemaining(expiresAt: number): string {
 }
 
 export default function UploadReview({ loaderData }: Route.ComponentProps) {
-	const { user, token, filename, extracted, expiresAt } =
+	const { token, filename, extracted, expiresAt } =
 		loaderData as unknown as ReviewLoaderData;
 	const [timeRemaining, setTimeRemaining] = useState(() =>
 		formatTimeRemaining(expiresAt),
@@ -402,471 +393,438 @@ export default function UploadReview({ loaderData }: Route.ComponentProps) {
 		submit(fd, { method: "post" });
 	}
 
-	async function handleSignOut() {
-		await authClient.signOut({
-			fetchOptions: {
-				onSuccess: () => {
-					window.location.href = "/";
-				},
-			},
-		});
-	}
-
 	return (
-		<div className="min-h-screen p-4">
-			<nav className="navbar bg-base-200 rounded-lg mb-6">
-				<div className="flex-1">
-					<Link to="/" className="btn btn-ghost text-xl">
-						Receipts Scanner
-					</Link>
-				</div>
-				<div className="flex-none gap-2">
-					<span className="text-sm text-base-content/70">
-						{user?.name ?? user?.email}
-					</span>
-					<button
-						id="sign-out"
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={handleSignOut}
-					>
-						Sign out
-					</button>
-				</div>
-			</nav>
+		<main className="container mx-auto max-w-4xl">
+			<h1 className="text-2xl font-bold mb-4">Review receipt</h1>
+			<p className="mb-6 text-base-content/70">
+				Receipt: <strong>{filename}</strong>
+			</p>
 
-			<main className="container mx-auto max-w-4xl">
-				<h1 className="text-2xl font-bold mb-4">Review receipt</h1>
-				<p className="mb-6 text-base-content/70">
-					Receipt: <strong>{filename}</strong>
-				</p>
+			<div className="alert alert-info mb-6">
+				<span>
+					You have <strong>{timeRemaining}</strong> to complete your review.
+					Save your receipt before the session expires.
+				</span>
+			</div>
 
-				<div className="alert alert-info mb-6">
-					<span>
-						You have <strong>{timeRemaining}</strong> to complete your review.
-						Save your receipt before the session expires.
-					</span>
-				</div>
+			<form onSubmit={handleSubmit} className="space-y-8">
+				{(clientError || serverError) && (
+					<div className="alert alert-error">
+						<span>{clientError ?? serverError}</span>
+					</div>
+				)}
 
-				<form onSubmit={handleSubmit} className="space-y-8">
-					{(clientError || serverError) && (
-						<div className="alert alert-error">
-							<span>{clientError ?? serverError}</span>
-						</div>
-					)}
-
-					<section className="card bg-base-200 shadow">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Store</h2>
-							<div className="grid gap-4 sm:grid-cols-2">
-								<div className="form-control">
-									<label htmlFor="store-name" className="label">
-										<span className="label-text">Store name</span>
-									</label>
-									<input
-										id="store-name"
-										type="text"
-										className="input input-bordered w-full"
-										value={form.store.name}
-										onChange={(e) => updateStore("name", e.target.value)}
-										required
-										aria-required
-									/>
-								</div>
-								<div className="form-control">
-									<label htmlFor="store-address" className="label">
-										<span className="label-text">Address (optional)</span>
-									</label>
-									<input
-										id="store-address"
-										type="text"
-										className="input input-bordered w-full"
-										value={form.store.address ?? ""}
-										onChange={(e) => updateStore("address", e.target.value)}
-									/>
-								</div>
+				<section className="card bg-base-200 shadow">
+					<div className="card-body">
+						<h2 className="card-title text-lg">Store</h2>
+						<div className="grid gap-4 sm:grid-cols-2">
+							<div className="form-control">
+								<label htmlFor="store-name" className="label">
+									<span className="label-text">Store name</span>
+								</label>
+								<input
+									id="store-name"
+									type="text"
+									className="input input-bordered w-full"
+									value={form.store.name}
+									onChange={(e) => updateStore("name", e.target.value)}
+									required
+									aria-required
+								/>
+							</div>
+							<div className="form-control">
+								<label htmlFor="store-address" className="label">
+									<span className="label-text">Address (optional)</span>
+								</label>
+								<input
+									id="store-address"
+									type="text"
+									className="input input-bordered w-full"
+									value={form.store.address ?? ""}
+									onChange={(e) => updateStore("address", e.target.value)}
+								/>
 							</div>
 						</div>
-					</section>
+					</div>
+				</section>
 
-					<section className="card bg-base-200 shadow">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Receipt summary</h2>
-							<div className="grid gap-4 sm:grid-cols-2">
-								<div className="form-control">
-									<label htmlFor="transaction-date" className="label">
-										<span className="label-text">Transaction date</span>
-									</label>
-									<input
-										id="transaction-date"
-										type="date"
-										className="input input-bordered w-full"
-										value={toDateInputValue(form.receipt.transactionDate)}
-										onChange={(e) =>
+				<section className="card bg-base-200 shadow">
+					<div className="card-body">
+						<h2 className="card-title text-lg">Receipt summary</h2>
+						<div className="grid gap-4 sm:grid-cols-2">
+							<div className="form-control">
+								<label htmlFor="transaction-date" className="label">
+									<span className="label-text">Transaction date</span>
+								</label>
+								<input
+									id="transaction-date"
+									type="date"
+									className="input input-bordered w-full"
+									value={toDateInputValue(form.receipt.transactionDate)}
+									onChange={(e) =>
+										updateReceipt(
+											"transactionDate",
+											fromDateInputValue(e.target.value),
+										)
+									}
+									required
+								/>
+							</div>
+							<div className="form-control">
+								<label htmlFor="total-paid" className="label">
+									<span className="label-text">Total paid (€)</span>
+								</label>
+								<input
+									id="total-paid"
+									type="number"
+									min={0}
+									step={0.01}
+									className="input input-bordered w-full"
+									value={totalPaidInput}
+									onChange={(e) => {
+										const value = e.target.value;
+										setTotalPaidInput(value);
+										const numValue = parseFloat(value || "0");
+										if (!Number.isNaN(numValue)) {
 											updateReceipt(
-												"transactionDate",
-												fromDateInputValue(e.target.value),
-											)
+												"totalPaidCents",
+												Math.round(numValue * 100),
+											);
 										}
-										required
-									/>
-								</div>
-								<div className="form-control">
-									<label htmlFor="total-paid" className="label">
-										<span className="label-text">Total paid (€)</span>
-									</label>
-									<input
-										id="total-paid"
-										type="number"
-										min={0}
-										step={0.01}
-										className="input input-bordered w-full"
-										value={totalPaidInput}
-										onChange={(e) => {
-											const value = e.target.value;
-											setTotalPaidInput(value);
-											const numValue = parseFloat(value || "0");
-											if (!Number.isNaN(numValue)) {
-												updateReceipt(
-													"totalPaidCents",
-													Math.round(numValue * 100),
-												);
-											}
-										}}
-										onBlur={(e) => {
-											const value = parseFloat(e.target.value || "0");
-											const formatted = Number.isNaN(value)
-												? "0.00"
-												: value.toFixed(2);
-											setTotalPaidInput(formatted);
-											updateReceipt("totalPaidCents", Math.round(value * 100));
-										}}
-										required
-									/>
-								</div>
-								<div className="form-control sm:col-span-2">
-									<span className="label-text text-base-content/70">
-										Currency: {form.receipt.currency}
-									</span>
-								</div>
+									}}
+									onBlur={(e) => {
+										const value = parseFloat(e.target.value || "0");
+										const formatted = Number.isNaN(value)
+											? "0.00"
+											: value.toFixed(2);
+										setTotalPaidInput(formatted);
+										updateReceipt("totalPaidCents", Math.round(value * 100));
+									}}
+									required
+								/>
+							</div>
+							<div className="form-control sm:col-span-2">
+								<span className="label-text text-base-content/70">
+									Currency: {form.receipt.currency}
+								</span>
 							</div>
 						</div>
-					</section>
+					</div>
+				</section>
 
-					<section className="card bg-base-200 shadow">
-						<div className="card-body">
-							<div className="flex items-center justify-between mb-4">
-								<h2 className="card-title text-lg">Items</h2>
-								<button
-									id="add-item"
-									type="button"
-									className="btn btn-sm btn-outline"
-									onClick={addItem}
-								>
-									Add item
-								</button>
-							</div>
-							<div className="overflow-x-auto md:overflow-x-visible">
-								<table className="table table-zebra w-full">
-									<thead>
-										<tr>
-											<th className="w-8" aria-label="Drag handle" />
-											<th>Product / raw name</th>
-											<th>Category</th>
-											<th>Subcategory</th>
-											<th>Product type</th>
-											<th>Qty</th>
-											<th>Unit (€)</th>
-											<th>Total (€)</th>
-											<th aria-label="Remove" />
-										</tr>
-									</thead>
-									<tbody>
-										{form.receipt.items.map(
-											(item: ReceiptItem, index: number) => (
-												<tr
-													key={`item-${itemIdMap.current.get(index) ?? index}`}
-													draggable
-													onDragStart={(e) => {
-														// Prevent dragging when clicking on inputs, selects, or buttons
-														const target = e.target as HTMLElement;
-														if (
-															target.tagName === "INPUT" ||
-															target.tagName === "SELECT" ||
-															target.tagName === "BUTTON" ||
-															target.closest("input, select, button")
-														) {
-															e.preventDefault();
-															return;
+				<section className="card bg-base-200 shadow">
+					<div className="card-body">
+						<div className="flex items-center justify-between mb-4">
+							<h2 className="card-title text-lg">Items</h2>
+							<button
+								id="add-item"
+								type="button"
+								className="btn btn-sm btn-outline"
+								onClick={addItem}
+							>
+								Add item
+							</button>
+						</div>
+						<div className="overflow-x-auto md:overflow-x-visible">
+							<table className="table table-zebra w-full">
+								<thead>
+									<tr>
+										<th className="w-8" aria-label="Drag handle" />
+										<th>Product / raw name</th>
+										<th>Category</th>
+										<th>Subcategory</th>
+										<th>Product type</th>
+										<th>Qty</th>
+										<th>Unit (€)</th>
+										<th>Total (€)</th>
+										<th aria-label="Remove" />
+									</tr>
+								</thead>
+								<tbody>
+									{form.receipt.items.map(
+										(item: ReceiptItem, index: number) => (
+											<tr
+												key={`item-${itemIdMap.current.get(index) ?? index}`}
+												draggable
+												onDragStart={(e) => {
+													// Prevent dragging when clicking on inputs, selects, or buttons
+													const target = e.target as HTMLElement;
+													if (
+														target.tagName === "INPUT" ||
+														target.tagName === "SELECT" ||
+														target.tagName === "BUTTON" ||
+														target.closest("input, select, button")
+													) {
+														e.preventDefault();
+														return;
+													}
+													handleDragStart(index);
+													e.dataTransfer.effectAllowed = "move";
+												}}
+												onDragOver={(e) => handleDragOver(e, index)}
+												onDragLeave={handleDragLeave}
+												onDrop={(e) => handleDrop(e, index)}
+												onDragEnd={handleDragEnd}
+												className={`${
+													draggedIndex === index ? "opacity-50" : ""
+												} ${
+													dragOverIndex === index
+														? "border-t-2 border-primary"
+														: ""
+												}`}
+											>
+												<td className="w-8 drag-handle cursor-move">
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														fill="none"
+														viewBox="0 0 24 24"
+														strokeWidth={1.5}
+														stroke="currentColor"
+														className="w-5 h-5 text-base-content/40"
+														aria-label="Drag to reorder"
+													>
+														<title>Drag to reorder</title>
+														<path
+															strokeLinecap="round"
+															strokeLinejoin="round"
+															d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+														/>
+													</svg>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-rawName`}
+														type="text"
+														className="input input-bordered input-sm w-full min-w-24"
+														value={item.rawName}
+														onChange={(e) =>
+															updateItem(index, "rawName", e.target.value)
 														}
-														handleDragStart(index);
-														e.dataTransfer.effectAllowed = "move";
-													}}
-													onDragOver={(e) => handleDragOver(e, index)}
-													onDragLeave={handleDragLeave}
-													onDrop={(e) => handleDrop(e, index)}
-													onDragEnd={handleDragEnd}
-													className={`${
-														draggedIndex === index ? "opacity-50" : ""
-													} ${
-														dragOverIndex === index
-															? "border-t-2 border-primary"
-															: ""
-													}`}
-												>
-													<td className="w-8 drag-handle cursor-move">
-														<svg
-															xmlns="http://www.w3.org/2000/svg"
-															fill="none"
-															viewBox="0 0 24 24"
-															strokeWidth={1.5}
-															stroke="currentColor"
-															className="w-5 h-5 text-base-content/40"
-															aria-label="Drag to reorder"
-														>
-															<title>Drag to reorder</title>
-															<path
-																strokeLinecap="round"
-																strokeLinejoin="round"
-																d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
-															/>
-														</svg>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-rawName`}
-															type="text"
-															className="input input-bordered input-sm w-full min-w-24"
-															value={item.rawName}
-															onChange={(e) =>
-																updateItem(index, "rawName", e.target.value)
-															}
-															aria-label={`Item ${index + 1} raw name`}
-														/>
-													</td>
-													<td>
-														<select
-															id={`item-${index}-category`}
-															className="select select-bordered select-sm min-w-28"
-															value={item.category}
-															onChange={(e) =>
-																updateItem(index, "category", e.target.value)
-															}
-															aria-label={`Item ${index + 1} category`}
-														>
-															{CATEGORY_IDS.map((id) => (
-																<option key={id} value={id}>
-																	{id}
-																</option>
-															))}
-														</select>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-subcategory`}
-															type="text"
-															className="input input-bordered input-sm w-full min-w-24"
-															list={`subcategory-${index}`}
-															value={item.subcategory}
-															onChange={(e) =>
-																updateItem(index, "subcategory", e.target.value)
-															}
-															aria-label={`Item ${index + 1} subcategory`}
-														/>
-														<datalist id={`subcategory-${index}`}>
-															{getSubcategoriesForCategory(
-																item.category as CategoryId,
-															).map((s) => (
-																<option key={s} value={s} />
-															))}
-														</datalist>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-productType`}
-															type="text"
-															className="input input-bordered input-sm w-full min-w-20"
-															value={item.productType}
-															onChange={(e) =>
-																updateItem(index, "productType", e.target.value)
-															}
-															aria-label={`Item ${index + 1} product type`}
-														/>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-quantity`}
-															type="number"
-															min={0}
-															step={0.001}
-															className="input input-bordered input-sm w-20"
-															value={item.quantity}
-															onChange={(e) =>
-																updateItem(
-																	index,
-																	"quantity",
-																	parseFloat(e.target.value || "0"),
-																)
-															}
-															aria-label={`Item ${index + 1} quantity`}
-														/>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-unitPrice`}
-															type="number"
-															min={0}
-															step={0.01}
-															className="input input-bordered input-sm w-20"
-															value={itemInputs.get(index)?.unit ?? "0.00"}
-															onChange={(e) => {
-																const value = e.target.value;
-																setItemInputs((prev) => {
-																	const next = new Map(prev);
-																	const current = next.get(index) || {
-																		unit: "0.00",
-																		total: "0.00",
-																	};
-																	next.set(index, { ...current, unit: value });
-																	return next;
-																});
-																const numValue = parseFloat(value || "0");
-																if (!Number.isNaN(numValue)) {
-																	updateItem(
-																		index,
-																		"unitPriceCents",
-																		Math.round(numValue * 100),
-																	);
-																}
-															}}
-															onBlur={(e) => {
-																const value = parseFloat(e.target.value || "0");
-																const formatted = Number.isNaN(value)
-																	? "0.00"
-																	: value.toFixed(2);
-																setItemInputs((prev) => {
-																	const next = new Map(prev);
-																	const current = next.get(index) || {
-																		unit: "0.00",
-																		total: "0.00",
-																	};
-																	next.set(index, {
-																		...current,
-																		unit: formatted,
-																	});
-																	return next;
-																});
+														aria-label={`Item ${index + 1} raw name`}
+													/>
+												</td>
+												<td>
+													<select
+														id={`item-${index}-category`}
+														className="select select-bordered select-sm min-w-28"
+														value={item.category}
+														onChange={(e) =>
+															updateItem(index, "category", e.target.value)
+														}
+														aria-label={`Item ${index + 1} category`}
+													>
+														{CATEGORY_IDS.map((id) => (
+															<option key={id} value={id}>
+																{id}
+															</option>
+														))}
+													</select>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-subcategory`}
+														type="text"
+														className="input input-bordered input-sm w-full min-w-24"
+														list={`subcategory-${index}`}
+														value={item.subcategory}
+														onChange={(e) =>
+															updateItem(index, "subcategory", e.target.value)
+														}
+														aria-label={`Item ${index + 1} subcategory`}
+													/>
+													<datalist id={`subcategory-${index}`}>
+														{getSubcategoriesForCategory(
+															item.category as CategoryId,
+														).map((s) => (
+															<option key={s} value={s} />
+														))}
+													</datalist>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-productType`}
+														type="text"
+														className="input input-bordered input-sm w-full min-w-20"
+														value={item.productType}
+														onChange={(e) =>
+															updateItem(index, "productType", e.target.value)
+														}
+														aria-label={`Item ${index + 1} product type`}
+													/>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-quantity`}
+														type="number"
+														min={0}
+														step={0.001}
+														className="input input-bordered input-sm w-20"
+														value={item.quantity}
+														onChange={(e) =>
+															updateItem(
+																index,
+																"quantity",
+																parseFloat(e.target.value || "0"),
+															)
+														}
+														aria-label={`Item ${index + 1} quantity`}
+													/>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-unitPrice`}
+														type="number"
+														min={0}
+														step={0.01}
+														className="input input-bordered input-sm w-20"
+														value={itemInputs.get(index)?.unit ?? "0.00"}
+														onChange={(e) => {
+															const value = e.target.value;
+															setItemInputs((prev) => {
+																const next = new Map(prev);
+																const current = next.get(index) || {
+																	unit: "0.00",
+																	total: "0.00",
+																};
+																next.set(index, { ...current, unit: value });
+																return next;
+															});
+															const numValue = parseFloat(value || "0");
+															if (!Number.isNaN(numValue)) {
 																updateItem(
 																	index,
 																	"unitPriceCents",
-																	Math.round(value * 100),
+																	Math.round(numValue * 100),
 																);
-															}}
-															aria-label={`Item ${index + 1} unit price`}
-														/>
-													</td>
-													<td>
-														<input
-															id={`item-${index}-totalPrice`}
-															type="number"
-															min={0}
-															step={0.01}
-															className="input input-bordered input-sm w-20"
-															value={itemInputs.get(index)?.total ?? "0.00"}
-															onChange={(e) => {
-																const value = e.target.value;
-																setItemInputs((prev) => {
-																	const next = new Map(prev);
-																	const current = next.get(index) || {
-																		unit: "0.00",
-																		total: "0.00",
-																	};
-																	next.set(index, { ...current, total: value });
-																	return next;
+															}
+														}}
+														onBlur={(e) => {
+															const value = parseFloat(e.target.value || "0");
+															const formatted = Number.isNaN(value)
+																? "0.00"
+																: value.toFixed(2);
+															setItemInputs((prev) => {
+																const next = new Map(prev);
+																const current = next.get(index) || {
+																	unit: "0.00",
+																	total: "0.00",
+																};
+																next.set(index, {
+																	...current,
+																	unit: formatted,
 																});
-																const numValue = parseFloat(value || "0");
-																if (!Number.isNaN(numValue)) {
-																	updateItem(
-																		index,
-																		"totalPriceCents",
-																		Math.round(numValue * 100),
-																	);
-																}
-															}}
-															onBlur={(e) => {
-																const value = parseFloat(e.target.value || "0");
-																const formatted = Number.isNaN(value)
-																	? "0.00"
-																	: value.toFixed(2);
-																setItemInputs((prev) => {
-																	const next = new Map(prev);
-																	const current = next.get(index) || {
-																		unit: "0.00",
-																		total: "0.00",
-																	};
-																	next.set(index, {
-																		...current,
-																		total: formatted,
-																	});
-																	return next;
-																});
+																return next;
+															});
+															updateItem(
+																index,
+																"unitPriceCents",
+																Math.round(value * 100),
+															);
+														}}
+														aria-label={`Item ${index + 1} unit price`}
+													/>
+												</td>
+												<td>
+													<input
+														id={`item-${index}-totalPrice`}
+														type="number"
+														min={0}
+														step={0.01}
+														className="input input-bordered input-sm w-20"
+														value={itemInputs.get(index)?.total ?? "0.00"}
+														onChange={(e) => {
+															const value = e.target.value;
+															setItemInputs((prev) => {
+																const next = new Map(prev);
+																const current = next.get(index) || {
+																	unit: "0.00",
+																	total: "0.00",
+																};
+																next.set(index, { ...current, total: value });
+																return next;
+															});
+															const numValue = parseFloat(value || "0");
+															if (!Number.isNaN(numValue)) {
 																updateItem(
 																	index,
 																	"totalPriceCents",
-																	Math.round(value * 100),
+																	Math.round(numValue * 100),
 																);
-															}}
-															aria-label={`Item ${index + 1} total price`}
-														/>
-													</td>
-													<td>
-														<button
-															id={`item-${index}-remove`}
-															type="button"
-															className="btn btn-ghost btn-sm btn-square text-error"
-															onClick={() => removeItem(index)}
-															disabled={form.receipt.items.length <= 1}
-															aria-label={`Remove item ${index + 1}`}
-														>
-															×
-														</button>
-													</td>
-												</tr>
-											),
-										)}
-									</tbody>
-								</table>
-							</div>
+															}
+														}}
+														onBlur={(e) => {
+															const value = parseFloat(e.target.value || "0");
+															const formatted = Number.isNaN(value)
+																? "0.00"
+																: value.toFixed(2);
+															setItemInputs((prev) => {
+																const next = new Map(prev);
+																const current = next.get(index) || {
+																	unit: "0.00",
+																	total: "0.00",
+																};
+																next.set(index, {
+																	...current,
+																	total: formatted,
+																});
+																return next;
+															});
+															updateItem(
+																index,
+																"totalPriceCents",
+																Math.round(value * 100),
+															);
+														}}
+														aria-label={`Item ${index + 1} total price`}
+													/>
+												</td>
+												<td>
+													<button
+														id={`item-${index}-remove`}
+														type="button"
+														className="btn btn-ghost btn-sm btn-square text-error"
+														onClick={() => removeItem(index)}
+														disabled={form.receipt.items.length <= 1}
+														aria-label={`Remove item ${index + 1}`}
+													>
+														×
+													</button>
+												</td>
+											</tr>
+										),
+									)}
+								</tbody>
+							</table>
 						</div>
-					</section>
-
-					<div className="flex flex-wrap gap-4">
-						<button
-							id="save-receipt"
-							type="submit"
-							className="btn btn-primary"
-							disabled={isSaving}
-						>
-							{isSaving ? (
-								<>
-									<span className="loading loading-spinner loading-sm" />
-									<span>Saving...</span>
-								</>
-							) : (
-								"Save receipt"
-							)}
-						</button>
-						<Link
-							to="/upload"
-							className="btn btn-ghost"
-							aria-disabled={isSaving}
-							onClick={(e) => isSaving && e.preventDefault()}
-						>
-							Back to upload
-						</Link>
 					</div>
-				</form>
-			</main>
-		</div>
+				</section>
+
+				<div className="flex flex-wrap gap-4">
+					<button
+						id="save-receipt"
+						type="submit"
+						className="btn btn-primary"
+						disabled={isSaving}
+					>
+						{isSaving ? (
+							<>
+								<span className="loading loading-spinner loading-sm" />
+								<span>Saving...</span>
+							</>
+						) : (
+							"Save receipt"
+						)}
+					</button>
+					<Link
+						to="/upload"
+						className="btn btn-ghost"
+						aria-disabled={isSaving}
+						onClick={(e) => isSaving && e.preventDefault()}
+					>
+						Back to upload
+					</Link>
+				</div>
+			</form>
+		</main>
 	);
 }

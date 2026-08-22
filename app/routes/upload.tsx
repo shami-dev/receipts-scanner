@@ -1,14 +1,11 @@
 import { Buffer } from "node:buffer";
 import { type ChangeEvent, useRef, useState } from "react";
 import {
-	Link,
 	redirect,
 	useActionData,
 	useNavigation,
 	useSubmit,
 } from "react-router";
-import { auth } from "~/lib/auth.server";
-import { authClient } from "~/lib/auth-client";
 import {
 	deleteReceiptPdf,
 	receiptPublicId,
@@ -22,26 +19,20 @@ import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
+import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/upload";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) {
-		return redirect("/login");
-	}
 	const url = new URL(request.url);
 	const expired = url.searchParams.get("expired") === "1";
-	return { user: session.user, expired };
+	return { expired };
 }
 
 export async function action({ request }: Route.ActionArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) {
-		return redirect("/login");
-	}
+	const user = await requireUser(request);
 
 	const formData = await request.formData();
 	const entries = formData.getAll("files");
@@ -90,7 +81,7 @@ export async function action({ request }: Route.ActionArgs) {
 		data: Buffer.from(arrayBuffer),
 	};
 
-	const userId = session.user.id;
+	const userId = user.id;
 
 	// A review that was started for this exact file and abandoned is resumed
 	// rather than extracted again: its PDF is already in Cloudinary, so the
@@ -157,7 +148,7 @@ const DUPLICATE_MESSAGE =
 
 export default function Upload({ loaderData }: Route.ComponentProps) {
 	const actionData = useActionData();
-	const { user, expired } = loaderData;
+	const { expired } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -244,159 +235,125 @@ export default function Upload({ loaderData }: Route.ComponentProps) {
 		return `${bytes} B`;
 	}
 
-	async function handleSignOut() {
-		await authClient.signOut({
-			fetchOptions: {
-				onSuccess: () => {
-					window.location.href = "/";
-				},
-			},
-		});
-	}
-
 	return (
-		<div className="min-h-screen p-4">
-			<nav className="navbar bg-base-200 rounded-lg mb-6">
-				<div className="flex-1">
-					<Link to="/" className="btn btn-ghost text-xl">
-						Receipts Scanner
-					</Link>
-				</div>
-				<div className="flex-none gap-2">
-					<span className="text-sm text-base-content/70">
-						{user?.name ?? user?.email}
+		<main className="container mx-auto">
+			<h1 className="text-2xl font-bold mb-4">Upload receipts</h1>
+			<p className="mb-6 text-base-content/70">
+				Upload one receipt PDF to have its contents automatically extracted and
+				categorized.
+			</p>
+
+			{expired && (
+				<div className="alert alert-warning mb-6">
+					<span>
+						Your review session expired. Please upload your receipt again.
 					</span>
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={handleSignOut}
-					>
-						Sign out
-					</button>
 				</div>
-			</nav>
+			)}
 
-			<main className="container mx-auto">
-				<h1 className="text-2xl font-bold mb-4">Upload receipts</h1>
-				<p className="mb-6 text-base-content/70">
-					Upload one receipt PDF to have its contents automatically extracted
-					and categorized.
-				</p>
+			<div className="alert alert-info mb-6">
+				<span>
+					Only one PDF can be uploaded at a time. To process another receipt,
+					upload it after this one is done.
+				</span>
+			</div>
 
-				{expired && (
-					<div className="alert alert-warning mb-6">
-						<span>
-							Your review session expired. Please upload your receipt again.
-						</span>
+			<form className="space-y-6" onSubmit={handleSubmit}>
+				{(clientError || serverError) && (
+					<div className="alert alert-error">
+						<span>{clientError ?? serverError}</span>
 					</div>
 				)}
 
-				<div className="alert alert-info mb-6">
-					<span>
-						Only one PDF can be uploaded at a time. To process another receipt,
-						upload it after this one is done.
-					</span>
-				</div>
+				<label
+					htmlFor="receipt-files"
+					className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
+						isDragging
+							? "border-primary bg-base-200"
+							: "border-base-300 bg-base-200/60"
+					}`}
+					onDragOver={(e) => {
+						e.preventDefault();
+						setIsDragging(true);
+					}}
+					onDragLeave={() => setIsDragging(false)}
+					onDrop={() => {
+						setIsDragging(false);
+					}}
+				>
+					<input
+						id="receipt-files"
+						ref={fileInputRef}
+						type="file"
+						name="files"
+						accept="application/pdf"
+						className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+						onChange={handleFilesSelected}
+					/>
 
-				<form className="space-y-6" onSubmit={handleSubmit}>
-					{(clientError || serverError) && (
-						<div className="alert alert-error">
-							<span>{clientError ?? serverError}</span>
+					<div className="pointer-events-none flex flex-col items-center gap-3">
+						<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow">
+							<span className="text-2xl">📄</span>
 						</div>
-					)}
-
-					<label
-						htmlFor="receipt-files"
-						className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
-							isDragging
-								? "border-primary bg-base-200"
-								: "border-base-300 bg-base-200/60"
-						}`}
-						onDragOver={(e) => {
-							e.preventDefault();
-							setIsDragging(true);
-						}}
-						onDragLeave={() => setIsDragging(false)}
-						onDrop={() => {
-							setIsDragging(false);
-						}}
-					>
-						<input
-							id="receipt-files"
-							ref={fileInputRef}
-							type="file"
-							name="files"
-							accept="application/pdf"
-							className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-							onChange={handleFilesSelected}
-						/>
-
-						<div className="pointer-events-none flex flex-col items-center gap-3">
-							<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow">
-								<span className="text-2xl">📄</span>
-							</div>
-							<div>
-								<p className="text-lg font-semibold">
-									Drag and drop one receipt PDF
-								</p>
-								<p className="text-sm text-base-content/70">
-									Or click to browse and select a single file
-								</p>
-							</div>
-							<p className="text-xs text-base-content/60">
-								Only PDF files are supported. One file at a time.
+						<div>
+							<p className="text-lg font-semibold">
+								Drag and drop one receipt PDF
+							</p>
+							<p className="text-sm text-base-content/70">
+								Or click to browse and select a single file
 							</p>
 						</div>
-					</label>
-
-					<div className="rounded-lg bg-base-200 p-4">
-						<h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-base-content/70">
-							Selected file
-						</h2>
-						{selectedFiles.length > 0 ? (
-							<div className="flex items-center justify-between text-sm">
-								<span className="truncate">{selectedFiles[0].name}</span>
-								<span className="text-base-content/70 shrink-0 ml-2">
-									{formatFileSize(selectedFiles[0].size)}
-								</span>
-							</div>
-						) : (
-							<p className="text-sm text-base-content/60">
-								No file selected yet.
-							</p>
-						)}
-					</div>
-
-					<div className="flex flex-col gap-2">
-						<button
-							id="scan-receipt"
-							type="submit"
-							className="btn btn-primary w-full sm:w-auto"
-							disabled={
-								isChecking || isSubmitting || selectedFiles.length === 0
-							}
-						>
-							{isChecking ? (
-								<>
-									<span className="loading loading-spinner loading-sm" />
-									<span>Checking receipt...</span>
-								</>
-							) : isSubmitting ? (
-								<>
-									<span className="loading loading-spinner loading-sm" />
-									<span>Scanning receipt...</span>
-								</>
-							) : (
-								"Scan receipt"
-							)}
-						</button>
 						<p className="text-xs text-base-content/60">
-							Your PDF is processed securely on the server. This may take a
-							moment depending on file size.
+							Only PDF files are supported. One file at a time.
 						</p>
 					</div>
-				</form>
-			</main>
-		</div>
+				</label>
+
+				<div className="rounded-lg bg-base-200 p-4">
+					<h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-base-content/70">
+						Selected file
+					</h2>
+					{selectedFiles.length > 0 ? (
+						<div className="flex items-center justify-between text-sm">
+							<span className="truncate">{selectedFiles[0].name}</span>
+							<span className="text-base-content/70 shrink-0 ml-2">
+								{formatFileSize(selectedFiles[0].size)}
+							</span>
+						</div>
+					) : (
+						<p className="text-sm text-base-content/60">
+							No file selected yet.
+						</p>
+					)}
+				</div>
+
+				<div className="flex flex-col gap-2">
+					<button
+						id="scan-receipt"
+						type="submit"
+						className="btn btn-primary w-full sm:w-auto"
+						disabled={isChecking || isSubmitting || selectedFiles.length === 0}
+					>
+						{isChecking ? (
+							<>
+								<span className="loading loading-spinner loading-sm" />
+								<span>Checking receipt...</span>
+							</>
+						) : isSubmitting ? (
+							<>
+								<span className="loading loading-spinner loading-sm" />
+								<span>Scanning receipt...</span>
+							</>
+						) : (
+							"Scan receipt"
+						)}
+					</button>
+					<p className="text-xs text-base-content/60">
+						Your PDF is processed securely on the server. This may take a moment
+						depending on file size.
+					</p>
+				</div>
+			</form>
+		</main>
 	);
 }
