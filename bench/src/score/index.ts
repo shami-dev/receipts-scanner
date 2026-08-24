@@ -1,0 +1,54 @@
+/**
+ * The scorer's public surface. A runner needs `scoreReceipt` per receipt,
+ * `aggregate` over the run, and `renderReport` / `writeReport` to commit the
+ * result — nothing else here is meant to be reached into from outside.
+ */
+
+export {
+	type Aggregate,
+	aggregate,
+	type Metrics,
+	metricsFor,
+	type OracleAgreement,
+	oracleAgreementFor,
+	percentile,
+} from "./aggregate";
+export {
+	type Alignment,
+	alignLines,
+	type LinePair,
+	MATCH_THRESHOLD,
+} from "./assign";
+export {
+	type CompareOptions,
+	compareLine,
+	compareReceiptFields,
+	type DiscountConvention,
+	type FieldVerdict,
+	LINE_FIELDS,
+	type LineField,
+	netTotalCents,
+	notAttemptedFields,
+	RECEIPT_FIELDS,
+	type ReceiptField,
+	type ScoredField,
+} from "./fields";
+export { nameSimilarity, namesMatch, normalizeName } from "./normalize";
+export {
+	type FieldTally,
+	type GoldEntry,
+	type HardFailureKind,
+	type Prediction,
+	type ReceiptScore,
+	scoreReceipt,
+	tallyAccuracy,
+} from "./receipt";
+export {
+	anonymizeReceiptId,
+	assertNoCorpusLeak,
+	collectForbiddenStrings,
+	findCorpusLeaks,
+	type ReportMeta,
+	renderReport,
+	writeReport,
+} from "./report";
