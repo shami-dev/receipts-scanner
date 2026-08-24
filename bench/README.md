@@ -14,7 +14,10 @@ you cannot tell whether the line was misread or misclassified.
 
     bench/corpus/      real receipts + <id>.gold.json   (GITIGNORED — see Privacy)
     bench/vocabulary/  labels.jsonl for Bench B          (GITIGNORED)
+    bench/runs/        raw response artifacts + manifests (GITIGNORED — real receipt content)
     bench/results/     aggregate scores                  (committed)
+    bench/prompts/     shared extraction prompts          (committed)
+    bench/pricing.json pinned per-model USD pricing       (committed)
     bench/src/         the harness itself                (committed)
 
 `bench/` is its own standalone npm package — own `package.json`, own
@@ -133,6 +136,57 @@ receipt ids are hashed (`r-7f3a`) and only aggregates are printed. `writeReport`
 finished Markdown against the corpus's own item names, store names, addresses and ids before
 writing, and refuses to write on a hit. A hit is fixed by rewording the report, never by shrinking
 the forbidden set.
+
+## Running (Bench A)
+
+    npm --prefix bench run run -- --config openai-vision:gpt-4o-2024-11-20 --split dev --prep raw
+    npm --prefix bench run report -- --run <runId printed above>
+
+`bench run` calls one `(adapter, model, prep)` config over every receipt in a split and writes one
+artifact per receipt to `bench/runs/<runId>/`, plus a `manifest.json` recording the prompt hash,
+adapter version, git SHA and corpus hash that produced them. **This costs real money** — check the
+receipt count and the model's price before pointing it at `--split test`. `bench report` scores an
+existing run against gold and writes the anonymized Markdown to `bench/results/`; it never calls a
+model, so a scorer bug is free to re-run.
+
+**The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
+up by id from `bench/src/adapters/registry.ts`. This PR ships two, both reading
+`bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into every manifest:
+
+- **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image (`raw` or
+  `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and a future
+  `gpt-5.5` are two *configs* of this one adapter.
+- **`pdf-text`** — reads a PDF's `pdftotext`-probed text layer with a cheap text-only model,
+  instead of paying vision prices to re-read a rendering of the same text. Only accepts inputs
+  `prep.ts` already found a usable text layer in; a scanned PDF with no text layer is nobody's
+  adapter yet (`accepts()` returns false, the runner skips it with a recorded reason).
+
+Both go through `bench/src/adapters/openai-client.ts`, which uses the OpenAI SDK's
+`zodResponseFormat` (strict structured output) against `bench/src/adapters/openai-schema.ts` — a
+wire schema that mirrors the canonical contract but with every optional field `.nullable()` instead
+of `.optional()`, because OpenAI's strict mode requires every property present and signals "absent"
+with `null`. The mapper turns `null` back into `undefined` and re-validates against
+`canonicalReceiptSchema`, which stays the single source of truth for a valid extraction. A failure
+at either stage — transport, invalid JSON, schema, or an explicit refusal — becomes a typed
+`AdapterResult.failure` the scorer counts as a hard failure, never an uncaught exception.
+
+**Floating aliases are refused.** A model id is only "pinned" when it ends in an explicit
+`YYYY-MM-DD` snapshot date; `gpt-4o`, `*-latest`, and dateless variants like `o4-mini` are all
+floating and `bench run` refuses them unless you pass `--allow-floating`. This is what makes
+`app/lib/openai.server.ts`'s `gpt-4o` pin unreproducible today — it silently re-points.
+
+**Cost is pinned, not guessed.** `bench/pricing.json` has one entry per priced model
+(`inputPerMTokUsd`/`outputPerMTokUsd`) with a `retrievedAt` date. A model with no entry costs
+`undefined` in the report, never a fabricated number — add an entry by hand before trusting a new
+model's cost column.
+
+**`--repeat` captures, but this PR does not yet analyze, variance.** `bench run --repeat 3` writes
+three artifacts per receipt; `bench report` currently scores repeat 0 only and says so in the
+report's caveats. The mean-and-range analysis clean-experiment rule 4 asks for is future work.
+
+**Test-split touches are counted.** Every `--split test` run increments a per-config counter in
+`bench/runs/test-touch-counts.json` (gitignored — local bookkeeping) and records the running total
+in that run's manifest, so a report can print how many times its config has already touched `test`.
 
 ## What 39 real receipts taught us
 
