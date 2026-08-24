@@ -15,3 +15,9 @@
 db/data/*.db
 db/data/*-shm
 db/data/*-wal
+
+# Bench corpus: real receipts. They carry the customer NIF, card digits and a
+# complete record of what the household buys — this repo is going public.
+# Commit bench/results/ (aggregate scores) and nothing else from bench/.
+/bench/corpus/
+/bench/vocabulary/
