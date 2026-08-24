@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import type { CorpusEntry } from "./corpus";
+import { buildRunId, corpusHash, currentGitSha, hashPrompt } from "./manifest";
+
+describe("hashPrompt", () => {
+	it("is deterministic for the same text", () => {
+		expect(hashPrompt("read the receipt")).toBe(hashPrompt("read the receipt"));
+	});
+
+	it("changes when the prompt text changes by even one character", () => {
+		expect(hashPrompt("read the receipt")).not.toBe(
+			hashPrompt("read the receipt."),
+		);
+	});
+});
+
+function entry(id: string, totalPaidCents: number): CorpusEntry {
+	return {
+		file: `${id}.gold.json`,
+		gold: {
+			id,
+			source: {
+				file: `${id}.jpg`,
+				capture: "photo",
+				hasTextLayer: false,
+				transcribedBy: "test",
+			},
+			strata: ["photo", "short"],
+			truth: {
+				store: { name: "LOJA", address: "RUA 1" },
+				transactionDate: "2026-01-01T10:00:00",
+				currency: "EUR",
+				receiptKind: "grocery",
+				pantryRelevant: true,
+				totalPaidCents,
+				items: [
+					{
+						rawName: "ITEM",
+						quantity: 1,
+						unit: "pieces",
+						unitPriceCents: totalPaidCents,
+						grossPriceCents: totalPaidCents,
+						discountCents: 0,
+						totalPriceCents: totalPaidCents,
+						taxClass: "A",
+						taxRatePercent: 23,
+					},
+				],
+			},
+			notes: "synthetic",
+		},
+	};
+}
+
+describe("corpusHash", () => {
+	it("is deterministic and order-independent", () => {
+		const a = [
+			entry("2026-01-01_loja_001", 100),
+			entry("2026-01-02_loja_002", 200),
+		];
+		const b = [
+			entry("2026-01-02_loja_002", 200),
+			entry("2026-01-01_loja_001", 100),
+		];
+		expect(corpusHash(a)).toBe(corpusHash(b));
+	});
+
+	it("changes when a single receipt's truth changes", () => {
+		const a = [entry("2026-01-01_loja_001", 100)];
+		const b = [entry("2026-01-01_loja_001", 101)];
+		expect(corpusHash(a)).not.toBe(corpusHash(b));
+	});
+});
+
+describe("currentGitSha", () => {
+	it("returns the trimmed output of the injected git runner", () => {
+		expect(currentGitSha(() => "abc123\n")).toBe("abc123");
+	});
+
+	it("returns null when the injected runner throws (no git, not a repo)", () => {
+		expect(
+			currentGitSha(() => {
+				throw new Error("not a git repository");
+			}),
+		).toBeNull();
+	});
+});
+
+describe("buildRunId", () => {
+	it("embeds adapter, model, prep and split, and is filesystem-safe", () => {
+		const runId = buildRunId(
+			"openai-vision",
+			"gpt-4o-2024-11-20",
+			"raw",
+			"dev",
+			new Date("2026-03-04T17:45:00.123Z"),
+		);
+		expect(runId).toContain("openai-vision");
+		expect(runId).toContain("gpt-4o-2024-11-20");
+		expect(runId).toContain("raw");
+		expect(runId).toContain("dev");
+		expect(runId).not.toMatch(/[:]/);
+	});
+});

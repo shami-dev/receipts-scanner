@@ -1,0 +1,11 @@
+{
+	"retrievedAt": "2026-08-24",
+	"source": "https://openai.com/api/pricing/ — checked by hand, not fetched automatically",
+	"models": {
+		"gpt-4o-2024-11-20": { "inputPerMTokUsd": 2.5, "outputPerMTokUsd": 10.0 },
+		"gpt-4o-mini-2024-07-18": {
+			"inputPerMTokUsd": 0.15,
+			"outputPerMTokUsd": 0.6
+		}
+	}
+}

@@ -1,0 +1,73 @@
+/**
+ * What a run must record to be reproducible: prompt hash, model, adapter
+ * version, prep version, git SHA, corpus hash and params (clean-experiment
+ * rule #2). Written once to `bench/runs/<runId>/manifest.json`; `bench
+ * report` reads it back so the rendered report never has to be told the
+ * same facts twice.
+ */
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import type { CorpusEntry } from "./corpus";
+import type { PrepName } from "./prep";
+import type { SplitName } from "./split";
+
+export type RunManifest = {
+	runId: string;
+	adapter: string;
+	adapterVersion: string;
+	model: string;
+	prep: string;
+	split: SplitName;
+	repeat: number;
+	allowFloating: boolean;
+	promptFile: string;
+	promptHash: string;
+	gitSha: string | null;
+	corpusHash: string;
+	createdAt: string;
+	/** How many times this config has touched `test`, including this run. Unset on a `dev` run. */
+	testTouchCount?: number;
+};
+
+export function hashPrompt(prompt: string): string {
+	return createHash("sha256").update(prompt).digest("hex").slice(0, 12);
+}
+
+/** A cheap fingerprint of the whole loaded corpus — every gold id and its full `truth`, sorted. */
+export function corpusHash(entries: readonly CorpusEntry[]): string {
+	const hash = createHash("sha256");
+	for (const { gold } of [...entries].sort((a, b) =>
+		a.gold.id.localeCompare(b.gold.id),
+	)) {
+		hash
+			.update(gold.id)
+			.update("\0")
+			.update(JSON.stringify(gold.truth))
+			.update("\0");
+	}
+	return hash.digest("hex").slice(0, 12);
+}
+
+/** `null` outside a git checkout (or when git is unavailable) rather than throwing — a manifest is still useful without it. */
+export function currentGitSha(
+	run: (args: string[]) => string = (args) =>
+		execFileSync("git", args, { encoding: "utf-8" }),
+): string | null {
+	try {
+		return run(["rev-parse", "HEAD"]).trim();
+	} catch {
+		return null;
+	}
+}
+
+export function buildRunId(
+	adapterId: string,
+	model: string,
+	prep: PrepName,
+	split: SplitName,
+	now: Date = new Date(),
+): string {
+	const stamp = now.toISOString().replace(/[:.]/g, "-");
+	return `${adapterId}__${model}__${prep}__${split}__${stamp}`;
+}

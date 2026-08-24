@@ -8,9 +8,12 @@
 	"scripts": {
 		"typecheck": "tsc",
 		"test": "vitest run",
-		"validate-corpus": "tsx src/cli/validate-corpus.ts"
+		"validate-corpus": "tsx src/cli/validate-corpus.ts",
+		"run": "tsx --env-file=../.env src/cli/run.ts",
+		"report": "tsx src/cli/report.ts"
 	},
 	"dependencies": {
+		"openai": "^6.21.0",
 		"sharp": "^0.35.3",
 		"zod": "^4.3.6"
 	},

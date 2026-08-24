@@ -1,0 +1,51 @@
+/**
+ * Reads a PDF's embedded text layer with a cheap text-only model, rather
+ * than rendering the page and paying vision prices for it — a text layer is
+ * strictly more information than a raster of the same page, at near-zero
+ * cost (bench plan: "the a-priori branch" the routing PR later has to
+ * confirm rather than assume).
+ *
+ * Only accepts a `PreparedInput` `prep.ts` has already probed a usable text
+ * layer out of; a scanned PDF with no text layer is not this adapter's
+ * problem (`accepts()` returns false and the runner skips it).
+ */
+
+import type { PreparedInput } from "../prep";
+import {
+	type ChatParseFn,
+	callExtraction,
+	realChatParse,
+} from "./openai-client";
+import type { AdapterResult, ExtractionAdapter, RunConfig } from "./types";
+
+export const PDF_TEXT_VERSION = "v1";
+
+export function createPdfTextAdapter(
+	chatParse: ChatParseFn = realChatParse,
+): ExtractionAdapter {
+	return {
+		id: "pdf-text",
+		version: PDF_TEXT_VERSION,
+		requiredEnv: ["OPENAI_API_KEY"],
+		discountConvention: "gross-and-discount",
+		accepts(input: PreparedInput): boolean {
+			return input.kind === "pdf" && input.textLayer !== undefined;
+		},
+		async extract(
+			input: PreparedInput,
+			config: RunConfig,
+		): Promise<AdapterResult> {
+			if (input.kind !== "pdf" || input.textLayer === undefined) {
+				throw new Error(
+					"pdf-text: input has no probed text layer — call accepts() first",
+				);
+			}
+			return callExtraction(chatParse, config.model, config.prompt, [
+				{
+					type: "text",
+					text: `Receipt text, extracted from the PDF's text layer (\`pdftotext -layout\`):\n\n${input.textLayer}`,
+				},
+			]);
+		},
+	};
+}

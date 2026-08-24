@@ -22,7 +22,9 @@
 		"bench:install": "npm --prefix bench install",
 		"bench:typecheck": "npm --prefix bench run typecheck",
 		"bench:test": "npm --prefix bench test",
-		"bench:validate": "npm --prefix bench run validate-corpus"
+		"bench:validate": "npm --prefix bench run validate-corpus",
+		"bench:run": "npm --prefix bench run run --",
+		"bench:report": "npm --prefix bench run report --"
 	},
 	"dependencies": {
 		"@libsql/client": "^0.17.0",
