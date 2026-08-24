@@ -7,11 +7,11 @@ import {
 	receiptPublicId,
 	uploadReceiptPdf,
 } from "~/lib/cloudinary.server";
+import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/file-type";
 import {
 	type ExtractedReceipt,
 	extractReceiptFromPdf,
 } from "~/lib/openai.server";
-import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/pdf";
 import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,

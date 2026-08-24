@@ -4,8 +4,8 @@ import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemRow } from "~/components/receipt-item-row";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { PDF_CONTENT_TYPE } from "~/lib/file-type";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { PDF_CONTENT_TYPE } from "~/lib/pdf";
 import {
 	deletePendingReceipt,
 	getPendingReceipt,

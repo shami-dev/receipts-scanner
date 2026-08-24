@@ -5,7 +5,7 @@ import {
 	checkReceiptDuplicate,
 	receiptPublicId,
 } from "~/lib/cloudinary.server";
-import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/pdf";
+import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/file-type";
 import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 
