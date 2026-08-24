@@ -1,0 +1,314 @@
+# Bench
+
+Two benchmarks over a hand-verified corpus of real receipts, kept **outside** the app so ground
+truth outlives every schema change.
+
+- **Bench A — extraction.** Did we read the receipt correctly? Ground truth is a transcription.
+- **Bench B — classification / entity resolution.** Did we name the thing consistently? Ground
+  truth is a label per *distinct string*, not per receipt line.
+
+They are scored separately on purpose: in a single pipeline a wrong "Salmon" is unattributable —
+you cannot tell whether the line was misread or misclassified.
+
+## Layout
+
+    bench/corpus/      real receipts + <id>.gold.json   (GITIGNORED — see Privacy)
+    bench/vocabulary/  labels.jsonl for Bench B          (GITIGNORED)
+    bench/results/     aggregate scores                  (committed)
+
+## Privacy
+
+Portuguese receipts print the customer's **NIF**, the last four card digits, store addresses, and
+a complete record of what the household eats. This repo is going public. `bench/corpus/` and
+`bench/vocabulary/` are gitignored; commit `bench/results/` only.
+
+Consequence, and a correction to an earlier assumption: **the gold set cannot double as a CI
+regression suite**, because CI cannot see the corpus. If CI coverage is wanted, hand-build two or
+three fully synthetic receipts containing no real data.
+
+## Naming
+
+`YYYY-MM-DD_store_NNN.ext` — date from the receipt, lowercase ASCII store slug, zero-padded
+sequence. Gold sits beside it as `<id>.gold.json`.
+
+Convert HEIC to JPEG for tooling. Keep full resolution and **do not pre-boost contrast** — the
+pipeline must cope with faded input, and baking in enhancement hides the weakness being measured.
+
+## The reconciliation oracles
+
+Receipts validate themselves. This is what makes extraction measurable at scale without
+labelling, and it is what caught a three-item omission on the very first hand-transcribed receipt.
+
+1. **Global** — `Σ totalPriceCents == totalPaidCents`.
+2. **Per VAT class** — every Portuguese receipt prints a VAT summary block. This is a
+   *partitioned* check, so a failure localises the error to a subset of lines rather than merely
+   saying the receipt is wrong. Strictly more useful than the global check.
+3. **Savings** — where a loyalty total is printed (Lidl "Total Poupança", Pingo Doce
+   "TOTAL POUPANÇA"), `Σ discountCents` must match it.
+4. **EAN checksum** — where a barcode is printed, its check digit validates the digits were read
+   correctly.
+
+Never adjust a line to force reconciliation. A gold file that does not balance is a gold file with
+an unresolved question in it.
+
+## Gold schema (Bench A)
+
+Per receipt: `store`, `transactionDate`, `currency`, **`receiptKind`**, **`pantryRelevant`**,
+`totalPaidCents`, and where printed `totalSavingsCents`, `loyaltySavingsCents`,
+`reportedSavingsCents`, `basketDiscountCents`, `lineRoundingDeltaCents`.
+
+Per line: `rawName`, `quantity`, `unit` (`pieces` | `kg`), `unitPriceCents`, `grossPriceCents`,
+`discountCents`, `totalPriceCents`, `taxClass`, `taxRatePercent`, and where printed
+`storeSection`, `storeProductCode`, `ean`, `originalUnitPriceCents`, `loyaltyDiscountCents`,
+`discountPercent`, `lineKind`.
+
+`lineKind` defaults to `product` and is only written when a line is something else — `service`,
+`fee`, `prepared-food`, `household-goods`, `personal-care`.
+
+Invariant: `grossPriceCents - discountCents == totalPriceCents`.
+
+Money is integer cents, never floats — same rule as the app.
+
+`lowConfidence` lists field names that are a judgement call or genuinely hard to read. Do not
+silently guess; record the doubt.
+
+## What 39 real receipts taught us
+
+**Tax class codes are store-specific, and not always letters.** Eight conventions across 19
+stores:
+
+| Store | Codes |
+|---|---|
+| Lidl | `A`=23% `B`=6% |
+| Continente | `A`=6% `B`=13% |
+| Mercadona | `B`=6% `C`=13% `D`=23% |
+| Auchan | `I1`=6% `I2`=23% |
+| El Corte Ingles | `A`=6% `B`=13% `C`=23% |
+| Pingo Doce | `C`=6% `E`=23% |
+| Aldi | `1`=6% `2`=13% `3`=23% (numeric) |
+| Froiz, Chen, Slovyanskyy, Minimix | the rate itself, printed inline |
+
+The code alone is meaningless across stores, so `taxRatePercent` is recorded alongside it. The
+**rate** is a useful free classification prior (6% is essential food, 23% is not); the code is not.
+Note `A` means 23% at Lidl and 6% at Continente and El Corte Ingles — a model that learns the
+letter rather than reading the VAT block will be confidently wrong.
+
+**The tax marker's position varies.** Suffix at Lidl and Mercadona, prefix at Auchan (`I2 SALMAO
+FUMADO`) and Pingo Doce (`C COXA FRANGO`), parenthesised prefix at Continente (`(A)`). It is a
+column, not part of the name, and is stripped from `rawName` everywhere.
+
+**Discounts have seven presentations.** A separate promo line under the item (Lidl); a
+"Poupança Imediata" line with the amount in parentheses (Pingo Doce); a struck-through unit price
+with no discount amount printed at all (Froiz); an unattributable basket-level "Freebie" (Normal);
+a per-line percentage (Druni); two stacked tiers on one line (Lidl app); savings that are reported
+but **not** deducted (Continente); and none (most). Gold normalises all of them to
+gross/discount/net, keeping the old unit price in `originalUnitPriceCents` where that is all the
+receipt gives you. See "Two more discount shapes" below for the two that break naive arithmetic.
+
+**A rendered PDF and its own text layer can disagree.** `lidl-A` clips item 1 to
+`SNACK DE BATATA ORIG` on the page while the text layer holds `SNACK DE BATATA ORIGINAL`. A
+vision model and `pdftotext` therefore produce *different correct answers* for the same receipt.
+Scoring rule: the text layer is canonical where one exists (the fuller string is better input to
+entity resolution), and `rawName` is scored prefix-tolerant so a vision model is not penalised for
+the PDF's own layout bug.
+
+**Some receipts carry EANs.** Celeiro prints full EAN-13s next to its internal codes, and so does
+El Corte Inglés — three receipts so far, all with valid checksums. That is the key Open Food Facts
+is built around, so the ultra-processed-share feature is not automatically blocked on fuzzy name
+matching — measure the EAN hit rate across the corpus before assuming it is.
+
+**Some receipts carry internal product codes.** Froiz and Celeiro print stable per-store SKU ids.
+Within one store that is a perfect entity-resolution key and beats any string matching.
+
+**Store sections are free classification signal.** Pingo Doce (`TALHO`, `FRUTAS E VEGETAIS`,
+`QUEIJOS`), Froiz, Continente (`Padaria`, `Take Away`) and Auchan (`Peixaria`) all print their own
+department headers.
+
+**Two addresses per receipt.** The store's and the legal entity's registered seat. Extractors
+reach for the wrong one; gold records the store.
+
+**Not everything is comma-decimal or Latin.** Supermercado Chen uses `.` as the decimal separator
+and prints one product name in Chinese (`蔬菜`) under a Portuguese section label — and its own two
+name fields disagree on another line (`arroz millet` / `arroz millket`), a typo preserved verbatim.
+
+**Gold and the app currently disagree on discounts by design.** `app/lib/openai.server.ts` asks
+the model for the *post-discount* price as `unitPriceCents`; gold records gross plus discount
+separately because that is richer and net is derivable from it. The scorer must know this, or it
+will flag correct extractions.
+
+**Some receipts contain no product information at all.** `slovyankyy-A` prints only
+category labels — `BOMBONS /REBUCADOS`, `CERIAIS / SEMENTES`, and `ESPECIARIAS` **twice** at
+different prices. Which spice was bought cannot be recovered by any model at any price. This is a
+hard ceiling on item-level insight for some stores, not an extraction failure, and the Mirror
+feature will have blind spots shaped like these stores. Bench A should score such receipts as
+correct when the model returns the category label verbatim; Bench B must be able to say
+"unresolvable" rather than guess.
+
+**Some ground truth exists only in the buyer's memory, and it decays.** The Chen receipt's `蔬菜`
+was frozen edamame and its `arroz millket` was millet — neither is derivable from the receipt.
+Capture Bench B labels for opaque strings **at transcription time**, while the shopping trip is
+still remembered. The photo is permanent; the memory is not.
+
+**Receipts name staff.** El Corte Ingles prints an `ATEND. POR: <name>` line naming the cashier.
+Third-party PII, and another reason the corpus never leaves this machine.
+
+## How many receipts actually need hand-verifying
+
+Fewer than forty. The reconciliation oracles score *any* receipt without a label, so the corpus can
+grow indefinitely as unlabelled bench input. Hand-verified gold is only needed for what
+reconciliation cannot check — `rawName` fidelity, dates, stores, and per-field precision. Around
+25 receipts with good stratum coverage is enough for that; everything beyond that is better spent
+on breadth of stores and formats than on depth of labelling.
+
+**The rate is a weak prior, not a rule.** 6% mostly means essential food, but
+`froiz-A` taxes cosmetic makeup-remover pads at 6% and the single-class VAT block
+confirms it. Use the rate as a feature, never as a decision.
+
+**Line totals do not always sum to the printed total, and that is not an error.**
+`celeiro-A` prints lines summing to 1105 against a total of 1106: the store sums the
+*unrounded* values (0.306 x 2.99 = 0.91494, 0.148 x 7.99 = 1.18252) and rounds once at the end.
+A strict equality check fails a perfectly correct receipt. Reconciliation needs a tolerance of
+about half a cent per weighed line, or a recomputation from quantity x unit price. Gold records
+the gap explicitly as `lineRoundingDeltaCents`.
+
+**Discounts can be basket-level and unattributable.** Normal prints a 'Freebie' of -120 against
+the whole basket with no line to hang it on, so `totalPaidCents = Sum(lines) -
+basketDiscountCents`. Its VAT block also reports the POST-discount amount, so per-class subtotals
+must be compared net of the basket discount, not against raw line totals.
+
+**Cash receipts print the tendered amount too.** `aldi-A` shows `EFETIVO 5,00` and
+`TROCO 2,47` against a real total of 2,53. An extractor that grabs the largest money-like number,
+or the last one before the VAT block, reports 5.00.
+
+**Quantity is not always on the row it belongs to.** Aldi prints `3 x 0,17` on a separate line
+*above* the product name. Minimix wraps long names mid-word across two lines
+(`...Hozyayushik` / `a, 900g`), which can split one product into two.
+
+**Not every line is a product.** Pingo Doce charges for a plastic bag; Normal's basket contains
+only snacks from a cosmetics shop. The Mirror needs a notion of "not groceries".
+
+**Near-identical names are not the same product.** `Banana kg` at 1,29/kg and `Banana da Madeira
+kg` at 3,19/kg are different goods at the same store. Aggressive normalisation merges them and
+quietly corrupts any price series.
+
+## Relevance is two questions, not one
+
+**`receiptKind`** says what kind of merchant this was. **`pantryRelevant`** says whether the
+basket belongs in "what the household bought and consumed". They are separate because neither
+answers the other:
+
+- Starbucks and the Metro extract perfectly and must still never reach the Mirror — a coffee
+  drunk on site and a zone-2 ticket are not groceries. Both `pantryRelevant: false`.
+- Lindt is **not** a supermarket and **does** count: pick-and-mix chocolate is food that came
+  home. Relevance is about *what* was bought, not *where*.
+- Normal sells both. `normal-A` is batteries (excluded); the other two Normal
+  receipts are snacks (included). **The merchant alone cannot decide this** — the basket does.
+- Druni is cosmetics: every line is a genuine physical product, and the receipt is still
+  irrelevant. That is exactly why line-level product-ness and receipt-level relevance are
+  separate fields rather than one flag.
+
+Currently 33 of 38 receipts are pantry-relevant (208 of 217 lines, EUR 469.37 of EUR 508.10).
+
+## Two more discount shapes, bringing the total to seven
+
+**Reported but NOT deducted** (Continente, `continente-A`). `POUPANCA 0,50` and
+`Total de descontos e poupancas 0,50` describe a **shelf-tag promotion** — the yellow ticket read
+`MANTEIGA S/SAL MIMOSA 250G 2,43 → 2,19`, so the printed line value is *already* the promotional
+price and the poupança states what was saved against the pre-promotion one. The lines sum exactly
+to the total. Subtracting the stated savings — which Lidl and Pingo Doce require — gives the wrong
+answer. Gold keeps it in `reportedSavingsCents`, outside the arithmetic. **A
+scorer that treats every printed "savings" figure the same way will be wrong on one chain or the
+other.**
+
+**Two discount tiers on one line** (Lidl app receipts). A generic `Promoção` and a
+`Promoção Lidl Plus` stack on the same item, each with its own receipt-level total, so
+`loyaltyDiscountCents` is carved out of `discountCents` and both totals are checked separately.
+
+**Per-line percentages** (Druni): `Dto. 10%` with the computed euro amount underneath, captured
+as `discountPercent`.
+
+## Lidl app exports are a third source type
+
+Five receipts are PNGs produced by the Lidl Plus app's **share-receipt** feature — not screenshots
+(`app-share`, `text-quality`): crisp rendered text at 1206px wide and up to 10k tall, with promo
+lines in blue. They read as cleanly as a text layer but must still be processed as images, and
+they carry no time-of-day.
+They also cover a **second Lidl branch** (Fernão Magalhães as well as Agramonte) — same chain and
+format, different store identity, which is precisely what the store-scoped alias lookup must
+handle.
+
+One carries a **zero-price line**: `PAO DE MISTURA DA BAVIERA` fully discounted to 0,00. It cost
+nothing and was still taken home, so any "drop zero-value rows" cleanup would silently lose a
+real product.
+
+## A grocery receipt is not a grocery basket
+
+`lidl-B` is one Lidl run containing two **sweaters** (`Camisola 2U L Pr Ver-0495637`,
+with the SKU welded into the name), bin bags, cotton pads, and sixteen food lines. The receipt is
+`pantryRelevant: true` and four of its twenty lines still are not food.
+
+So relevance cannot be a single per-receipt flag in either direction: Starbucks is excluded whole,
+Normal depends on the basket, and Lidl needs **per-line** judgement inside an included receipt.
+That is what `lineKind` is for.
+
+## Weight that the receipt refuses to tell you
+
+Continente sells bananas by weight — you weigh them, it prints a tag, the till scans it — and then
+prints **neither the kg nor the €/kg**, only the line total. Gold records `quantity: null`,
+`unit: "kg"`, `unitPriceCents: null` rather than inventing `1 piece`, because a fabricated unit
+price silently corrupts any price-per-kilo series. Stratum: `weight-omitted`.
+
+The mirror-image quirk: lines that *are* `pieces` often carry their pack size inside the name
+(`MIRTILO 500 G`, `BATATA CONSER VERMELHA 3 KG`, `AMORA 250g`). The weight is present, just in the
+wrong field — which makes pack size recoverable by normalisation, and makes "quantity 1" and
+"500 g" both true at once.
+
+## Rows that look droppable and are not
+
+Three classes of line that a naive cleanup deletes and should not:
+
+- **Zero-price** — fully discounted to €0,00 but taken home (`PAO DE MISTURA DA BAVIERA`).
+- **Fully promotion-funded** — the price is real but paid for by an offer.
+- **Points-redeemed** — the same shape, funded by loyalty points rather than cash.
+
+All three are products the household acquired and consumed. Spend is zero; consumption is not. Any
+"what did we eat" answer that filters on `totalPriceCents > 0` is wrong.
+
+## Corpus status
+
+39 receipts, 237 line items, EUR 555.37, spanning **2025-09-17 to 2026-08-23** — eleven months,
+19 stores. All 39 reconcile with zero failures.
+
+Repeat purchases already present (`QUEIJO COTTAGE` 3x, `PEPINO` 3x, `BANANA` 3x, `KEFIR NATURAL`
+3x, `Pelmeni com carne de peru Germes` 2x), and `PEPINO` already shows real price movement across
+2,65 -> 1,99 -> 1,50 -> 1,15 EUR/kg. The personal-inflation feature is no longer blocked on
+waiting for history.
+
+Thin strata worth targeting next: `faded` (1) and `creased` (2) — the genuinely hard photo cases.
+Everything else is now covered.
+
+## Anti-anchoring
+
+Model-assisted transcription is fine where an independent oracle validates it — the arithmetic
+above covers prices and quantities. It is not fine for `rawName`, dates or store, which have no
+oracle; verify those by eye.
+
+Transcribe ~8 of the 40 fully blind and diff them against the model-assisted version of the same
+receipts. Agreement means the labels are trustworthy; divergence gives a measured bias number.
+
+## Strata
+
+`text-pdf` · `photo` · `thermal` · `faded` · `creased` · `has-discounts` · `store-sections` ·
+`store-product-codes` · `has-ean` · `non-latin-script` · `dot-decimal` · `weighed-items` ·
+`tax-code-prefix` · `render-truncates-names` · `single-item` · `short` · `medium` · `long`
+
+Report accuracy **per stratum**. "94% overall" is not actionable; "99% on text-layer PDFs, 71% on
+faded thermal" is.
+
+## Anonymization note
+
+Receipt IDs in this file are anonymized (`store-A`, `store-B`, ...) rather than the real
+`YYYY-MM-DD_store_NNN` filenames used in `bench/corpus/` — the findings don't depend on the
+real date, and there's no reason this file should map out a real shopping timeline. The real
+IDs stay in the gitignored corpus, where `<id>.gold.json` still names the exact receipt each
+note refers to.
