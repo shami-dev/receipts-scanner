@@ -15,6 +15,23 @@ you cannot tell whether the line was misread or misclassified.
     bench/corpus/      real receipts + <id>.gold.json   (GITIGNORED — see Privacy)
     bench/vocabulary/  labels.jsonl for Bench B          (GITIGNORED)
     bench/results/     aggregate scores                  (committed)
+    bench/src/         the harness itself                (committed)
+
+`bench/` is its own standalone npm package — own `package.json`, own
+`node_modules`, not an npm workspace — so a root `npm ci` (and every Vercel
+deploy) never installs bench-only dependencies. See the root `bench:*` npm
+scripts, or run directly:
+
+    npm --prefix bench install
+    npm --prefix bench run validate-corpus   # 39/39 parse + reconcile, writes corpus/splits.json
+    npm --prefix bench run typecheck
+    npm --prefix bench test                  # synthetic fixtures only — no corpus, no API keys
+
+`corpus/splits.json` (dev/test, stratified by capture type and length
+bucket, assigned by a deterministic hash of the receipt id) is itself
+gitignored along with the rest of `bench/corpus/` — it's derived from the
+corpus, not hand-authored, and would otherwise leak the real
+`YYYY-MM-DD_store_NNN` ids the anonymization note below exists to avoid.
 
 ## Privacy
 

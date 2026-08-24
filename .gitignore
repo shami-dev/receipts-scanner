@@ -21,3 +21,8 @@ db/data/*-wal
 # Commit bench/results/ (aggregate scores) and nothing else from bench/.
 /bench/corpus/
 /bench/vocabulary/
+
+# Bench is a standalone nested package (own deps, own installs) — see bench/README.md.
+/bench/node_modules/
+/bench/runs/
+/bench/.cache/
