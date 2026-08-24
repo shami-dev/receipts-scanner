@@ -89,6 +89,51 @@ Money is integer cents, never floats — same rule as the app.
 `lowConfidence` lists field names that are a judgement call or genuinely hard to read. Do not
 silently guess; record the doubt.
 
+## Scoring (Bench A)
+
+`bench/src/score/` turns a prediction into numbers. It is pure, network-free and unit-tested, and
+none of it needs an API key.
+
+**Alignment before comparison.** Predicted lines are not index-aligned to gold — models drop, split,
+merge and reorder. Lines are paired by solving an assignment problem (Hungarian) over a cost matrix
+of name similarity plus net-total agreement. It has to be a true assignment, not a greedy per-name
+lookup: `slovyankyy-A` prints the same category label twice at different prices, and greedy matching
+would turn a correct extraction into one dropped line plus one hallucinated one. Unmatched gold =
+**dropped**; unmatched prediction = **hallucinated, or half of a split**.
+
+**Names are prefix-tolerant**, per the `lidl-A` render-truncation case, and gold's
+`rawNameFromTextLayer` is accepted as an alternative correct reading. Tolerance has a floor: a
+fragment shorter than 6 characters, or under 60% of the full name, is not a match.
+
+**Conventions are bridged, not assumed.** Gold records gross + discount; the app records a
+post-discount price. Both reduce to `netTotalCents`, so the money comparison is convention-free. An
+adapter that cannot report a field has it scored **not-attempted** — never wrong — and every report
+prints the not-attempted set, so a lossy adapter is not flattered by high accuracy over fewer
+fields. Verdicts are `correct` / `wrong` / `missing` / `fabricated` / `not-attempted` /
+`not-applicable`; the last two stay out of the denominator, and `missing` is split from `fabricated`
+because inventing data is worse than dropping it.
+
+**Metrics**, all reported per stratum: `receiptExact`, `lineF1`, `lineExact`, `droppedLineRate`,
+`extraLineRate`, `totalPaidExact`, `dateExact`, `storeMatch`, per-field accuracy,
+`reconcilePassRate`, `hardFailureRate`, cost per receipt and latency p50/p95. Line rates are
+micro-averaged over lines; `receiptExact` is macro over receipts. Per-field accuracy is conditional
+on the line being matched at all, so it is only readable next to `droppedLineRate` — a config that
+silently drops what it cannot read would otherwise look better the worse it gets.
+
+**Mutation validation.** The scorer is proved correct before any model call exists: gold scored
+against itself must be exactly 100%, and gold scored against a deliberately mutated copy — dropped
+line, split line, reordered lines, one-cent price shift, truncated name, net-only conversion — must
+move the targeted metric by the predicted amount. Two of those cases are findings in themselves: a
+split line keeps every sum intact, so the oracles pass a receipt that is wrong, and a net-only
+extraction cannot satisfy the savings oracle at all. The same suite runs against the real corpus
+locally (all 39 receipts) and skips in CI, where the corpus does not exist.
+
+**Reports are anonymized by construction.** `bench/results/` is committed to a public repo, so
+receipt ids are hashed (`r-7f3a`) and only aggregates are printed. `writeReport` re-checks the
+finished Markdown against the corpus's own item names, store names, addresses and ids before
+writing, and refuses to write on a hit. A hit is fixed by rewording the report, never by shrinking
+the forbidden set.
+
 ## What 39 real receipts taught us
 
 **Tax class codes are store-specific, and not always letters.** Eight conventions across 19
