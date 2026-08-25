@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { CorpusEntry } from "./corpus";
 import type { PrepName } from "./prep";
+import type { ReceiptSource } from "./runner";
 import type { SplitName } from "./split";
 
 export type RunManifest = {
@@ -55,6 +56,29 @@ export type RunManifest = {
 	};
 };
 
+/**
+ * What an unlabelled run must record. Deliberately a separate, smaller shape
+ * from `RunManifest` rather than a reuse with optional fields bolted on:
+ * there is no split, no test-touch counter (nothing here can leak into a
+ * held-out set that does not exist), and no routing or strategy support
+ * (out of scope for this PR — a single `(adapter, model, prep)` config only).
+ */
+export type UnlabelledRunManifest = {
+	runId: string;
+	adapter: string;
+	adapterVersion: string;
+	model: string;
+	prep: string;
+	promptFile: string | null;
+	promptHash: string | null;
+	gitSha: string | null;
+	/** Which snapshot of `corpus/unlabelled/` produced this run — see `unlabelledCorpusHash`. */
+	corpusHash: string;
+	receiptCount: number;
+	allowFloating: boolean;
+	createdAt: string;
+};
+
 export function hashPrompt(prompt: string): string {
 	return createHash("sha256").update(prompt).digest("hex").slice(0, 12);
 }
@@ -69,6 +93,27 @@ export function corpusHash(entries: readonly CorpusEntry[]): string {
 			.update(gold.id)
 			.update("\0")
 			.update(JSON.stringify(gold.truth))
+			.update("\0");
+	}
+	return hash.digest("hex").slice(0, 12);
+}
+
+/**
+ * A cheap fingerprint of the unlabelled corpus actually run: every source
+ * id and a hash of its bytes, sorted. Bytes rather than filenames alone —
+ * two runs against files with the same names but different content (a
+ * re-captured photo replacing a blurry one) must not read as the same
+ * snapshot.
+ */
+export function unlabelledCorpusHash(
+	sources: readonly ReceiptSource[],
+): string {
+	const hash = createHash("sha256");
+	for (const source of [...sources].sort((a, b) => a.id.localeCompare(b.id))) {
+		hash
+			.update(source.id)
+			.update("\0")
+			.update(createHash("sha256").update(source.bytes).digest("hex"))
 			.update("\0");
 	}
 	return hash.digest("hex").slice(0, 12);
@@ -103,4 +148,14 @@ export function buildRunId(
 	const stamp = now.toISOString().replace(/[:.]/g, "-");
 	const strategy = strategySlug === "single" ? "" : `${strategySlug}__`;
 	return `${adapterId}__${model}__${prep}__${strategy}${split}__${stamp}`;
+}
+
+export function buildUnlabelledRunId(
+	adapterId: string,
+	model: string,
+	prep: PrepName,
+	now: Date = new Date(),
+): string {
+	const stamp = now.toISOString().replace(/[:.]/g, "-");
+	return `${adapterId}__${model}__${prep}__unlabelled__${stamp}`;
 }

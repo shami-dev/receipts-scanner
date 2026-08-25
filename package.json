@@ -24,7 +24,9 @@
 		"bench:test": "npm --prefix bench test",
 		"bench:validate": "npm --prefix bench run validate-corpus",
 		"bench:run": "npm --prefix bench run run --",
+		"bench:run-unlabelled": "npm --prefix bench run run-unlabelled --",
 		"bench:report": "npm --prefix bench run report --",
+		"bench:report-unlabelled": "npm --prefix bench run report-unlabelled --",
 		"bench:compare": "npm --prefix bench run compare --",
 		"bench:derive-routing": "npm --prefix bench run derive-routing --"
 	},

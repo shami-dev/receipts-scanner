@@ -67,7 +67,7 @@ export type ScoredRun = {
  * token/page counts are what the artifact actually measured and are kept
  * as-is; only the price applied to them is allowed to move.
  */
-function recomputedCostUsd(
+export function recomputedCostUsd(
 	pricing: PricingTable,
 	model: string,
 	usage: AdapterUsage | undefined,

@@ -13,6 +13,7 @@ you cannot tell whether the line was misread or misclassified.
 ## Layout
 
     bench/corpus/      real receipts + <id>.gold.json   (GITIGNORED — see Privacy)
+    bench/corpus/unlabelled/  receipts with no gold, oracle-scored only  (GITIGNORED)
     bench/vocabulary/  labels.jsonl for Bench B          (GITIGNORED)
     bench/runs/        raw response artifacts + manifests (GITIGNORED — real receipt content)
     bench/results/     aggregate scores                  (committed)
@@ -587,6 +588,28 @@ grow indefinitely as unlabelled bench input. Hand-verified gold is only needed f
 reconciliation cannot check — `rawName` fidelity, dates, stores, and per-field precision. Around
 25 receipts with good stratum coverage is enough for that; everything beyond that is better spent
 on breadth of stores and formats than on depth of labelling.
+
+## Unlabelled bench input
+
+`bench/corpus/unlabelled/` is where that extra breadth goes: any number of receipt photos or PDFs,
+no `<id>.gold.json` alongside them. There is no dev/test split (there is nothing to overfit a
+prompt to) and no per-stratum reporting (an unlabelled receipt has no gold `strata` to carry) —
+instead, each receipt is grouped by `InputClass`, the same pixel/text-layer-derived classes
+`routing.md` uses, since that is computed from the input alone and needs no label.
+
+    npm --prefix bench run run-unlabelled -- --config openai-vision:gpt-4o-2024-11-20 --limit 50
+    npm --prefix bench run report-unlabelled -- --run <runId>
+
+`run-unlabelled` takes a single `(adapter, model, prep)` config — no `--strategy`, no `routed`
+meta-config, no `--repeat` — and `--limit` caps how many files it reads, in sorted filename order,
+so a first run against a large drop of new photos can be a $-sized taste rather than the whole
+directory. `report-unlabelled` re-derives each receipt's `InputClass` from the `raw` prep (a
+decode/probe step, not a model call) and scores every extracted receipt by `reconcileReceipt()`
+alone: `reconcilePassRate` and `hardFailureRate` per class, nothing that needs a label. Read
+`reconcilePassRate` here as an estimate calibrated by the labelled corpus's own oracle-agreement
+numbers (see "Oracles vs ground truth" in any `results/*.md`), not as ground truth itself — the
+oracles do not catch every wrong `rawName`, date or store, only receipts whose arithmetic no longer
+holds together.
 
 **The rate is a weak prior, not a rule.** 6% mostly means essential food, but
 `froiz-A` taxes cosmetic makeup-remover pads at 6% and the single-class VAT block
