@@ -1,13 +1,13 @@
 /**
- * The one place that talks to the Anthropic Messages API. It exists for the
- * blind transcription check and is deliberately **not** in
- * `adapters/registry.ts`: `chore/bench-blind-transcription-check` measures
- * how far the gold labels are anchored to Claude, and shipping a scoreable
- * `anthropic-vision` config here would let a cross-vendor comparison run
- * before the number that is supposed to gate it exists.
- * `feat/bench-adapters-frontier` promotes this into a registered adapter
- * with pricing and the paired bootstrap; until then the only thing that can
- * call it is `bench blind-check`.
+ * The one place that talks to the Anthropic Messages API. Originally written
+ * for the blind transcription check on `chore/bench-blind-transcription-check`
+ * (which measured how far the gold labels are anchored to Claude before any
+ * scoreable Anthropic config was allowed to exist) and promoted here by
+ * `feat/bench-adapters-frontier` now that the check's 0.0% handicap result
+ * (`bench/results/anchoring.md`) has cleared it. Two callers share this file:
+ * `adapters/anthropic-vision.ts` (registered, scoreable) and
+ * `blind/anthropic-blind.ts` (the blind pass, still unregistered by design —
+ * see that file).
  *
  * Structured output is a single-tool `tool_choice`, which is Anthropic's
  * equivalent of OpenAI's strict mode: the model answers by calling the tool,
@@ -37,14 +37,11 @@ import type {
 	Tool,
 } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
-import {
-	mapOpenAiReceipt,
-	openaiReceiptSchema,
-} from "../adapters/openai-schema";
-import type { AdapterResult } from "../adapters/types";
 import { costUsdFor, loadPricing, type PricingTable } from "../pricing";
+import { mapOpenAiReceipt, openaiReceiptSchema } from "./openai-schema";
+import type { AdapterResult } from "./types";
 
-/** Returns the created message. Thrown errors are caught and classified by `callBlindTranscription`. */
+/** Returns the created message. Thrown errors are caught and classified by `callAnthropicExtraction`. */
 export type MessageCreateFn = (
 	params: MessageCreateParamsNonStreaming,
 ) => Promise<Message>;
@@ -135,7 +132,7 @@ export function unwrapToolInput(input: unknown): unknown {
  * never throws, for the same reason `callExtraction` doesn't: a hard failure
  * is data about the model, not an exception for the caller to handle.
  */
-export async function callBlindTranscription(
+export async function callAnthropicExtraction(
 	messageCreate: MessageCreateFn,
 	model: string,
 	systemPrompt: string,

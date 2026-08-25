@@ -1,8 +1,8 @@
 import type { Message } from "@anthropic-ai/sdk/resources/messages";
 import { describe, expect, it } from "vitest";
+import type { MessageCreateFn } from "../adapters/anthropic-client";
 import type { PreparedInput } from "../prep";
 import { createAnthropicBlindAdapter } from "./anthropic-blind";
-import type { MessageCreateFn } from "./anthropic-client";
 
 const jpeg: PreparedInput = {
 	kind: "image",

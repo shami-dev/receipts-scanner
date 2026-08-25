@@ -1,6 +1,6 @@
 {
 	"retrievedAt": "2026-08-25",
-	"source": "OpenAI: https://openai.com/api/pricing/ — Anthropic: https://claude.com/pricing#api — both checked by hand, not fetched automatically. `claude-opus-4-5-20251101` is reconciled from billed usage rather than read off the page: 37920 in + 11185 out billed $0.47, which solves to $5/$25 per MTok, the same rates as `claude-opus-5`. A model with no entry here costs `undefined`, never a guess — and `formatSpend` prints that as unknown, never as $0 (see src/pricing.ts).",
+	"source": "OpenAI: https://openai.com/api/pricing/ — Anthropic: https://claude.com/pricing#api — Gemini: https://ai.google.dev/gemini-api/docs/pricing (via web search, this SDK has no priced key configured) — all checked by hand, not fetched automatically. `claude-opus-4-5-20251101` is reconciled from billed usage rather than read off the page: 37920 in + 11185 out billed $0.47, which solves to $5/$25 per MTok, the same rates as `claude-opus-5`. `gemini-3-pro-preview` is a floating alias (no dated snapshot) priced at the sub-200K-context tier; Google's context-tiered pricing means a receipt image plus prompt should stay well under that, but the rate has not been reconciled from a real bill the way the Anthropic one was. A model with no entry here costs `undefined`, never a guess — and `formatSpend` prints that as unknown, never as $0 (see src/pricing.ts).",
 	"models": {
 		"gpt-4o-2024-11-20": { "inputPerMTokUsd": 2.5, "outputPerMTokUsd": 10.0 },
 		"gpt-4o-mini-2024-07-18": {
@@ -11,6 +11,7 @@
 		"claude-opus-4-5-20251101": {
 			"inputPerMTokUsd": 5.0,
 			"outputPerMTokUsd": 25.0
-		}
+		},
+		"gemini-3-pro-preview": { "inputPerMTokUsd": 2.0, "outputPerMTokUsd": 12.0 }
 	}
 }

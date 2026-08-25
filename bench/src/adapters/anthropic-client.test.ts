@@ -2,7 +2,7 @@ import type { Message } from "@anthropic-ai/sdk/resources/messages";
 import { describe, expect, it } from "vitest";
 import type { PricingTable } from "../pricing";
 import {
-	callBlindTranscription,
+	callAnthropicExtraction,
 	imageBlock,
 	isSupportedImageMime,
 	type MessageCreateFn,
@@ -72,10 +72,10 @@ const pricing: PricingTable = {
 	},
 };
 
-describe("callBlindTranscription", () => {
+describe("callAnthropicExtraction", () => {
 	it("maps a tool call into a canonical receipt and prices the usage", async () => {
 		const create: MessageCreateFn = async () => message();
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-test-20260101",
 			"prompt",
@@ -96,7 +96,7 @@ describe("callBlindTranscription", () => {
 			seen = params;
 			return message();
 		};
-		await callBlindTranscription(create, "claude-test-20260101", "prompt", []);
+		await callAnthropicExtraction(create, "claude-test-20260101", "prompt", []);
 
 		expect(seen?.tool_choice).toEqual({
 			type: "tool",
@@ -110,7 +110,7 @@ describe("callBlindTranscription", () => {
 	it("classifies a refusal as a hard failure, not an empty receipt", async () => {
 		const create: MessageCreateFn = async () =>
 			message({ stop_reason: "refusal", content: [] });
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-test-20260101",
 			"p",
@@ -124,7 +124,7 @@ describe("callBlindTranscription", () => {
 	it("names max_tokens as the cause when the tool call never completed", async () => {
 		const create: MessageCreateFn = async () =>
 			message({ stop_reason: "max_tokens", content: [] });
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-test-20260101",
 			"p",
@@ -139,7 +139,7 @@ describe("callBlindTranscription", () => {
 		const create: MessageCreateFn = async () => {
 			throw new Error("connection reset");
 		};
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-test-20260101",
 			"p",
@@ -164,7 +164,7 @@ describe("callBlindTranscription", () => {
 					},
 				] as Message["content"],
 			});
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-test-20260101",
 			"p",
@@ -177,7 +177,7 @@ describe("callBlindTranscription", () => {
 
 	it("costs undefined for a model with no pinned price, never a guess", async () => {
 		const create: MessageCreateFn = async () => message();
-		const result = await callBlindTranscription(
+		const result = await callAnthropicExtraction(
 			create,
 			"claude-unpriced-20260101",
 			"p",

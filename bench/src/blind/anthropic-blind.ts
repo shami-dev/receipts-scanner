@@ -1,9 +1,13 @@
 /**
  * The Claude half of the blind transcription check, shaped as an
  * `ExtractionAdapter` purely so `runner.ts` can drive it — prep, the
- * content-addressed cache and artifact writing all come for free. It is not
- * in `adapters/registry.ts` and so cannot be reached by `bench run`; see
- * `anthropic-client.ts` for why that separation is deliberate.
+ * content-addressed cache and artifact writing all come for free. It is
+ * deliberately **not** in `adapters/registry.ts` and so cannot be reached by
+ * `bench run`: `id: "anthropic-blind"` exists only so `bench blind-check` can
+ * find it, and it must stay a distinct id from the registered
+ * `anthropic-vision` (`adapters/anthropic-vision.ts`) — a future re-run of
+ * the anchoring check has to ask the question fresh, not read back a run
+ * `bench report` already scored.
  *
  * The point of this pass is to ask Claude the same question the gold
  * transcription asked, with the gold answer withheld. It therefore gets the
@@ -12,19 +16,19 @@
  * family.
  */
 
+import {
+	callAnthropicExtraction,
+	imageBlock,
+	isSupportedImageMime,
+	type MessageCreateFn,
+	realMessageCreate,
+} from "../adapters/anthropic-client";
 import type {
 	AdapterResult,
 	ExtractionAdapter,
 	RunConfig,
 } from "../adapters/types";
 import type { PreparedInput } from "../prep";
-import {
-	callBlindTranscription,
-	imageBlock,
-	isSupportedImageMime,
-	type MessageCreateFn,
-	realMessageCreate,
-} from "./anthropic-client";
 
 export const ANTHROPIC_BLIND_VERSION = "v1";
 
@@ -48,7 +52,7 @@ export function createAnthropicBlindAdapter(
 					`anthropic-blind: cannot transcribe a "${input.kind}" input of type "${input.kind === "image" ? input.mime : "n/a"}" — call accepts() first`,
 				);
 			}
-			return callBlindTranscription(
+			return callAnthropicExtraction(
 				messageCreate,
 				config.model,
 				config.prompt,
