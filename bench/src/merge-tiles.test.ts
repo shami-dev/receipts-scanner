@@ -4,7 +4,6 @@ import {
 	mergeTiledLines,
 	mergeTiledReceipts,
 	mergeTiledResults,
-	mergeTileUsage,
 } from "./merge-tiles";
 import type { CanonicalLine, CanonicalReceipt } from "./schema";
 
@@ -40,39 +39,6 @@ function receipt(
 		...overrides,
 	};
 }
-
-describe("mergeTileUsage", () => {
-	it("sums tokens and cost across tiles", () => {
-		const usages: AdapterUsage[] = [
-			{ inputTokens: 100, outputTokens: 20, costUsd: 0.01 },
-			{ inputTokens: 150, outputTokens: 30, costUsd: 0.015 },
-		];
-		expect(mergeTileUsage(usages)).toEqual({
-			inputTokens: 250,
-			outputTokens: 50,
-			pages: undefined,
-			costUsd: 0.025,
-		});
-	});
-
-	it("returns undefined when every tile reported no usage", () => {
-		expect(mergeTileUsage([undefined, undefined])).toBeUndefined();
-	});
-
-	it("sums only the defined tiles when some report no usage", () => {
-		const usages: (AdapterUsage | undefined)[] = [
-			{ inputTokens: 100, costUsd: 0.01 },
-			undefined,
-			{ inputTokens: 50, costUsd: 0.005 },
-		];
-		expect(mergeTileUsage(usages)).toEqual({
-			inputTokens: 150,
-			outputTokens: undefined,
-			pages: undefined,
-			costUsd: 0.015,
-		});
-	});
-});
 
 describe("mergeTiledLines", () => {
 	const convention = "gross-and-discount" as const;

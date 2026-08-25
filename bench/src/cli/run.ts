@@ -7,6 +7,11 @@
  * `manifest.json` recording exactly what produced them. Costs real money —
  * see `bench/README.md` before running this against `test`.
  *
+ * `--strategy <name>` swaps the single call for one of the multi-call
+ * strategies in `bench/src/strategy/` (`reconcile-repair`,
+ * `self-consistency`, `two-model-arbitrate`) — each of which bills more than
+ * one call per receipt, so read its cost note before pointing it at a split.
+ *
  * `--config routed:<objective>` runs the meta-config instead: the frozen
  * `bench/routing.json` picks a different `(adapter, model, prep)` per
  * receipt from that receipt's input class. It takes no `--prep` — choosing
@@ -45,6 +50,18 @@ import {
 	writeArtifact,
 } from "../runner";
 import { assignSplits } from "../split";
+import {
+	type ResolvedStrategy,
+	resolveStrategy,
+	runAllWithStrategy,
+} from "../strategy/run";
+import { summarizeStrategyRecords } from "../strategy/summary";
+import {
+	formatStrategy,
+	type StrategySpec,
+	strategyParams,
+	strategySlug,
+} from "../strategy/types";
 import { incrementTestTouches } from "../test-touches";
 import {
 	type Args,
@@ -74,6 +91,7 @@ type Execution = {
 		| "promptFile"
 		| "promptHash"
 		| "routing"
+		| "strategy"
 	>;
 	touchKey: string;
 	/** What to name in an "unpriced" message — one model, or every model the router could reach. */
@@ -96,6 +114,58 @@ function runConfigFor(
 	return { model, prompt: used, promptHash: used && hashPrompt(used) };
 }
 
+/**
+ * A config is only runnable if its key is set and its version is pinned.
+ * Checked for the primary config and, when a strategy can reach a second
+ * one, for that too — before the first paid call, for the same reason a
+ * routed run preflights every target the table can dispatch to.
+ */
+function assertRunnable(
+	adapter: ExtractionAdapter,
+	model: string,
+	allowFloating: boolean,
+): void {
+	const missingEnv = adapter.requiredEnv.filter((key) => !process.env[key]);
+	if (missingEnv.length > 0) {
+		throw new Error(
+			`adapter "${adapter.id}" requires ${missingEnv.join(", ")}, not set in this environment`,
+		);
+	}
+
+	const unpinned = unpinnedReason(adapter, model);
+	if (unpinned && !allowFloating) {
+		throw new Error(
+			`${unpinned} — pass --allow-floating to run it anyway, or pin a version for a reproducible result`,
+		);
+	}
+}
+
+function resolveStrategyFor(
+	adapter: ExtractionAdapter,
+	args: Args & { prep: PrepName },
+): ResolvedStrategy | null {
+	if (args.strategy.name === "single") return null;
+	const strategy = resolveStrategy(adapter, args.model, args.strategy, {
+		getAdapter,
+	});
+	for (const target of strategy.extraTargets) {
+		assertRunnable(target.adapter, target.model, args.allowFloating);
+	}
+	return strategy;
+}
+
+/** Every model a run can bill, for the "no pinned price" message. */
+function spendLabelFor(
+	model: string,
+	strategy: ResolvedStrategy | null,
+): string {
+	const models = [
+		model,
+		...(strategy?.extraTargets ?? []).map((target) => target.model),
+	];
+	return [...new Set(models)].join(", ");
+}
+
 async function runSingleConfig(
 	args: Args & { prep: PrepName },
 	sources: ReceiptSource[],
@@ -105,33 +175,33 @@ async function runSingleConfig(
 		throw new Error(`unknown adapter "${args.adapterId}"`);
 	}
 
-	const missingEnv = adapter.requiredEnv.filter((key) => !process.env[key]);
-	if (missingEnv.length > 0) {
-		throw new Error(
-			`adapter "${adapter.id}" requires ${missingEnv.join(", ")}, not set in this environment`,
-		);
-	}
-
-	const unpinned = unpinnedReason(adapter, args.model);
-	if (unpinned && !args.allowFloating) {
-		throw new Error(
-			`${unpinned} — pass --allow-floating to run it anyway, or pin a version for a reproducible result`,
-		);
-	}
+	assertRunnable(adapter, args.model, args.allowFloating);
+	const strategy = resolveStrategyFor(adapter, args);
 
 	const runConfig = runConfigFor(adapter, args.model, loadPrompt());
-	const runId = buildRunId(adapter.id, args.model, args.prep, args.split);
+	const runId = buildRunId(
+		adapter.id,
+		args.model,
+		args.prep,
+		args.split,
+		new Date(),
+		strategySlug(args.strategy),
+	);
 	console.log(
-		`run ${runId}: ${sources.length} receipt(s) x${args.repeat} repeat(s)`,
+		`run ${runId}: ${sources.length} receipt(s) x${args.repeat} repeat(s)${strategy ? `, strategy ${formatStrategy(args.strategy)}` : ""}`,
 	);
 
-	const artifacts = await runAll(
-		adapter,
-		sources,
-		args.prep,
-		runConfig,
-		args.repeat,
-	);
+	const artifacts = strategy
+		? await runAllWithStrategy(
+				adapter,
+				sources,
+				args.prep,
+				runConfig,
+				strategy,
+				args.repeat,
+				{},
+			)
+		: await runAll(adapter, sources, args.prep, runConfig, args.repeat);
 
 	return {
 		runId,
@@ -143,9 +213,19 @@ async function runSingleConfig(
 			prep: args.prep,
 			promptFile: runConfig.prompt === null ? null : "prompts/extract.v1.md",
 			promptHash: runConfig.promptHash,
+			...(strategy
+				? {
+						strategy: {
+							name: args.strategy.name,
+							params: strategyParams(args.strategy),
+							promptFile: strategy.promptFile,
+							promptHash: strategy.promptHash,
+						},
+					}
+				: {}),
 		},
-		touchKey: `${adapter.id}:${args.model}:${args.prep}`,
-		spendLabel: args.model,
+		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}`,
+		spendLabel: spendLabelFor(args.model, strategy),
 	};
 }
 
@@ -238,6 +318,21 @@ async function runRouted(
 	};
 }
 
+/** One console line about what the strategy did, or nothing at all for a `single` run. */
+function summarizeStrategyRun(
+	spec: StrategySpec,
+	artifacts: RunArtifact[],
+): string[] {
+	const records = artifacts
+		.map((artifact) => artifact.strategy)
+		.filter((record) => record !== undefined);
+	if (records.length === 0) return [];
+	const summary = summarizeStrategyRecords(records);
+	return [
+		`  ${formatStrategy(spec)}: fired on ${summary.fired}/${summary.receipts}, changed ${summary.changed}, ${summary.calls} call(s) total (${summary.callsPerReceipt.toFixed(2)}/receipt)`,
+	];
+}
+
 function summarizeRoutes(artifacts: RunArtifact[]): string[] {
 	const counts = new Map<string, number>();
 	for (const artifact of artifacts) {
@@ -317,6 +412,9 @@ async function main() {
 		`${extracted.length} extracted (${hardFailures.length} hard failure(s)), ${skipped.length} skipped, ${formatSpend(spend, execution.spendLabel)}`,
 	);
 	for (const line of summarizeRoutes(execution.artifacts)) console.log(line);
+	for (const line of summarizeStrategyRun(args.strategy, execution.artifacts)) {
+		console.log(line);
+	}
 	console.log(`bench report --run ${execution.runId}`);
 }
 

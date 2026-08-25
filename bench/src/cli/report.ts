@@ -18,6 +18,7 @@ import { getAdapter } from "../adapters/registry";
 import type { ReportMeta } from "../score";
 import { renderReport, writeReport } from "../score";
 import { scoreRun } from "../score-run";
+import { strategyNotes } from "../strategy/summary";
 
 const RESULTS_DIR = join(import.meta.dirname, "..", "..", "results");
 
@@ -34,9 +35,8 @@ function parseArgs(argv: string[]): { runId: string; out: string } {
 function main() {
 	const args = parseArgs(process.argv.slice(2));
 
-	const { manifest, scores, summary, forbidden, skippedCount } = scoreRun(
-		args.runId,
-	);
+	const { manifest, scores, summary, forbidden, skippedCount, strategies } =
+		scoreRun(args.runId);
 
 	const notes = [
 		`${skippedCount} receipt(s) skipped (config could not accept the prepared input for this run).`,
@@ -66,6 +66,20 @@ function main() {
 			"this config returns a date with no time of day, so `transactionDate` is scored on the date half only.",
 		);
 	}
+	// What the strategy did, and — for `reconcile-repair` — the standing
+	// warning that the oracles it optimizes are self-consistency, not truth.
+	const strategyLabel = manifest.strategy
+		? `${manifest.strategy.name}${Object.entries(manifest.strategy.params)
+				.map(([key, value]) => ` ${key}=${value}`)
+				.join("")}`
+		: "single";
+	notes.push(...strategyNotes(strategyLabel, strategies));
+	if (manifest.strategy?.promptFile) {
+		notes.push(
+			`the strategy's extra rounds were composed from \`${manifest.strategy.promptFile}\` (hash \`${manifest.strategy.promptHash}\`) on top of the extraction prompt above. The composed per-round prompt carries the model's own previous answer and is deliberately not hashed here — the template is the part under experimental control.`,
+		);
+	}
+
 	if (manifest.allowFloating) {
 		notes.push(
 			"this run was allowed to use an unpinned version, so re-running it later may not reproduce these numbers.",
@@ -73,7 +87,7 @@ function main() {
 	}
 
 	const meta: ReportMeta = {
-		configId: `${manifest.adapter}:${manifest.model}:${manifest.prep}`,
+		configId: `${manifest.adapter}:${manifest.model}:${manifest.prep}${manifest.strategy ? `+${manifest.strategy.name}` : ""}`,
 		adapterVersion: manifest.adapterVersion,
 		model: manifest.model,
 		prompt: manifest.promptHash ?? "n/a",

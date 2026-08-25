@@ -6,6 +6,7 @@ import type { RunArtifact } from "./runner";
 import { goldEntry, simpleReceipt } from "./score/fixtures";
 import type { GoldEntry } from "./score/receipt";
 import { scoreArtifacts } from "./score-run";
+import type { StrategyRecord } from "./strategy/types";
 
 function adapter(
 	id: string,
@@ -58,8 +59,28 @@ function extracted(
 const pricing: PricingTable = {
 	retrievedAt: "2026-08-25",
 	source: "test fixture",
-	models: { "current-rate": { inputPerMTokUsd: 10, outputPerMTokUsd: 20 } },
+	models: {
+		"current-rate": { inputPerMTokUsd: 10, outputPerMTokUsd: 20 },
+		"other-rate": { inputPerMTokUsd: 100, outputPerMTokUsd: 200 },
+	},
 };
+
+function withStrategy(
+	strategy: StrategyRecord,
+	usage?: AdapterUsage,
+): RunArtifact {
+	return { ...extracted(undefined, usage), strategy };
+}
+
+function strategyCall(model: string, inputTokens: number) {
+	return {
+		role: "base" as const,
+		adapter: "fake",
+		model,
+		ok: true,
+		usage: { inputTokens, outputTokens: 0 },
+	};
+}
 
 describe("scoreArtifacts", () => {
 	it("uses the manifest's adapter when an artifact records no route", () => {
@@ -152,6 +173,56 @@ describe("scoreArtifacts", () => {
 		const scored = scoreArtifacts(
 			{ ...manifest, model: "no-such-model" },
 			[unpriced],
+			goldById,
+			(id) => adapter(id),
+			pricing,
+		);
+
+		expect(scored.scores[0]?.costUsd).toBeUndefined();
+	});
+
+	it("prices a strategy call by call, at each call's own model rate", () => {
+		const record: StrategyRecord = {
+			name: "two-model-arbitrate",
+			calls: [
+				strategyCall("current-rate", 1000),
+				strategyCall("other-rate", 1000),
+				strategyCall("current-rate", 1000),
+			],
+			fired: true,
+			changed: true,
+			note: "",
+		};
+
+		const scored = scoreArtifacts(
+			{ ...manifest, model: "current-rate" },
+			// The summed usage on the result would price to 0.03 at the manifest
+			// model — the per-call sum is 0.01 + 0.10 + 0.01.
+			[withStrategy(record, { inputTokens: 3000, outputTokens: 0 })],
+			goldById,
+			(id) => adapter(id),
+			pricing,
+		);
+
+		expect(scored.scores[0]?.costUsd).toBeCloseTo(0.12);
+		expect(scored.strategies).toHaveLength(1);
+	});
+
+	it("leaves a strategy's cost unknown when one of its calls has no pinned price", () => {
+		const record: StrategyRecord = {
+			name: "self-consistency",
+			calls: [
+				strategyCall("current-rate", 1000),
+				strategyCall("no-such-model", 1000),
+			],
+			fired: true,
+			changed: false,
+			note: "",
+		};
+
+		const scored = scoreArtifacts(
+			{ ...manifest, model: "current-rate" },
+			[withStrategy(record, { inputTokens: 2000, outputTokens: 0 })],
 			goldById,
 			(id) => adapter(id),
 			pricing,

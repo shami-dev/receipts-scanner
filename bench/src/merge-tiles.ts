@@ -4,9 +4,11 @@
  * treats exactly like a single-call extraction.
  *
  * Every tile is a genuinely separate provider call — billed, latency-
- * bearing — so usage and latency are *summed*, not averaged: that is the
- * real cost of the strategy, and `results/*.md` needs the honest number to
- * compare `tiled` against `raw` on accuracy-per-euro, not just accuracy.
+ * bearing — so usage and latency are *summed* (`usage.ts`, shared with the
+ * repair strategies, which multiply calls the same way), not averaged: that
+ * is the real cost of the strategy, and `results/*.md` needs the honest
+ * number to compare `tiled` against `raw` on accuracy-per-euro, not just
+ * accuracy.
  *
  * Receipt-level fields split into two groups by where they print on the
  * page, not by scanning for the first non-null value (every field the
@@ -27,12 +29,13 @@
  * second item.
  */
 
-import type { AdapterResult, AdapterUsage } from "./adapters/types";
+import type { AdapterResult } from "./adapters/types";
 import type { CanonicalLine, CanonicalReceipt } from "./schema";
 import { canonicalReceiptSchema } from "./schema";
 import type { DiscountConvention } from "./score/fields";
 import { netTotalCents } from "./score/fields";
 import { nameSimilarity } from "./score/normalize";
+import { sumUsage } from "./usage";
 
 /**
  * How many already-kept lines a new tile's line is compared against for a
@@ -63,28 +66,6 @@ function moneyTolerance(a: number, b: number): number {
 		DEDUP_MONEY_TOLERANCE_FLOOR_CENTS,
 		Math.max(Math.abs(a), Math.abs(b)) * DEDUP_MONEY_TOLERANCE_FRACTION,
 	);
-}
-
-function sumDefined(
-	values: readonly (number | undefined)[],
-): number | undefined {
-	const defined = values.filter((v): v is number => v !== undefined);
-	if (defined.length === 0) return undefined;
-	return defined.reduce((a, b) => a + b, 0);
-}
-
-/** Merges usage across tiles. `undefined` only when every tile reported no usage at all. */
-export function mergeTileUsage(
-	usages: readonly (AdapterUsage | undefined)[],
-): AdapterUsage | undefined {
-	const defined = usages.filter((u): u is AdapterUsage => u !== undefined);
-	if (defined.length === 0) return undefined;
-	return {
-		inputTokens: sumDefined(defined.map((u) => u.inputTokens)),
-		outputTokens: sumDefined(defined.map((u) => u.outputTokens)),
-		pages: sumDefined(defined.map((u) => u.pages)),
-		costUsd: sumDefined(defined.map((u) => u.costUsd)),
-	};
 }
 
 function lastDefined<T>(
@@ -178,7 +159,7 @@ export function mergeTiledResults(
 	}
 
 	const latencyMs = results.reduce((sum, r) => sum + r.latencyMs, 0);
-	const usage = mergeTileUsage(results.map((r) => r.usage));
+	const usage = sumUsage(results.map((r) => r.usage));
 	const raw = results.map((r) => r.raw);
 
 	const succeeded = results.filter(

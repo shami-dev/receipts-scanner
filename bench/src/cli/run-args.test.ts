@@ -83,6 +83,103 @@ describe("parseRunArgs for a routed run", () => {
 	});
 });
 
+describe("parseRunArgs --strategy", () => {
+	const config = ["--config", "openai-vision:gpt-4o-2024-11-20"];
+
+	it("defaults to the single-call control", () => {
+		expect(parseRunArgs([...base, ...config]).strategy).toEqual({
+			name: "single",
+		});
+	});
+
+	it("takes each named strategy with its default parameter", () => {
+		expect(
+			parseRunArgs([...base, ...config, "--strategy", "reconcile-repair"])
+				.strategy,
+		).toEqual({ name: "reconcile-repair", maxRounds: 2 });
+		expect(
+			parseRunArgs([...base, ...config, "--strategy", "self-consistency"])
+				.strategy,
+		).toEqual({ name: "self-consistency", k: 3 });
+	});
+
+	it("takes an explicit --rounds and --k", () => {
+		expect(
+			parseRunArgs([
+				...base,
+				...config,
+				"--strategy",
+				"reconcile-repair",
+				"--rounds",
+				"1",
+			]).strategy,
+		).toEqual({ name: "reconcile-repair", maxRounds: 1 });
+		expect(
+			parseRunArgs([
+				...base,
+				...config,
+				"--strategy",
+				"self-consistency",
+				"--k",
+				"5",
+			]).strategy,
+		).toEqual({ name: "self-consistency", k: 5 });
+	});
+
+	it("rejects an unknown strategy and names the alternatives", () => {
+		expect(() =>
+			parseRunArgs([...base, ...config, "--strategy", "vibes"]),
+		).toThrow(/--strategy must be one of/);
+	});
+
+	it("rejects a flag that means nothing to the chosen strategy", () => {
+		expect(() =>
+			parseRunArgs([
+				...base,
+				...config,
+				"--strategy",
+				"reconcile-repair",
+				"--k",
+				"3",
+			]),
+		).toThrow(/--k means nothing/);
+	});
+
+	it("requires --second for arbitration and parses it as a config", () => {
+		expect(() =>
+			parseRunArgs([...base, ...config, "--strategy", "two-model-arbitrate"]),
+		).toThrow(/--second/);
+		expect(
+			parseRunArgs([
+				...base,
+				...config,
+				"--strategy",
+				"two-model-arbitrate",
+				"--second",
+				"anthropic-vision:claude-opus-4-5-20251101",
+			]).strategy,
+		).toEqual({
+			name: "two-model-arbitrate",
+			second: {
+				adapter: "anthropic-vision",
+				model: "claude-opus-4-5-20251101",
+			},
+		});
+	});
+
+	it("refuses a strategy on a routed run, whose table was frozen over single calls", () => {
+		expect(() =>
+			parseRunArgs([
+				...base,
+				"--config",
+				`${ROUTED_ADAPTER_ID}:accuracy`,
+				"--strategy",
+				"self-consistency",
+			]),
+		).toThrow(/routed run takes no --strategy/);
+	});
+});
+
 describe("parseObjective", () => {
 	it("accepts the two declared objectives", () => {
 		expect(parseObjective("accuracy")).toBe("accuracy");

@@ -6,6 +6,13 @@
 import { PREP_NAMES, type PrepName } from "../prep";
 import { ROUTING_OBJECTIVES, type RoutingObjective } from "../routing";
 import type { SplitName } from "../split";
+import {
+	DEFAULT_REPAIR_ROUNDS,
+	DEFAULT_VOTE_K,
+	STRATEGY_NAMES,
+	type StrategyName,
+	type StrategySpec,
+} from "../strategy/types";
 
 export type Args = {
 	adapterId: string;
@@ -15,6 +22,8 @@ export type Args = {
 	split: SplitName;
 	repeat: number;
 	allowFloating: boolean;
+	/** `{ name: "single" }` unless `--strategy` asked for one of the multi-call strategies. */
+	strategy: StrategySpec;
 };
 
 export const ROUTED_ADAPTER_ID = "routed";
@@ -26,6 +35,104 @@ export function parseObjective(model: string): RoutingObjective {
 		);
 	}
 	return model as RoutingObjective;
+}
+
+function parseConfigPair(
+	value: string,
+	flag: string,
+): {
+	adapter: string;
+	model: string;
+} {
+	const [adapter, ...modelParts] = value.split(":");
+	const model = modelParts.join(":");
+	if (!adapter || !model) {
+		throw new Error(`${flag} must be "<adapterId>:<model>", got "${value}"`);
+	}
+	return { adapter, model };
+}
+
+function parsePositiveInt(raw: string, flag: string): number {
+	const value = Number.parseInt(raw, 10);
+	if (!Number.isInteger(value) || value < 1) {
+		throw new Error(`${flag} must be a positive integer, got "${raw}"`);
+	}
+	return value;
+}
+
+function rejectUnusedFlag(
+	value: string | undefined,
+	flag: string,
+	name: StrategyName,
+): void {
+	if (value !== undefined) {
+		throw new Error(`${flag} means nothing to the "${name}" strategy`);
+	}
+}
+
+/**
+ * Shape only. Whether `--k` is a usable vote size and `--rounds` a permitted
+ * number of repair rounds is decided once, in `strategy/run.ts`'s
+ * `resolveStrategy` — it runs before the first paid call either way, and one
+ * copy of a rule cannot drift from the other.
+ */
+function parseStrategy(
+	get: (flag: string) => string | undefined,
+	adapterId: string,
+): StrategySpec {
+	const name = get("--strategy") ?? "single";
+	if (!(STRATEGY_NAMES as readonly string[]).includes(name)) {
+		throw new Error(
+			`--strategy must be one of ${STRATEGY_NAMES.join(", ")}, got "${name}"`,
+		);
+	}
+	const rounds = get("--rounds");
+	const k = get("--k");
+	const second = get("--second");
+
+	if (name !== "single" && adapterId === ROUTED_ADAPTER_ID) {
+		throw new Error(
+			`a routed run takes no --strategy: the frozen table was derived from single-call runs, and layering "${name}" on top would score a config the table was never frozen against`,
+		);
+	}
+
+	switch (name as StrategyName) {
+		case "single":
+			rejectUnusedFlag(rounds, "--rounds", "single");
+			rejectUnusedFlag(k, "--k", "single");
+			rejectUnusedFlag(second, "--second", "single");
+			return { name: "single" };
+		case "reconcile-repair":
+			rejectUnusedFlag(k, "--k", "reconcile-repair");
+			rejectUnusedFlag(second, "--second", "reconcile-repair");
+			return {
+				name: "reconcile-repair",
+				maxRounds:
+					rounds === undefined
+						? DEFAULT_REPAIR_ROUNDS
+						: parsePositiveInt(rounds, "--rounds"),
+			};
+		case "self-consistency":
+			rejectUnusedFlag(rounds, "--rounds", "self-consistency");
+			rejectUnusedFlag(second, "--second", "self-consistency");
+			return {
+				name: "self-consistency",
+				k: k === undefined ? DEFAULT_VOTE_K : parsePositiveInt(k, "--k"),
+			};
+		case "two-model-arbitrate": {
+			rejectUnusedFlag(rounds, "--rounds", "two-model-arbitrate");
+			rejectUnusedFlag(k, "--k", "two-model-arbitrate");
+			if (!second) {
+				throw new Error(
+					'--second "<adapterId>:<model>" is required for the two-model-arbitrate strategy',
+				);
+			}
+			return {
+				name: "two-model-arbitrate",
+				second: parseConfigPair(second, "--second"),
+			};
+		}
+	}
 }
 
 export function parseRunArgs(argv: string[]): Args {
@@ -40,11 +147,7 @@ export function parseRunArgs(argv: string[]): Args {
 			'--config "<adapterId>:<model>" is required, e.g. --config openai-vision:gpt-4o-2024-11-20',
 		);
 	}
-	const [adapterId, ...modelParts] = config.split(":");
-	const model = modelParts.join(":");
-	if (!adapterId || !model) {
-		throw new Error(`--config must be "<adapterId>:<model>", got "${config}"`);
-	}
+	const { adapter: adapterId, model } = parseConfigPair(config, "--config");
 
 	const split = get("--split");
 	if (split !== "dev" && split !== "test") {
@@ -64,11 +167,7 @@ export function parseRunArgs(argv: string[]): Args {
 		);
 	}
 
-	const repeatRaw = get("--repeat") ?? "1";
-	const repeat = Number.parseInt(repeatRaw, 10);
-	if (!Number.isInteger(repeat) || repeat < 1) {
-		throw new Error(`--repeat must be a positive integer, got "${repeatRaw}"`);
-	}
+	const repeat = parsePositiveInt(get("--repeat") ?? "1", "--repeat");
 
 	return {
 		adapterId,
@@ -77,5 +176,6 @@ export function parseRunArgs(argv: string[]): Args {
 		split,
 		repeat,
 		allowFloating: argv.includes("--allow-floating"),
+		strategy: parseStrategy(get, adapterId),
 	};
 }

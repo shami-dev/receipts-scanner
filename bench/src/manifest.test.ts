@@ -101,4 +101,23 @@ describe("buildRunId", () => {
 		expect(runId).toContain("dev");
 		expect(runId).not.toMatch(/[:]/);
 	});
+
+	it("leaves a single-call run's id exactly as it was before strategies existed", () => {
+		const now = new Date("2026-03-04T17:45:00.123Z");
+		expect(
+			buildRunId("openai-vision", "gpt-4o", "raw", "dev", now, "single"),
+		).toBe(buildRunId("openai-vision", "gpt-4o", "raw", "dev", now));
+	});
+
+	it("names the strategy in the id when there is one", () => {
+		const runId = buildRunId(
+			"openai-vision",
+			"gpt-4o",
+			"raw",
+			"dev",
+			new Date("2026-03-04T17:45:00.123Z"),
+			"repair-k2",
+		);
+		expect(runId).toContain("__repair-k2__dev__");
+	});
 });

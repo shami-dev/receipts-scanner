@@ -13,7 +13,15 @@
 import type { CanonicalLine, CanonicalReceipt } from "../schema";
 import type { GoldEntry } from "./receipt";
 
-function line(overrides: Partial<CanonicalLine> = {}): CanonicalLine {
+/**
+ * Exported so the strategy tests can build candidate receipts from the same
+ * synthetic vocabulary rather than starting a second one — a fixture file
+ * that only the scorer may use is how corpus-shaped strings end up hand-typed
+ * into a third test module.
+ */
+export function syntheticLine(
+	overrides: Partial<CanonicalLine> = {},
+): CanonicalLine {
 	const gross = overrides.grossPriceCents ?? 100;
 	const discount = overrides.discountCents ?? 0;
 	return {
@@ -30,7 +38,7 @@ function line(overrides: Partial<CanonicalLine> = {}): CanonicalLine {
 	};
 }
 
-function receipt(
+export function syntheticReceipt(
 	items: CanonicalLine[],
 	overrides: Partial<CanonicalReceipt> = {},
 ): CanonicalReceipt {
@@ -48,10 +56,10 @@ function receipt(
 
 /** Three plain lines, nothing exotic. The control fixture. */
 export function simpleReceipt(): CanonicalReceipt {
-	return receipt([
-		line({ rawName: "PRODUTO ALFA", grossPriceCents: 100 }),
-		line({ rawName: "PRODUTO BETA", grossPriceCents: 200 }),
-		line({ rawName: "PRODUTO GAMA", grossPriceCents: 300 }),
+	return syntheticReceipt([
+		syntheticLine({ rawName: "PRODUTO ALFA", grossPriceCents: 100 }),
+		syntheticLine({ rawName: "PRODUTO BETA", grossPriceCents: 200 }),
+		syntheticLine({ rawName: "PRODUTO GAMA", grossPriceCents: 300 }),
 	]);
 }
 
@@ -62,7 +70,7 @@ export function simpleReceipt(): CanonicalReceipt {
  */
 export function discountedReceipt(): CanonicalReceipt {
 	const items = [
-		line({
+		syntheticLine({
 			rawName: "PRODUTO ALFA GRANDE",
 			quantity: 2,
 			unitPriceCents: 150,
@@ -70,7 +78,7 @@ export function discountedReceipt(): CanonicalReceipt {
 			discountCents: 50,
 			ean: "4006381333931",
 		}),
-		line({
+		syntheticLine({
 			rawName: "PRODUTO BETA A PESO",
 			quantity: 0.5,
 			unit: "kg",
@@ -80,13 +88,13 @@ export function discountedReceipt(): CanonicalReceipt {
 			taxRatePercent: 6,
 			storeSection: "SECCAO SINTETICA",
 		}),
-		line({
+		syntheticLine({
 			rawName: "SERVICO GAMA",
 			grossPriceCents: 100,
 			lineKind: "service",
 		}),
 	];
-	return receipt(items, { totalSavingsCents: 50 });
+	return syntheticReceipt(items, { totalSavingsCents: 50 });
 }
 
 /**
@@ -95,10 +103,10 @@ export function discountedReceipt(): CanonicalReceipt {
  * both gold lines to the first prediction; assignment does not.
  */
 export function duplicateLinesReceipt(): CanonicalReceipt {
-	return receipt([
-		line({ rawName: "CATEGORIA OPACA", grossPriceCents: 199 }),
-		line({ rawName: "CATEGORIA OPACA", grossPriceCents: 349 }),
-		line({ rawName: "PRODUTO DELTA", grossPriceCents: 275 }),
+	return syntheticReceipt([
+		syntheticLine({ rawName: "CATEGORIA OPACA", grossPriceCents: 199 }),
+		syntheticLine({ rawName: "CATEGORIA OPACA", grossPriceCents: 349 }),
+		syntheticLine({ rawName: "PRODUTO DELTA", grossPriceCents: 275 }),
 	]);
 }
 
