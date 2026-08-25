@@ -233,7 +233,38 @@ async function main() {
 		},
 	});
 
+	// Named, not just counted: an unpriced config is the one thing most likely
+	// to make this table wrong, because the rules sort it last on a tie and
+	// drop it from the value ranking on a technicality rather than on evidence.
+	//
+	// "Unpriced" means no cost in *any* class, not in some class. A priced
+	// config still reports no cost for a class where every call hard-failed
+	// before billing anything (`anthropic-vision` against the two images over
+	// its 8000px limit), and calling that a pricing gap would be wrong.
+	const costsByConfig = new Map<string, (number | null)[]>();
+	for (const derivation of derivations) {
+		for (const candidate of derivation.candidates) {
+			const id = formatRouteTarget(candidate.target);
+			const seen = costsByConfig.get(id) ?? [];
+			seen.push(candidate.metrics.costUsdPerReceipt);
+			costsByConfig.set(id, seen);
+		}
+	}
+	const unpriced = [...costsByConfig.entries()]
+		.filter(([, costs]) => costs.every((cost) => cost === null))
+		.map(([id]) => id)
+		.sort();
+
 	const notes = [
+		...(unpriced.length > 0
+			? [
+					`${unpriced.length} config(s) have no pinned price in \`pricing.json\` — ${unpriced
+						.map((id) => `\`${id}\``)
+						.join(
+							", ",
+						)} — so they are excluded from the accuracy-per-euro ranking and sorted last in any accuracy tie-break. That is a gap in what has been priced, not a finding about those configs; pinning a rate and re-deriving may well move a route.`,
+				]
+			: []),
 		"Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).",
 		"Per-class receipt counts are single digits. A winner is the best config on the evidence available, which is not the same as a config that is better.",
 		"Costs are per-receipt averages against `bench/pricing.json`, whose rates are pinned but not all reconciled against a real bill — see that file's own `source` notes before treating the value column as a budget.",

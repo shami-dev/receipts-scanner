@@ -8,13 +8,13 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `fde838295bf9` (version 1)
+- table fingerprint: `0855e1387a56` (version 1)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-25T16:23:58.989Z
-- git: `62a994972d5566a76f5281649850e2463a13da02`
-- generated: 2026-08-25T16:23:58.989Z
+- derived at: 2026-08-25T16:33:40.587Z
+- git: `fdb6d3ff2b8bc01641c1d11df4301602b2af962b`
+- generated: 2026-08-25T16:33:40.587Z
 
 Candidate runs (10):
 
@@ -187,6 +187,7 @@ No dev run produced a score for this class.
 
 ## Caveats
 
+- 1 config(s) have no pinned price in `pricing.json` — `openai-vision:gpt-5.5-2026-04-23:raw` — so they are excluded from the accuracy-per-euro ranking and sorted last in any accuracy tie-break. That is a gap in what has been priced, not a finding about those configs; pinning a rate and re-deriving may well move a route.
 - Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).
 - Per-class receipt counts are single digits. A winner is the best config on the evidence available, which is not the same as a config that is better.
 - Costs are per-receipt averages against `bench/pricing.json`, whose rates are pinned but not all reconciled against a real bill — see that file's own `source` notes before treating the value column as a budget.
