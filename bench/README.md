@@ -168,8 +168,18 @@ be the concrete payoff of `tiled` fixing itself. **The `anthropic-vision` half i
 targeted 2-receipt run against the only two dev-split receipts `raw` actually hard-fails on (both
 Lidl app-share PNGs) extracted cleanly under `tiled` — 0 hard failures. Accuracy on those two stays
 poor (`lineF1` 35.0%, n=2, the corpus's hardest aspect ratios), consistent with `tiled`'s accuracy
-loss above — `tiled` turns a crash into a bad-but-present answer, not a good one. `aws-textract` +
-`tiled` remains unverified — not attempted.
+loss above — `tiled` turns a crash into a bad-but-present answer, not a good one. **The
+`aws-textract` half is a mixed result, not a fix**: a full 13-receipt dev-split run
+(`bench/results/aws-textract__analyze-expense__tiled__dev__2026-08-25T20-12-33-785Z.md`) found
+`aws-textract` never actually hits its 10 MB ceiling on this corpus (`raw`'s one dev-split failure
+was a transient DNS error, not a size rejection), so there was no crash to fix — `tiled` instead
+roughly doubles `app-share`/`text-quality` `lineF1` (41.4% → 84.5%, same header-in-view-or-not
+mechanism as `local-ocr`) while cutting `photo`/`thermal` `lineF1` (90.2% → 66.1%) and collapsing
+`dateExact` (53.8% → 23.1%) and `totalPaidExact` (69.2% → 53.8%) via the same
+merge-picks-header-from-first-tile/totals-from-last-tile artifact as `openai-vision`'s tiled run,
+at 3.4x the cost. Not a routing candidate: `local-ocr:gpt-4o-mini` already beats 84.5% on
+`tall-narrow-render` (100% `lineF1`), and `aws-textract:raw` already wins `large-photo` types
+`tiled` would otherwise help.
 
 ## Running (Bench A)
 
@@ -217,8 +227,8 @@ shape** below):
 - **`aws-textract`** — AWS Textract's `AnalyzeExpense`. Requires `AWS_REGION`, `AWS_ACCESS_KEY_ID`
   and `AWS_SECRET_ACCESS_KEY`, and declines any prepared file over the synchronous API's 10 MB
   ceiling in `accepts()` rather than spending a call to earn a 400 — the same shape of limit as
-  `anthropic-vision`'s 8000px one; `tiled` + `aws-textract` is unverified, same as `tiled` +
-  `anthropic-vision` (see Preps above).
+  `anthropic-vision`'s 8000px one, though this corpus never actually reaches it; `tiled` +
+  `aws-textract` was verified and is not a routing candidate (see Preps above).
 - **`local-ocr`** — the zero-marginal-cost floor. `bench/src/adapters/tesseract.ts` shells out to
   the local `tesseract` CLI (not on the machine by default — `brew install tesseract`, plus
   `por.traineddata` dropped into its `tessdata` dir by hand, since the formula ships only
