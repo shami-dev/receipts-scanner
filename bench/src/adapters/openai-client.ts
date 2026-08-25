@@ -36,6 +36,19 @@ export type ChatParseFn = (
 	params: ChatParseParams,
 ) => Promise<ParsedChatCompletion<OpenAiReceipt>>;
 
+/**
+ * OpenAI's reasoning-era models (`gpt-5*`, `o1`/`o3`/`o4`) reject any
+ * `temperature` other than the default 1 — a request pinning it to 0 fails
+ * with a 400 rather than being ignored. Older chat models both accept it and
+ * need it, since their default is also 1. So the bench sends `temperature: 0`
+ * exactly where it is allowed, and records the concession where it is not:
+ * a `gpt-5*` run is not temperature-pinned, and its run-to-run spread has to
+ * be read from `--repeat`, not assumed away.
+ */
+export function acceptsTemperature(model: string): boolean {
+	return !/^(gpt-5|o[1-9])/.test(model);
+}
+
 let sharedClient: OpenAI | undefined;
 
 function getClient(): OpenAI {
@@ -47,7 +60,7 @@ function getClient(): OpenAI {
 export const realChatParse: ChatParseFn = (params) =>
 	getClient().chat.completions.parse({
 		...params,
-		temperature: 0,
+		...(acceptsTemperature(params.model) ? { temperature: 0 } : {}),
 		response_format: zodResponseFormat(openaiReceiptSchema, "receipt"),
 	});
 

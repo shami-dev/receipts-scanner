@@ -24,3 +24,18 @@ describe("isFloatingAlias", () => {
 		expect(isFloatingAlias("gpt-4o-2024-11-20-preview")).toBe(true);
 	});
 });
+
+describe("isFloatingAlias on Anthropic-shaped ids", () => {
+	it("accepts a compact YYYYMMDD snapshot as pinned", () => {
+		expect(isFloatingAlias("claude-opus-4-1-20250805")).toBe(false);
+	});
+
+	it("still flags a dateless Anthropic alias", () => {
+		expect(isFloatingAlias("claude-opus-4-1")).toBe(true);
+		expect(isFloatingAlias("claude-3-5-sonnet-latest")).toBe(true);
+	});
+
+	it("does not mistake an 8-digit run of other digits mid-name for a snapshot", () => {
+		expect(isFloatingAlias("claude-20250805-preview")).toBe(true);
+	});
+});

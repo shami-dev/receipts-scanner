@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { loadPricing } from "../pricing";
 import type { ChatParseFn } from "./openai-client";
-import { callExtraction, imageContent } from "./openai-client";
+import {
+	acceptsTemperature,
+	callExtraction,
+	imageContent,
+} from "./openai-client";
 import type { OpenAiReceipt } from "./openai-schema";
 
 const pricing = loadPricing();
@@ -230,5 +234,18 @@ describe("callExtraction", () => {
 		);
 		expect(result.receipt).not.toBeNull();
 		expect(result.usage?.costUsd).toBeUndefined();
+	});
+});
+
+describe("acceptsTemperature", () => {
+	it("pins temperature on the chat models that allow it", () => {
+		expect(acceptsTemperature("gpt-4o-2024-11-20")).toBe(true);
+		expect(acceptsTemperature("gpt-4o-mini-2024-07-18")).toBe(true);
+	});
+
+	it("omits it on reasoning-era models, which reject anything but the default", () => {
+		expect(acceptsTemperature("gpt-5.5-2026-04-23")).toBe(false);
+		expect(acceptsTemperature("gpt-5-2025-08-07")).toBe(false);
+		expect(acceptsTemperature("o3")).toBe(false);
 	});
 });
