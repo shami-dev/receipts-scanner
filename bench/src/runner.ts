@@ -10,6 +10,16 @@
  * multi-file loop — this is a benchmark, not a service, and staying
  * sequential keeps `--repeat` runs from bursting past a provider's rate
  * limit.
+ *
+ * **The `tiled` prep's multi-call orchestration lives here, not in any
+ * adapter.** `prepare()` hands back one `PreparedInput` whose `tiles` array
+ * is populated when the source needed more than one strip; an adapter's
+ * `extract()` still only ever receives one plain image at a time; this is
+ * what `openai-vision.ts` means by "accepts whatever prep handed it without
+ * caring which". This module calls `extract()` once per tile the adapter
+ * accepts and folds the results into one via `merge-tiles.ts`, so adding
+ * tiling support to a new adapter costs nothing beyond it accepting a
+ * normal single image.
  */
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,6 +30,7 @@ import type {
 	RunConfig,
 } from "./adapters/types";
 import { CACHE_DIR } from "./cache";
+import { mergeTiledResults } from "./merge-tiles";
 import {
 	type PreparedInput,
 	type PrepDeps,
@@ -59,6 +70,25 @@ export type RunnerDeps = {
 	prepDeps?: PrepDeps;
 };
 
+async function runTiled(
+	adapter: ExtractionAdapter,
+	tiles: readonly PreparedInput[],
+	runConfig: RunConfig,
+): Promise<AdapterResult | { skippedReason: string }> {
+	const acceptedTiles = tiles.filter((tile) => adapter.accepts(tile));
+	if (acceptedTiles.length === 0) {
+		return {
+			skippedReason: `adapter "${adapter.id}" does not accept any of this receipt's ${tiles.length} tile(s)`,
+		};
+	}
+
+	const results: AdapterResult[] = [];
+	for (const tile of acceptedTiles) {
+		results.push(await adapter.extract(tile, runConfig));
+	}
+	return mergeTiledResults(results, adapter.discountConvention);
+}
+
 export async function runOneReceipt(
 	adapter: ExtractionAdapter,
 	source: ReceiptSource,
@@ -74,6 +104,24 @@ export async function runOneReceipt(
 		deps.cacheDir ?? CACHE_DIR,
 		deps.prepDeps ?? {},
 	);
+
+	if (input.tiles && input.tiles.length > 1) {
+		const outcome = await runTiled(adapter, input.tiles, runConfig);
+		if ("skippedReason" in outcome) {
+			return {
+				receiptId: source.id,
+				repeat,
+				status: "skipped",
+				reason: outcome.skippedReason,
+			};
+		}
+		return {
+			receiptId: source.id,
+			repeat,
+			status: "extracted",
+			result: outcome,
+		};
+	}
 
 	if (!adapter.accepts(input)) {
 		return {

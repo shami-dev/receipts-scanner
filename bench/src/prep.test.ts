@@ -4,6 +4,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepare } from "./prep";
+import { TILE_HEIGHT_PX } from "./tile";
 
 let cacheDir: string;
 
@@ -158,5 +159,120 @@ describe("prepare", () => {
 		await prepare(source, "raw", cacheDir, deps);
 		await prepare(source, "downscale-fit", cacheDir, deps);
 		expect(pdftotextCalls).toBe(1);
+	});
+});
+
+describe("prepare with the tiled prep", () => {
+	it("leaves tiles unset for an image short enough to fit in one strip", async () => {
+		const bytes = await syntheticJpeg(300, 500);
+		const result = await prepare(
+			{ file: "receipt.jpg", bytes },
+			"tiled",
+			cacheDir,
+		);
+		expect(result.tiles).toBeUndefined();
+		expect(result.width).toBe(300);
+		expect(result.height).toBe(500);
+	});
+
+	it("splits a tall image (the Lidl app-share PNG shape) into overlapping tiles covering the full height", async () => {
+		const bytes = await syntheticJpeg(300, 5000);
+		const result = await prepare(
+			{ file: "receipt.jpg", bytes },
+			"tiled",
+			cacheDir,
+		);
+		expect(result.tiles).toBeDefined();
+		const tiles = result.tiles ?? [];
+		expect(tiles.length).toBeGreaterThan(1);
+		for (const tile of tiles) {
+			expect(tile.kind).toBe("image");
+			expect(tile.mime).toBe("image/jpeg");
+			expect(tile.width).toBe(300);
+			expect(tile.height).toBeLessThanOrEqual(TILE_HEIGHT_PX);
+			expect(tile.tiles).toBeUndefined();
+		}
+		// The whole (untiled) raster is still returned untouched at the top level.
+		expect(result.width).toBe(300);
+		expect(result.height).toBe(5000);
+		expect(result.bytes).toEqual(Buffer.from(bytes));
+	});
+
+	it("decodes HEIC before tiling, via the injected sips runner", async () => {
+		const decodedJpeg = await syntheticJpeg(300, 5000);
+		let sipsCalls = 0;
+		const result = await prepare(
+			{ file: "receipt.HEIC", bytes: fakeHeicBytes() },
+			"tiled",
+			cacheDir,
+			{
+				runSips: (args) => {
+					sipsCalls++;
+					writeFileSync(args[args.length - 1], decodedJpeg);
+				},
+			},
+		);
+		expect(sipsCalls).toBe(1);
+		expect(result.tiles?.length).toBeGreaterThan(1);
+	});
+});
+
+describe("prepare with the cropped prep", () => {
+	async function imageWithBrightRect(
+		bgWidth: number,
+		bgHeight: number,
+		rect: { left: number; top: number; width: number; height: number },
+	): Promise<Uint8Array> {
+		const rectBuf = await sharp({
+			create: {
+				width: rect.width,
+				height: rect.height,
+				channels: 3,
+				background: { r: 230, g: 230, b: 230 },
+			},
+		})
+			.png()
+			.toBuffer();
+		return sharp({
+			create: {
+				width: bgWidth,
+				height: bgHeight,
+				channels: 3,
+				background: { r: 20, g: 20, b: 20 },
+			},
+		})
+			.composite([{ input: rectBuf, left: rect.left, top: rect.top }])
+			.jpeg()
+			.toBuffer();
+	}
+
+	it("crops to the detected receipt and emits JPEG within the pixel budget", async () => {
+		const bytes = await imageWithBrightRect(1000, 1000, {
+			left: 200,
+			top: 200,
+			width: 400,
+			height: 400,
+		});
+		const result = await prepare(
+			{ file: "receipt.jpg", bytes },
+			"cropped",
+			cacheDir,
+		);
+		expect(result.kind).toBe("image");
+		expect(result.mime).toBe("image/jpeg");
+		// Cropped to roughly the rectangle, not the whole 1000x1000 frame.
+		expect(result.width ?? 0).toBeLessThan(700);
+		expect(result.height ?? 0).toBeLessThan(700);
+	});
+
+	it("leaves an already-tight image (no background to crop) effectively unchanged in dimensions", async () => {
+		const bytes = await syntheticJpeg(300, 200);
+		const result = await prepare(
+			{ file: "receipt.jpg", bytes },
+			"cropped",
+			cacheDir,
+		);
+		expect(result.width).toBe(300);
+		expect(result.height).toBe(200);
 	});
 });
