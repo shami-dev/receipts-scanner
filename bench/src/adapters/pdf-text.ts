@@ -16,7 +16,12 @@ import {
 	callExtraction,
 	realChatParse,
 } from "./openai-client";
-import type { AdapterResult, ExtractionAdapter, RunConfig } from "./types";
+import {
+	type AdapterResult,
+	type ExtractionAdapter,
+	type RunConfig,
+	requirePrompt,
+} from "./types";
 
 export const PDF_TEXT_VERSION = "v1";
 
@@ -40,12 +45,17 @@ export function createPdfTextAdapter(
 					"pdf-text: input has no probed text layer — call accepts() first",
 				);
 			}
-			return callExtraction(chatParse, config.model, config.prompt, [
-				{
-					type: "text",
-					text: `Receipt text, extracted from the PDF's text layer (\`pdftotext -layout\`):\n\n${input.textLayer}`,
-				},
-			]);
+			return callExtraction(
+				chatParse,
+				config.model,
+				requirePrompt(config, "pdf-text"),
+				[
+					{
+						type: "text",
+						text: `Receipt text, extracted from the PDF's text layer (\`pdftotext -layout\`):\n\n${input.textLayer}`,
+					},
+				],
+			);
 		},
 	};
 }

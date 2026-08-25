@@ -13,7 +13,12 @@ import {
 	imagePart,
 	realGenerateContent,
 } from "./gemini-client";
-import type { AdapterResult, ExtractionAdapter, RunConfig } from "./types";
+import {
+	type AdapterResult,
+	type ExtractionAdapter,
+	type RunConfig,
+	requirePrompt,
+} from "./types";
 
 export const GEMINI_VISION_VERSION = "v1";
 
@@ -40,7 +45,7 @@ export function createGeminiVisionAdapter(
 			return callGeminiExtraction(
 				generateContent,
 				config.model,
-				config.prompt,
+				requirePrompt(config, "gemini-vision"),
 				[imagePart(input.bytes, input.mime)],
 			);
 		},

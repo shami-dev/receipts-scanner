@@ -75,6 +75,7 @@ export function scoreRun(runId: string): ScoredRun {
 		};
 		return scoreReceipt(gold, prediction, {
 			discountConvention: adapter.discountConvention,
+			dateGranularity: adapter.dateGranularity,
 			notAttempted: adapter.notAttemptedFields,
 		});
 	});

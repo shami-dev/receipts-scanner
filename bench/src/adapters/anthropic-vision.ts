@@ -15,7 +15,12 @@ import {
 	type MessageCreateFn,
 	realMessageCreate,
 } from "./anthropic-client";
-import type { AdapterResult, ExtractionAdapter, RunConfig } from "./types";
+import {
+	type AdapterResult,
+	type ExtractionAdapter,
+	type RunConfig,
+	requirePrompt,
+} from "./types";
 
 export const ANTHROPIC_VISION_VERSION = "v1";
 
@@ -42,7 +47,7 @@ export function createAnthropicVisionAdapter(
 			return callAnthropicExtraction(
 				messageCreate,
 				config.model,
-				config.prompt,
+				requirePrompt(config, "anthropic-vision"),
 				[
 					{ type: "text", text: "Extract this receipt." },
 					imageBlock(input.bytes, input.mime),

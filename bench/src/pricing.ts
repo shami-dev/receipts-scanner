@@ -10,7 +10,21 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type ModelPrice = { inputPerMTokUsd: number; outputPerMTokUsd: number };
+export type TokenPrice = { inputPerMTokUsd: number; outputPerMTokUsd: number };
+
+/**
+ * A doc parser bills per page, not per token — there is no prompt and no
+ * completion to count. Keeping the two shapes as separate variants rather
+ * than faking a token rate is what stops `costUsdFor` from quietly returning
+ * a number for a model it cannot price that way.
+ */
+export type PagePrice = { perPageUsd: number };
+
+export type ModelPrice = TokenPrice | PagePrice;
+
+export function isPagePrice(price: ModelPrice): price is PagePrice {
+	return "perPageUsd" in price;
+}
 
 export type PricingTable = {
 	retrievedAt: string;
@@ -24,7 +38,7 @@ export function loadPricing(path: string = PRICING_PATH): PricingTable {
 	return JSON.parse(readFileSync(path, "utf-8"));
 }
 
-/** `undefined` when the model has no pinned entry — never a fabricated cost. */
+/** `undefined` when the model has no pinned entry, or is priced per page — never a fabricated cost. */
 export function costUsdFor(
 	pricing: PricingTable,
 	model: string,
@@ -32,13 +46,29 @@ export function costUsdFor(
 	outputTokens: number | undefined,
 ): number | undefined {
 	const price = pricing.models[model];
-	if (!price || inputTokens === undefined || outputTokens === undefined) {
+	if (
+		!price ||
+		isPagePrice(price) ||
+		inputTokens === undefined ||
+		outputTokens === undefined
+	) {
 		return undefined;
 	}
 	return (
 		(inputTokens * price.inputPerMTokUsd) / 1_000_000 +
 		(outputTokens * price.outputPerMTokUsd) / 1_000_000
 	);
+}
+
+/** The per-page counterpart, for adapters that report `usage.pages` instead of tokens. */
+export function costUsdForPages(
+	pricing: PricingTable,
+	model: string,
+	pages: number | undefined,
+): number | undefined {
+	const price = pricing.models[model];
+	if (!price || !isPagePrice(price) || pages === undefined) return undefined;
+	return pages * price.perPageUsd;
 }
 
 export type Spend = {

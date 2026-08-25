@@ -148,6 +148,26 @@ describe("compareReceiptFields", () => {
 			"wrong",
 		);
 	});
+
+	it("compares the date half only for an adapter with no time field", () => {
+		// A doc parser that returns `INVOICE_RECEIPT_DATE` and nothing else is
+		// not wrong about a time it never claimed to read.
+		const gold = simpleReceipt();
+		const predicted = { ...gold, transactionDate: "2026-03-04T00:00:00" };
+		const options: CompareOptions = { ...GROSS, dateGranularity: "day" };
+		expect(compareReceiptFields(gold, predicted, options).transactionDate).toBe(
+			"correct",
+		);
+	});
+
+	it("still catches a wrong date at day granularity", () => {
+		const gold = simpleReceipt();
+		const predicted = { ...gold, transactionDate: "2026-03-05T00:00:00" };
+		const options: CompareOptions = { ...GROSS, dateGranularity: "day" };
+		expect(compareReceiptFields(gold, predicted, options).transactionDate).toBe(
+			"wrong",
+		);
+	});
 });
 
 describe("notAttemptedFields", () => {

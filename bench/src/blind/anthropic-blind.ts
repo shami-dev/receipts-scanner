@@ -23,10 +23,11 @@ import {
 	type MessageCreateFn,
 	realMessageCreate,
 } from "../adapters/anthropic-client";
-import type {
-	AdapterResult,
-	ExtractionAdapter,
-	RunConfig,
+import {
+	type AdapterResult,
+	type ExtractionAdapter,
+	type RunConfig,
+	requirePrompt,
 } from "../adapters/types";
 import type { PreparedInput } from "../prep";
 
@@ -55,7 +56,7 @@ export function createAnthropicBlindAdapter(
 			return callAnthropicExtraction(
 				messageCreate,
 				config.model,
-				config.prompt,
+				requirePrompt(config, "anthropic-blind"),
 				[
 					{ type: "text", text: "Extract this receipt." },
 					imageBlock(input.bytes, input.mime),

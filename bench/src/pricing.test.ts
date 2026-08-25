@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	costUsdFor,
+	costUsdForPages,
 	formatSpend,
 	loadPricing,
 	type PricingTable,
@@ -25,6 +26,7 @@ const table: PricingTable = {
 	source: "test fixture",
 	models: {
 		"gpt-4o-2024-11-20": { inputPerMTokUsd: 2.5, outputPerMTokUsd: 10 },
+		"prebuilt-receipt@2024-11-30": { perPageUsd: 0.01 },
 	},
 };
 
@@ -97,5 +99,29 @@ describe("formatSpend", () => {
 
 		expect(line).toContain("~$0.5000");
 		expect(line).toContain("1 unpriced");
+	});
+});
+
+describe("costUsdForPages", () => {
+	it("prices a doc parser by the pages it billed", () => {
+		expect(
+			costUsdForPages(table, "prebuilt-receipt@2024-11-30", 3),
+		).toBeCloseTo(0.03);
+	});
+
+	it("returns undefined for an unpriced model or an unreported page count", () => {
+		expect(costUsdForPages(table, "analyze-expense", 1)).toBeUndefined();
+		expect(
+			costUsdForPages(table, "prebuilt-receipt@2024-11-30", undefined),
+		).toBeUndefined();
+	});
+
+	it("refuses to price a per-token model per page, and vice versa", () => {
+		// The two shapes are not interchangeable, and a wrong number here would
+		// be worse than no number: it would feed the accuracy-per-euro table.
+		expect(costUsdForPages(table, "gpt-4o-2024-11-20", 1)).toBeUndefined();
+		expect(
+			costUsdFor(table, "prebuilt-receipt@2024-11-30", 1000, 1000),
+		).toBeUndefined();
 	});
 });

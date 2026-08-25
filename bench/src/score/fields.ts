@@ -25,6 +25,18 @@ import { namesMatch } from "./normalize";
 /** How an adapter reports discounts. Declared per adapter, not guessed per receipt. */
 export type DiscountConvention = "net-only" | "gross-and-discount";
 
+/**
+ * The finest `transactionDate` an adapter can return. The canonical contract
+ * is a full `YYYY-MM-DDTHH:MM:SS` timestamp, but a fixed-schema doc parser
+ * may expose a date field and no time field at all — Textract's
+ * `INVOICE_RECEIPT_DATE` is one. Comparing such a tool at second precision
+ * scores it 0% on a field it never claimed to read, which is a measurement
+ * artefact, not a finding; `"day"` compares the date half only. This is the
+ * same shape of convention bridge as `DiscountConvention` — declared per
+ * adapter, never inferred per receipt.
+ */
+export type DateGranularity = "second" | "day";
+
 export const LINE_FIELDS = [
 	"rawName",
 	"quantity",
@@ -98,6 +110,8 @@ export function isScored(verdict: FieldVerdict): boolean {
 
 export type CompareOptions = {
 	discountConvention: DiscountConvention;
+	/** Defaults to `"second"` — the canonical contract's own precision. */
+	dateGranularity?: DateGranularity;
 	/** Fields this adapter cannot express at all — e.g. a doc parser with no `taxClass` in its schema. */
 	notAttempted?: readonly ScoredField[];
 };
@@ -130,6 +144,16 @@ function normalizeTaxClass(taxClass: string): string {
 		.replace(/^\((.*)\)$/, "$1")
 		.trim()
 		.toUpperCase();
+}
+
+/** At `"day"` granularity the time half is ignored on both sides, never just on the prediction's. */
+function datesMatch(
+	gold: string,
+	predicted: string,
+	granularity: DateGranularity,
+): boolean {
+	if (granularity === "second") return gold === predicted;
+	return gold.slice(0, 10) === predicted.slice(0, 10);
 }
 
 function normalizeText(value: string): string {
@@ -272,8 +296,13 @@ export function compareReceiptFields(
 			normalizeText(predicted.store.address)
 				? "correct"
 				: "wrong",
-		transactionDate:
-			gold.transactionDate === predicted.transactionDate ? "correct" : "wrong",
+		transactionDate: datesMatch(
+			gold.transactionDate,
+			predicted.transactionDate,
+			options.dateGranularity ?? "second",
+		)
+			? "correct"
+			: "wrong",
 		currency:
 			gold.currency.toUpperCase() === predicted.currency.toUpperCase()
 				? "correct"

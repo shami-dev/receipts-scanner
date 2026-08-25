@@ -35,6 +35,7 @@ export {
 	type CompareOptions,
 	compareLine,
 	compareReceiptFields,
+	type DateGranularity,
 	type DiscountConvention,
 	type FieldVerdict,
 	LINE_FIELDS,
