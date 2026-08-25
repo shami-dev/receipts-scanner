@@ -38,6 +38,8 @@ export function createAzureDocIntelligenceAdapter(
 	return {
 		id: "azure-doc-intelligence",
 		version: AZURE_DOC_INTELLIGENCE_VERSION,
+		pipeline:
+			"the receipt image to Azure Document Intelligence's fixed `prebuilt-receipt` schema, no prompt and no model of ours",
 		requiredEnv: [AZURE_ENDPOINT_ENV, AZURE_KEY_ENV],
 		discountConvention: "net-only",
 		// `TransactionTime` is a field of its own here, so a receipt whose

@@ -34,6 +34,8 @@ export function createLocalOcrAdapter(
 	return {
 		id: "local-ocr",
 		version: LOCAL_OCR_VERSION,
+		pipeline:
+			"the local `tesseract` CLI reads the image; the named model only structures the recognized text and never sees a pixel",
 		requiredEnv: ["OPENAI_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

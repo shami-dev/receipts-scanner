@@ -18,6 +18,7 @@ you cannot tell whether the line was misread or misclassified.
     bench/results/     aggregate scores                  (committed)
     bench/prompts/     shared extraction prompts          (committed)
     bench/pricing.json pinned per-model USD pricing       (committed)
+    bench/routing.json the frozen routing table           (committed)
     bench/src/         the harness itself                (committed)
 
 `bench/` is its own standalone npm package — own `package.json`, own
@@ -350,6 +351,70 @@ interval excludes zero; **an interval straddling zero means the corpus cannot re
 this n, and the report says so rather than letting a positive mean read as a result.** Only receipts
 both configs actually scored are paired; one side skipping an input (see `anthropic-vision`'s
 8000px limit above) excludes that receipt from both sides rather than counting as a loss.
+
+## Routing (Bench A)
+
+    npm --prefix bench run derive-routing -- --run <devRunId> [--run ...] --fallback openai-vision:gpt-4o-2024-11-20:raw
+    npm --prefix bench run run -- --config routed:accuracy --split test
+
+Routing is an **output** of the bench, not an input to it. The per-class tables are already a
+routing table — "which tool is best for which file" falls out of scoring for free — so
+`bench derive-routing` makes it explicit: it reads dev runs that already exist on disk, re-scores
+them (free, no network), and writes two artifacts.
+
+- **`bench/routing.json`** (committed) — the frozen table the router reads. Nothing re-derives it at
+  run time.
+- **`bench/results/routing.md`** (committed) — the evidence behind every route, anonymized like any
+  other committed report.
+
+**Input classes are computed from the input alone** (`bench/src/input-class.ts`): file type, whether
+`prep.ts` found a text layer, and pixel dimensions. Never from a gold file's `strata` — a router
+that needed labels could not run in production, so scoring it against gold would measure a strategy
+that cannot exist. The five classes are `pdf-text-layer`, `pdf-no-text-layer`, `tall-narrow-render`
+(height/width ≥ 4), `large-photo` (≥ 8 MP and not tall-and-narrow) and `small-image`. Both
+thresholds sit in the empty band between this corpus's two populations rather than being fitted to
+them: the app-share PNGs measure aspect 7.6–8.6 and every photo 0.75–1.33; the photos are 12.2 MP
+and 24.5 MP. `routing.md` prints how the classes line up against the gold strata, which is the
+cross-check that each pixel rule found a real population.
+
+**Two objectives, because they disagree.** `accuracy` takes the best config per class;
+`accuracy-per-euro` takes the best `lineF1` per dollar. They are separate columns in the frozen
+table and separate configs to run (`--config routed:accuracy`, `--config routed:accuracy-per-euro`).
+
+**The selection rules are pre-registered in `bench/src/routing-derive.ts`, not chosen after seeing
+the numbers**: the primary metric is `lineF1` (a class holds a handful of dev receipts, where
+`receiptExact` is 0 for nearly every config and cannot separate them); a config must cover the whole
+class to win it, and one that skipped part of it is listed with its coverage and excluded, since
+ranking a config on the subset it accepted is the same sub-setting bias `bench compare` already
+refuses; candidates within 2 points of the best are treated as tied and broken on cost, then p50
+latency, then run id; and each class carries a paired bootstrap of the winner against its runner-up,
+so a lead that does not clear its own interval is reported as a tie rather than dressed up as a
+choice.
+
+**The freeze is the whole point** (clean-experiment rule 10). Choosing the best tool per class using
+test data is per-subgroup selection bias and would inflate the final number badly. The defence is
+mechanical: the table is a committed file with a fingerprint, `bench derive-routing` refuses a
+test-split run or a routed run as input, and `bench run --config routed:*` refuses to run at all if
+the corpus hash has moved since the table was derived. Every routed run's manifest records the
+table's fingerprint and the run ids it came from, and every artifact records the class it was put in
+and the config that handled it — so a routed run's numbers can always be traced to the router that
+produced them, and `bench report` scores it with each receipt's own adapter conventions rather than
+one set for the whole run.
+
+**A config id is `<adapter>:<model>:<prep>`, which under-describes the two composite adapters.**
+`local-ocr:gpt-4o-mini-2024-07-18:raw` is tesseract reading the image and the model only structuring
+recognized text; `pdf-text:gpt-4o-mini-2024-07-18:raw` is `pdftotext` extracting the embedded text
+layer and the model only structuring that. In neither does the model see a pixel — which is why a
+cheap model can win a class there without it being a claim about that model's vision. Each adapter
+declares its own one-line pipeline (`ExtractionAdapter.pipeline`) and `routing.md` prints them in a
+roster above the tables, so a reader is never asked to decode a config id unaided.
+
+**`routed` is deliberately not an `ExtractionAdapter`.** It picks a *prep*, and prep happens before
+any adapter is handed anything, so an adapter is the wrong seam; it lives in
+`bench/src/routed-run.ts` and is scored like any other config. It classifies from the `raw` prep
+specifically — `downscale-fit`, `tiled` and `cropped` all rewrite the dimensions the classes are
+defined over, so classifying a resized input would let the routing decision depend on the prep it is
+supposed to be choosing.
 
 ## What 39 real receipts taught us
 

@@ -6,14 +6,27 @@
  * is exactly how two reports could quietly disagree about the same run.
  *
  * Network-free: reads only what `bench run` already wrote to disk.
+ *
+ * The conventions scoring needs — the discount convention, the date
+ * granularity, the fields a tool cannot express — are properties of the
+ * *adapter*, and a `routed` run uses a different adapter per receipt. So the
+ * adapter is resolved per artifact from the route it recorded, falling back
+ * to the manifest's single adapter for every ordinary run (and for every run
+ * artifact written before routes existed).
  */
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAdapter } from "./adapters/registry";
+import type { ExtractionAdapter } from "./adapters/types";
 import { loadCorpus } from "./corpus";
 import type { RunManifest } from "./manifest";
-import { RUNS_DIR, readArtifacts } from "./runner";
+import {
+	type RouteRecord,
+	RUNS_DIR,
+	type RunArtifact,
+	readArtifacts,
+} from "./runner";
 import {
 	type Aggregate,
 	aggregate,
@@ -30,43 +43,46 @@ export type ScoredRun = {
 	summary: Aggregate;
 	forbidden: string[];
 	skippedCount: number;
+	/** Per-receipt route, for a `routed` run. Empty for an ordinary single-config run. */
+	routes: ReadonlyMap<string, RouteRecord>;
 };
 
-export function scoreRun(runId: string): ScoredRun {
-	const manifest: RunManifest = JSON.parse(
-		readFileSync(join(RUNS_DIR, runId, "manifest.json"), "utf-8"),
-	);
-	const adapter = getAdapter(manifest.adapter);
-	if (!adapter) {
-		throw new Error(`unknown adapter "${manifest.adapter}" in manifest`);
-	}
+/**
+ * The pure half: everything from artifacts-plus-gold to scores, with no
+ * filesystem. Split out so the routed path — a different adapter per
+ * artifact — is testable in CI, which never has the corpus and so can never
+ * run `scoreRun` itself.
+ */
+export function scoreArtifacts(
+	manifest: RunManifest,
+	artifacts: readonly RunArtifact[],
+	goldById: ReadonlyMap<string, GoldEntry>,
+	lookupAdapter: (id: string) => ExtractionAdapter | undefined = getAdapter,
+): Omit<ScoredRun, "manifest"> {
+	const adapterFor = (artifact: { route?: RouteRecord }): ExtractionAdapter => {
+		const id = artifact.route?.adapter ?? manifest.adapter;
+		const found = lookupAdapter(id);
+		if (!found) {
+			throw new Error(
+				`unknown adapter "${id}" — a routed run's artifacts must each record the adapter that handled them`,
+			);
+		}
+		return found;
+	};
 
-	const { entries, errors } = loadCorpus();
-	if (errors.length > 0) {
-		throw new Error(`corpus has ${errors.length} validation error(s)`);
-	}
-	const goldById = new Map(entries.map((e) => [e.gold.id, e]));
-
-	const artifacts = readArtifacts(RUNS_DIR, runId).filter(
-		(a) => a.repeat === 0,
-	);
 	const skipped = artifacts.filter((a) => a.status === "skipped");
 	const extracted = artifacts.filter((a) => a.status === "extracted");
 
 	const usedGolds: GoldEntry[] = [];
 	const scores = extracted.map((artifact) => {
-		const entry = goldById.get(artifact.receiptId);
-		if (!entry) {
+		const gold = goldById.get(artifact.receiptId);
+		if (!gold) {
 			throw new Error(
 				`artifact for "${artifact.receiptId}" has no matching gold file`,
 			);
 		}
-		const gold: GoldEntry = {
-			id: entry.gold.id,
-			strata: entry.gold.strata,
-			truth: entry.gold.truth,
-		};
 		usedGolds.push(gold);
+		const adapter = adapterFor(artifact);
 		const prediction: Prediction = {
 			receipt: artifact.result.receipt,
 			failure: artifact.result.failure,
@@ -81,14 +97,44 @@ export function scoreRun(runId: string): ScoredRun {
 	});
 
 	if (scores.length === 0) {
-		throw new Error(`run "${runId}" produced no extracted receipts to score`);
+		throw new Error(
+			`run "${manifest.runId}" produced no extracted receipts to score`,
+		);
+	}
+
+	const routes = new Map<string, RouteRecord>();
+	for (const artifact of artifacts) {
+		if (artifact.route) routes.set(artifact.receiptId, artifact.route);
 	}
 
 	return {
-		manifest,
 		scores,
 		summary: aggregate(scores),
 		forbidden: collectForbiddenStrings(usedGolds),
 		skippedCount: skipped.length,
+		routes,
 	};
+}
+
+export function scoreRun(runId: string): ScoredRun {
+	const manifest: RunManifest = JSON.parse(
+		readFileSync(join(RUNS_DIR, runId, "manifest.json"), "utf-8"),
+	);
+
+	const { entries, errors } = loadCorpus();
+	if (errors.length > 0) {
+		throw new Error(`corpus has ${errors.length} validation error(s)`);
+	}
+	const goldById = new Map<string, GoldEntry>(
+		entries.map((e) => [
+			e.gold.id,
+			{ id: e.gold.id, strata: e.gold.strata, truth: e.gold.truth },
+		]),
+	);
+
+	const artifacts = readArtifacts(RUNS_DIR, runId).filter(
+		(a) => a.repeat === 0,
+	);
+
+	return { manifest, ...scoreArtifacts(manifest, artifacts, goldById) };
 }

@@ -31,6 +31,8 @@ export function createPdfTextAdapter(
 	return {
 		id: "pdf-text",
 		version: PDF_TEXT_VERSION,
+		pipeline:
+			"`pdftotext` extracts the PDF's embedded text layer; the named model only structures that text and never sees a pixel",
 		requiredEnv: ["OPENAI_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

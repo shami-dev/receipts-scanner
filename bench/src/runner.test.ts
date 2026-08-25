@@ -34,6 +34,7 @@ function fakeAdapter(
 	return {
 		id: "fake",
 		version: "v1",
+		pipeline: "a fake adapter, for tests",
 		requiredEnv: [],
 		discountConvention: "gross-and-discount",
 		accepts: () => true,

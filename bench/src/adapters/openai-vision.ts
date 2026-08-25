@@ -34,6 +34,8 @@ export function createOpenAiVisionAdapter(
 	return {
 		id: "openai-vision",
 		version: OPENAI_VISION_VERSION,
+		pipeline:
+			"the receipt image itself to an OpenAI vision model, structured output",
 		requiredEnv: ["OPENAI_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

@@ -12,6 +12,7 @@
 		"run": "tsx --env-file=../.env src/cli/run.ts",
 		"report": "tsx src/cli/report.ts",
 		"compare": "tsx src/cli/compare.ts",
+		"derive-routing": "tsx src/cli/derive-routing.ts",
 		"blind-check": "tsx --env-file=../.env src/cli/blind-check.ts"
 	},
 	"dependencies": {

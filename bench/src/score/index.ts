@@ -20,6 +20,7 @@ export {
 	MATCH_THRESHOLD,
 } from "./assign";
 export {
+	lineF1Metric,
 	type MetricExtractor,
 	type Pair,
 	type PairedComparison,
