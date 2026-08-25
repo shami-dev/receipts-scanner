@@ -20,6 +20,18 @@ export {
 	MATCH_THRESHOLD,
 } from "./assign";
 export {
+	type MetricExtractor,
+	type Pair,
+	type PairedComparison,
+	pairedBootstrap,
+	pairScores,
+	receiptExactMetric,
+} from "./compare";
+export {
+	type ComparisonMeta,
+	renderComparisonReport,
+} from "./compare-report";
+export {
 	type CompareOptions,
 	compareLine,
 	compareReceiptFields,

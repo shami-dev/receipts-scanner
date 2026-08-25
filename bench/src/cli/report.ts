@@ -13,22 +13,10 @@
  * the mean-and-range analysis itself.
  */
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getAdapter } from "../adapters/registry";
-import { loadCorpus } from "../corpus";
-import type { RunManifest } from "../manifest";
-import { RUNS_DIR, readArtifacts } from "../runner";
-import {
-	aggregate,
-	collectForbiddenStrings,
-	type GoldEntry,
-	type Prediction,
-	type ReportMeta,
-	renderReport,
-	scoreReceipt,
-	writeReport,
-} from "../score";
+import type { ReportMeta } from "../score";
+import { renderReport, writeReport } from "../score";
+import { scoreRun } from "../score-run";
 
 const RESULTS_DIR = join(import.meta.dirname, "..", "..", "results");
 
@@ -45,62 +33,12 @@ function parseArgs(argv: string[]): { runId: string; out: string } {
 function main() {
 	const args = parseArgs(process.argv.slice(2));
 
-	const manifest: RunManifest = JSON.parse(
-		readFileSync(join(RUNS_DIR, args.runId, "manifest.json"), "utf-8"),
+	const { manifest, scores, summary, forbidden, skippedCount } = scoreRun(
+		args.runId,
 	);
-	const adapter = getAdapter(manifest.adapter);
-	if (!adapter)
-		throw new Error(`unknown adapter "${manifest.adapter}" in manifest`);
-
-	const { entries, errors } = loadCorpus();
-	if (errors.length > 0) {
-		throw new Error(`corpus has ${errors.length} validation error(s)`);
-	}
-	const goldById = new Map(entries.map((e) => [e.gold.id, e]));
-
-	const artifacts = readArtifacts(RUNS_DIR, args.runId).filter(
-		(a) => a.repeat === 0,
-	);
-	const skipped = artifacts.filter((a) => a.status === "skipped");
-	const extracted = artifacts.filter((a) => a.status === "extracted");
-
-	const usedGolds: GoldEntry[] = [];
-	const scores = extracted.map((artifact) => {
-		const entry = goldById.get(artifact.receiptId);
-		if (!entry) {
-			throw new Error(
-				`artifact for "${artifact.receiptId}" has no matching gold file`,
-			);
-		}
-		const gold: GoldEntry = {
-			id: entry.gold.id,
-			strata: entry.gold.strata,
-			truth: entry.gold.truth,
-		};
-		usedGolds.push(gold);
-		const prediction: Prediction = {
-			receipt: artifact.result.receipt,
-			failure: artifact.result.failure,
-			costUsd: artifact.result.usage?.costUsd,
-			latencyMs: artifact.result.latencyMs,
-		};
-		return scoreReceipt(gold, prediction, {
-			discountConvention: adapter.discountConvention,
-			notAttempted: adapter.notAttemptedFields,
-		});
-	});
-
-	if (scores.length === 0) {
-		throw new Error(
-			`run "${args.runId}" produced no extracted receipts to score`,
-		);
-	}
-
-	const summary = aggregate(scores);
-	const forbidden = collectForbiddenStrings(usedGolds);
 
 	const notes = [
-		`${skipped.length} receipt(s) skipped (config could not accept the prepared input for this run).`,
+		`${skippedCount} receipt(s) skipped (config could not accept the prepared input for this run).`,
 	];
 	if (manifest.repeat > 1) {
 		notes.push(
@@ -127,7 +65,7 @@ function main() {
 	writeReport(args.out, markdown, forbidden);
 	console.log(`wrote ${args.out}`);
 	console.log(
-		`receiptExact ${(summary.overall.receiptExactRate * 100).toFixed(1)}%, ${scores.length} scored, ${skipped.length} skipped`,
+		`receiptExact ${(summary.overall.receiptExactRate * 100).toFixed(1)}%, ${scores.length} scored, ${skippedCount} skipped`,
 	);
 }
 

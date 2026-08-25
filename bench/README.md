@@ -150,25 +150,41 @@ existing run against gold and writes the anonymized Markdown to `bench/results/`
 model, so a scorer bug is free to re-run.
 
 **The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
-up by id from `bench/src/adapters/registry.ts`. This PR ships two, both reading
+up by id from `bench/src/adapters/registry.ts`. Four are registered, all reading
 `bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into every manifest:
 
 - **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image (`raw` or
-  `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and a future
-  `gpt-5.5` are two *configs* of this one adapter.
+  `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and
+  `gpt-5.5-2026-04-23` are two *configs* of this one adapter.
 - **`pdf-text`** — reads a PDF's `pdftotext`-probed text layer with a cheap text-only model,
   instead of paying vision prices to re-read a rendering of the same text. Only accepts inputs
   `prep.ts` already found a usable text layer in; a scanned PDF with no text layer is nobody's
   adapter yet (`accepts()` returns false, the runner skips it with a recorded reason).
+- **`anthropic-vision`** — any Claude vision-capable model. Structured output is single-tool
+  `tool_choice`, Anthropic's equivalent of strict mode. Only accepts the image mimes Anthropic
+  actually reads (`isSupportedImageMime`) and rejects images wider than 8000px, which is the Lidl
+  app-share PNGs' whole aspect-ratio problem — those receipts score as skipped here until
+  `feat/bench-prep-variants` ships `tiled`. This adapter shares `adapters/anthropic-client.ts` with
+  `blind/anthropic-blind.ts` (the unregistered pass `chore/bench-blind-transcription-check` used to
+  measure gold's anchoring bias at 0.0% before this adapter was allowed to exist — see Anti-anchoring
+  below).
+- **`gemini-vision`** — any Gemini model, reading a prepared image via `responseJsonSchema`
+  structured output. Requires `GEMINI_API_KEY`, not present in this repo's `.env` at the time this
+  adapter shipped, so it has not yet had a real dev-split run — it is skipped with a recorded reason
+  on a keyless run, same as any other adapter missing its env var.
 
-Both go through `bench/src/adapters/openai-client.ts`, which uses the OpenAI SDK's
-`zodResponseFormat` (strict structured output) against `bench/src/adapters/openai-schema.ts` — a
-wire schema that mirrors the canonical contract but with every optional field `.nullable()` instead
-of `.optional()`, because OpenAI's strict mode requires every property present and signals "absent"
-with `null`. The mapper turns `null` back into `undefined` and re-validates against
-`canonicalReceiptSchema`, which stays the single source of truth for a valid extraction. A failure
-at either stage — transport, invalid JSON, schema, or an explicit refusal — becomes a typed
-`AdapterResult.failure` the scorer counts as a hard failure, never an uncaught exception.
+`openai-vision` and `pdf-text` go through `bench/src/adapters/openai-client.ts`, which uses the
+OpenAI SDK's `zodResponseFormat` (strict structured output) against
+`bench/src/adapters/openai-schema.ts` — a wire schema that mirrors the canonical contract but with
+every optional field `.nullable()` instead of `.optional()`, because OpenAI's strict mode requires
+every property present and signals "absent" with `null`. `anthropic-vision` and `gemini-vision`
+reuse the exact same wire schema: Anthropic's tool `input_schema` and Gemini's `responseJsonSchema`
+both accept the JSON Schema `z.toJSONSchema` derives from it, `anyOf`-nullables included. Every
+adapter's mapper turns `null` back into `undefined` and re-validates against
+`canonicalReceiptSchema`, which stays the single source of truth for a valid extraction across all
+four. A failure at any stage — transport, invalid JSON, schema, or an explicit refusal/safety
+block — becomes a typed `AdapterResult.failure` the scorer counts as a hard failure, never an
+uncaught exception.
 
 **Floating aliases are refused.** A model id is only "pinned" when it ends in an explicit
 `YYYY-MM-DD` snapshot date; `gpt-4o`, `*-latest`, and dateless variants like `o4-mini` are all
@@ -187,6 +203,21 @@ report's caveats. The mean-and-range analysis clean-experiment rule 4 asks for i
 **Test-split touches are counted.** Every `--split test` run increments a per-config counter in
 `bench/runs/test-touch-counts.json` (gitignored — local bookkeeping) and records the running total
 in that run's manifest, so a report can print how many times its config has already touched `test`.
+
+**Head-to-head comparisons use a paired bootstrap, never a bare mean subtraction.**
+
+    npm --prefix bench run compare -- --a <runIdA> --b <runIdB>
+
+`bench compare` scores both runs (the same `scoreRun` path `bench report` uses — one scoring
+implementation, not two that could quietly disagree), pairs them by receipt id, and writes a
+seeded 10,000-resample bootstrap 95% CI on the paired `receiptExact` difference to
+`bench/results/`, alongside win/loss/tie counts — clean-experiment rule 5. The seed is fixed
+(`20260825`), so re-running the same two run ids reproduces the same file byte-for-byte. It refuses
+to compare across splits, and it prints — in the report itself, not just the console — whether the
+interval excludes zero; **an interval straddling zero means the corpus cannot resolve a winner at
+this n, and the report says so rather than letting a positive mean read as a result.** Only receipts
+both configs actually scored are paired; one side skipping an input (see `anthropic-vision`'s
+8000px limit above) excludes that receipt from both sides rather than counting as a loss.
 
 ## What 39 real receipts taught us
 
@@ -414,6 +445,12 @@ That makes the gold set non-independent evidence for a Claude extractor, but onl
 oracle-free fields — so the blind check measures how large that exposure actually is, and
 **`results/anchoring.md` carries the number**. Read that file before trusting any cross-vendor
 `rawName` comparison.
+
+**The measured handicap is 0.0%** (all three blind passes, adjudicated by eye against the source
+images — see `results/anchoring.md`), which is what cleared `anthropic-vision` to be registered in
+`adapters/registry.ts` at all. That is a floor, not a guarantee: an error every blind pass
+reproduces raises no disagreement and is invisible to this method. Any cross-vendor `rawName`
+comparison should still be read with that in mind, even though the number found is zero.
 
 ### Running it
 
