@@ -21,11 +21,11 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
  * outside the process: an in-memory double would pass no matter what.
  */
 
-const { deleteReceiptPdf } = vi.hoisted(() => ({
-	deleteReceiptPdf: vi.fn(async (_publicId: string) => {}),
+const { deleteReceiptFile } = vi.hoisted(() => ({
+	deleteReceiptFile: vi.fn(async (_publicId: string) => {}),
 }));
 
-vi.mock("~/lib/cloudinary.server", () => ({ deleteReceiptPdf }));
+vi.mock("~/lib/cloudinary.server", () => ({ deleteReceiptFile }));
 
 const directory = mkdtempSync(join(tmpdir(), "pending-receipts-"));
 const databaseUrl = `file:${join(directory, "test.db")}`;
@@ -86,7 +86,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-	deleteReceiptPdf.mockClear();
+	deleteReceiptFile.mockClear();
 	await db.delete(schema.pendingReceipts);
 });
 
@@ -96,6 +96,7 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 
@@ -105,6 +106,7 @@ describe("pending receipts", () => {
 			id: token,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 		expect(entry?.expiresAt.getTime()).toBeGreaterThan(Date.now());
@@ -115,6 +117,7 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 
@@ -128,6 +131,7 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 
@@ -152,6 +156,7 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "old.pdf",
 			cloudinaryPublicId: "receipts/user-1/old.pdf",
+			contentType: "application/pdf",
 			extracted,
 			createdAt: new Date(Date.now() - 2 * pendingReceipts.PENDING_TTL_MS),
 			expiresAt: new Date(Date.now() - pendingReceipts.PENDING_TTL_MS),
@@ -161,7 +166,7 @@ describe("pending receipts", () => {
 			pendingReceipts.getPendingReceipt("expired-token", USER_ID),
 		).resolves.toBeUndefined();
 
-		expect(deleteReceiptPdf).toHaveBeenCalledWith("receipts/user-1/old.pdf");
+		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/old.pdf");
 		await expect(db.select().from(schema.pendingReceipts)).resolves.toEqual([]);
 	});
 
@@ -170,12 +175,13 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 
 		await pendingReceipts.deletePendingReceipt(token, USER_ID);
 
-		expect(deleteReceiptPdf).not.toHaveBeenCalled();
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
 		await expect(
 			pendingReceipts.getPendingReceipt(token, USER_ID),
 		).resolves.toBeUndefined();
@@ -186,6 +192,7 @@ describe("pending receipts", () => {
 			userId: USER_ID,
 			filename: "receipt.pdf",
 			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
 			extracted,
 		});
 

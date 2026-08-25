@@ -3,14 +3,18 @@ import { type ChangeEvent, useRef, useState } from "react";
 import { data, redirect, useNavigation, useSubmit } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
-	deleteReceiptPdf,
+	deleteReceiptFile,
 	receiptPublicId,
-	uploadReceiptPdf,
+	uploadReceiptFile,
 } from "~/lib/cloudinary.server";
-import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/file-type";
+import {
+	detectFileType,
+	MIME_TYPE_BY_TYPE,
+	NOT_SUPPORTED_MESSAGE,
+} from "~/lib/file-type";
 import {
 	type ExtractedReceipt,
-	extractReceiptFromPdf,
+	extractReceiptFromFile,
 } from "~/lib/openai.server";
 import {
 	findPendingReceiptByPublicId,
@@ -22,6 +26,18 @@ import { requireUser } from "~/lib/require-user.server";
 import type { Route } from "./+types/upload";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+// A hint for the file picker/client-side check only — the server decides on
+// the file's bytes via `detectFileType`. Includes both HEIC MIME spellings
+// and the `image/heif` browsers sometimes report for the same files.
+const ACCEPTED_MIME_TYPES = [
+	"application/pdf",
+	"image/jpeg",
+	"image/png",
+	"image/heic",
+	"image/heif",
+];
+const ACCEPTED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif"];
 
 /** The action's only non-redirect outcome, typed once so callers need no cast. */
 function actionError(error: string, status: number) {
@@ -42,12 +58,12 @@ export async function action({ request }: Route.ActionArgs) {
 	const files = entries.filter((entry): entry is File => entry instanceof File);
 
 	if (files.length === 0) {
-		return actionError("Please upload a PDF file.", 400);
+		return actionError("Please upload a receipt file.", 400);
 	}
 
 	if (files.length > 1) {
 		return actionError(
-			"Only one PDF can be uploaded at a time. Please select a single file.",
+			"Only one file can be uploaded at a time. Please select a single file.",
 			400,
 		);
 	}
@@ -59,23 +75,24 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	const arrayBuffer = await file.arrayBuffer();
-	const pdfPayload = {
+	const filePayload = {
 		filename: file.name,
 		data: Buffer.from(arrayBuffer),
 	};
 
 	// `file.type` and the extension are both set by the client. The bytes are
 	// not, and this is the last point before the file costs money.
-	if (!isPdf(pdfPayload.data)) {
-		return actionError(NOT_A_PDF_MESSAGE, 400);
+	const fileType = detectFileType(filePayload.data);
+	if (!fileType) {
+		return actionError(NOT_SUPPORTED_MESSAGE, 400);
 	}
 
 	const userId = user.id;
 
 	// A review that was started for this exact file and abandoned is resumed
-	// rather than extracted again: its PDF is already in Cloudinary, so the
+	// rather than extracted again: its file is already in Cloudinary, so the
 	// second upload would otherwise be reported as a duplicate of itself.
-	const publicId = receiptPublicId(pdfPayload.data, userId);
+	const publicId = receiptPublicId(filePayload.data, userId, fileType);
 	const resumable = await findPendingReceiptByPublicId(userId, publicId);
 	if (resumable) {
 		return redirect(`/upload/review?token=${encodeURIComponent(resumable.id)}`);
@@ -94,39 +111,86 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	let extractedReceipts: ExtractedReceipt[];
-	try {
-		extractedReceipts = await extractReceiptFromPdf([pdfPayload], userId);
-	} catch (err) {
-		const message =
-			err instanceof Error ? err.message : "Receipt extraction failed.";
-		return actionError(message, 500);
+	let uploadResult: Awaited<ReturnType<typeof uploadReceiptFile>>;
+
+	if (fileType === "heic") {
+		// OpenAI's vision API doesn't read HEIC, so the file has to reach
+		// Cloudinary first: its eager JPEG transform is what produces a copy
+		// to extract from, without adding a HEIC-decode dependency here.
+		uploadResult = await uploadReceiptFile(filePayload.data, userId, fileType);
+		if (uploadResult.isDuplicate) {
+			return actionError(DUPLICATE_MESSAGE, 409);
+		}
+		if (!uploadResult.convertedJpegUrl) {
+			await deleteReceiptFile(uploadResult.publicId).catch(() => {});
+			return actionError(
+				"Could not convert your photo. Please try again.",
+				500,
+			);
+		}
+
+		try {
+			const converted = await fetch(uploadResult.convertedJpegUrl);
+			if (!converted.ok) {
+				throw new Error("Could not fetch the converted photo.");
+			}
+			extractedReceipts = await extractReceiptFromFile(
+				[
+					{
+						filename: filePayload.filename,
+						data: Buffer.from(await converted.arrayBuffer()),
+						mimeType: MIME_TYPE_BY_TYPE.jpeg,
+					},
+				],
+				userId,
+			);
+		} catch (err) {
+			await deleteReceiptFile(uploadResult.publicId).catch(() => {});
+			const message =
+				err instanceof Error ? err.message : "Receipt extraction failed.";
+			return actionError(message, 500);
+		}
+	} else {
+		try {
+			extractedReceipts = await extractReceiptFromFile(
+				[
+					{
+						filename: filePayload.filename,
+						data: filePayload.data,
+						mimeType: MIME_TYPE_BY_TYPE[fileType],
+					},
+				],
+				userId,
+			);
+		} catch (err) {
+			const message =
+				err instanceof Error ? err.message : "Receipt extraction failed.";
+			return actionError(message, 500);
+		}
+
+		uploadResult = await uploadReceiptFile(filePayload.data, userId, fileType);
+		if (uploadResult.isDuplicate) {
+			return actionError(DUPLICATE_MESSAGE, 409);
+		}
 	}
 
-	// Store the PDF and the extraction before handing off to the review page.
+	// Store the file and the extraction before handing off to the review page.
 	// The review used to read both from a module-level Map, which only works
 	// when the same lambda serves both requests — it usually does not.
 	let token: string;
 	try {
-		const uploadResult = await uploadReceiptPdf(pdfPayload.data, userId);
-		if (uploadResult.isDuplicate) {
-			return actionError(DUPLICATE_MESSAGE, 409);
-		}
-
-		try {
-			token = await setPendingReceipt({
-				userId,
-				filename: pdfPayload.filename,
-				cloudinaryPublicId: uploadResult.publicId,
-				extracted: extractedReceipts[0],
-			});
-		} catch (err) {
-			// Without the row nothing will ever reference this blob, and leaving
-			// it behind would make the next upload of the same file a duplicate
-			// of a receipt that was never saved.
-			await deleteReceiptPdf(uploadResult.publicId).catch(() => {});
-			throw err;
-		}
+		token = await setPendingReceipt({
+			userId,
+			filename: filePayload.filename,
+			cloudinaryPublicId: uploadResult.publicId,
+			contentType: MIME_TYPE_BY_TYPE[fileType],
+			extracted: extractedReceipts[0],
+		});
 	} catch {
+		// Without the row nothing will ever reference this blob, and leaving
+		// it behind would make the next upload of the same file a duplicate
+		// of a receipt that was never saved.
+		await deleteReceiptFile(uploadResult.publicId).catch(() => {});
 		return actionError("Could not store your receipt. Please try again.", 500);
 	}
 
@@ -163,12 +227,12 @@ export default function Upload({
 		// Only one file allowed; take the first if user selected multiple (e.g. via drag)
 		const file = files[0];
 		// A hint, not a check: the server decides on the file's bytes.
-		const looksLikePdf =
-			file.type === "application/pdf" ||
-			file.name.toLowerCase().endsWith(".pdf");
+		const looksSupported =
+			ACCEPTED_MIME_TYPES.includes(file.type) ||
+			ACCEPTED_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 
-		if (!looksLikePdf) {
-			setClientError("Only PDF files are allowed.");
+		if (!looksSupported) {
+			setClientError("Only PDF, JPEG, PNG, or HEIC files are allowed.");
 			e.currentTarget.value = "";
 			setSelectedFiles([]);
 			return;
@@ -182,7 +246,7 @@ export default function Upload({
 		e.preventDefault();
 		setClientError(null);
 		if (selectedFiles.length === 0) {
-			setClientError("Please upload a PDF file.");
+			setClientError("Please upload a receipt file.");
 			return;
 		}
 		const file = selectedFiles[0];
@@ -232,8 +296,8 @@ export default function Upload({
 		<main className="container mx-auto">
 			<h1 className="text-2xl font-bold mb-4">Upload receipts</h1>
 			<p className="mb-6 text-base-content/70">
-				Upload one receipt PDF to have its contents automatically extracted and
-				categorized.
+				Upload one receipt (PDF or photo) to have its contents automatically
+				extracted and categorized.
 			</p>
 
 			{expired && (
@@ -246,7 +310,7 @@ export default function Upload({
 
 			<div className="alert alert-info mb-6">
 				<span>
-					Only one PDF can be uploaded at a time. To process another receipt,
+					Only one file can be uploaded at a time. To process another receipt,
 					upload it after this one is done.
 				</span>
 			</div>
@@ -279,7 +343,7 @@ export default function Upload({
 						ref={fileInputRef}
 						type="file"
 						name="files"
-						accept="application/pdf"
+						accept={ACCEPTED_MIME_TYPES.join(",")}
 						className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
 						onChange={handleFilesSelected}
 					/>
@@ -290,14 +354,14 @@ export default function Upload({
 						</div>
 						<div>
 							<p className="text-lg font-semibold">
-								Drag and drop one receipt PDF
+								Drag and drop one receipt file
 							</p>
 							<p className="text-sm text-base-content/70">
 								Or click to browse and select a single file
 							</p>
 						</div>
 						<p className="text-xs text-base-content/60">
-							Only PDF files are supported. One file at a time.
+							PDF, JPEG, PNG, or HEIC photos are supported. One file at a time.
 						</p>
 					</div>
 				</label>
@@ -342,8 +406,8 @@ export default function Upload({
 						)}
 					</button>
 					<p className="text-xs text-base-content/60">
-						Your PDF is processed securely on the server. This may take a moment
-						depending on file size.
+						Your file is processed securely on the server. This may take a
+						moment depending on file size.
 					</p>
 				</div>
 			</form>

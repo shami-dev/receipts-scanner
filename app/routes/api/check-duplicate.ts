@@ -5,7 +5,7 @@ import {
 	checkReceiptDuplicate,
 	receiptPublicId,
 } from "~/lib/cloudinary.server";
-import { isPdf, NOT_A_PDF_MESSAGE } from "~/lib/file-type";
+import { detectFileType, NOT_SUPPORTED_MESSAGE } from "~/lib/file-type";
 import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 
@@ -40,10 +40,11 @@ export async function action({ request }: ActionFunctionArgs) {
 	const data = Buffer.from(arrayBuffer);
 	const userId = session.user.id;
 
-	// Same rule as the upload action: the bytes decide, not the filename. A
-	// non-PDF has no business reaching Cloudinary's Admin API either.
-	if (!isPdf(data)) {
-		return json({ error: NOT_A_PDF_MESSAGE, duplicate: false }, 400);
+	// Same rule as the upload action: the bytes decide, not the filename. An
+	// unsupported format has no business reaching Cloudinary's Admin API either.
+	const fileType = detectFileType(data);
+	if (!fileType) {
+		return json({ error: NOT_SUPPORTED_MESSAGE, duplicate: false }, 400);
 	}
 
 	// This route is authenticated but otherwise unbounded, and each call costs
@@ -66,13 +67,13 @@ export async function action({ request }: ActionFunctionArgs) {
 		// and uploading it again resumes that review.
 		const resumable = await findPendingReceiptByPublicId(
 			userId,
-			receiptPublicId(data, userId),
+			receiptPublicId(data, userId, fileType),
 		);
 		if (resumable) {
 			return json({ duplicate: false }, 200);
 		}
 
-		const isDuplicate = await checkReceiptDuplicate(data, userId);
+		const isDuplicate = await checkReceiptDuplicate(data, userId, fileType);
 		return json({ duplicate: isDuplicate }, 200);
 	} catch {
 		return json({ error: "Could not check receipt.", duplicate: false }, 500);

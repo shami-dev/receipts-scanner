@@ -103,3 +103,44 @@ export function detectFileType(data: Uint8Array): DetectableFileType | null {
 	if (isHeic(data)) return "heic";
 	return null;
 }
+
+/** Shown when {@link detectFileType} finds none of the accepted formats. */
+export const NOT_SUPPORTED_MESSAGE =
+	"That file isn't a supported format. Please upload a PDF, JPEG, PNG, or HEIC receipt.";
+
+/**
+ * The extension a {@link DetectableFileType} is stored under in Cloudinary.
+ * HEIC keeps its own extension on the *original* blob — only the OpenAI-bound
+ * copy is converted to JPEG (see `MIME_TYPE_BY_TYPE` and the `heic` upload
+ * path in `cloudinary.server.ts`), so the stored file's extension still
+ * reflects what the user actually uploaded.
+ */
+export const EXTENSION_BY_TYPE: Record<DetectableFileType, string> = {
+	pdf: "pdf",
+	jpeg: "jpg",
+	png: "png",
+	heic: "heic",
+};
+
+/** The MIME type OpenAI/browsers should treat a {@link DetectableFileType} as. */
+export const MIME_TYPE_BY_TYPE: Record<DetectableFileType, string> = {
+	pdf: "application/pdf",
+	jpeg: "image/jpeg",
+	png: "image/png",
+	heic: "image/heic",
+};
+
+/**
+ * Cloudinary resource type each format uploads as. PDFs are opaque binary
+ * blobs to Cloudinary (`raw`); images get `image`, which is what makes
+ * eager transforms (e.g. HEIC -> JPEG) available at all.
+ */
+export const RESOURCE_TYPE_BY_TYPE: Record<
+	DetectableFileType,
+	"raw" | "image"
+> = {
+	pdf: "raw",
+	jpeg: "image",
+	png: "image",
+	heic: "image",
+};

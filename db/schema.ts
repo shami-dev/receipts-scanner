@@ -329,6 +329,9 @@ export const pendingReceipts = sqliteTable(
 
 		filename: text("filename").notNull(),
 
+		/** The detected MIME type of the uploaded file, e.g. "application/pdf". */
+		contentType: text("content_type").notNull(),
+
 		/** The OpenAI extraction, as returned to the review page. */
 		extracted: text("extracted", { mode: "json" }).notNull(),
 

@@ -4,7 +4,6 @@ import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemRow } from "~/components/receipt-item-row";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { PDF_CONTENT_TYPE } from "~/lib/file-type";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -41,6 +40,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	return {
 		token,
 		filename: pending.filename,
+		contentType: pending.contentType,
 		extracted: pending.extracted,
 		/** Unix timestamp (ms) when the review session expires. */
 		expiresAt: pending.expiresAt.getTime(),
@@ -96,7 +96,7 @@ export async function action({ request }: Route.ActionArgs) {
 					source: {
 						publicId: pending.cloudinaryPublicId,
 						filename: pending.filename,
-						contentType: PDF_CONTENT_TYPE,
+						contentType: pending.contentType,
 					},
 				},
 			],
