@@ -21,6 +21,7 @@ import {
 	type RunManifest,
 } from "../manifest";
 import { PREP_NAMES, type PrepName } from "../prep";
+import { formatSpend, summarizeSpend } from "../pricing";
 import { RUNS_DIR, runAll, writeArtifact } from "../runner";
 import { assignSplits, type SplitName } from "../split";
 import { incrementTestTouches } from "../test-touches";
@@ -186,12 +187,9 @@ async function main() {
 	const extracted = artifacts.filter((a) => a.status === "extracted");
 	const skipped = artifacts.filter((a) => a.status === "skipped");
 	const hardFailures = extracted.filter((a) => a.result.receipt === null);
-	const totalCost = extracted.reduce(
-		(sum, a) => sum + (a.result.usage?.costUsd ?? 0),
-		0,
-	);
+	const spend = summarizeSpend(extracted.map((a) => a.result.usage?.costUsd));
 	console.log(
-		`${extracted.length} extracted (${hardFailures.length} hard failure(s)), ${skipped.length} skipped, ~$${totalCost.toFixed(4)} spent`,
+		`${extracted.length} extracted (${hardFailures.length} hard failure(s)), ${skipped.length} skipped, ${formatSpend(spend, args.model)}`,
 	);
 	console.log(`bench report --run ${runId}`);
 }

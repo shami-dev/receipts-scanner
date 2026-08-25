@@ -409,8 +409,50 @@ Model-assisted transcription is fine where an independent oracle validates it �
 above covers prices and quantities. It is not fine for `rawName`, dates or store, which have no
 oracle; verify those by eye.
 
-Transcribe ~8 of the 40 fully blind and diff them against the model-assisted version of the same
-receipts. Agreement means the labels are trustworthy; divergence gives a measured bias number.
+Gold's `source.transcribedBy` records the provenance: Claude transcribed it, a human verified it.
+That makes the gold set non-independent evidence for a Claude extractor, but only on the
+oracle-free fields — so the blind check measures how large that exposure actually is, and
+**`results/anchoring.md` carries the number**. Read that file before trusting any cross-vendor
+`rawName` comparison.
+
+### Running it
+
+```
+npm --prefix bench run blind-check -- run --pass openai --model gpt-5.5-2026-04-23
+npm --prefix bench run blind-check -- run --pass claude-opus-5 --model claude-opus-5 --allow-floating
+npm --prefix bench run blind-check -- run --pass claude-opus-4-5 --model claude-opus-4-5-20251101
+npm --prefix bench run blind-check -- worksheet   # free, re-runnable, merges existing verdicts
+npm --prefix bench run blind-check -- report      # writes results/anchoring.md
+```
+
+Dev split only, by design: the bias is a property of the *labelling process*, which was uniform
+across all 39 receipts, so dev generalizes — while reading test images by eye is exactly the
+erosion the touch counter exists to prevent.
+
+`worksheet` writes `runs/blind-check/worksheet.md` (read this next to the images) and
+`worksheet.json` (record verdicts here). Regenerating merges verdicts already recorded, so
+adjudicating across several sittings is the expected path.
+
+### What the first run taught us
+
+- **Two Claude passes, not one.** Gold records its author only as "claude-opus", so both the
+  current floating `claude-opus-5` and a pinned older `claude-opus-4-5-20251101` are run. Each
+  gets its own delta against the single non-Claude reference.
+- **The reference pass has to be strong.** A weak reference inflates the delta with capability
+  gap that has nothing to do with anchoring, which is why this uses the strongest pinned OpenAI
+  model rather than the `gpt-4o` config `results/baseline.md` was measured on.
+- **No pass is temperature-pinned.** Current Claude models reject `temperature` outright, and
+  OpenAI's reasoning-era models accept only their default — so every pass runs at its provider
+  default and the run-to-run spread is unmeasured.
+- **Anthropic rejects images over 8000px.** The app-share PNGs (1206 x ~10000) fail under `raw`,
+  so they are excluded from the sample: a receipt only scores when *every* pass read it, or the
+  passes would have different denominators and the pairing would break.
+- **`lineKind` measures schema convention, not reading.** It produced 57 of 90 disagreements in
+  the first run, 56 of them a model labelling an ordinary line `"item"` where gold leaves it
+  absent. It is excluded from the scored set for that reason; see `src/blind/fields.ts`.
+- **`claude-opus-5` sometimes nests the tool payload** one level deeper as `{ input: {...} }` —
+  5 of 12 receipts on the first run. Unwrapped rather than recorded as a hard failure, since it
+  is a framing difference, not a failed transcription.
 
 ## Strata
 

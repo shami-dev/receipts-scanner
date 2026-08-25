@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { costUsdFor, loadPricing, type PricingTable } from "./pricing";
+import {
+	costUsdFor,
+	formatSpend,
+	loadPricing,
+	type PricingTable,
+	summarizeSpend,
+} from "./pricing";
 
 let dir: string;
 
@@ -54,5 +60,42 @@ describe("costUsdFor", () => {
 		expect(
 			costUsdFor(table, "gpt-4o-2024-11-20", 100, undefined),
 		).toBeUndefined();
+	});
+});
+
+describe("summarizeSpend", () => {
+	it("separates priced responses from unpriced ones", () => {
+		const spend = summarizeSpend([0.01, undefined, 0.02, undefined]);
+		expect(spend).toEqual({
+			knownUsd: 0.03,
+			pricedCount: 2,
+			unpricedCount: 2,
+		});
+	});
+});
+
+describe("formatSpend", () => {
+	it("reports a plain total when every response was priced", () => {
+		expect(formatSpend(summarizeSpend([0.5, 0.25]), "gpt-4o-2024-11-20")).toBe(
+			"~$0.7500 spent",
+		);
+	});
+
+	it("never prints $0 for a run whose model has no pinned price", () => {
+		const line = formatSpend(
+			summarizeSpend([undefined, undefined]),
+			"gpt-5.5-2026-04-23",
+		);
+
+		expect(line).not.toContain("$0");
+		expect(line).toContain("spend unknown");
+		expect(line).toContain("gpt-5.5-2026-04-23");
+	});
+
+	it("says how much is known and how much is not on a mixed run", () => {
+		const line = formatSpend(summarizeSpend([0.5, undefined]), "some-model");
+
+		expect(line).toContain("~$0.5000");
+		expect(line).toContain("1 unpriced");
 	});
 });

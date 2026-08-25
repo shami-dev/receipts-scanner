@@ -10,9 +10,11 @@
 		"test": "vitest run",
 		"validate-corpus": "tsx src/cli/validate-corpus.ts",
 		"run": "tsx --env-file=../.env src/cli/run.ts",
-		"report": "tsx src/cli/report.ts"
+		"report": "tsx src/cli/report.ts",
+		"blind-check": "tsx --env-file=../.env src/cli/blind-check.ts"
 	},
 	"dependencies": {
+		"@anthropic-ai/sdk": "^0.120.0",
 		"openai": "^6.21.0",
 		"sharp": "^0.35.3",
 		"zod": "^4.3.6"
