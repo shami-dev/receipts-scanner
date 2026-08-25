@@ -49,7 +49,7 @@ const ExtractionSchema = z.object({
 type RawExtraction = z.infer<typeof ExtractionSchema>;
 
 function buildExtractionPrompt(): string {
-	return `You are a receipt data extraction assistant. Analyze the provided receipt PDF and return a single JSON object with this exact structure (no markdown, no code fence):
+	return `You are a receipt data extraction assistant. Analyze the provided receipt document and return a single JSON object with this exact structure (no markdown, no code fence):
 
 {
   "store": {
@@ -236,7 +236,7 @@ export type ExtractedStore = z.infer<typeof StoreSchema>;
 export type ExtractedReceiptItem = z.infer<typeof ReceiptItemSchema>;
 export type ExtractedReceipt = z.infer<typeof ReceiptSchema>;
 
-// Multimodal: reads the PDF itself. Only Pass 1 needs this, and only Pass 1
+// Multimodal: reads the file itself. Only Pass 1 needs this, and only Pass 1
 // pays multimodal prices.
 const EXTRACTION_MODEL = "gpt-4o";
 // Text-only: reasons about already-extracted strings, so a cheaper model
@@ -247,25 +247,34 @@ async function extractOneReceipt(
 	client: OpenAI,
 	filename: string,
 	data: Buffer,
+	mimeType: string,
 ): Promise<RawExtraction> {
 	const base64 = data.toString("base64");
-	const fileData = `data:application/pdf;base64,${base64}`;
+
+	// PDFs go in as a "file" part; images (the format OpenAI's vision API
+	// actually reads) go in as "image_url" with a data URI. HEIC is never
+	// passed here directly — callers convert it to JPEG first, since OpenAI's
+	// vision API doesn't accept HEIC.
+	const fileContent: OpenAI.Chat.Completions.ChatCompletionContentPart =
+		mimeType === "application/pdf"
+			? {
+					type: "file",
+					file: {
+						filename: filename || "receipt.pdf",
+						file_data: `data:application/pdf;base64,${base64}`,
+					},
+				}
+			: {
+					type: "image_url",
+					image_url: { url: `data:${mimeType};base64,${base64}` },
+				};
 
 	const completion = await client.chat.completions.create({
 		model: EXTRACTION_MODEL,
 		messages: [
 			{
 				role: "user",
-				content: [
-					{
-						type: "file",
-						file: {
-							filename: filename || "receipt.pdf",
-							file_data: fileData,
-						},
-					},
-					{ type: "text", text: buildExtractionPrompt() },
-				],
+				content: [fileContent, { type: "text", text: buildExtractionPrompt() }],
 			},
 		],
 		response_format: { type: "json_object" },
@@ -302,24 +311,32 @@ async function classifyItems(
 }
 
 /**
- * Extracts structured receipt data from one or more PDF buffers using OpenAI.
- * Two passes per file: Pass 1 reads the PDF for what's literally printed
- * (store, items, prices, date, total); Pass 2 classifies each item's raw name
- * into the taxonomy over text only, so it can later be improved and re-run
- * without re-reading any PDF. Processes files sequentially.
- * @param files - Array of { filename, data } for each PDF
+ * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
+ * using OpenAI. Two passes per file: Pass 1 reads the file for what's
+ * literally printed (store, items, prices, date, total); Pass 2 classifies
+ * each item's raw name into the taxonomy over text only, so it can later be
+ * improved and re-run without re-reading any file. Processes files
+ * sequentially.
+ * @param files - Array of { filename, data, mimeType } for each file. HEIC
+ *   is not accepted here — callers convert it to JPEG first, since OpenAI's
+ *   vision API doesn't read HEIC.
  * @param _userId - Reserved for future use (e.g. logging); not used by OpenAI
  * @returns Array of validated extraction results, one per file
  */
-export async function extractReceiptFromPdf(
-	files: { filename: string; data: Buffer }[],
+export async function extractReceiptFromFile(
+	files: { filename: string; data: Buffer; mimeType: string }[],
 	_userId: string,
 ): Promise<ExtractedReceipt[]> {
 	const client = getOpenAIClient();
 	const results: ExtractedReceipt[] = [];
 
-	for (const { filename, data } of files) {
-		const extraction = await extractOneReceipt(client, filename, data);
+	for (const { filename, data, mimeType } of files) {
+		const extraction = await extractOneReceipt(
+			client,
+			filename,
+			data,
+			mimeType,
+		);
 		const classifications = await classifyItems(
 			client,
 			extraction.receipt.items.map((item) => item.rawName),

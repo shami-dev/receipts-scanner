@@ -1,0 +1,1 @@
+ALTER TABLE `pending_receipts` ADD `content_type` text DEFAULT 'application/pdf' NOT NULL;

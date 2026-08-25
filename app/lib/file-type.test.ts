@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { detectFileType, isHeic, isJpeg, isPdf, isPng } from "./file-type";
+import {
+	DETECTABLE_FILE_TYPES,
+	detectFileType,
+	EXTENSION_BY_TYPE,
+	isHeic,
+	isJpeg,
+	isPdf,
+	isPng,
+	MIME_TYPE_BY_TYPE,
+	RESOURCE_TYPE_BY_TYPE,
+} from "./file-type";
 
 function bytes(text: string): Uint8Array {
 	return new TextEncoder().encode(text);
@@ -132,5 +142,22 @@ describe("detectFileType", () => {
 
 	it("returns null for an unrecognized format", () => {
 		expect(detectFileType(bytes("Dear reviewer, not a receipt.\n"))).toBe(null);
+	});
+});
+
+describe("format maps", () => {
+	it("cover every detectable file type", () => {
+		for (const type of DETECTABLE_FILE_TYPES) {
+			expect(EXTENSION_BY_TYPE[type]).toBeTruthy();
+			expect(MIME_TYPE_BY_TYPE[type]).toBeTruthy();
+			expect(RESOURCE_TYPE_BY_TYPE[type]).toBeTruthy();
+		}
+	});
+
+	it("only treats PDF as a raw Cloudinary resource", () => {
+		expect(RESOURCE_TYPE_BY_TYPE.pdf).toBe("raw");
+		expect(RESOURCE_TYPE_BY_TYPE.jpeg).toBe("image");
+		expect(RESOURCE_TYPE_BY_TYPE.png).toBe("image");
+		expect(RESOURCE_TYPE_BY_TYPE.heic).toBe("image");
 	});
 });

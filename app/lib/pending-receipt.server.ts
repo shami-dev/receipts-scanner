@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
-import { deleteReceiptPdf } from "~/lib/cloudinary.server";
+import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
@@ -11,8 +11,10 @@ export const PENDING_TTL_MS = 60 * 60 * 1000; // 1 hour
 export type PendingReceiptEntry = {
 	id: string;
 	filename: string;
-	/** Cloudinary `public_id` of the PDF, uploaded before the review starts. */
+	/** Cloudinary `public_id` of the file, uploaded before the review starts. */
 	cloudinaryPublicId: string;
+	/** Detected MIME type of the uploaded file, e.g. "application/pdf". */
+	contentType: string;
 	extracted: ExtractedReceipt;
 	createdAt: Date;
 	expiresAt: Date;
@@ -39,6 +41,7 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		id: row.id,
 		filename: row.filename,
 		cloudinaryPublicId: row.cloudinaryPublicId,
+		contentType: row.contentType,
 		// Written by `setPendingReceipt` from a parsed extraction and read back
 		// by the same process family; the column is opaque JSON to the driver.
 		extracted: row.extracted as ExtractedReceipt,
@@ -70,7 +73,7 @@ async function cleanupExpired(userId: string): Promise<void> {
 	await Promise.all(
 		expired.map(async (row) => {
 			try {
-				await deleteReceiptPdf(row.cloudinaryPublicId);
+				await deleteReceiptFile(row.cloudinaryPublicId);
 			} catch {
 				// Best effort: the row is already gone, and a surviving blob only
 				// costs storage plus a false duplicate on re-upload. Failing the
@@ -84,6 +87,7 @@ export async function setPendingReceipt(entry: {
 	userId: string;
 	filename: string;
 	cloudinaryPublicId: string;
+	contentType: string;
 	extracted: ExtractedReceipt;
 }): Promise<string> {
 	await cleanupExpired(entry.userId);
@@ -95,6 +99,7 @@ export async function setPendingReceipt(entry: {
 		userId: entry.userId,
 		filename: entry.filename,
 		cloudinaryPublicId: entry.cloudinaryPublicId,
+		contentType: entry.contentType,
 		extracted: entry.extracted,
 		createdAt: now,
 		expiresAt: new Date(now.getTime() + PENDING_TTL_MS),
