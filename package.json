@@ -25,7 +25,8 @@
 		"bench:validate": "npm --prefix bench run validate-corpus",
 		"bench:run": "npm --prefix bench run run --",
 		"bench:report": "npm --prefix bench run report --",
-		"bench:compare": "npm --prefix bench run compare --"
+		"bench:compare": "npm --prefix bench run compare --",
+		"bench:derive-routing": "npm --prefix bench run derive-routing --"
 	},
 	"dependencies": {
 		"@libsql/client": "^0.17.0",

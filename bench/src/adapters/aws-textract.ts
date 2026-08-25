@@ -38,6 +38,8 @@ export function createAwsTextractAdapter(
 	return {
 		id: "aws-textract",
 		version: AWS_TEXTRACT_VERSION,
+		pipeline:
+			"the receipt image to AWS Textract's fixed `AnalyzeExpense` schema, no prompt and no model of ours",
 		requiredEnv: [
 			AWS_REGION_ENV,
 			AWS_ACCESS_KEY_ID_ENV,

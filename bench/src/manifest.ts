@@ -29,6 +29,17 @@ export type RunManifest = {
 	createdAt: string;
 	/** How many times this config has touched `test`, including this run. Unset on a `dev` run. */
 	testTouchCount?: number;
+	/**
+	 * Set only by a `routed` run: which frozen table, at which fingerprint,
+	 * decided each receipt's config. Without it a routed run's numbers could
+	 * not be attributed to a specific router, and re-deriving the table would
+	 * silently orphan them.
+	 */
+	routing?: {
+		objective: string;
+		tableHash: string;
+		derivedFromRunIds: string[];
+	};
 };
 
 export function hashPrompt(prompt: string): string {
@@ -65,7 +76,8 @@ export function currentGitSha(
 export function buildRunId(
 	adapterId: string,
 	model: string,
-	prep: PrepName,
+	/** A prep name, or `"routed"` when the table picks a different prep per receipt. */
+	prep: PrepName | "routed",
 	split: SplitName,
 	now: Date = new Date(),
 ): string {

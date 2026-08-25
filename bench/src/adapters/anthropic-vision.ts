@@ -30,6 +30,8 @@ export function createAnthropicVisionAdapter(
 	return {
 		id: "anthropic-vision",
 		version: ANTHROPIC_VISION_VERSION,
+		pipeline:
+			"the receipt image itself to an Anthropic vision model, tool-use schema",
 		requiredEnv: ["ANTHROPIC_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

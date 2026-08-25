@@ -28,6 +28,8 @@ export function createGeminiVisionAdapter(
 	return {
 		id: "gemini-vision",
 		version: GEMINI_VISION_VERSION,
+		pipeline:
+			"the receipt image itself to a Gemini vision model, responseJsonSchema",
 		requiredEnv: ["GEMINI_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

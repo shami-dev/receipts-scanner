@@ -75,6 +75,18 @@ export interface ExtractionAdapter {
 	id: string;
 	/** Bump on any prompt-independent code change (mapper, call shape) — recorded in the manifest. */
 	version: string;
+	/**
+	 * What this config actually is, end to end, in one line — printed in
+	 * `results/routing.md` next to every config id.
+	 *
+	 * A config id reads `<adapter>:<model>:<prep>`, and for a composite
+	 * adapter that is genuinely misleading: `local-ocr:gpt-4o-mini:raw` looks
+	 * like a weak model doing vision when the model never sees a pixel, and
+	 * the reader draws the wrong conclusion from a table it has no way to
+	 * decode. Each adapter declares its own pipeline so the report reads it
+	 * from the registry rather than from a hand-kept list that drifts.
+	 */
+	pipeline: string;
 	/** Environment variables this adapter needs. Absent ones cause the run to be skipped with a recorded reason. */
 	requiredEnv: readonly string[];
 	discountConvention: DiscountConvention;

@@ -30,6 +30,7 @@ import type {
 	RunConfig,
 } from "./adapters/types";
 import { CACHE_DIR } from "./cache";
+import type { InputClass } from "./input-class";
 import { mergeTiledResults } from "./merge-tiles";
 import {
 	type PreparedInput,
@@ -48,14 +49,38 @@ export type ReceiptSource = {
 	bytes: Uint8Array;
 };
 
+/**
+ * Which config actually handled this receipt, stamped on the artifact by
+ * `routed-run.ts`. Absent on an ordinary single-config run, where the
+ * manifest already says it once for every receipt — a routed run is the only
+ * one where the answer differs per receipt, and scoring needs it per
+ * receipt to pick up the right adapter's conventions.
+ */
+export type RouteRecord = {
+	inputClass: InputClass;
+	/** "measured" — the frozen table names a config for this class; "fallback" — it does not. */
+	decision: "measured" | "fallback";
+	adapter: string;
+	adapterVersion: string;
+	model: string;
+	prep: PrepName;
+};
+
 export type RunArtifact =
 	| {
 			receiptId: string;
 			repeat: number;
 			status: "extracted";
 			result: AdapterResult;
+			route?: RouteRecord;
 	  }
-	| { receiptId: string; repeat: number; status: "skipped"; reason: string };
+	| {
+			receiptId: string;
+			repeat: number;
+			status: "skipped";
+			reason: string;
+			route?: RouteRecord;
+	  };
 
 export type PrepareFn = (
 	source: { file: string; bytes: Uint8Array },

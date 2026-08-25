@@ -39,6 +39,8 @@ export function createAnthropicBlindAdapter(
 	return {
 		id: "anthropic-blind",
 		version: ANTHROPIC_BLIND_VERSION,
+		pipeline:
+			"the receipt image to an Anthropic vision model for an unanchored transcription pass",
 		requiredEnv: ["ANTHROPIC_API_KEY"],
 		discountConvention: "gross-and-discount",
 		accepts(input: PreparedInput): boolean {

@@ -22,6 +22,21 @@ export type MetricExtractor = (score: ReceiptScore) => number;
 export const receiptExactMetric: MetricExtractor = (score) =>
 	score.receiptExact ? 1 : 0;
 
+/**
+ * Per-receipt line F1 (2m/(g+p)), for a comparison where `receiptExact` has
+ * no resolution — a handful of receipts in one routing class, where every
+ * config scores 0 and the pairing has nothing to say. Macro by construction
+ * (each receipt counts once, whatever its length), unlike the micro-averaged
+ * `lineF1` in `aggregate.ts`, because a paired test needs one number per
+ * pair. A receipt with no gold lines and no predicted lines scores 1: two
+ * configs that both correctly returned nothing agree.
+ */
+export const lineF1Metric: MetricExtractor = (score) => {
+	const denominator = score.goldLineCount + score.predictedLineCount;
+	if (denominator === 0) return 1;
+	return (2 * score.matchedLineCount) / denominator;
+};
+
 export type Pair = { receiptId: string; a: number; b: number };
 
 /**
