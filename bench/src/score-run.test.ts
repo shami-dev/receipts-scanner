@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ExtractionAdapter } from "./adapters/types";
+import type { AdapterUsage, ExtractionAdapter } from "./adapters/types";
 import type { RunManifest } from "./manifest";
+import type { PricingTable } from "./pricing";
 import type { RunArtifact } from "./runner";
 import { goldEntry, simpleReceipt } from "./score/fixtures";
 import type { GoldEntry } from "./score/receipt";
@@ -41,27 +42,122 @@ const manifest: RunManifest = {
 const gold = goldEntry("r1", simpleReceipt());
 const goldById = new Map<string, GoldEntry>([["r1", gold]]);
 
-function extracted(route?: RunArtifact["route"]): RunArtifact {
+function extracted(
+	route?: RunArtifact["route"],
+	usage?: AdapterUsage,
+): RunArtifact {
 	return {
 		receiptId: "r1",
 		repeat: 0,
 		status: "extracted",
-		result: { raw: {}, receipt: gold.truth, latencyMs: 5 },
+		result: { raw: {}, receipt: gold.truth, latencyMs: 5, usage },
 		route,
 	};
 }
 
+const pricing: PricingTable = {
+	retrievedAt: "2026-08-25",
+	source: "test fixture",
+	models: { "current-rate": { inputPerMTokUsd: 10, outputPerMTokUsd: 20 } },
+};
+
 describe("scoreArtifacts", () => {
 	it("uses the manifest's adapter when an artifact records no route", () => {
 		const seen: string[] = [];
-		const scored = scoreArtifacts(manifest, [extracted()], goldById, (id) => {
-			seen.push(id);
-			return adapter(id);
-		});
+		const scored = scoreArtifacts(
+			manifest,
+			[extracted()],
+			goldById,
+			(id) => {
+				seen.push(id);
+				return adapter(id);
+			},
+			pricing,
+		);
 
 		expect(seen).toEqual(["manifest-adapter"]);
 		expect(scored.scores).toHaveLength(1);
 		expect(scored.routes.size).toBe(0);
+	});
+
+	it("recomputes cost from stored usage against the pricing table passed in, not a frozen number", () => {
+		// Priced as if it billed at half of `current-rate` when it ran — a
+		// stand-in for a rate that was wrong, or simply absent, at run time.
+		const stale = extracted(undefined, {
+			inputTokens: 1000,
+			outputTokens: 1000,
+			costUsd: 0.001,
+		});
+
+		const scored = scoreArtifacts(
+			{ ...manifest, model: "current-rate" },
+			[stale],
+			goldById,
+			(id) => adapter(id),
+			pricing,
+		);
+
+		// (1000 * 10 + 1000 * 20) / 1e6 = 0.03, not the artifact's stale 0.001.
+		expect(scored.scores[0]?.costUsd).toBeCloseTo(0.03);
+	});
+
+	it("prices a routed artifact against the route's own model, not the manifest's", () => {
+		const routed = extracted(
+			{
+				inputClass: "large-photo",
+				decision: "measured",
+				adapter: "some-adapter",
+				adapterVersion: "v1",
+				model: "current-rate",
+				prep: "raw",
+			},
+			{ inputTokens: 1000, outputTokens: 0 },
+		);
+
+		const scored = scoreArtifacts(
+			{ ...manifest, adapter: "routed", model: "unpriced-objective-name" },
+			[routed],
+			goldById,
+			(id) => adapter(id),
+			pricing,
+		);
+
+		expect(scored.scores[0]?.costUsd).toBeCloseTo(0.01);
+	});
+
+	it("prices a doc parser from its page count, not its (absent) tokens", () => {
+		const paged = extracted(undefined, { pages: 2 });
+		const pagePricing: PricingTable = {
+			...pricing,
+			models: { ...pricing.models, "per-page": { perPageUsd: 0.01 } },
+		};
+
+		const scored = scoreArtifacts(
+			{ ...manifest, model: "per-page" },
+			[paged],
+			goldById,
+			(id) => adapter(id),
+			pagePricing,
+		);
+
+		expect(scored.scores[0]?.costUsd).toBeCloseTo(0.02);
+	});
+
+	it("leaves cost unknown, not zero, for a model with no pricing entry", () => {
+		const unpriced = extracted(undefined, {
+			inputTokens: 1000,
+			outputTokens: 1000,
+		});
+
+		const scored = scoreArtifacts(
+			{ ...manifest, model: "no-such-model" },
+			[unpriced],
+			goldById,
+			(id) => adapter(id),
+			pricing,
+		);
+
+		expect(scored.scores[0]?.costUsd).toBeUndefined();
 	});
 
 	it("uses each artifact's own adapter on a routed run", () => {

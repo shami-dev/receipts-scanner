@@ -18,9 +18,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAdapter } from "./adapters/registry";
-import type { ExtractionAdapter } from "./adapters/types";
+import type { AdapterUsage, ExtractionAdapter } from "./adapters/types";
 import { loadCorpus } from "./corpus";
 import type { RunManifest } from "./manifest";
+import {
+	costUsdFor,
+	costUsdForPages,
+	loadPricing,
+	type PricingTable,
+} from "./pricing";
 import {
 	type RouteRecord,
 	RUNS_DIR,
@@ -48,6 +54,29 @@ export type ScoredRun = {
 };
 
 /**
+ * The cost a receipt would bill *today*, not the number the adapter happened
+ * to compute when the run originally executed. `AdapterResult.usage.costUsd`
+ * is a snapshot against whatever `pricing.json` said at run time and is
+ * never touched again — correcting a rate afterward (a placeholder priced
+ * for the first time, a mistake fixed) would otherwise leave every existing
+ * run's report silently wrong until it is re-run against a live provider,
+ * which defeats the entire point of a pinned, correctable price file. Raw
+ * token/page counts are what the artifact actually measured and are kept
+ * as-is; only the price applied to them is allowed to move.
+ */
+function recomputedCostUsd(
+	pricing: PricingTable,
+	model: string,
+	usage: AdapterUsage | undefined,
+): number | undefined {
+	if (!usage) return undefined;
+	return (
+		costUsdFor(pricing, model, usage.inputTokens, usage.outputTokens) ??
+		costUsdForPages(pricing, model, usage.pages)
+	);
+}
+
+/**
  * The pure half: everything from artifacts-plus-gold to scores, with no
  * filesystem. Split out so the routed path — a different adapter per
  * artifact — is testable in CI, which never has the corpus and so can never
@@ -58,6 +87,7 @@ export function scoreArtifacts(
 	artifacts: readonly RunArtifact[],
 	goldById: ReadonlyMap<string, GoldEntry>,
 	lookupAdapter: (id: string) => ExtractionAdapter | undefined = getAdapter,
+	pricing: PricingTable = loadPricing(),
 ): Omit<ScoredRun, "manifest"> {
 	const adapterFor = (artifact: { route?: RouteRecord }): ExtractionAdapter => {
 		const id = artifact.route?.adapter ?? manifest.adapter;
@@ -69,6 +99,8 @@ export function scoreArtifacts(
 		}
 		return found;
 	};
+	const modelFor = (artifact: { route?: RouteRecord }): string =>
+		artifact.route?.model ?? manifest.model;
 
 	const skipped = artifacts.filter((a) => a.status === "skipped");
 	const extracted = artifacts.filter((a) => a.status === "extracted");
@@ -86,7 +118,11 @@ export function scoreArtifacts(
 		const prediction: Prediction = {
 			receipt: artifact.result.receipt,
 			failure: artifact.result.failure,
-			costUsd: artifact.result.usage?.costUsd,
+			costUsd: recomputedCostUsd(
+				pricing,
+				modelFor(artifact),
+				artifact.result.usage,
+			),
 			latencyMs: artifact.result.latencyMs,
 		};
 		return scoreReceipt(gold, prediction, {
