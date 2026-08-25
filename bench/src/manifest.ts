@@ -40,6 +40,19 @@ export type RunManifest = {
 		tableHash: string;
 		derivedFromRunIds: string[];
 	};
+	/**
+	 * Set only by a run with a strategy other than `single`: which strategy,
+	 * with which parameters, and the hash of the *template* its extra rounds
+	 * were composed from. The composed prompt itself is per-receipt and
+	 * carries real receipt content, so it is never hashed into a manifest —
+	 * the template is the part under experimental control, and it is committed.
+	 */
+	strategy?: {
+		name: string;
+		params: Record<string, string | number>;
+		promptFile: string | null;
+		promptHash: string | null;
+	};
 };
 
 export function hashPrompt(prompt: string): string {
@@ -73,6 +86,11 @@ export function currentGitSha(
 	}
 }
 
+/**
+ * The strategy segment is omitted for `single` so every run id written before
+ * strategies existed still reads the same way, and every ordinary run keeps
+ * producing the id (and the `results/<runId>.md` filename) it always did.
+ */
 export function buildRunId(
 	adapterId: string,
 	model: string,
@@ -80,7 +98,9 @@ export function buildRunId(
 	prep: PrepName | "routed",
 	split: SplitName,
 	now: Date = new Date(),
+	strategySlug = "single",
 ): string {
 	const stamp = now.toISOString().replace(/[:.]/g, "-");
-	return `${adapterId}__${model}__${prep}__${split}__${stamp}`;
+	const strategy = strategySlug === "single" ? "" : `${strategySlug}__`;
+	return `${adapterId}__${model}__${prep}__${strategy}${split}__${stamp}`;
 }

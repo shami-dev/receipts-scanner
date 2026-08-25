@@ -38,6 +38,7 @@ import {
 	type PrepName,
 	prepare,
 } from "./prep";
+import type { StrategyRecord } from "./strategy/types";
 
 export const RUNS_DIR = join(import.meta.dirname, "..", "runs");
 
@@ -66,6 +67,15 @@ export type RouteRecord = {
 	prep: PrepName;
 };
 
+/**
+ * One receipt's outcome, plus the two optional records that exist precisely
+ * because their answer differs *per receipt*: `route` (which config a routed
+ * run dispatched this receipt to) and `strategy` (what a multi-call strategy
+ * did to it, including every call it billed — `score-run.ts` prices those at
+ * each call's own model rate). Both are absent from an ordinary
+ * single-config, single-call run, where the manifest already says it once for
+ * the whole run.
+ */
 export type RunArtifact =
 	| {
 			receiptId: string;
@@ -73,6 +83,7 @@ export type RunArtifact =
 			status: "extracted";
 			result: AdapterResult;
 			route?: RouteRecord;
+			strategy?: StrategyRecord;
 	  }
 	| {
 			receiptId: string;
@@ -80,6 +91,7 @@ export type RunArtifact =
 			status: "skipped";
 			reason: string;
 			route?: RouteRecord;
+			strategy?: StrategyRecord;
 	  };
 
 export type PrepareFn = (

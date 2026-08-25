@@ -42,6 +42,7 @@ import {
 	type ReceiptScore,
 	scoreReceipt,
 } from "./score";
+import type { StrategyRecord } from "./strategy/types";
 
 export type ScoredRun = {
 	manifest: RunManifest;
@@ -51,6 +52,8 @@ export type ScoredRun = {
 	skippedCount: number;
 	/** Per-receipt route, for a `routed` run. Empty for an ordinary single-config run. */
 	routes: ReadonlyMap<string, RouteRecord>;
+	/** Per-receipt strategy record, for a run with a strategy. Empty for a single-call run. */
+	strategies: StrategyRecord[];
 };
 
 /**
@@ -74,6 +77,30 @@ function recomputedCostUsd(
 		costUsdFor(pricing, model, usage.inputTokens, usage.outputTokens) ??
 		costUsdForPages(pricing, model, usage.pages)
 	);
+}
+
+/**
+ * A strategy's cost is the sum of its calls, each priced at *its own* model's
+ * rate. Pricing the summed token counts at one model would be wrong the
+ * moment a strategy calls two different models, which `two-model-arbitrate`
+ * always does — and quietly wrong, since the number would still look
+ * plausible. `undefined` when any call that reported usage has no pinned
+ * price: a partial sum is not a cost.
+ */
+export function strategyCostUsd(
+	pricing: PricingTable,
+	record: StrategyRecord,
+): number | undefined {
+	let total = 0;
+	let pricedCalls = 0;
+	for (const call of record.calls) {
+		if (!call.usage) continue;
+		const cost = recomputedCostUsd(pricing, call.model, call.usage);
+		if (cost === undefined) return undefined;
+		total += cost;
+		pricedCalls += 1;
+	}
+	return pricedCalls === 0 ? undefined : total;
 }
 
 /**
@@ -118,11 +145,9 @@ export function scoreArtifacts(
 		const prediction: Prediction = {
 			receipt: artifact.result.receipt,
 			failure: artifact.result.failure,
-			costUsd: recomputedCostUsd(
-				pricing,
-				modelFor(artifact),
-				artifact.result.usage,
-			),
+			costUsd: artifact.strategy
+				? strategyCostUsd(pricing, artifact.strategy)
+				: recomputedCostUsd(pricing, modelFor(artifact), artifact.result.usage),
 			latencyMs: artifact.result.latencyMs,
 		};
 		return scoreReceipt(gold, prediction, {
@@ -149,6 +174,9 @@ export function scoreArtifacts(
 		forbidden: collectForbiddenStrings(usedGolds),
 		skippedCount: skipped.length,
 		routes,
+		strategies: artifacts
+			.map((artifact) => artifact.strategy)
+			.filter((record): record is StrategyRecord => record !== undefined),
 	};
 }
 

@@ -46,8 +46,13 @@ function main() {
 		);
 	}
 
-	const configA = `${runA.manifest.adapter}:${runA.manifest.model}:${runA.manifest.prep}`;
-	const configB = `${runB.manifest.adapter}:${runB.manifest.model}:${runB.manifest.prep}`;
+	// The strategy is part of the config's identity: a repair run and the
+	// single run it is being compared against differ in nothing else, and two
+	// identically-labelled columns would make the comparison unreadable.
+	const configId = (manifest: (typeof runA)["manifest"]): string =>
+		`${manifest.adapter}:${manifest.model}:${manifest.prep}${manifest.strategy ? `+${manifest.strategy.name}` : ""}`;
+	const configA = configId(runA.manifest);
+	const configB = configId(runB.manifest);
 
 	const pairs = pairScores(runA.scores, runB.scores);
 	const comparison = pairedBootstrap(pairs);

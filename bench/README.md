@@ -352,6 +352,70 @@ this n, and the report says so rather than letting a positive mean read as a res
 both configs actually scored are paired; one side skipping an input (see `anthropic-vision`'s
 8000px limit above) excludes that receipt from both sides rather than counting as a loss.
 
+## Strategies (Bench A)
+
+    npm --prefix bench run run -- --config openai-vision:gpt-4o-2024-11-20 --split dev --strategy reconcile-repair
+    npm --prefix bench run run -- --config openai-vision:gpt-4o-2024-11-20 --split dev --strategy self-consistency --k 3
+    npm --prefix bench run run -- --config openai-vision:gpt-4o-2024-11-20 --split dev --strategy two-model-arbitrate --second anthropic-vision:claude-opus-4-5-20251101
+
+A **strategy** is the fifth axis of `(adapter, model, prompt, prep, strategy)`: what a config does
+with the calls it is allowed to make. The control is `single` — one call, which is what every run
+before `bench/src/strategy/` did and what every Δ below is measured against. **Each strategy bills
+more than one call per receipt, and the report prints how many.**
+
+- **`reconcile-repair`** (`--rounds 1|2`, default 2) — extract once, run the receipt's own
+  reconciliation oracles over the answer, and when one fails hand the model back its own JSON, the
+  failing check and the same image. This is the strategy the corpus argues for: the oracles are
+  free, fire per receipt, and a failing total is usually a *dropped line* — the exact defect the
+  bench set out to measure. A repair round is **accepted only if it fails strictly fewer oracles**,
+  a rejected round ends the loop, and the rejected round is still billed and still recorded.
+- **`self-consistency`** (`--k`, odd, default 3) — call the same config k times and take a per-line
+  majority vote. An even k is refused: an even vote has no majority.
+- **`two-model-arbitrate`** (`--second <adapterId>:<model>`, required) — read the receipt with two
+  different configs, count their disagreements, and pay for a third call — the primary config, shown
+  both candidates **and the image again** — only where they disagree. Two identical answers cost two
+  calls and return the primary's.
+
+**Three things about how this is wired, because each one bounds what the numbers mean.**
+
+**A strategy is not an `ExtractionAdapter`**, for the same reason `routed` is not one: an adapter's
+contract is one prepared input in, one result out, and every strategy is a loop around that
+contract. They live in `bench/src/strategy/` and are scored like any other config. The extra rounds
+reach the model through `RunConfig.prompt` — the composed text is the shared extraction prompt plus
+a committed template (`prompts/repair.v1.md`, `prompts/arbitrate.v1.md`) plus the candidate JSON —
+so every prompt-driven adapter supports every strategy the moment it is registered, and there is
+exactly one repair rather than five subtly different ones. The two fixed-schema doc parsers take no
+instructions at all and are **refused** a strategy rather than being run pointlessly. The manifest
+records the hash of the *template*, never of the composed per-receipt prompt: the composed text
+carries real receipt content, and the template is the part under experimental control.
+
+**Self-consistency at temperature 0 measures a floor, not a ceiling.** The bench pins
+`temperature: 0` wherever the provider allows it, so k identical requests are as close to
+deterministic as the provider gets and a vote cannot fix a mistake all k calls share. That is worth
+measuring anyway — it is the least a sampled version could buy — and every run records how many kept
+lines were unanimous, so "the three calls were identical and it cost 3x for nothing" is a visible
+outcome rather than a suspicion. The models that refuse a temperature (`gpt-5*`, `o*`) genuinely do
+vary between calls, and those are where this strategy has room to work.
+
+**Passing the oracles is not the same as being right.** `reconcile-repair` optimizes
+`reconcilePassRate` directly, and a model can satisfy the total check by inventing a line as easily
+as by finding the one it missed. So `reconcilePassRate` is *not* this strategy's success metric —
+the gold-scored ones are. If `reconcilePassRate` rises while `lineF1` falls, the repair is
+fabricating, and the report says so in as many words. The repair template tells the model in the
+same terms ("an invented line that makes the total balance is a worse answer than an unbalanced
+total"), and instructs it to return an unbalanced receipt unchanged when the paper itself does not
+add up.
+
+**Cost is measured per call, not estimated.** Every call a strategy makes is recorded on the
+artifact with its own adapter and model, and `score-run.ts` prices each one at *its own* model's
+rate before summing — pricing three calls at the primary's rate would be quietly wrong for
+`two-model-arbitrate`, which always spans two models. A run id carries the strategy
+(`...__raw__repair-k2__dev__...`), the `test` touch counter counts it as its own config, and a
+`single` run's id is byte-identical to what it was before strategies existed.
+
+A routed run takes no `--strategy`: the frozen table was derived from single-call runs, and layering
+a strategy on top would score a config the table was never frozen against.
+
 ## Routing (Bench A)
 
     npm --prefix bench run derive-routing -- --run <devRunId> [--run ...] --fallback openai-vision:gpt-4o-2024-11-20:raw
