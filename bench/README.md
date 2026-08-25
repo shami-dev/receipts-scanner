@@ -376,6 +376,25 @@ more than one call per receipt, and the report prints how many.**
   both candidates **and the image again** — only where they disagree. Two identical answers cost two
   calls and return the primary's.
 
+**Results, from real dev-split runs (`bench/results/repair-strategies.md`): none of the three is a
+routing candidate, and one is a documented dead end.** All 12 scored receipts, `gpt-4o-2024-11-20`
+as the primary. `reconcile-repair` fired on 7 receipts and returned a **byte-identical** receipt on
+all 7 — a model shown its own JSON hands it back unchanged, confirmed against a multi-turn variant
+of the same repair — for +82% cost and no change whatsoever. `self-consistency` suppresses lines
+only one call saw (`extraLineRate` 8.0-9.1% across its own three calls -> 6.8% after the vote) at
++184% cost, and drags `reconcilePassRate` down because a field-wise vote can assemble a receipt that
+no single call returned and that therefore need not add up. `two-model-arbitrate` against
+`gpt-4o-mini` disagreed on **every** receipt, so its cheap-when-they-agree short-circuit never
+fired; a second opinion is only worth arbitrating if it is close in quality, which needs a second
+frontier key.
+
+**The run-to-run spread this exposed matters more than any of them.** `temperature: 0` does not make
+this config repeatable: three calls seconds apart span 3.4 pt of `lineF1` and 16.7 pt of
+`reconcilePassRate` on the same 12 receipts. Every strategy delta above sits inside that. So does
+most of what earlier single-run comparisons in `bench/results/` were read as saying — **`--repeat 3`
+is not optional for any future comparison on this corpus** (clean-experiment rule 4, now with a
+number attached).
+
 **Three things about how this is wired, because each one bounds what the numbers mean.**
 
 **A strategy is not an `ExtractionAdapter`**, for the same reason `routed` is not one: an adapter's
@@ -389,13 +408,14 @@ instructions at all and are **refused** a strategy rather than being run pointle
 records the hash of the *template*, never of the composed per-receipt prompt: the composed text
 carries real receipt content, and the template is the part under experimental control.
 
-**Self-consistency at temperature 0 measures a floor, not a ceiling.** The bench pins
-`temperature: 0` wherever the provider allows it, so k identical requests are as close to
-deterministic as the provider gets and a vote cannot fix a mistake all k calls share. That is worth
-measuring anyway — it is the least a sampled version could buy — and every run records how many kept
-lines were unanimous, so "the three calls were identical and it cost 3x for nothing" is a visible
-outcome rather than a suspicion. The models that refuse a temperature (`gpt-5*`, `o*`) genuinely do
-vary between calls, and those are where this strategy has room to work.
+**`temperature: 0` is not determinism, and the vote run measured how far from it we are.** The
+bench pins `temperature: 0` wherever the provider allows it, which was expected to make k identical
+requests return k identical answers and leave `self-consistency` with nothing to vote on. It does
+not: on the dev split, three `gpt-4o-2024-11-20` calls made seconds apart returned **three distinct
+answers on 10 of 12 receipts**, and only **11 of 61 kept lines (18%) were unanimous field for
+field**. So the vote has real disagreement to work with, the strategy record's unanimity count is a
+live measurement rather than a formality, and — see `results/repair-strategies.md` — the same
+pinning cannot explain `reconcile-repair` returning byte-identical answers.
 
 **Passing the oracles is not the same as being right.** `reconcile-repair` optimizes
 `reconcilePassRate` directly, and a model can satisfy the total check by inventing a line as easily

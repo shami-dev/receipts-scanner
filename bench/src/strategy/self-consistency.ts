@@ -2,19 +2,15 @@
  * `self-consistency`: call the same config `k` times and keep the answer a
  * majority of the calls agree on, line by line (`vote.ts`).
  *
- * **The honest caveat, stated here because it decides how the result must be
- * read.** The bench pins `temperature: 0` wherever the provider allows it
- * (`adapters/openai-client.ts`), so k identical requests are as close to
- * deterministic as the provider gets, and a vote over three near-identical
- * answers cannot fix a mistake all three share. That does not make the
- * measurement pointless — it makes it a *floor*: whatever this strategy buys
- * at temperature 0 is the least a sampled version could buy, and the vote
- * record carries the unanimity count, so "the three calls were identical and
- * it cost 3x for nothing" is a visible outcome rather than a suspicion.
- *
- * A model that refuses a temperature (the `gpt-5*` and `o*` families run at
- * their fixed default) genuinely does vary between calls, and those are the
- * configs where this strategy has room to work.
+ * **`temperature: 0` was expected to leave this strategy nothing to do, and
+ * it does not.** The bench pins the temperature wherever the provider allows
+ * it (`adapters/openai-client.ts`), so k identical requests were expected to
+ * return k identical answers. Measured on the dev split: three
+ * `gpt-4o-2024-11-20` calls seconds apart returned three distinct answers on
+ * 10 of 12 receipts, and 18% of kept lines were unanimous field for field.
+ * The vote therefore has real disagreement to resolve — and the unanimity
+ * count on every record is what keeps that claim checkable per run rather
+ * than inherited from this comment.
  *
  * Hard failures do not vote. If some calls hard-fail the vote runs over the
  * survivors and the record says how many there were — a k=3 run where two

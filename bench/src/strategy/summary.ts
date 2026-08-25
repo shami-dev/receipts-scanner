@@ -87,7 +87,7 @@ function voteNotes(records: readonly StrategyRecord[]): string[] {
 		(record) => (record.votes?.candidates ?? 0) < record.calls.length,
 	).length;
 	const notes = [
-		`${unanimous}/${lines} kept line(s) were unanimous across the voting calls (${pct(unanimous, lines)}). At temperature 0 a high unanimity rate is the expected outcome and means the extra calls bought little — see the strategy's own note in \`bench/README.md\`.`,
+		`${unanimous}/${lines} kept line(s) were unanimous across the voting calls (${pct(unanimous, lines)}). A high unanimity rate means the extra calls bought little; on this corpus \`gpt-4o\` is nowhere near unanimous with itself even at \`temperature: 0\` — see \`bench/README.md\`.`,
 	];
 	if (shortHanded > 0) {
 		notes.push(
