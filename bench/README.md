@@ -162,10 +162,12 @@ documented dead end in its current independent-single-image-per-tile form, not a
 `cropped` is.
 
 `anthropic-vision`'s 8000px rejection and `aws-textract`'s 10MB ceiling (both below) were meant to
-be the concrete payoff of `tiled` fixing itself. That verification did not happen this PR — the
-`anthropic-vision` attempt hit this account's Anthropic usage cap (regains access 2026-09-01) before
-completing, and `aws-textract` + `tiled` was not attempted. Retry both once `tiled` is worth routing
-traffic to, or drop the claim if it never is.
+be the concrete payoff of `tiled` fixing itself. **The `anthropic-vision` half is confirmed**: a
+targeted 2-receipt run against the only two dev-split receipts `raw` actually hard-fails on (both
+Lidl app-share PNGs) extracted cleanly under `tiled` — 0 hard failures. Accuracy on those two stays
+poor (`lineF1` 35.0%, n=2, the corpus's hardest aspect ratios), consistent with `tiled`'s accuracy
+loss above — `tiled` turns a crash into a bad-but-present answer, not a good one. `aws-textract` +
+`tiled` remains unverified — not attempted.
 
 ## Running (Bench A)
 
@@ -195,9 +197,10 @@ shape** below):
 - **`anthropic-vision`** — any Claude vision-capable model. Structured output is single-tool
   `tool_choice`, Anthropic's equivalent of strict mode. Only accepts the image mimes Anthropic
   actually reads (`isSupportedImageMime`) and rejects images wider than 8000px, which is the Lidl
-  app-share PNGs' whole aspect-ratio problem — `tiled` is meant to fix this by feeding each strip
-  under the limit, but that combination is unverified (see Preps above: an account usage cap, not a
-  code issue, blocked the attempt). This adapter shares `adapters/anthropic-client.ts` with
+  app-share PNGs' whole aspect-ratio problem — `tiled` fixes this by feeding each strip under the
+  limit, confirmed on the two dev-split receipts that actually hit it (see Preps above); accuracy on
+  those two stays poor, so `tiled` unblocks the crash, not the reading. This adapter shares
+  `adapters/anthropic-client.ts` with
   `blind/anthropic-blind.ts` (the unregistered pass `chore/bench-blind-transcription-check` used to
   measure gold's anchoring bias at 0.0% before this adapter was allowed to exist — see Anti-anchoring
   below).

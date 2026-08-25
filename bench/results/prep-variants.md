@@ -85,15 +85,22 @@ tiles per receipt in this split (range 2–6) — so cost/receipt roughly triple
 roughly doubles. Even setting the accuracy regression aside, `tiled` as implemented is worse on
 accuracy-per-euro than `raw` by a wide margin.
 
-**`anthropic-vision` + `tiled` — the fix this prep exists to unblock for that adapter — was not
-verified.** bench/README.md documents that `anthropic-vision` rejects the Lidl app-share PNGs
-outright and flags `tiled` as the intended fix. An attempted dev-split run
-(`anthropic-vision:claude-opus-4-5-20251101`, `--prep tiled`) hit this account's Anthropic usage
-cap after roughly 10 of 12 calls (`"You have reached your specified API usage limits. You will
-regain access on 2026-09-01"`) — an account-level limit, not a code failure; every failed call was
-a transport hard failure, not a schema or logic error, and the runner classified them correctly.
-Retry after 2026-09-01. `aws-textract`'s 10MB-ceiling fix is likewise unverified this PR — deferred,
-not attempted.
+**`anthropic-vision` + `tiled` — the fix this prep exists to unblock for that adapter — is
+confirmed, mechanically.** A first attempt at a full dev-split run hit this account's Anthropic
+usage cap after roughly 10 of 12 calls (a deliberate account-level restriction, not a code
+failure — every failed call was correctly classified as a transport hard failure). A follow-up
+targeted the two specific receipts that `raw` actually hard-fails on
+(`anthropic-vision:claude-opus-4-5-20251101:raw`'s only two 8000px rejections in the dev split):
+both extracted cleanly under `tiled` — 0 hard failures, 0 skips
+(`anthropic-vision__claude-opus-4-5-20251101__tiled__dev__2026-08-25T15-21-06-871Z.md`, this
+directory). **The crash is fixed; accuracy is not** — `lineF1` 35.0%, `droppedLineRate` 76.7%,
+`totalPaidExact` 50.0% on just these two (n=2, the hardest receipts in the corpus by aspect ratio —
+not a claim about `tiled` generally, which the 12-receipt result above already covers). Consistent
+with the rest of this writeup: `tiled` turns an unreadable receipt into a readable-but-inaccurate
+one, not into a well-read one. Cost was higher than expected going in — $0.49 for the two receipts
+(~$0.24/receipt, 6 tiles each at Claude Opus rates) — worth remembering before assuming a "just the
+failing receipts" retry is necessarily cheap. `aws-textract`'s 10MB-ceiling fix remains unverified
+— not attempted.
 
 ## `cropped`: a small, mixed, real improvement — mainly in cost and latency
 
@@ -134,6 +141,8 @@ current single-image-per-call form, not as a routing candidate.
   n (same caveat every report in this directory carries).
 - The corpus is one household, one country, one phone. Conclusions generalize to these receipts,
   not to receipts.
-- `anthropic-vision` + `tiled` and `aws-textract` + `tiled` are unverified — see above.
+- `anthropic-vision` + `tiled`'s 2-receipt result above is n=2 and the two hardest receipts in the
+  corpus by aspect ratio — it confirms the crash is fixed, it is not a general accuracy claim.
+  `aws-textract` + `tiled` remains unverified — see above.
 - Ids are hashed in the per-config reports; no item text, address or capture date appears here or
   in them by construction.
