@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { CorpusEntry } from "./corpus";
-import { buildRunId, corpusHash, currentGitSha, hashPrompt } from "./manifest";
+import {
+	buildRunId,
+	buildUnlabelledRunId,
+	corpusHash,
+	currentGitSha,
+	hashPrompt,
+	unlabelledCorpusHash,
+} from "./manifest";
+import type { ReceiptSource } from "./runner";
 
 describe("hashPrompt", () => {
 	it("is deterministic for the same text", () => {
@@ -119,5 +127,43 @@ describe("buildRunId", () => {
 			"repair-k2",
 		);
 		expect(runId).toContain("__repair-k2__dev__");
+	});
+});
+
+describe("buildUnlabelledRunId", () => {
+	it("embeds adapter, model and prep, and is tagged unlabelled", () => {
+		const runId = buildUnlabelledRunId(
+			"openai-vision",
+			"gpt-4o-2024-11-20",
+			"raw",
+			new Date("2026-03-04T17:45:00.123Z"),
+		);
+		expect(runId).toContain("openai-vision");
+		expect(runId).toContain("gpt-4o-2024-11-20");
+		expect(runId).toContain("__unlabelled__");
+		expect(runId).not.toMatch(/[:]/);
+	});
+});
+
+function source(id: string, bytes: string): ReceiptSource {
+	return {
+		id,
+		strata: [],
+		file: `${id}.jpg`,
+		bytes: new TextEncoder().encode(bytes),
+	};
+}
+
+describe("unlabelledCorpusHash", () => {
+	it("is deterministic and order-independent", () => {
+		const a = [source("r1", "aaa"), source("r2", "bbb")];
+		const b = [source("r2", "bbb"), source("r1", "aaa")];
+		expect(unlabelledCorpusHash(a)).toBe(unlabelledCorpusHash(b));
+	});
+
+	it("changes when a receipt's bytes change without its id changing", () => {
+		const a = [source("r1", "aaa")];
+		const b = [source("r1", "aab")];
+		expect(unlabelledCorpusHash(a)).not.toBe(unlabelledCorpusHash(b));
 	});
 });

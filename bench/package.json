@@ -10,7 +10,9 @@
 		"test": "vitest run",
 		"validate-corpus": "tsx src/cli/validate-corpus.ts",
 		"run": "tsx --env-file=../.env src/cli/run.ts",
+		"run-unlabelled": "tsx --env-file=../.env src/cli/run-unlabelled.ts",
 		"report": "tsx src/cli/report.ts",
+		"report-unlabelled": "tsx src/cli/report-unlabelled.ts",
 		"compare": "tsx src/cli/compare.ts",
 		"derive-routing": "tsx src/cli/derive-routing.ts",
 		"blind-check": "tsx --env-file=../.env src/cli/blind-check.ts"

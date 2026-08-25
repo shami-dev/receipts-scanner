@@ -63,6 +63,7 @@ import {
 	strategySlug,
 } from "../strategy/types";
 import { incrementTestTouches } from "../test-touches";
+import { assertRunnable } from "./assert-runnable";
 import {
 	type Args,
 	parseObjective,
@@ -112,32 +113,6 @@ function runConfigFor(
 ): RunConfig {
 	const used = adapter.usesPrompt === false ? null : prompt;
 	return { model, prompt: used, promptHash: used && hashPrompt(used) };
-}
-
-/**
- * A config is only runnable if its key is set and its version is pinned.
- * Checked for the primary config and, when a strategy can reach a second
- * one, for that too — before the first paid call, for the same reason a
- * routed run preflights every target the table can dispatch to.
- */
-function assertRunnable(
-	adapter: ExtractionAdapter,
-	model: string,
-	allowFloating: boolean,
-): void {
-	const missingEnv = adapter.requiredEnv.filter((key) => !process.env[key]);
-	if (missingEnv.length > 0) {
-		throw new Error(
-			`adapter "${adapter.id}" requires ${missingEnv.join(", ")}, not set in this environment`,
-		);
-	}
-
-	const unpinned = unpinnedReason(adapter, model);
-	if (unpinned && !allowFloating) {
-		throw new Error(
-			`${unpinned} — pass --allow-floating to run it anyway, or pin a version for a reproducible result`,
-		);
-	}
 }
 
 function resolveStrategyFor(

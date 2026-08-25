@@ -41,21 +41,21 @@ export type ReportMeta = {
 	notes?: string[];
 };
 
-function pct(value: number | null | undefined): string {
+export function pct(value: number | null | undefined): string {
 	if (value === null || value === undefined) return "—";
 	return `${(value * 100).toFixed(1)}%`;
 }
 
-function num(value: number | null | undefined, digits = 0): string {
+export function num(value: number | null | undefined, digits = 0): string {
 	if (value === null || value === undefined) return "—";
 	return value.toFixed(digits);
 }
 
-function money(value: number | null | undefined): string {
+export function money(value: number | null | undefined): string {
 	return value === null || value === undefined ? "—" : `$${value.toFixed(4)}`;
 }
 
-function table(header: string[], rows: string[][]): string {
+export function table(header: string[], rows: string[][]): string {
 	const separator = header.map(() => "---");
 	return [header, separator, ...rows]
 		.map((row) => `| ${row.join(" | ")} |`)
