@@ -182,10 +182,19 @@ the two doc parsers read no prompt at all (see **Doc parsers are a different sha
   ceiling in `accepts()` rather than spending a call to earn a 400 — the same shape of limit as
   `anthropic-vision`'s 8000px one, and `feat/bench-prep-variants` is the real fix for both.
 
-Neither doc parser's credentials are present in this repo's `.env` at the time they shipped, so
-neither has had a real run yet: both are skipped with a recorded reason on a credential-less run,
-the same as `gemini-vision`. Both services have a free tier that would cover this 39-receipt corpus
-outright (Azure F0: 500 pages/month; Textract: 100 pages/month for the first three months).
+A real dev-split run (13 receipts) confirmed the loop for both, at essentially zero net cost — both
+services' free tiers cover this corpus outright (Azure F0: 500 pages/month; Textract: 100 pages/
+month for the first three months), though the report prints the pay-as-you-go rate regardless
+(~$0.12 each, `pricing.json`'s note explains why). `receiptExact` on `dev`: Azure 7.7% (1/13, one
+transport hard failure — an `InvalidRequest` Azure gave no further detail on), Textract 0.0% (13/13
+extracted, 0 exact). `bench compare` against the existing `openai-vision:gpt-4o-2024-11-20` dev run:
+Azure +8.3pt meanDiff, 95% CI `[+0.0, +25.0]`pt (n=12, interval touches zero — no winner callable at
+this n, same regime as the `anthropic-vision` comparison in PR-6); Textract +0.0pt, CI `[+0.0,
++0.0]`pt (every paired receipt tied at 0, n=12). Read `lineF1` next to `receiptExact` if you want a
+less all-or-nothing read: Azure 84.4%, Textract 75.1%, both above `gpt-4o`'s own dev-split lineF1
+of 72.3% (same 12-receipt pairing) — this is the *mapper*'s ceiling on structured fields the LLM
+adapters aren't handed for free (see the asymmetries above), not a vision-quality comparison, and
+`baseline.md` is the `test` split so it is deliberately not the number quoted here.
 
 `openai-vision` and `pdf-text` go through `bench/src/adapters/openai-client.ts`, which uses the
 OpenAI SDK's `zodResponseFormat` (strict structured output) against
