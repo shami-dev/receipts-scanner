@@ -14,6 +14,7 @@
  */
 
 import { join } from "node:path";
+import { getAdapter } from "../adapters/registry";
 import type { ReportMeta } from "../score";
 import { renderReport, writeReport } from "../score";
 import { scoreRun } from "../score-run";
@@ -46,11 +47,36 @@ function main() {
 		);
 	}
 
+	// The doc-parser asymmetries the plan requires the report to state rather
+	// than hide. All three are properties of the adapter, so they are read back
+	// from the registry rather than re-typed per report.
+	const adapter = getAdapter(manifest.adapter);
+	if (adapter?.usesPrompt === false) {
+		notes.push(
+			`this config takes no prompt — its fixed output schema means the *mapper* (adapter version \`${manifest.adapterVersion}\`) is the variable under test, not a prompt file.`,
+		);
+	}
+	if (adapter?.discountConvention === "net-only") {
+		notes.push(
+			"this config reports one price per line, so of the four reconciliation oracles only the global total check is doing any work here: the per-VAT-class check passes trivially when gross equals net, and the savings and EAN checks have nothing to fire on. Read `reconcilePassRate` as that one oracle, and do not compare it like-for-like against a config that reports gross and discount separately.",
+		);
+	}
+	if (adapter?.dateGranularity === "day") {
+		notes.push(
+			"this config returns a date with no time of day, so `transactionDate` is scored on the date half only.",
+		);
+	}
+	if (manifest.allowFloating) {
+		notes.push(
+			"this run was allowed to use an unpinned version, so re-running it later may not reproduce these numbers.",
+		);
+	}
+
 	const meta: ReportMeta = {
 		configId: `${manifest.adapter}:${manifest.model}:${manifest.prep}`,
 		adapterVersion: manifest.adapterVersion,
 		model: manifest.model,
-		prompt: manifest.promptHash,
+		prompt: manifest.promptHash ?? "n/a",
 		prep: manifest.prep,
 		split: manifest.split,
 		repeat: manifest.repeat,

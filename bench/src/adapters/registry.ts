@@ -1,11 +1,14 @@
 /**
  * Looks up an `ExtractionAdapter` by the id half of `--config <id>:<model>`.
- * Each adapter here is built with the real (network-calling) `chatParse` —
+ * Each adapter here is built with its real (network-calling) client call —
  * tests construct their own instance via `createOpenAiVisionAdapter`/
- * `createPdfTextAdapter` with a fake instead of reaching into this registry.
+ * `createAzureDocIntelligenceAdapter`/... with a fake instead of reaching
+ * into this registry.
  */
 
 import { createAnthropicVisionAdapter } from "./anthropic-vision";
+import { createAwsTextractAdapter } from "./aws-textract";
+import { createAzureDocIntelligenceAdapter } from "./azure-doc-intelligence";
 import { createGeminiVisionAdapter } from "./gemini-vision";
 import { createOpenAiVisionAdapter } from "./openai-vision";
 import { createPdfTextAdapter } from "./pdf-text";
@@ -16,6 +19,8 @@ const adapters: readonly ExtractionAdapter[] = [
 	createPdfTextAdapter(),
 	createAnthropicVisionAdapter(),
 	createGeminiVisionAdapter(),
+	createAzureDocIntelligenceAdapter(),
+	createAwsTextractAdapter(),
 ];
 
 export const ADAPTER_IDS: readonly string[] = adapters.map((a) => a.id);

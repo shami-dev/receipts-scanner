@@ -10,7 +10,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isFloatingAlias } from "../adapters/floating-alias";
+import { unpinnedReason } from "../adapters/floating-alias";
 import { getAdapter } from "../adapters/registry";
 import { CORPUS_DIR, lengthStratumOf, loadCorpus } from "../corpus";
 import {
@@ -106,9 +106,10 @@ async function main() {
 		return;
 	}
 
-	if (isFloatingAlias(args.model) && !args.allowFloating) {
+	const unpinned = unpinnedReason(adapter, args.model);
+	if (unpinned && !args.allowFloating) {
 		throw new Error(
-			`"${args.model}" looks like a floating alias (no dated snapshot suffix) — pass --allow-floating to run it anyway, or pin a snapshot for a reproducible result`,
+			`${unpinned} — pass --allow-floating to run it anyway, or pin a version for a reproducible result`,
 		);
 	}
 
@@ -131,11 +132,15 @@ async function main() {
 		throw new Error(`no corpus receipts assigned to split "${args.split}"`);
 	}
 
-	const prompt = readFileSync(PROMPT_PATH, "utf-8");
+	// A doc parser has a fixed output schema and takes no instructions, so it
+	// gets no prompt at all rather than one it would silently ignore — and the
+	// manifest records `null` instead of a hash that changed nothing.
+	const prompt =
+		adapter.usesPrompt === false ? null : readFileSync(PROMPT_PATH, "utf-8");
 	const runConfig = {
 		model: args.model,
 		prompt,
-		promptHash: hashPrompt(prompt),
+		promptHash: prompt === null ? null : hashPrompt(prompt),
 	};
 
 	const sources = targets.map(({ gold }) => ({
@@ -168,7 +173,7 @@ async function main() {
 		split: args.split,
 		repeat: args.repeat,
 		allowFloating: args.allowFloating,
-		promptFile: "prompts/extract.v1.md",
+		promptFile: prompt === null ? null : "prompts/extract.v1.md",
 		promptHash: runConfig.promptHash,
 		gitSha: currentGitSha(),
 		corpusHash: corpusHash(entries),

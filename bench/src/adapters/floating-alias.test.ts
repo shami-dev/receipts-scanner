@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { isFloatingAlias } from "./floating-alias";
+import { isFloatingAlias, unpinnedReason } from "./floating-alias";
+import type { ExtractionAdapter } from "./types";
+
+function adapter(
+	overrides: Partial<ExtractionAdapter> = {},
+): ExtractionAdapter {
+	return {
+		id: "test",
+		version: "v1",
+		requiredEnv: [],
+		discountConvention: "gross-and-discount",
+		accepts: () => true,
+		extract: async () => {
+			throw new Error("not called");
+		},
+		...overrides,
+	};
+}
 
 describe("isFloatingAlias", () => {
 	it("flags a bare model name with no snapshot date", () => {
@@ -37,5 +54,24 @@ describe("isFloatingAlias on Anthropic-shaped ids", () => {
 
 	it("does not mistake an 8-digit run of other digits mid-name for a snapshot", () => {
 		expect(isFloatingAlias("claude-20250805-preview")).toBe(true);
+	});
+});
+
+describe("unpinnedReason", () => {
+	it("falls back to the snapshot-date rule for an adapter that declares nothing", () => {
+		expect(unpinnedReason(adapter(), "gpt-4o-2024-11-20")).toBeNull();
+		expect(unpinnedReason(adapter(), "gpt-4o")).toMatch(/floating alias/);
+	});
+
+	it("lets an adapter replace the rule with its own service's versioning", () => {
+		const azureish = adapter({
+			unpinnedReason: (model) =>
+				model.includes("@") ? null : "no API version",
+		});
+		expect(unpinnedReason(azureish, "prebuilt-receipt@2024-11-30")).toBeNull();
+		// A snapshot-shaped name is not automatically pinned for such an adapter.
+		expect(unpinnedReason(azureish, "prebuilt-receipt-2024-11-30")).toBe(
+			"no API version",
+		);
 	});
 });

@@ -19,7 +19,12 @@ import {
 	imageContent,
 	realChatParse,
 } from "./openai-client";
-import type { AdapterResult, ExtractionAdapter, RunConfig } from "./types";
+import {
+	type AdapterResult,
+	type ExtractionAdapter,
+	type RunConfig,
+	requirePrompt,
+} from "./types";
 
 export const OPENAI_VISION_VERSION = "v1";
 
@@ -43,9 +48,12 @@ export function createOpenAiVisionAdapter(
 					`openai-vision: cannot extract from a "${input.kind}" input — call accepts() first`,
 				);
 			}
-			return callExtraction(chatParse, config.model, config.prompt, [
-				imageContent(input.bytes, input.mime),
-			]);
+			return callExtraction(
+				chatParse,
+				config.model,
+				requirePrompt(config, "openai-vision"),
+				[imageContent(input.bytes, input.mime)],
+			);
 		},
 	};
 }

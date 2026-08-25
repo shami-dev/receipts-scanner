@@ -21,8 +21,9 @@ export type RunManifest = {
 	split: SplitName;
 	repeat: number;
 	allowFloating: boolean;
-	promptFile: string;
-	promptHash: string;
+	/** `null` for a promptless doc parser, whose behaviour no prompt can change — the mapper is its variable, and `adapterVersion` records that. */
+	promptFile: string | null;
+	promptHash: string | null;
 	gitSha: string | null;
 	corpusHash: string;
 	createdAt: string;

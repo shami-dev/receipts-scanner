@@ -150,8 +150,9 @@ existing run against gold and writes the anonymized Markdown to `bench/results/`
 model, so a scorer bug is free to re-run.
 
 **The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
-up by id from `bench/src/adapters/registry.ts`. Four are registered, all reading
-`bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into every manifest:
+up by id from `bench/src/adapters/registry.ts`. Six are registered. The four LLM adapters all read
+`bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into every manifest — and
+the two doc parsers read no prompt at all (see **Doc parsers are a different shape** below):
 
 - **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image (`raw` or
   `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and
@@ -172,6 +173,19 @@ up by id from `bench/src/adapters/registry.ts`. Four are registered, all reading
   structured output. Requires `GEMINI_API_KEY`, not present in this repo's `.env` at the time this
   adapter shipped, so it has not yet had a real dev-split run — it is skipped with a recorded reason
   on a keyless run, same as any other adapter missing its env var.
+- **`azure-doc-intelligence`** — Azure AI Document Intelligence's `prebuilt-receipt` model. Reads
+  images and PDFs alike (a PDF goes over as the file, never as its probed text layer — the layout is
+  half of what the model uses). Requires `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT` and
+  `AZURE_DOCUMENT_INTELLIGENCE_KEY`.
+- **`aws-textract`** — AWS Textract's `AnalyzeExpense`. Requires `AWS_REGION`, `AWS_ACCESS_KEY_ID`
+  and `AWS_SECRET_ACCESS_KEY`, and declines any prepared file over the synchronous API's 10 MB
+  ceiling in `accepts()` rather than spending a call to earn a 400 — the same shape of limit as
+  `anthropic-vision`'s 8000px one, and `feat/bench-prep-variants` is the real fix for both.
+
+Neither doc parser's credentials are present in this repo's `.env` at the time they shipped, so
+neither has had a real run yet: both are skipped with a recorded reason on a credential-less run,
+the same as `gemini-vision`. Both services have a free tier that would cover this 39-receipt corpus
+outright (Azure F0: 500 pages/month; Textract: 100 pages/month for the first three months).
 
 `openai-vision` and `pdf-text` go through `bench/src/adapters/openai-client.ts`, which uses the
 OpenAI SDK's `zodResponseFormat` (strict structured output) against
@@ -181,20 +195,72 @@ every property present and signals "absent" with `null`. `anthropic-vision` and 
 reuse the exact same wire schema: Anthropic's tool `input_schema` and Gemini's `responseJsonSchema`
 both accept the JSON Schema `z.toJSONSchema` derives from it, `anyOf`-nullables included. Every
 adapter's mapper turns `null` back into `undefined` and re-validates against
-`canonicalReceiptSchema`, which stays the single source of truth for a valid extraction across all
-four. A failure at any stage — transport, invalid JSON, schema, or an explicit refusal/safety
+`canonicalReceiptSchema`, which stays the single source of truth for a valid extraction — for the
+doc parsers too, whose mappers reach it from a completely different starting shape. A failure at any stage — transport, invalid JSON, schema, or an explicit refusal/safety
 block — becomes a typed `AdapterResult.failure` the scorer counts as a hard failure, never an
 uncaught exception.
 
-**Floating aliases are refused.** A model id is only "pinned" when it ends in an explicit
-`YYYY-MM-DD` snapshot date; `gpt-4o`, `*-latest`, and dateless variants like `o4-mini` are all
-floating and `bench run` refuses them unless you pass `--allow-floating`. This is what makes
-`app/lib/openai.server.ts`'s `gpt-4o` pin unreproducible today — it silently re-points.
+**Doc parsers are a different shape, and the report says so rather than hiding it.** Azure and AWS
+sell a fixed receipt schema, not a model you instruct, and four things follow that a reader
+comparing their column to a model's needs to know. All four are declared on the adapter and flow
+into the report's caveats automatically:
 
-**Cost is pinned, not guessed.** `bench/pricing.json` has one entry per priced model
-(`inputPerMTokUsd`/`outputPerMTokUsd`) with a `retrievedAt` date. A model with no entry costs
-`undefined` in the report, never a fabricated number — add an entry by hand before trusting a new
-model's cost column.
+- **No prompt.** `usesPrompt: false`; the manifest records `null` for the prompt file and hash, and
+  the report prints `n/a`. The variable under test for these configs is the **mapper**
+  (`azure-map.ts`, `textract-map.ts`), which is why the adapter version embeds the mapper version
+  (`v1+map-v1`).
+- **Net-only discounts, which makes three of the four oracles vacuous.** These services report one
+  price per line, so the mapper sets gross = net and discount = 0 (`grossPriceCents` and
+  `discountCents` are scored `not-attempted` by convention). The per-VAT-class oracle then passes
+  trivially, and the savings and EAN oracles have nothing to fire on: `reconcilePassRate` for a
+  doc-parser run is the **global total check alone**, and is not comparable like-for-like against a
+  config that reports gross and discount separately.
+- **A narrower schema.** `taxClass`, `taxRatePercent`, `storeSection`, `ean`, `lineKind`,
+  `totalSavingsCents` and `basketDiscountCents` are `notAttemptedFields` for both, plus `unit` for
+  Textract. A mapper must still put *something* in the canonical contract's required fields, so it
+  writes a sentinel that can never coincidentally equal a gold value (`bench/src/adapters/doc-parser.ts`)
+  — and no sentinel is ever borrowed from this corpus's habits: a missing currency becomes ISO
+  4217's `XXX`, never `EUR`. The anti-leak rule covers mappers exactly as it covers prompts. The
+  dividing line: a field the schema **cannot express** is not-attempted, while a field it **has a
+  slot for and did not fill** keeps its sentinel and scores wrong, because that is what a consumer
+  of the tool would actually experience. (Textract's `DISCOUNT` summary field is the awkward case —
+  it exists, but the API does not define whether it is a basket-level deduction or a
+  merely-reported savings figure, and those two readings have opposite oracle consequences, so
+  neither is claimed.)
+- **A date with no time, for Textract.** `INVOICE_RECEIPT_DATE` has no companion time field, so the
+  adapter declares `dateGranularity: "day"` and scoring compares the date half only — a convention
+  bridge of the same kind as the discount one, not a free pass. Azure has a real `TransactionTime`
+  field, so it stays at second precision and a missed time counts against it.
+
+Textract also returns every value as raw page text, so its mapper parses money, quantities and
+dates itself (`textract-parse.ts`). Two assumptions are recorded there because they are choices:
+**an ambiguous numeric date is read day-first** (`03/04/2026` is 3 April — a locale property of
+where the receipt was printed, not a fact about this corpus), and **a two-digit year is 20xx**.
+Money and quantities deliberately disagree about one rule: `1.234` as money is one thousand two
+hundred and thirty-four, while `0,652` as a quantity is 652 grams.
+
+**Floating aliases are refused, and "pinned" means something different per adapter.** For a model
+id, pinned means an explicit `YYYY-MM-DD` (or Anthropic's `YYYYMMDD`) snapshot date; `gpt-4o`,
+`*-latest`, and dateless variants like `o4-mini` are all floating and `bench run` refuses them
+unless you pass `--allow-floating`. This is what makes `app/lib/openai.server.ts`'s `gpt-4o` pin
+unreproducible today — it silently re-points. An adapter can replace that rule with its own
+service's versioning (`ExtractionAdapter.unpinnedReason`), and the two doc parsers do:
+
+- Azure versions its behaviour by **API version**, not model id, so its config model string carries
+  one — `--config azure-doc-intelligence:prebuilt-receipt@2024-11-30` is pinned, a bare
+  `prebuilt-receipt` is not.
+- Textract's `AnalyzeExpense` exposes **no version at all**. There is nothing to pin to, so
+  `--config aws-textract:analyze-expense` always needs `--allow-floating`, and the report notes that
+  the run may not reproduce. That is the honest record, not a formality to wave through.
+
+**Cost is pinned, not guessed — and doc parsers bill per page.** `bench/pricing.json` has one entry
+per priced model with a `retrievedAt` date, in one of two shapes: `inputPerMTokUsd`/
+`outputPerMTokUsd` for a model billed per token, or `perPageUsd` for a doc parser billed per page.
+The two are not interchangeable — `costUsdFor` refuses to price a per-page entry per token and
+`costUsdForPages` vice versa, because a wrong number here would feed the accuracy-per-euro table.
+Page counts come from each service's own response (Azure's `pages` array, Textract's
+`DocumentMetadata.Pages`), never assumed to be 1. A model with no entry costs `undefined` in the
+report, never a fabricated number — add an entry by hand before trusting a new model's cost column.
 
 **`--repeat` captures, but this PR does not yet analyze, variance.** `bench run --repeat 3` writes
 three artifacts per receipt; `bench report` currently scores repeat 0 only and says so in the
