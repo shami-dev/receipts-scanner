@@ -10,6 +10,7 @@ import { createAnthropicVisionAdapter } from "./anthropic-vision";
 import { createAwsTextractAdapter } from "./aws-textract";
 import { createAzureDocIntelligenceAdapter } from "./azure-doc-intelligence";
 import { createGeminiVisionAdapter } from "./gemini-vision";
+import { createLocalOcrAdapter } from "./local-ocr";
 import { createOpenAiVisionAdapter } from "./openai-vision";
 import { createPdfTextAdapter } from "./pdf-text";
 import type { ExtractionAdapter } from "./types";
@@ -21,6 +22,7 @@ const adapters: readonly ExtractionAdapter[] = [
 	createGeminiVisionAdapter(),
 	createAzureDocIntelligenceAdapter(),
 	createAwsTextractAdapter(),
+	createLocalOcrAdapter(),
 ];
 
 export const ADAPTER_IDS: readonly string[] = adapters.map((a) => a.id);

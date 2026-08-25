@@ -11,10 +11,11 @@ describe("registry", () => {
 			"azure-doc-intelligence",
 		);
 		expect(getAdapter("aws-textract")?.id).toBe("aws-textract");
+		expect(getAdapter("local-ocr")?.id).toBe("local-ocr");
 	});
 
 	it("returns undefined for an unknown adapter id", () => {
-		expect(getAdapter("local-ocr")).toBeUndefined();
+		expect(getAdapter("does-not-exist")).toBeUndefined();
 	});
 
 	it("lists every registered adapter's id", () => {
@@ -25,6 +26,7 @@ describe("registry", () => {
 			"gemini-vision",
 			"azure-doc-intelligence",
 			"aws-textract",
+			"local-ocr",
 		]);
 	});
 
@@ -43,6 +45,7 @@ describe("registry", () => {
 			"pdf-text",
 			"anthropic-vision",
 			"gemini-vision",
+			"local-ocr",
 		]) {
 			// Unset rather than `true` — the default is "this adapter uses a prompt".
 			expect(getAdapter(id)?.usesPrompt).toBeUndefined();

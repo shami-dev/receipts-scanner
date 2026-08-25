@@ -150,9 +150,10 @@ existing run against gold and writes the anonymized Markdown to `bench/results/`
 model, so a scorer bug is free to re-run.
 
 **The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
-up by id from `bench/src/adapters/registry.ts`. Six are registered. The four LLM adapters all read
-`bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into every manifest — and
-the two doc parsers read no prompt at all (see **Doc parsers are a different shape** below):
+up by id from `bench/src/adapters/registry.ts`. Seven are registered. The five prompt-driven
+adapters all read `bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into
+every manifest — and the two doc parsers read no prompt at all (see **Doc parsers are a different
+shape** below):
 
 - **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image (`raw` or
   `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and
@@ -181,6 +182,26 @@ the two doc parsers read no prompt at all (see **Doc parsers are a different sha
   and `AWS_SECRET_ACCESS_KEY`, and declines any prepared file over the synchronous API's 10 MB
   ceiling in `accepts()` rather than spending a call to earn a 400 — the same shape of limit as
   `anthropic-vision`'s 8000px one, and `feat/bench-prep-variants` is the real fix for both.
+- **`local-ocr`** — the zero-marginal-cost floor. `bench/src/adapters/tesseract.ts` shells out to
+  the local `tesseract` CLI (not on the machine by default — `brew install tesseract`, plus
+  `por.traineddata` dropped into its `tessdata` dir by hand, since the formula ships only
+  `eng`/`osd`/`snum` and this corpus is Portuguese) to OCR the prepared image, then hands the
+  recognized text to a cheap text-only model — the same text-instead-of-image shape `pdf-text` uses
+  for a PDF's probed text layer. Only the OCR step is free; the model call still costs (a fraction
+  of a cent — no image tokens). Accepts any image, same as `openai-vision`.
+
+  A real dev-split run (`local-ocr:gpt-4o-mini-2024-07-18:raw`, 12/13 receipts — one PDF-only
+  receipt skipped, `accepts()` correctly declines it) landed `lineF1` 45.5% against
+  `openai-vision:gpt-4o-2024-11-20`'s 72.3% on the same 12-receipt pairing, `receiptExact` 0.0% for
+  both (`bench compare`: meanDiff +0.0pt, CI `[+0.0, +0.0]`pt, n=12 — the metric is already at floor
+  for both configs, so this pairing has nothing left to resolve). The per-stratum table is the real
+  finding: `app-share` and `text-quality` strata (clean rendered screenshots) score `lineF1` 100%
+  with 0% `droppedLineRate`, while every `photo`/`thermal` receipt (24 MP phone photos of thermal
+  paper, at full resolution — `raw` prep does no downscaling) drops 100% of its lines. Raw local OCR
+  reads a clean flat screenshot about as well as a vision model and cannot read a photographed
+  thermal receipt at all — a sharper, cheaper version of the "model or pixels?" question
+  `feat/bench-prep-variants` exists to answer, and a preview of what its `cropped`/`downscale-fit`
+  preps would need to fix before this floor becomes competitive on photos.
 
 A real dev-split run (13 receipts) confirmed the loop for both, at essentially zero net cost — both
 services' free tiers cover this corpus outright (Azure F0: 500 pages/month; Textract: 100 pages/
@@ -196,7 +217,7 @@ of 72.3% (same 12-receipt pairing) — this is the *mapper*'s ceiling on structu
 adapters aren't handed for free (see the asymmetries above), not a vision-quality comparison, and
 `baseline.md` is the `test` split so it is deliberately not the number quoted here.
 
-`openai-vision` and `pdf-text` go through `bench/src/adapters/openai-client.ts`, which uses the
+`openai-vision`, `pdf-text` and `local-ocr` go through `bench/src/adapters/openai-client.ts`, which uses the
 OpenAI SDK's `zodResponseFormat` (strict structured output) against
 `bench/src/adapters/openai-schema.ts` — a wire schema that mirrors the canonical contract but with
 every optional field `.nullable()` instead of `.optional()`, because OpenAI's strict mode requires
