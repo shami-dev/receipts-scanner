@@ -8,13 +8,13 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `0855e1387a56` (version 1)
+- table fingerprint: `00a7262e7a1a` (version 1)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-25T16:33:40.587Z
-- git: `fdb6d3ff2b8bc01641c1d11df4301602b2af962b`
-- generated: 2026-08-25T16:33:40.587Z
+- derived at: 2026-08-25T16:56:21.521Z
+- git: `7297e5255f24f976f4bf17244e6b83b1b3e8b526`
+- generated: 2026-08-25T16:56:21.521Z
 
 Candidate runs (10):
 
@@ -130,7 +130,7 @@ No dev run produced a score for this class.
 | config | coverage | lineF1 | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 0.0% | $0.0012 | 824.0 | **accuracy** **value** |
-| `openai-vision:gpt-5.5-2026-04-23:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 100.0% | — | — |  |
+| `openai-vision:gpt-5.5-2026-04-23:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 100.0% | $0.1557 | 6.4 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 2/2 | 87.3% | 0.0% | 20.0% | 0.0% | $0.0173 | 50.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 2/2 | 84.5% | 0.0% | 0.0% | 0.0% | $0.0572 | 14.8 |  |
 | `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 74.5% | 0.0% | 36.7% | 0.0% | $0.0156 | 47.8 |  |
@@ -158,7 +158,7 @@ Winner against runner-up `openai-vision:gpt-5.5-2026-04-23:raw`, paired on recei
 | config | coverage | lineF1 | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 10/10 | 98.3% | 10.0% | 1.7% | 100.0% | $0.0469 | 20.9 | **accuracy** |
-| `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 100.0% | — | — |  |
+| `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 100.0% | $0.1228 | 8.0 |  |
 | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 | **value** |
 | `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 |  |
 | `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 71.2% | 0.0% | 36.2% | 40.0% | $0.0096 | 74.4 |  |
@@ -187,7 +187,6 @@ No dev run produced a score for this class.
 
 ## Caveats
 
-- 1 config(s) have no pinned price in `pricing.json` — `openai-vision:gpt-5.5-2026-04-23:raw` — so they are excluded from the accuracy-per-euro ranking and sorted last in any accuracy tie-break. That is a gap in what has been priced, not a finding about those configs; pinning a rate and re-deriving may well move a route.
 - Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).
 - Per-class receipt counts are single digits. A winner is the best config on the evidence available, which is not the same as a config that is better.
 - Costs are per-receipt averages against `bench/pricing.json`, whose rates are pinned but not all reconciled against a real bill — see that file's own `source` notes before treating the value column as a budget.
