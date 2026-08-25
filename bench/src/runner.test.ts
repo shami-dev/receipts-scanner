@@ -111,6 +111,115 @@ describe("runOneReceipt", () => {
 	});
 });
 
+describe("runOneReceipt with a tiled input", () => {
+	const tileA: PreparedInput = {
+		kind: "image",
+		bytes: new Uint8Array([10]),
+		mime: "image/jpeg",
+		width: 100,
+		height: 200,
+	};
+	const tileB: PreparedInput = {
+		kind: "image",
+		bytes: new Uint8Array([20]),
+		mime: "image/jpeg",
+		width: 100,
+		height: 200,
+	};
+	const tiledInput: PreparedInput = {
+		kind: "image",
+		bytes: new Uint8Array([1, 2, 3]),
+		mime: "image/jpeg",
+		width: 100,
+		height: 350,
+		tiles: [tileA, tileB],
+	};
+
+	it("calls extract once per tile and merges the results, never calling extract on the whole image", async () => {
+		const seenInputs: PreparedInput[] = [];
+		const adapter = fakeAdapter({
+			extract: async (input) => {
+				seenInputs.push(input);
+				return {
+					raw: { echo: [...input.bytes] },
+					receipt: null,
+					latencyMs: 10,
+				};
+			},
+		});
+		const outcome = await runOneReceipt(
+			adapter,
+			source,
+			"tiled",
+			runConfig,
+			0,
+			{
+				prepareFn: fakePrepareFn(tiledInput),
+			},
+		);
+		expect(outcome.status).toBe("extracted");
+		expect(seenInputs).toEqual([tileA, tileB]);
+		if (outcome.status === "extracted") {
+			expect(outcome.result.latencyMs).toBe(20);
+		}
+	});
+
+	it("treats a single-tile input (an image that fit in one strip) as an ordinary single call", async () => {
+		let extractCalls = 0;
+		const adapter = fakeAdapter({
+			extract: async () => {
+				extractCalls += 1;
+				return { raw: {}, receipt: null, latencyMs: 5 };
+			},
+		});
+		await runOneReceipt(adapter, source, "tiled", runConfig, 0, {
+			prepareFn: fakePrepareFn(imageInput),
+		});
+		expect(extractCalls).toBe(1);
+	});
+
+	it("skips only the tiles the adapter declines, still merging the accepted ones", async () => {
+		const seenWidths: (number | undefined)[] = [];
+		const adapter = fakeAdapter({
+			accepts: (input) => input.bytes[0] !== 10,
+			extract: async (input) => {
+				seenWidths.push(input.width);
+				return { raw: {}, receipt: null, latencyMs: 1 };
+			},
+		});
+		const outcome = await runOneReceipt(
+			adapter,
+			source,
+			"tiled",
+			runConfig,
+			0,
+			{
+				prepareFn: fakePrepareFn(tiledInput),
+			},
+		);
+		expect(outcome.status).toBe("extracted");
+		expect(seenWidths).toEqual([100]);
+	});
+
+	it("skips the whole receipt when the adapter accepts none of its tiles", async () => {
+		const adapter = fakeAdapter({ accepts: () => false });
+		const outcome = await runOneReceipt(
+			adapter,
+			source,
+			"tiled",
+			runConfig,
+			0,
+			{
+				prepareFn: fakePrepareFn(tiledInput),
+			},
+		);
+		expect(outcome.status).toBe("skipped");
+		if (outcome.status === "skipped") {
+			expect(outcome.reason).toContain("2 tile(s)");
+		}
+	});
+});
+
 describe("runAll", () => {
 	it("produces one outcome per (receipt, repeat), in order", async () => {
 		const adapter = fakeAdapter();

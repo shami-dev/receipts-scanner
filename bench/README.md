@@ -137,6 +137,36 @@ finished Markdown against the corpus's own item names, store names, addresses an
 writing, and refuses to write on a hit. A hit is fixed by rewording the report, never by shrinking
 the forbidden set.
 
+## Preps (Bench A)
+
+`bench/src/prep.ts` turns a corpus source file into what an adapter actually reads. Four named
+preps compete head to head, one variable at a time against the same model and prompt:
+
+- **`raw`** — the control, and what the app does today.
+- **`downscale-fit`** — resize to the provider's documented pixel budget ourselves (`downscale.ts`),
+  so the number is known instead of inferred.
+- **`tiled`** — split a tall image into overlapping vertical strips (`tile.ts`), each individually
+  within budget, call the adapter once per strip, and merge the results (`merge-tiles.ts`). A short
+  image plans one strip and behaves exactly like `raw`.
+- **`cropped`** — detect the receipt's bounding box with a brightness heuristic (`crop.ts`) and crop
+  the background out before the same fixed-budget resize `downscale-fit` uses.
+
+**Result, from a real dev-split run (`bench/results/prep-variants.md`): `cropped` is a small, mixed
+win, mainly in cost and latency (44% lower p50 latency, same $/receipt as `raw`); `tiled` is a clear
+loss** — `totalPaidExact` and `reconcilePassRate` both collapse to 0.0% and `extraLineRate` roughly
+quadruples, because a schema-required field (like the total) a tile can't see still gets *some*
+answer, and a tile has no way to know it is a partial crop, so summary text gets read as if it were
+a product line. Neither is a dedup-tuning problem — see `prep-variants.md` for the full mechanism
+and the corrected-mid-experiment dedup fix that narrowed but did not close the gap. `tiled` is a
+documented dead end in its current independent-single-image-per-tile form, not a routing candidate;
+`cropped` is.
+
+`anthropic-vision`'s 8000px rejection and `aws-textract`'s 10MB ceiling (both below) were meant to
+be the concrete payoff of `tiled` fixing itself. That verification did not happen this PR — the
+`anthropic-vision` attempt hit this account's Anthropic usage cap (regains access 2026-09-01) before
+completing, and `aws-textract` + `tiled` was not attempted. Retry both once `tiled` is worth routing
+traffic to, or drop the claim if it never is.
+
 ## Running (Bench A)
 
     npm --prefix bench run run -- --config openai-vision:gpt-4o-2024-11-20 --split dev --prep raw
@@ -155,8 +185,8 @@ adapters all read `bench/prompts/extract.v1.md` — one shared, model-agnostic p
 every manifest — and the two doc parsers read no prompt at all (see **Doc parsers are a different
 shape** below):
 
-- **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image (`raw` or
-  `downscale-fit`). The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and
+- **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image under any of the
+  four preps above. The model is a run parameter, not hardcoded — `gpt-4o-2024-11-20` and
   `gpt-5.5-2026-04-23` are two *configs* of this one adapter.
 - **`pdf-text`** — reads a PDF's `pdftotext`-probed text layer with a cheap text-only model,
   instead of paying vision prices to re-read a rendering of the same text. Only accepts inputs
@@ -165,8 +195,9 @@ shape** below):
 - **`anthropic-vision`** — any Claude vision-capable model. Structured output is single-tool
   `tool_choice`, Anthropic's equivalent of strict mode. Only accepts the image mimes Anthropic
   actually reads (`isSupportedImageMime`) and rejects images wider than 8000px, which is the Lidl
-  app-share PNGs' whole aspect-ratio problem — those receipts score as skipped here until
-  `feat/bench-prep-variants` ships `tiled`. This adapter shares `adapters/anthropic-client.ts` with
+  app-share PNGs' whole aspect-ratio problem — `tiled` is meant to fix this by feeding each strip
+  under the limit, but that combination is unverified (see Preps above: an account usage cap, not a
+  code issue, blocked the attempt). This adapter shares `adapters/anthropic-client.ts` with
   `blind/anthropic-blind.ts` (the unregistered pass `chore/bench-blind-transcription-check` used to
   measure gold's anchoring bias at 0.0% before this adapter was allowed to exist — see Anti-anchoring
   below).
@@ -181,7 +212,8 @@ shape** below):
 - **`aws-textract`** — AWS Textract's `AnalyzeExpense`. Requires `AWS_REGION`, `AWS_ACCESS_KEY_ID`
   and `AWS_SECRET_ACCESS_KEY`, and declines any prepared file over the synchronous API's 10 MB
   ceiling in `accepts()` rather than spending a call to earn a 400 — the same shape of limit as
-  `anthropic-vision`'s 8000px one, and `feat/bench-prep-variants` is the real fix for both.
+  `anthropic-vision`'s 8000px one; `tiled` + `aws-textract` is unverified, same as `tiled` +
+  `anthropic-vision` (see Preps above).
 - **`local-ocr`** — the zero-marginal-cost floor. `bench/src/adapters/tesseract.ts` shells out to
   the local `tesseract` CLI (not on the machine by default — `brew install tesseract`, plus
   `por.traineddata` dropped into its `tessdata` dir by hand, since the formula ships only
@@ -199,9 +231,10 @@ shape** below):
   with 0% `droppedLineRate`, while every `photo`/`thermal` receipt (24 MP phone photos of thermal
   paper, at full resolution — `raw` prep does no downscaling) drops 100% of its lines. Raw local OCR
   reads a clean flat screenshot about as well as a vision model and cannot read a photographed
-  thermal receipt at all — a sharper, cheaper version of the "model or pixels?" question
-  `feat/bench-prep-variants` exists to answer, and a preview of what its `cropped`/`downscale-fit`
-  preps would need to fix before this floor becomes competitive on photos.
+  thermal receipt at all — a sharper, cheaper preview of the "model or pixels?" question the Preps
+  section above answers: `cropped` helped a vision model modestly; whether it (or `downscale-fit`)
+  moves this floor's photo score at all is untested — `local-ocr` was not re-run under the new
+  preps in this PR.
 
 A real dev-split run (13 receipts) confirmed the loop for both, at essentially zero net cost — both
 services' free tiers cover this corpus outright (Azure F0: 500 pages/month; Textract: 100 pages/
