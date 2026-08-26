@@ -515,11 +515,17 @@ supposed to be choosing.
 new dev-split run, added to `derive-routing`'s inputs after the fact — still dev-only, the freeze
 rule was not touched). It ties `claude-opus-4-5` and `gpt-5.5` exactly on `lineF1` (98.3%, n=10)
 at roughly 1.98c/receipt — under half of Opus's 4.69c and a sixth of `gpt-5.5`'s 12.28c — which
-flips the `accuracy` route to it and narrows the accuracy/value gap against `azure-doc-intelligence`
-to about $0.98/month at 100 receipts. It also reuses the same `openai-vision` adapter the app
-already integrates, unlike the Opus route it displaced. `reconcilePassRate` is 90.0%, below Opus's
-100.0% and equal to Azure's — worth weighing if reconciliation matters more than raw `lineF1` for a
-given use.
+flips the `accuracy` route to it. `reconcilePassRate` is 90.0%, below Opus's 100.0% — worth
+weighing if reconciliation matters more than raw `lineF1` for a given use.
+
+**`gpt-5.4-mini-2026-03-17` then took the `accuracy-per-euro` route from `azure-doc-intelligence`
+the same way.** 94.8% `lineF1` (n=10, essentially tied with Azure's 95.0%) at 0.72c/receipt —
+cheaper than Azure's 1.00c — and the same 90.0% `reconcilePassRate` as Azure. With this run,
+**both `large-photo` objectives resolve to `openai-vision` configs**, so the frozen table no
+longer needs an Anthropic or Azure client to serve its best-evidenced routes for the corpus's
+dominant class — only `tall-narrow-render` (`local-ocr`, needing a local `tesseract` binary) and
+`pdf-text-layer` (`pdf-text`) still route away from `openai-vision`. The accuracy/value gap for
+`large-photo` is now 1.26c/receipt ($1.26/month at 100 receipts).
 
 ## What 39 real receipts taught us
 
