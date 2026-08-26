@@ -32,7 +32,7 @@ export type Args = {
 
 export const ROUTED_ADAPTER_ID = "routed";
 
-export const REASONING_EFFORTS = ["none", "low", "medium"] as const;
+export const REASONING_EFFORTS = ["none", "low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export const VERBOSITY_LEVELS = ["low", "medium", "high"] as const;

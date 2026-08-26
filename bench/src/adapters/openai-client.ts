@@ -40,7 +40,7 @@ export type ResponsesParseParams = {
 	model: string;
 	instructions: string;
 	input: ResponseInputItem[];
-	reasoningEffort?: "none" | "low" | "medium";
+	reasoningEffort?: "none" | "low" | "medium" | "high";
 	verbosity?: "low" | "medium" | "high";
 };
 
@@ -143,7 +143,7 @@ export async function callExtraction(
 	systemPrompt: string,
 	userContent: ResponseContentItem[],
 	pricing: PricingTable = loadPricing(),
-	reasoningEffort?: "none" | "low" | "medium",
+	reasoningEffort?: "none" | "low" | "medium" | "high",
 	verbosity?: "low" | "medium" | "high",
 ): Promise<AdapterResult> {
 	const start = Date.now();
