@@ -68,16 +68,9 @@ describe("parseRunArgs", () => {
 		).toBe("medium");
 	});
 
-	it("takes an explicit --reasoning-effort of high", () => {
-		expect(
-			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "high"])
-				.reasoningEffort,
-		).toBe("high");
-	});
-
 	it("rejects a --reasoning-effort that is not a real level", () => {
 		expect(() =>
-			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "extreme"]),
+			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "high"]),
 		).toThrow(/--reasoning-effort must be one of/);
 	});
 

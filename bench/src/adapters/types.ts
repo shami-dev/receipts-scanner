@@ -60,7 +60,7 @@ export type RunConfig = {
 	 * Unset means "don't send the param" — not "send the SDK default" — so a
 	 * non-OpenAI adapter's config never has to know this field exists.
 	 */
-	reasoningEffort?: "none" | "low" | "medium" | "high";
+	reasoningEffort?: "none" | "low" | "medium";
 	/**
 	 * OpenAI Responses API `text.verbosity`, for a reasoning-era model.
 	 * `cli/run.ts`'s `--verbosity` flag defaults to `"low"` for a single-config

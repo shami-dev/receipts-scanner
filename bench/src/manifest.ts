@@ -31,7 +31,7 @@ export type RunManifest = {
 	/** How many times this config has touched `test`, including this run. Unset on a `dev` run. */
 	testTouchCount?: number;
 	/** OpenAI `reasoning.effort`, when set — see `RunConfig.reasoningEffort`. */
-	reasoningEffort?: "none" | "low" | "medium" | "high";
+	reasoningEffort?: "none" | "low" | "medium";
 	/** OpenAI `text.verbosity`, when set — see `RunConfig.verbosity`. */
 	verbosity?: "low" | "medium" | "high";
 	/**
@@ -149,7 +149,7 @@ export function buildRunId(
 	now: Date = new Date(),
 	strategySlug = "single",
 	/** Omitted (`null`) for every config that never sets `RunConfig.reasoningEffort`. */
-	reasoningEffort: "none" | "low" | "medium" | "high" | null = null,
+	reasoningEffort: "none" | "low" | "medium" | null = null,
 	/**
 	 * Omitted (`null`) for every config the OpenAI Responses API param doesn't
 	 * apply to — a non-OpenAI adapter, or an OpenAI model outside
