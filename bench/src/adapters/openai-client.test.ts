@@ -6,6 +6,7 @@ import {
 	acceptsTemperature,
 	callExtraction,
 	imageContent,
+	supportsOriginalDetail,
 } from "./openai-client";
 import type { OpenAiReceipt } from "./openai-schema";
 
@@ -63,7 +64,9 @@ function fakeResponsesParse(
 		}) as Awaited<ReturnType<ResponsesParseFn>>;
 }
 
-const imageInput = [imageContent(new Uint8Array([1, 2, 3]), "image/jpeg")];
+const imageInput = [
+	imageContent(new Uint8Array([1, 2, 3]), "image/jpeg", "gpt-4o-2024-11-20"),
+];
 
 describe("callExtraction", () => {
 	it("maps a well-formed parsed response into a receipt, carrying usage and cost", async () => {
@@ -273,5 +276,42 @@ describe("acceptsTemperature", () => {
 		expect(acceptsTemperature("gpt-5.5-2026-04-23")).toBe(false);
 		expect(acceptsTemperature("gpt-5-2025-08-07")).toBe(false);
 		expect(acceptsTemperature("o3")).toBe(false);
+	});
+});
+
+describe("supportsOriginalDetail", () => {
+	it("allows the gpt-5.4/5.5/5.6 families", () => {
+		expect(supportsOriginalDetail("gpt-5.4-2026-03-05")).toBe(true);
+		expect(supportsOriginalDetail("gpt-5.4-mini-2026-03-17")).toBe(true);
+		expect(supportsOriginalDetail("gpt-5.4-nano-2026-03-17")).toBe(true);
+		expect(supportsOriginalDetail("gpt-5.5-2026-04-23")).toBe(true);
+		expect(supportsOriginalDetail("gpt-5.6-luna")).toBe(true);
+	});
+
+	it("refuses gpt-4o and other models the type doesn't define it for", () => {
+		expect(supportsOriginalDetail("gpt-4o-2024-11-20")).toBe(false);
+		expect(supportsOriginalDetail("gpt-4o-mini-2024-07-18")).toBe(false);
+		expect(supportsOriginalDetail("gpt-5-2025-08-07")).toBe(false);
+		expect(supportsOriginalDetail("o3")).toBe(false);
+	});
+});
+
+describe("imageContent", () => {
+	it('requests "original" detail for models that support it', () => {
+		const content = imageContent(
+			new Uint8Array([1, 2, 3]),
+			"image/jpeg",
+			"gpt-5.4-2026-03-05",
+		);
+		expect(content.detail).toBe("original");
+	});
+
+	it('falls back to "auto" for models that don\'t', () => {
+		const content = imageContent(
+			new Uint8Array([1, 2, 3]),
+			"image/jpeg",
+			"gpt-4o-2024-11-20",
+		);
+		expect(content.detail).toBe("auto");
 	});
 });

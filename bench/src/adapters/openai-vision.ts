@@ -26,7 +26,7 @@ import {
 	requirePrompt,
 } from "./types";
 
-export const OPENAI_VISION_VERSION = "v1";
+export const OPENAI_VISION_VERSION = "v2";
 
 export function createOpenAiVisionAdapter(
 	responsesParse: ResponsesParseFn = realResponsesParse,
@@ -54,7 +54,7 @@ export function createOpenAiVisionAdapter(
 				responsesParse,
 				config.model,
 				requirePrompt(config, "openai-vision"),
-				[imageContent(input.bytes, input.mime)],
+				[imageContent(input.bytes, input.mime, config.model)],
 			);
 		},
 	};

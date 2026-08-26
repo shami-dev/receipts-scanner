@@ -7,8 +7,10 @@
  * On the Responses API (not Chat Completions) because only its `ImageDetail`
  * type offers `detail: "original"`, which lifts the image pixel budget past
  * the 2048px/2,500-patch ceiling `"high"` imposes — see `bench/README.md`'s
- * "Untried lead" note. This PR is the transport migration only; `detail` is
- * still set to `"auto"` here, matching what Chat Completions did implicitly.
+ * "Untried lead" note. `imageContent` requests `"original"` for the models
+ * that support it (the `gpt-5.4`/`5.5`/`5.6` families) and falls back to
+ * `"auto"` for everything else (`gpt-4o` and earlier), since `"original"`
+ * is only defined on the Responses API's `ImageDetail` type for those models.
  *
  * `responsesParse` is injectable so adapter tests never need `OPENAI_API_KEY`
  * or a network call — same shape as `decode-heic.ts`/`probe-pdf-text.ts`'s
@@ -58,6 +60,15 @@ export function acceptsTemperature(model: string): boolean {
 	return !/^(gpt-5|o[1-9])/.test(model);
 }
 
+/**
+ * `gpt-5.4`/`gpt-5.4-mini`/`gpt-5.4-nano`, `gpt-5.5`, and the `gpt-5.6-*`
+ * family accept `detail: "original"` on the Responses API's `ImageDetail`
+ * type; `gpt-4o` and earlier models do not define that value.
+ */
+export function supportsOriginalDetail(model: string): boolean {
+	return /^gpt-5\.[456]/.test(model);
+}
+
 let sharedClient: OpenAI | undefined;
 
 function getClient(): OpenAI {
@@ -80,12 +91,13 @@ function textContent(text: string): ResponseInputText {
 export function imageContent(
 	bytes: Uint8Array,
 	mime: string,
+	model: string,
 ): ResponseInputImage {
 	const base64 = Buffer.from(bytes).toString("base64");
 	return {
 		type: "input_image",
 		image_url: `data:${mime};base64,${base64}`,
-		detail: "auto",
+		detail: supportsOriginalDetail(model) ? "original" : "auto",
 	};
 }
 
