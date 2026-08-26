@@ -4,12 +4,12 @@
 		"split": "dev",
 		"primaryMetric": "lineF1",
 		"runIds": [
-			"openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-24T20-35-05-563Z",
+			"openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-26T14-09-35-645Z",
 			"openai-vision__gpt-4o-2024-11-20__cropped__dev__2026-08-25T14-43-14-089Z",
 			"openai-vision__gpt-4o-2024-11-20__tiled__dev__2026-08-25T14-47-19-729Z",
 			"openai-vision__gpt-5.5-2026-04-23__raw__dev__2026-08-24T21-32-50-488Z",
-			"openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-25T22-07-50-812Z",
-			"openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T11-51-48-642Z",
+			"openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-26T14-26-12-169Z",
+			"openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T14-30-25-382Z",
 			"openai-vision__gpt-5.4-nano-2026-03-17__raw__dev__2026-08-26T12-01-06-097Z",
 			"anthropic-vision__claude-opus-4-5-20251101__raw__dev__2026-08-25T08-35-16-988Z",
 			"anthropic-vision__claude-opus-4-5-20251101__tiled__dev__2026-08-25T15-21-06-871Z",
@@ -19,7 +19,7 @@
 			"pdf-text__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T15-49-53-313Z"
 		],
 		"corpusHash": "e117eb0ff6a8",
-		"generatedAt": "2026-08-26T12:03:24.583Z"
+		"generatedAt": "2026-08-26T14:32:41.130Z"
 	},
 	"objectives": {
 		"accuracy": {

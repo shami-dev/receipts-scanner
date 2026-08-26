@@ -538,22 +538,36 @@ mechanically and has no quality floor, but **`mini`, not `nano`, is the practica
 for anything that adopts this table. Read `accuracy-per-euro`'s absolute `lineF1` and
 `reconcilePassRate` columns before taking its pick at face value, on this class or any other.
 
-**Untried lead, real but unstarted: every `openai-vision` call so far has silently used the
-`image_url.detail` default (`"auto"`), which OpenAI's images-vision guide says resolves to
-`"high"` for the `gpt-5.4` family — a 2048px max dimension / 2,500-patch budget. The same guide
-documents `"detail": "original"` for this model family, lifting that ceiling to 6000px / 10,000
-patches**, which targets exactly the pixel-budget problem `tiled`/`cropped`/`local-ocr` exist to
-work around (see Preps above) — plausibly explaining why `gpt-5.4`/`gpt-5.4-mini` already score
-90.0% `lineF1` on `app-share` under plain `raw` with no prep engineering at all (vs `gpt-4o`'s
-74.5% raw / 87.3% cropped). **Confirmed by reading the SDK types directly, not assumed: `original`
-exists only on the Responses API's `ImageDetail` type (`openai@7.5.0`,
-`resources/responses/responses.d.ts`) — Chat Completions' `image_url.detail`, which
-`openai-client.ts` actually calls (`chat.completions.parse`), is `'auto' | 'low' | 'high'` only, in
-both the installed SDK version and the latest published one.** Getting `original` therefore needs
-migrating `openai-client.ts` off Chat Completions onto the Responses API — a different request
-shape and a different structured-output mechanism than `zodResponseFormat`, touching every consumer
-(`openai-vision`, `pdf-text`, `local-ocr`'s text-structuring call) and their tests. Roughly the size
-of a full adapter PR, not a config flag — scoped but not started as of 2026-08-26.
+**Lead closed 2026-08-26: `detail: "original"` is now live for the models that support it.** The
+Responses API migration (`feat/bench-openai-responses-api`) unblocked the request shape; a
+follow-up PR wired `imageContent()` to request `"original"` for the `gpt-5.4`/`5.5`/`5.6` families
+and fall back to `"auto"` for everything else (`gpt-4o` and earlier, which don't define the value).
+A gpt-4o dev-split parity run confirmed the transport swap alone didn't move its numbers (`lineF1`
+72.3% -> 72.8%, inside the ~3.4pt run-to-run noise already measured for this config). `gpt-5.4` and
+`gpt-5.4-mini` were re-run on `raw`/dev with `"original"` active:
+
+| config | lineF1 (large-photo) | reconcilePassRate | cost/receipt |
+| --- | --- | --- | --- |
+| `gpt-5.4` (pre) | 98.3% | 100.0% | 1.98c |
+| `gpt-5.4` (post, `original`) | 98.3% | 100.0% | 4.21c |
+| `gpt-5.4-mini` (pre) | 90.0% | 90.0% | 0.72c |
+| `gpt-5.4-mini` (post, `original`) | 95.7% | 90.0% | 2.06c |
+
+**`"original"` bought `gpt-5.4-mini` a real accuracy gain (90.0% -> 95.7% lineF1) but roughly
+tripled its cost per receipt** (0.72c -> 2.06c) — it no longer clearly separates from `gpt-5.4`
+itself on accuracy, while `gpt-5.4` stayed flat on `large-photo`'s already-easy dev evidence and
+also roughly doubled in cost. Neither route in `routing.json` flipped: `accuracy` still picks
+`gpt-5.4:raw`, `accuracy-per-euro` still (mechanically, see the caveat above) picks
+`gpt-5.4-nano:raw` — nano itself was **not** re-run with `"original"` (out of scope for this
+retest per the decision below), so its number in the table is the pre-migration one and not
+directly comparable to the freshly-run `gpt-5.4`/`gpt-5.4-mini` rows above it.
+
+**Retest scope was deliberately narrow, not a full sweep** — decided when the migration landed:
+re-run only the configs that could plausibly move a routing decision (`gpt-5.4`, `gpt-5.4-mini`,
+plus a `gpt-4o` parity check), skip `gpt-5.5` (already loses the cost tie-break regardless of
+`detail`), `gpt-5.4-nano` (already flagged not-recommended), and the `cropped`/`tiled` prep
+variants (built to work around the pixel-budget problem `"original"` may make moot for the models
+that support it). The `test` split was not touched.
 
 ## What 39 real receipts taught us
 

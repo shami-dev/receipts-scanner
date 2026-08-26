@@ -8,22 +8,22 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `c32ba51390f6` (version 1)
+- table fingerprint: `afca5d3acc99` (version 1)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-26T12:03:24.583Z
-- git: `e8c7c47e865bc6c0baa8c27eef9ebd86898c37d0`
-- generated: 2026-08-26T12:03:24.583Z
+- derived at: 2026-08-26T14:32:41.130Z
+- git: `78a4c57ef89d47498516dd94442a4dbe51462f66`
+- generated: 2026-08-26T14:32:41.130Z
 
 Candidate runs (13):
 
-- `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-24T20-35-05-563Z`
+- `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-26T14-09-35-645Z`
 - `openai-vision__gpt-4o-2024-11-20__cropped__dev__2026-08-25T14-43-14-089Z`
 - `openai-vision__gpt-4o-2024-11-20__tiled__dev__2026-08-25T14-47-19-729Z`
 - `openai-vision__gpt-5.5-2026-04-23__raw__dev__2026-08-24T21-32-50-488Z`
-- `openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-25T22-07-50-812Z`
-- `openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T11-51-48-642Z`
+- `openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-26T14-26-12-169Z`
+- `openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T14-30-25-382Z`
 - `openai-vision__gpt-5.4-nano-2026-03-17__raw__dev__2026-08-26T12-01-06-097Z`
 - `anthropic-vision__claude-opus-4-5-20251101__raw__dev__2026-08-25T08-35-16-988Z`
 - `anthropic-vision__claude-opus-4-5-20251101__tiled__dev__2026-08-25T15-21-06-871Z`
@@ -136,19 +136,19 @@ No dev run produced a score for this class.
 | config | coverage | lineF1 | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 0.0% | $0.0012 | 824.0 | **accuracy** **value** |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 100.0% | $0.0126 | 79.1 |  |
+| `openai-vision:gpt-5.4-2026-03-05:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 100.0% | $0.0390 | 25.6 |  |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 2/2 | 100.0% | 0.0% | 0.0% | 100.0% | $0.1557 | 6.4 |  |
-| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 2/2 | 90.0% | 0.0% | 10.0% | 0.0% | $0.0058 | 155.7 |  |
-| `openai-vision:gpt-5.4-2026-03-05:raw` | 2/2 | 90.0% | 0.0% | 10.0% | 0.0% | $0.0276 | 32.6 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 2/2 | 87.3% | 0.0% | 20.0% | 0.0% | $0.0173 | 50.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 2/2 | 84.5% | 0.0% | 0.0% | 0.0% | $0.0572 | 14.8 |  |
-| `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 74.5% | 0.0% | 36.7% | 0.0% | $0.0156 | 47.8 |  |
+| `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 69.4% | 0.0% | 43.3% | 0.0% | $0.0145 | 48.0 |  |
 | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 |  |
 | `aws-textract:analyze-expense:raw` | 2/2 | 41.4% | 0.0% | 60.0% | 0.0% | $0.0100 | 41.4 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:tiled` | 2/2 | 35.0% | 0.0% | 76.7% | 0.0% | $0.2429 | 1.4 |  |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 2/2 | 20.0% | 0.0% | 86.7% | 0.0% | $0.0010 | 195.9 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 2/2 | — | 0.0% | 100.0% | 0.0% | — | — |  |
 
-Winner against runner-up `openai-vision:gpt-5.5-2026-04-23:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=2 (0W / 0L / 2T).
+Winner against runner-up `openai-vision:gpt-5.4-mini-2026-03-17:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=2 (0W / 0L / 2T).
 
 > this class has 2 dev receipt(s); its winner rests on that much evidence and no more.
 
@@ -166,19 +166,19 @@ Winner against runner-up `openai-vision:gpt-5.5-2026-04-23:raw`, paired on recei
 
 | config | coverage | lineF1 | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `openai-vision:gpt-5.4-2026-03-05:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 90.0% | $0.0198 | 49.8 | **accuracy** |
+| `openai-vision:gpt-5.4-2026-03-05:raw` | 10/10 | 98.3% | 10.0% | 1.7% | 100.0% | $0.0421 | 23.3 | **accuracy** |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 10/10 | 98.3% | 10.0% | 1.7% | 100.0% | $0.0469 | 20.9 |  |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 100.0% | $0.1228 | 8.0 |  |
-| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 94.8% | 0.0% | 5.2% | 90.0% | $0.0072 | 131.8 |  |
 | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 |  |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 95.7% | 0.0% | 5.2% | 90.0% | $0.0206 | 46.5 |  |
 | `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 |  |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 10/10 | 86.2% | 0.0% | 13.8% | 60.0% | $0.0020 | 441.2 | **value** |
-| `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 71.2% | 0.0% | 36.2% | 40.0% | $0.0096 | 74.4 |  |
+| `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 74.5% | 0.0% | 34.5% | 50.0% | $0.0094 | 79.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 10/10 | 58.7% | 0.0% | 53.4% | 40.0% | $0.0094 | 62.6 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 10/10 | 50.8% | 0.0% | 46.6% | 0.0% | $0.0263 | 19.3 |  |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 10/10 | — | 0.0% | 100.0% | 80.0% | $0.0003 | — |  |
 
-The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-2026-03-05:raw` at 1.98c/receipt (98.3% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 1.78c a receipt — $1.78 a month at 100 receipts, which is small enough that accuracy should probably win it.
+The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-2026-03-05:raw` at 4.21c/receipt (98.3% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 4.02c a receipt — $4.02 a month at 100 receipts, which is small enough that accuracy should probably win it.
 
 Winner against runner-up `anthropic-vision:claude-opus-4-5-20251101:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=10 (0W / 0L / 10T).
 

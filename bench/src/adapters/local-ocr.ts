@@ -25,7 +25,7 @@ import {
 	requirePrompt,
 } from "./types";
 
-export const LOCAL_OCR_VERSION = `v1+ocr-${TESSERACT_VERSION}`;
+export const LOCAL_OCR_VERSION = `v2+ocr-${TESSERACT_VERSION}`;
 
 export function createLocalOcrAdapter(
 	responsesParse: ResponsesParseFn = realResponsesParse,

@@ -23,7 +23,7 @@ import {
 	requirePrompt,
 } from "./types";
 
-export const PDF_TEXT_VERSION = "v1";
+export const PDF_TEXT_VERSION = "v2";
 
 export function createPdfTextAdapter(
 	responsesParse: ResponsesParseFn = realResponsesParse,
