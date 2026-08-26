@@ -538,6 +538,23 @@ mechanically and has no quality floor, but **`mini`, not `nano`, is the practica
 for anything that adopts this table. Read `accuracy-per-euro`'s absolute `lineF1` and
 `reconcilePassRate` columns before taking its pick at face value, on this class or any other.
 
+**Untried lead, real but unstarted: every `openai-vision` call so far has silently used the
+`image_url.detail` default (`"auto"`), which OpenAI's images-vision guide says resolves to
+`"high"` for the `gpt-5.4` family — a 2048px max dimension / 2,500-patch budget. The same guide
+documents `"detail": "original"` for this model family, lifting that ceiling to 6000px / 10,000
+patches**, which targets exactly the pixel-budget problem `tiled`/`cropped`/`local-ocr` exist to
+work around (see Preps above) — plausibly explaining why `gpt-5.4`/`gpt-5.4-mini` already score
+90.0% `lineF1` on `app-share` under plain `raw` with no prep engineering at all (vs `gpt-4o`'s
+74.5% raw / 87.3% cropped). **Confirmed by reading the SDK types directly, not assumed: `original`
+exists only on the Responses API's `ImageDetail` type (`openai@7.5.0`,
+`resources/responses/responses.d.ts`) — Chat Completions' `image_url.detail`, which
+`openai-client.ts` actually calls (`chat.completions.parse`), is `'auto' | 'low' | 'high'` only, in
+both the installed SDK version and the latest published one.** Getting `original` therefore needs
+migrating `openai-client.ts` off Chat Completions onto the Responses API — a different request
+shape and a different structured-output mechanism than `zodResponseFormat`, touching every consumer
+(`openai-vision`, `pdf-text`, `local-ocr`'s text-structuring call) and their tests. Roughly the size
+of a full adapter PR, not a config flag — scoped but not started as of 2026-08-26.
+
 ## What 39 real receipts taught us
 
 **Tax class codes are store-specific, and not always letters.** Eight conventions across 19
