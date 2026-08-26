@@ -54,6 +54,52 @@ describe("parseRunArgs", () => {
 			parseRunArgs([...base, "--config", "a:b", "--repeat", "two"]),
 		).toThrow(/positive integer/);
 	});
+
+	it("defaults reasoningEffort to null and verbosity to low when omitted", () => {
+		const args = parseRunArgs([...base, "--config", "a:b"]);
+		expect(args.reasoningEffort).toBeNull();
+		expect(args.verbosity).toBe("low");
+	});
+
+	it("takes an explicit --reasoning-effort", () => {
+		expect(
+			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "medium"])
+				.reasoningEffort,
+		).toBe("medium");
+	});
+
+	it("rejects a --reasoning-effort that is not a real level", () => {
+		expect(() =>
+			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "high"]),
+		).toThrow(/--reasoning-effort must be one of/);
+	});
+
+	it("takes an explicit --verbosity", () => {
+		expect(
+			parseRunArgs([...base, "--config", "a:b", "--verbosity", "high"])
+				.verbosity,
+		).toBe("high");
+	});
+
+	it("rejects a --verbosity that is not a real level", () => {
+		expect(() =>
+			parseRunArgs([...base, "--config", "a:b", "--verbosity", "loud"]),
+		).toThrow(/--verbosity must be one of/);
+	});
+
+	it("does not let --reasoning-effort or --verbosity disturb --config's colon splitting", () => {
+		const args = parseRunArgs([
+			...base,
+			"--config",
+			"some-adapter:a:b",
+			"--reasoning-effort",
+			"low",
+			"--verbosity",
+			"high",
+		]);
+		expect(args.adapterId).toBe("some-adapter");
+		expect(args.model).toBe("a:b");
+	});
 });
 
 describe("parseRunArgs for a routed run", () => {

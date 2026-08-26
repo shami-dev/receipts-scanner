@@ -68,7 +68,9 @@ import {
 	type Args,
 	parseObjective,
 	parseRunArgs,
+	type ReasoningEffort,
 	ROUTED_ADAPTER_ID,
+	type Verbosity,
 } from "./run-args";
 
 const PROMPT_PATH = join(
@@ -93,6 +95,8 @@ type Execution = {
 		| "promptHash"
 		| "routing"
 		| "strategy"
+		| "reasoningEffort"
+		| "verbosity"
 	>;
 	touchKey: string;
 	/** What to name in an "unpriced" message — one model, or every model the router could reach. */
@@ -110,9 +114,17 @@ function runConfigFor(
 	adapter: ExtractionAdapter,
 	model: string,
 	prompt: string,
+	reasoningEffort: ReasoningEffort | null = null,
+	verbosity?: Verbosity,
 ): RunConfig {
 	const used = adapter.usesPrompt === false ? null : prompt;
-	return { model, prompt: used, promptHash: used && hashPrompt(used) };
+	return {
+		model,
+		prompt: used,
+		promptHash: used && hashPrompt(used),
+		...(reasoningEffort ? { reasoningEffort } : {}),
+		...(verbosity ? { verbosity } : {}),
+	};
 }
 
 function resolveStrategyFor(
@@ -153,7 +165,13 @@ async function runSingleConfig(
 	assertRunnable(adapter, args.model, args.allowFloating);
 	const strategy = resolveStrategyFor(adapter, args);
 
-	const runConfig = runConfigFor(adapter, args.model, loadPrompt());
+	const runConfig = runConfigFor(
+		adapter,
+		args.model,
+		loadPrompt(),
+		args.reasoningEffort,
+		args.verbosity,
+	);
 	const runId = buildRunId(
 		adapter.id,
 		args.model,
@@ -161,6 +179,8 @@ async function runSingleConfig(
 		args.split,
 		new Date(),
 		strategySlug(args.strategy),
+		args.reasoningEffort,
+		args.verbosity,
 	);
 	console.log(
 		`run ${runId}: ${sources.length} receipt(s) x${args.repeat} repeat(s)${strategy ? `, strategy ${formatStrategy(args.strategy)}` : ""}`,
@@ -188,6 +208,10 @@ async function runSingleConfig(
 			prep: args.prep,
 			promptFile: runConfig.prompt === null ? null : "prompts/extract.v1.md",
 			promptHash: runConfig.promptHash,
+			...(runConfig.reasoningEffort
+				? { reasoningEffort: runConfig.reasoningEffort }
+				: {}),
+			...(runConfig.verbosity ? { verbosity: runConfig.verbosity } : {}),
 			...(strategy
 				? {
 						strategy: {
@@ -199,7 +223,7 @@ async function runSingleConfig(
 					}
 				: {}),
 		},
-		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}`,
+		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}${args.reasoningEffort ? `:${args.reasoningEffort}` : ""}:${args.verbosity}`,
 		spendLabel: spendLabelFor(args.model, strategy),
 	};
 }

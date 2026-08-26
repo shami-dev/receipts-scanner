@@ -40,6 +40,8 @@ export type ResponsesParseParams = {
 	model: string;
 	instructions: string;
 	input: ResponseInputItem[];
+	reasoningEffort?: "none" | "low" | "medium";
+	verbosity?: "low" | "medium" | "high";
 };
 
 /** Returns the parsed response. Thrown errors are caught and classified by `callExtraction`. */
@@ -69,6 +71,25 @@ export function supportsOriginalDetail(model: string): boolean {
 	return /^gpt-5\.[456]/.test(model);
 }
 
+/**
+ * OpenAI's reasoning-era models (`gpt-5*`, `o1`/`o3`/`o4`) accept
+ * `reasoning.effort`; older chat models reject the param outright. Same
+ * "send only where valid" shape as `acceptsTemperature`.
+ */
+export function supportsReasoningEffort(model: string): boolean {
+	return /^(gpt-5|o[1-9])/.test(model);
+}
+
+/**
+ * `text.verbosity` is documented alongside `reasoning.effort` as a
+ * reasoning-era-only parameter. Gated on the same regex pending a narrower
+ * confirmation from OpenAI's docs, since the SDK's own types don't restrict
+ * it by model.
+ */
+export function supportsVerbosity(model: string): boolean {
+	return /^(gpt-5|o[1-9])/.test(model);
+}
+
 let sharedClient: OpenAI | undefined;
 
 function getClient(): OpenAI {
@@ -79,9 +100,19 @@ function getClient(): OpenAI {
 /** Reads `OPENAI_API_KEY` from the environment via the SDK's default behavior. */
 export const realResponsesParse: ResponsesParseFn = (params) =>
 	getClient().responses.parse({
-		...params,
+		model: params.model,
+		instructions: params.instructions,
+		input: params.input,
 		...(acceptsTemperature(params.model) ? { temperature: 0 } : {}),
-		text: { format: zodTextFormat(openaiReceiptSchema, "receipt") },
+		...(params.reasoningEffort && supportsReasoningEffort(params.model)
+			? { reasoning: { effort: params.reasoningEffort } }
+			: {}),
+		text: {
+			format: zodTextFormat(openaiReceiptSchema, "receipt"),
+			...(params.verbosity && supportsVerbosity(params.model)
+				? { verbosity: params.verbosity }
+				: {}),
+		},
 	});
 
 function textContent(text: string): ResponseInputText {
@@ -112,6 +143,8 @@ export async function callExtraction(
 	systemPrompt: string,
 	userContent: ResponseContentItem[],
 	pricing: PricingTable = loadPricing(),
+	reasoningEffort?: "none" | "low" | "medium",
+	verbosity?: "low" | "medium" | "high",
 ): Promise<AdapterResult> {
 	const start = Date.now();
 	let response: ParsedResponse<OpenAiReceipt>;
@@ -125,6 +158,8 @@ export async function callExtraction(
 					content: [textContent("Extract this receipt."), ...userContent],
 				},
 			],
+			reasoningEffort,
+			verbosity,
 		});
 	} catch (error) {
 		const latencyMs = Date.now() - start;

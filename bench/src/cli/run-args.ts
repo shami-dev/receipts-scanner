@@ -24,9 +24,19 @@ export type Args = {
 	allowFloating: boolean;
 	/** `{ name: "single" }` unless `--strategy` asked for one of the multi-call strategies. */
 	strategy: StrategySpec;
+	/** `null` means "don't send the param" — `--reasoning-effort` is opt-in, unlike `verbosity`. */
+	reasoningEffort: ReasoningEffort | null;
+	/** Defaults to `"low"` — the bench opts into a lower baseline than the API's own `"medium"` default. */
+	verbosity: Verbosity;
 };
 
 export const ROUTED_ADAPTER_ID = "routed";
+
+export const REASONING_EFFORTS = ["none", "low", "medium"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export const VERBOSITY_LEVELS = ["low", "medium", "high"] as const;
+export type Verbosity = (typeof VERBOSITY_LEVELS)[number];
 
 export function parseObjective(model: string): RoutingObjective {
 	if (!(ROUTING_OBJECTIVES as readonly string[]).includes(model)) {
@@ -169,6 +179,29 @@ export function parseRunArgs(argv: string[]): Args {
 
 	const repeat = parsePositiveInt(get("--repeat") ?? "1", "--repeat");
 
+	const reasoningEffortFlag = get("--reasoning-effort");
+	if (
+		reasoningEffortFlag !== undefined &&
+		!(REASONING_EFFORTS as readonly string[]).includes(reasoningEffortFlag)
+	) {
+		throw new Error(
+			`--reasoning-effort must be one of ${REASONING_EFFORTS.join(", ")}, got "${reasoningEffortFlag}"`,
+		);
+	}
+	const reasoningEffort =
+		(reasoningEffortFlag as ReasoningEffort | undefined) ?? null;
+
+	const verbosityFlag = get("--verbosity");
+	if (
+		verbosityFlag !== undefined &&
+		!(VERBOSITY_LEVELS as readonly string[]).includes(verbosityFlag)
+	) {
+		throw new Error(
+			`--verbosity must be one of ${VERBOSITY_LEVELS.join(", ")}, got "${verbosityFlag}"`,
+		);
+	}
+	const verbosity = (verbosityFlag as Verbosity | undefined) ?? "low";
+
 	return {
 		adapterId,
 		model,
@@ -177,5 +210,7 @@ export function parseRunArgs(argv: string[]): Args {
 		repeat,
 		allowFloating: argv.includes("--allow-floating"),
 		strategy: parseStrategy(get, adapterId),
+		reasoningEffort,
+		verbosity,
 	};
 }

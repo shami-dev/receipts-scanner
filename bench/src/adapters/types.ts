@@ -55,6 +55,19 @@ export type RunConfig = {
 	 */
 	prompt: string | null;
 	promptHash: string | null;
+	/**
+	 * OpenAI Responses API `reasoning.effort`, for a reasoning-era model.
+	 * Unset means "don't send the param" — not "send the SDK default" — so a
+	 * non-OpenAI adapter's config never has to know this field exists.
+	 */
+	reasoningEffort?: "none" | "low" | "medium";
+	/**
+	 * OpenAI Responses API `text.verbosity`, for a reasoning-era model.
+	 * Unlike `reasoningEffort`, this is expected to always be set by the CLI
+	 * (defaulting to `"low"`) — the bench opts into a lower baseline than the
+	 * API's own default (`"medium"`) rather than leaving it unset.
+	 */
+	verbosity?: "low" | "medium" | "high";
 };
 
 /**

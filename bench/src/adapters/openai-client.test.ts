@@ -7,6 +7,8 @@ import {
 	callExtraction,
 	imageContent,
 	supportsOriginalDetail,
+	supportsReasoningEffort,
+	supportsVerbosity,
 } from "./openai-client";
 import type { OpenAiReceipt } from "./openai-schema";
 
@@ -264,6 +266,84 @@ describe("callExtraction", () => {
 		expect(result.receipt).not.toBeNull();
 		expect(result.usage?.costUsd).toBeUndefined();
 	});
+
+	it("forwards reasoningEffort and verbosity into the responsesParse params", async () => {
+		let captured: Parameters<ResponsesParseFn>[0] | undefined;
+		const inner = fakeResponsesParse(() => ({
+			output: [
+				{
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "output_text",
+							text: JSON.stringify(validRawReceipt()),
+							annotations: [],
+							parsed: validRawReceipt(),
+						},
+					],
+				},
+			],
+			output_parsed: validRawReceipt(),
+		}));
+		const responsesParse: ResponsesParseFn = async (params) => {
+			captured = params;
+			return inner(params);
+		};
+
+		await callExtraction(
+			responsesParse,
+			"gpt-5.6-luna",
+			"p",
+			imageInput,
+			pricing,
+			"low",
+			"medium",
+		);
+
+		expect(captured?.reasoningEffort).toBe("low");
+		expect(captured?.verbosity).toBe("medium");
+	});
+
+	it("leaves reasoningEffort and verbosity undefined in the params when not passed", async () => {
+		let captured: Parameters<ResponsesParseFn>[0] | undefined;
+		const inner = fakeResponsesParse(() => ({
+			output: [
+				{
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "output_text",
+							text: JSON.stringify(validRawReceipt()),
+							annotations: [],
+							parsed: validRawReceipt(),
+						},
+					],
+				},
+			],
+			output_parsed: validRawReceipt(),
+		}));
+		const responsesParse: ResponsesParseFn = async (params) => {
+			captured = params;
+			return inner(params);
+		};
+
+		await callExtraction(
+			responsesParse,
+			"gpt-4o-2024-11-20",
+			"p",
+			imageInput,
+			pricing,
+		);
+
+		expect(captured?.reasoningEffort).toBeUndefined();
+		expect(captured?.verbosity).toBeUndefined();
+	});
 });
 
 describe("acceptsTemperature", () => {
@@ -293,6 +373,32 @@ describe("supportsOriginalDetail", () => {
 		expect(supportsOriginalDetail("gpt-4o-mini-2024-07-18")).toBe(false);
 		expect(supportsOriginalDetail("gpt-5-2025-08-07")).toBe(false);
 		expect(supportsOriginalDetail("o3")).toBe(false);
+	});
+});
+
+describe("supportsReasoningEffort", () => {
+	it("allows the reasoning-era families", () => {
+		expect(supportsReasoningEffort("gpt-5.6-luna")).toBe(true);
+		expect(supportsReasoningEffort("gpt-5.4-2026-03-05")).toBe(true);
+		expect(supportsReasoningEffort("gpt-5.5-2026-04-23")).toBe(true);
+		expect(supportsReasoningEffort("o3")).toBe(true);
+	});
+
+	it("refuses older chat models", () => {
+		expect(supportsReasoningEffort("gpt-4o-2024-11-20")).toBe(false);
+		expect(supportsReasoningEffort("gpt-4o-mini-2024-07-18")).toBe(false);
+	});
+});
+
+describe("supportsVerbosity", () => {
+	it("allows the reasoning-era families", () => {
+		expect(supportsVerbosity("gpt-5.6-luna")).toBe(true);
+		expect(supportsVerbosity("gpt-5.4-2026-03-05")).toBe(true);
+		expect(supportsVerbosity("o3")).toBe(true);
+	});
+
+	it("refuses older chat models", () => {
+		expect(supportsVerbosity("gpt-4o-2024-11-20")).toBe(false);
 	});
 });
 

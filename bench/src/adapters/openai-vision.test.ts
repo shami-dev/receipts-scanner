@@ -53,6 +53,32 @@ describe("openai-vision adapter", () => {
 		expect(image?.image_url).toMatch(/^data:image\/jpeg;base64,/);
 	});
 
+	it("passes reasoningEffort and verbosity from the config to callExtraction", async () => {
+		let seenParams: Parameters<ResponsesParseFn>[0] | undefined;
+		const responsesParse: ResponsesParseFn = async (params) => {
+			seenParams = params;
+			return {
+				id: "x",
+				object: "response",
+				created_at: 0,
+				model: params.model,
+				output: [],
+				output_parsed: null,
+			} as unknown as Awaited<ReturnType<ResponsesParseFn>>;
+		};
+		const adapter = createOpenAiVisionAdapter(responsesParse);
+		await adapter.extract(imageInput, {
+			model: "gpt-5.6-luna",
+			prompt: "p",
+			promptHash: "h",
+			reasoningEffort: "low",
+			verbosity: "medium",
+		});
+
+		expect(seenParams?.reasoningEffort).toBe("low");
+		expect(seenParams?.verbosity).toBe("medium");
+	});
+
 	it("throws if extract is called on an input accepts() would reject", async () => {
 		const adapter = createOpenAiVisionAdapter(async () => {
 			throw new Error("should not be called");

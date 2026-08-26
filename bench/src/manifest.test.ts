@@ -128,6 +128,55 @@ describe("buildRunId", () => {
 		);
 		expect(runId).toContain("__repair-k2__dev__");
 	});
+
+	it("leaves an id with no reasoningEffort or verbosity exactly as before this axis existed", () => {
+		const now = new Date("2026-03-04T17:45:00.123Z");
+		expect(
+			buildRunId("openai-vision", "gpt-4o", "raw", "dev", now, "single"),
+		).toBe(
+			buildRunId(
+				"openai-vision",
+				"gpt-4o",
+				"raw",
+				"dev",
+				now,
+				"single",
+				null,
+				null,
+			),
+		);
+	});
+
+	it("names reasoningEffort and verbosity in the id when set", () => {
+		const runId = buildRunId(
+			"openai-vision",
+			"gpt-5.6-luna",
+			"raw",
+			"dev",
+			new Date("2026-03-04T17:45:00.123Z"),
+			"single",
+			"low",
+			"medium",
+		);
+		expect(runId).toContain("__low__medium__dev__");
+	});
+
+	it("distinguishes three reasoning-effort levels of the same model/prep/split as three distinct ids", () => {
+		const now = new Date("2026-03-04T17:45:00.123Z");
+		const ids = (["none", "low", "medium"] as const).map((effort) =>
+			buildRunId(
+				"openai-vision",
+				"gpt-5.6-luna",
+				"raw",
+				"dev",
+				now,
+				"single",
+				effort,
+				"low",
+			),
+		);
+		expect(new Set(ids).size).toBe(3);
+	});
 });
 
 describe("buildUnlabelledRunId", () => {

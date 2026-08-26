@@ -504,6 +504,14 @@ cheap model can win a class there without it being a claim about that model's vi
 declares its own one-line pipeline (`ExtractionAdapter.pipeline`) and `routing.md` prints them in a
 roster above the tables, so a reader is never asked to decode a config id unaided.
 
+**A run id and test-touch key both gain conditional trailing segments when `--reasoning-effort` or
+`--verbosity` is set** (`<adapter>__<model>__<prep>__[<effort>__][<verbosity>__]<split>__<timestamp>`
+for the run id; `<adapter>:<model>:<prep>:<strategy>[:<effort>]:<verbosity>` for the touch key) — the
+three-part `<adapter>:<model>:<prep>` id above is otherwise ambiguous between two runs of the same
+model at different reasoning-effort or verbosity settings. `--reasoning-effort` is opt-in and omitted
+from both when unset; `--verbosity` always appears, since it defaults to `"low"` rather than being
+left unset.
+
 **`routed` is deliberately not an `ExtractionAdapter`.** It picks a *prep*, and prep happens before
 any adapter is handed anything, so an adapter is the wrong seam; it lives in
 `bench/src/routed-run.ts` and is scored like any other config. It classifies from the `raw` prep
