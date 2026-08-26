@@ -8,15 +8,15 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `bf0e6515d7e8` (version 1)
+- table fingerprint: `c32ba51390f6` (version 1)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-26T11:54:05.568Z
-- git: `1cdb13c10d91a8cc3e1c2a3f65cea36840026a1d`
-- generated: 2026-08-26T11:54:05.568Z
+- derived at: 2026-08-26T12:03:24.583Z
+- git: `e8c7c47e865bc6c0baa8c27eef9ebd86898c37d0`
+- generated: 2026-08-26T12:03:24.583Z
 
-Candidate runs (12):
+Candidate runs (13):
 
 - `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-24T20-35-05-563Z`
 - `openai-vision__gpt-4o-2024-11-20__cropped__dev__2026-08-25T14-43-14-089Z`
@@ -24,6 +24,7 @@ Candidate runs (12):
 - `openai-vision__gpt-5.5-2026-04-23__raw__dev__2026-08-24T21-32-50-488Z`
 - `openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-25T22-07-50-812Z`
 - `openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T11-51-48-642Z`
+- `openai-vision__gpt-5.4-nano-2026-03-17__raw__dev__2026-08-26T12-01-06-097Z`
 - `anthropic-vision__claude-opus-4-5-20251101__raw__dev__2026-08-25T08-35-16-988Z`
 - `anthropic-vision__claude-opus-4-5-20251101__tiled__dev__2026-08-25T15-21-06-871Z`
 - `azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-25T12-26-16-169Z`
@@ -65,6 +66,7 @@ winning a class there is not the same claim as a cheap model doing vision.
 | `openai-vision:gpt-4o-2024-11-20:tiled` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.4-2026-03-05:raw` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | the receipt image itself to an OpenAI vision model, structured output |
 | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdftotext` extracts the PDF's embedded text layer; the named model only structures that text and never sees a pixel |
 
@@ -90,7 +92,7 @@ cross-check that each pixel rule found a real population.
 | `pdf-text-layer` | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdf-text:gpt-4o-mini-2024-07-18:raw` |
 | `pdf-no-text-layer` | _fallback_ | _fallback_ |
 | `tall-narrow-render` | `local-ocr:gpt-4o-mini-2024-07-18:raw` | `local-ocr:gpt-4o-mini-2024-07-18:raw` |
-| `large-photo` | `openai-vision:gpt-5.4-2026-03-05:raw` | `openai-vision:gpt-5.4-mini-2026-03-17:raw` |
+| `large-photo` | `openai-vision:gpt-5.4-2026-03-05:raw` | `openai-vision:gpt-5.4-nano-2026-03-17:raw` |
 | `small-image` | _fallback_ | _fallback_ |
 | _fallback_ | `openai-vision:gpt-4o-2024-11-20:raw` | `openai-vision:gpt-4o-2024-11-20:raw` |
 
@@ -143,6 +145,7 @@ No dev run produced a score for this class.
 | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 |  |
 | `aws-textract:analyze-expense:raw` | 2/2 | 41.4% | 0.0% | 60.0% | 0.0% | $0.0100 | 41.4 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:tiled` | 2/2 | 35.0% | 0.0% | 76.7% | 0.0% | $0.2429 | 1.4 |  |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 2/2 | 20.0% | 0.0% | 86.7% | 0.0% | $0.0010 | 195.9 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 2/2 | — | 0.0% | 100.0% | 0.0% | — | — |  |
 
 Winner against runner-up `openai-vision:gpt-5.5-2026-04-23:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=2 (0W / 0L / 2T).
@@ -166,15 +169,16 @@ Winner against runner-up `openai-vision:gpt-5.5-2026-04-23:raw`, paired on recei
 | `openai-vision:gpt-5.4-2026-03-05:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 90.0% | $0.0198 | 49.8 | **accuracy** |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 10/10 | 98.3% | 10.0% | 1.7% | 100.0% | $0.0469 | 20.9 |  |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | 0.0% | 1.7% | 100.0% | $0.1228 | 8.0 |  |
-| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 94.8% | 0.0% | 5.2% | 90.0% | $0.0072 | 131.8 | **value** |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 94.8% | 0.0% | 5.2% | 90.0% | $0.0072 | 131.8 |  |
 | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 |  |
 | `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 |  |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 10/10 | 86.2% | 0.0% | 13.8% | 60.0% | $0.0020 | 441.2 | **value** |
 | `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 71.2% | 0.0% | 36.2% | 40.0% | $0.0096 | 74.4 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 10/10 | 58.7% | 0.0% | 53.4% | 40.0% | $0.0094 | 62.6 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 10/10 | 50.8% | 0.0% | 46.6% | 0.0% | $0.0263 | 19.3 |  |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 10/10 | — | 0.0% | 100.0% | 80.0% | $0.0003 | — |  |
 
-The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-2026-03-05:raw` at 1.98c/receipt (98.3% lineF1); value picks `openai-vision:gpt-5.4-mini-2026-03-17:raw` at 0.72c (94.8%). The whole argument is 1.26c a receipt — $1.26 a month at 100 receipts, which is small enough that accuracy should probably win it.
+The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-2026-03-05:raw` at 1.98c/receipt (98.3% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 1.78c a receipt — $1.78 a month at 100 receipts, which is small enough that accuracy should probably win it.
 
 Winner against runner-up `anthropic-vision:claude-opus-4-5-20251101:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=10 (0W / 0L / 10T).
 

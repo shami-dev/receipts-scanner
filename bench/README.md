@@ -524,8 +524,19 @@ cheaper than Azure's 1.00c — and the same 90.0% `reconcilePassRate` as Azure. 
 **both `large-photo` objectives resolve to `openai-vision` configs**, so the frozen table no
 longer needs an Anthropic or Azure client to serve its best-evidenced routes for the corpus's
 dominant class — only `tall-narrow-render` (`local-ocr`, needing a local `tesseract` binary) and
-`pdf-text-layer` (`pdf-text`) still route away from `openai-vision`. The accuracy/value gap for
-`large-photo` is now 1.26c/receipt ($1.26/month at 100 receipts).
+`pdf-text-layer` (`pdf-text`) still route away from `openai-vision`.
+
+**`gpt-5.4-nano-2026-03-17` then took `accuracy-per-euro` away from `mini` in turn, and this one is
+a caveat, not an endorsement.** `nano`'s `lineF1`/$ ratio (441.2) beats `mini`'s (131.8) only
+because `nano` is extremely cheap (0.20c/receipt) — its absolute accuracy is markedly worse: 86.2%
+`lineF1`, 13.8% `droppedLineRate` (vs `mini`'s 5.2%), and `reconcilePassRate` collapses to 60.0%
+(vs `mini`'s 90.0%). The gap over `mini` is half a cent a receipt — **$0.52/month at 100
+receipts** — for materially more dropped lines and failed reconciliations. This is exactly the
+failure mode the selection rules above warn about ("a ratio will happily crown a much less accurate
+config that is much cheaper"): the frozen table takes `nano` because the rule is applied
+mechanically and has no quality floor, but **`mini`, not `nano`, is the practical recommendation**
+for anything that adopts this table. Read `accuracy-per-euro`'s absolute `lineF1` and
+`reconcilePassRate` columns before taking its pick at face value, on this class or any other.
 
 ## What 39 real receipts taught us
 
