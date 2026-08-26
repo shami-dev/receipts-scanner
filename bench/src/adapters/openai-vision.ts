@@ -7,17 +7,17 @@
  * `gpt-4o-2024-11-20` and `gpt-5.5` are two *configs* of this one adapter,
  * not two adapters — the model is a `RunConfig` field, not hardcoded here.
  *
- * A factory, not a singleton, so tests can inject a fake `chatParse` and
+ * A factory, not a singleton, so tests can inject a fake `responsesParse` and
  * never need `OPENAI_API_KEY` or a network call — same DI shape as
  * `decode-heic.ts`/`probe-pdf-text.ts`.
  */
 
 import type { PreparedInput } from "../prep";
 import {
-	type ChatParseFn,
 	callExtraction,
 	imageContent,
-	realChatParse,
+	type ResponsesParseFn,
+	realResponsesParse,
 } from "./openai-client";
 import {
 	type AdapterResult,
@@ -29,7 +29,7 @@ import {
 export const OPENAI_VISION_VERSION = "v1";
 
 export function createOpenAiVisionAdapter(
-	chatParse: ChatParseFn = realChatParse,
+	responsesParse: ResponsesParseFn = realResponsesParse,
 ): ExtractionAdapter {
 	return {
 		id: "openai-vision",
@@ -51,7 +51,7 @@ export function createOpenAiVisionAdapter(
 				);
 			}
 			return callExtraction(
-				chatParse,
+				responsesParse,
 				config.model,
 				requirePrompt(config, "openai-vision"),
 				[imageContent(input.bytes, input.mime)],

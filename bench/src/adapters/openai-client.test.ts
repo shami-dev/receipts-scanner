@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { loadPricing } from "../pricing";
-import type { ChatParseFn } from "./openai-client";
+import type { ResponsesParseFn } from "./openai-client";
 import {
 	acceptsTemperature,
 	callExtraction,
@@ -46,49 +46,56 @@ function validRawReceipt(): OpenAiReceipt {
 	};
 }
 
-function fakeChatParse(
+function fakeResponsesParse(
 	build: (
-		params: Parameters<ChatParseFn>[0],
-	) => Partial<Awaited<ReturnType<ChatParseFn>>>,
-): ChatParseFn {
+		params: Parameters<ResponsesParseFn>[0],
+	) => Partial<Awaited<ReturnType<ResponsesParseFn>>>,
+): ResponsesParseFn {
 	return async (params) =>
 		({
-			id: "chatcmpl-fake",
-			object: "chat.completion",
-			created: 0,
+			id: "resp-fake",
+			object: "response",
+			created_at: 0,
 			model: params.model,
-			choices: [],
+			output: [],
+			output_parsed: null,
 			...build(params),
-		}) as Awaited<ReturnType<ChatParseFn>>;
+		}) as Awaited<ReturnType<ResponsesParseFn>>;
 }
 
 const imageInput = [imageContent(new Uint8Array([1, 2, 3]), "image/jpeg")];
 
 describe("callExtraction", () => {
 	it("maps a well-formed parsed response into a receipt, carrying usage and cost", async () => {
-		const chatParse = fakeChatParse(() => ({
-			choices: [
+		const responsesParse = fakeResponsesParse(() => ({
+			output: [
 				{
-					index: 0,
-					finish_reason: "stop",
-					logprobs: null,
-					message: {
-						role: "assistant",
-						content: JSON.stringify(validRawReceipt()),
-						refusal: null,
-						parsed: validRawReceipt(),
-					},
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "output_text",
+							text: JSON.stringify(validRawReceipt()),
+							annotations: [],
+							parsed: validRawReceipt(),
+						},
+					],
 				},
 			],
+			output_parsed: validRawReceipt(),
 			usage: {
-				prompt_tokens: 1000,
-				completion_tokens: 200,
+				input_tokens: 1000,
+				output_tokens: 200,
 				total_tokens: 1200,
+				input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+				output_tokens_details: { reasoning_tokens: 0 },
 			},
 		}));
 
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"system prompt",
 			imageInput,
@@ -104,11 +111,11 @@ describe("callExtraction", () => {
 	});
 
 	it("classifies a thrown network error as a transport failure", async () => {
-		const chatParse: ChatParseFn = async () => {
+		const responsesParse: ResponsesParseFn = async () => {
 			throw new Error("socket hang up");
 		};
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"p",
 			imageInput,
@@ -122,13 +129,13 @@ describe("callExtraction", () => {
 	});
 
 	it("classifies a thrown ZodError (invalid structured output) as a schema failure", async () => {
-		const chatParse: ChatParseFn = async () => {
+		const responsesParse: ResponsesParseFn = async () => {
 			throw new z.ZodError([
 				{ code: "custom", message: "bad shape", path: ["items", 0, "rawName"] },
 			]);
 		};
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"p",
 			imageInput,
@@ -139,23 +146,25 @@ describe("callExtraction", () => {
 	});
 
 	it("classifies an explicit refusal", async () => {
-		const chatParse = fakeChatParse(() => ({
-			choices: [
+		const responsesParse = fakeResponsesParse(() => ({
+			output: [
 				{
-					index: 0,
-					finish_reason: "stop",
-					logprobs: null,
-					message: {
-						role: "assistant",
-						content: null,
-						refusal: "I can't help with that.",
-						parsed: null,
-					},
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "refusal",
+							refusal: "I can't help with that.",
+						},
+					],
 				},
 			],
+			output_parsed: null,
 		}));
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"p",
 			imageInput,
@@ -169,23 +178,27 @@ describe("callExtraction", () => {
 	});
 
 	it("classifies empty content with no parsed value as invalid-json", async () => {
-		const chatParse = fakeChatParse(() => ({
-			choices: [
+		const responsesParse = fakeResponsesParse(() => ({
+			output: [
 				{
-					index: 0,
-					finish_reason: "stop",
-					logprobs: null,
-					message: {
-						role: "assistant",
-						content: "",
-						refusal: null,
-						parsed: null,
-					},
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "output_text",
+							text: "",
+							annotations: [],
+							parsed: null,
+						},
+					],
 				},
 			],
+			output_parsed: null,
 		}));
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"p",
 			imageInput,
@@ -195,10 +208,13 @@ describe("callExtraction", () => {
 		expect(result.failure?.kind).toBe("invalid-json");
 	});
 
-	it("classifies no choices at all as invalid-json", async () => {
-		const chatParse = fakeChatParse(() => ({ choices: [] }));
+	it("classifies no message in the response output as invalid-json", async () => {
+		const responsesParse = fakeResponsesParse(() => ({
+			output: [],
+			output_parsed: null,
+		}));
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-4o-2024-11-20",
 			"p",
 			imageInput,
@@ -209,24 +225,34 @@ describe("callExtraction", () => {
 	});
 
 	it("leaves costUsd undefined for a model with no pricing entry, without throwing", async () => {
-		const chatParse = fakeChatParse(() => ({
-			choices: [
+		const responsesParse = fakeResponsesParse(() => ({
+			output: [
 				{
-					index: 0,
-					finish_reason: "stop",
-					logprobs: null,
-					message: {
-						role: "assistant",
-						content: JSON.stringify(validRawReceipt()),
-						refusal: null,
-						parsed: validRawReceipt(),
-					},
+					id: "msg-1",
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					content: [
+						{
+							type: "output_text",
+							text: JSON.stringify(validRawReceipt()),
+							annotations: [],
+							parsed: validRawReceipt(),
+						},
+					],
 				},
 			],
-			usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+			output_parsed: validRawReceipt(),
+			usage: {
+				input_tokens: 10,
+				output_tokens: 5,
+				total_tokens: 15,
+				input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+				output_tokens_details: { reasoning_tokens: 0 },
+			},
 		}));
 		const result = await callExtraction(
-			chatParse,
+			responsesParse,
 			"gpt-5.6-luna-nonexistent",
 			"p",
 			imageInput,

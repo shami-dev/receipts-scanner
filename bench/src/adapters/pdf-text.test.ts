@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedInput } from "../prep";
-import type { ChatParseFn } from "./openai-client";
+import type { ResponsesParseFn } from "./openai-client";
 import { createPdfTextAdapter } from "./pdf-text";
 
 const pdfWithText: PreparedInput = {
@@ -30,19 +30,21 @@ describe("pdf-text adapter", () => {
 		expect(adapter.accepts(imageInput)).toBe(false);
 	});
 
-	it("sends the probed text, not an image, to the injected chatParse", async () => {
+	it("sends the probed text, not an image, to the injected responsesParse", async () => {
 		let seenContent: unknown;
-		const chatParse: ChatParseFn = async (params) => {
-			seenContent = params.messages[1]?.content;
+		const responsesParse: ResponsesParseFn = async (params) => {
+			const [item] = params.input;
+			seenContent = item && "content" in item ? item.content : undefined;
 			return {
 				id: "x",
-				object: "chat.completion",
-				created: 0,
+				object: "response",
+				created_at: 0,
 				model: params.model,
-				choices: [],
-			} as Awaited<ReturnType<ChatParseFn>>;
+				output: [],
+				output_parsed: null,
+			} as unknown as Awaited<ReturnType<ResponsesParseFn>>;
 		};
-		const adapter = createPdfTextAdapter(chatParse);
+		const adapter = createPdfTextAdapter(responsesParse);
 		await adapter.extract(pdfWithText, {
 			model: "m",
 			prompt: "p",
@@ -50,7 +52,7 @@ describe("pdf-text adapter", () => {
 		});
 
 		const parts = seenContent as { type: string; text?: string }[];
-		expect(parts.every((p) => p.type === "text")).toBe(true);
+		expect(parts.every((p) => p.type === "input_text")).toBe(true);
 		expect(parts.some((p) => p.text?.includes("CONTINENTE"))).toBe(true);
 	});
 

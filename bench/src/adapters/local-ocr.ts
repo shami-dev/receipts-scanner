@@ -7,15 +7,15 @@
  *
  * Accepts whatever prep handed it (`raw` or `downscale-fit`) without caring
  * which, same as `openai-vision`. A factory, not a singleton, so tests can
- * inject both a fake `chatParse` and a fake `TesseractRunner` and never need
- * `OPENAI_API_KEY`, `tesseract`, or a network call.
+ * inject both a fake `responsesParse` and a fake `TesseractRunner` and never
+ * need `OPENAI_API_KEY`, `tesseract`, or a network call.
  */
 
 import type { PreparedInput } from "../prep";
 import {
-	type ChatParseFn,
 	callExtraction,
-	realChatParse,
+	type ResponsesParseFn,
+	realResponsesParse,
 } from "./openai-client";
 import { ocrImage, TESSERACT_VERSION, type TesseractRunner } from "./tesseract";
 import {
@@ -28,7 +28,7 @@ import {
 export const LOCAL_OCR_VERSION = `v1+ocr-${TESSERACT_VERSION}`;
 
 export function createLocalOcrAdapter(
-	chatParse: ChatParseFn = realChatParse,
+	responsesParse: ResponsesParseFn = realResponsesParse,
 	runTesseract?: TesseractRunner,
 ): ExtractionAdapter {
 	return {
@@ -52,12 +52,12 @@ export function createLocalOcrAdapter(
 			}
 			const text = ocrImage(input.bytes, input.mime, runTesseract);
 			return callExtraction(
-				chatParse,
+				responsesParse,
 				config.model,
 				requirePrompt(config, "local-ocr"),
 				[
 					{
-						type: "text",
+						type: "input_text",
 						text: `Receipt text, extracted via local OCR (tesseract, Portuguese language data):\n\n${text}`,
 					},
 				],
