@@ -25,6 +25,28 @@ single-repeat dev-split runs each, same config otherwise, differing only in `--r
   `openai-vision__gpt-5.4-mini-2026-03-17__raw__{none,low,medium,high}__low__dev__2026-08-26T*`
 - full per-run reports live alongside this file, one per run id above
 
+**Follow-up, same day, `chore/bench-nano-effort-retest`:** `openai-vision:gpt-5.4-nano-2026-03-17:raw`
+at `none`/`low`/`medium` — the retest [[extraction-bench-plan]] flagged as deliberately skipped by
+both the `detail:"original"` migration (PR #47) and the sweep above (PR #48). `high` was **not
+run** — `medium` already read as the ceiling for the other two models above, and it read the same
+way here (see below), so the user stopped at three levels rather than four. One more single run,
+`openai-vision:gpt-5.4-2026-03-05:raw` (the full, non-mini/nano model) at `medium` only, requested
+for cross-model parity against the other three models' `medium` numbers.
+
+- git: `02b466754d7bd46bca7cfaa22959de9cf8e3d3aa` throughout (no plumbing changes needed — nano and
+  the full model already matched `supportsReasoningEffort`/`supportsOriginalDetail`'s regexes).
+  corpus: `e117eb0ff6a8`.
+- Same 13 dev receipts, same 1 skip (the corpus's over-8000px-equivalent input class that
+  `openai-vision` itself declines regardless of model), 0 hard failures on either model.
+- run ids: `openai-vision__gpt-5.4-nano-2026-03-17__raw__{none,low,medium}__low__dev__2026-08-26T*`
+  (`20:55:21Z`-`21:07:44Z`) and
+  `openai-vision__gpt-5.4-2026-03-05__raw__medium__low__dev__2026-08-26T21-10-37-253Z`
+  (`21:10:37Z`-`21:16:58Z`)
+- **The `gpt-5.4` `medium` run cost $0.8837 against a stated estimate of $0.60-0.80** — same
+  "actual bill runs hotter than the extrapolated estimate" pattern PR #47 hit on this same model
+  family. Recorded here so a future estimate for this model can start from a real number instead
+  of extrapolating from a cheaper model's step size again.
+
 ## `gpt-5.6-luna` (floating)
 
 | metric | none | low | medium | high |
@@ -72,6 +94,53 @@ largest step in the whole sweep) and cost/receipt rises 64%. `dateExact`/`storeM
 (58.3%→50.0%→41.7%→25.0% across all four levels) — the one metric that gets monotonically *worse*
 with more reasoning, on a small-n row (3 of 12 correct at `high`).
 
+## `gpt-5.4-nano-2026-03-17` (pinned)
+
+| metric | none | low | medium |
+| --- | --- | --- | --- |
+| receiptExact | 0.0% | 0.0% | 0.0% |
+| lineF1 | 89.5% | 95.3% | 95.3% |
+| lineExact | 1.1% | 44.3% | 51.1% |
+| droppedLineRate | 8.0% | 6.8% | 6.8% |
+| extraLineRate | 13.6% | 2.3% | 2.3% |
+| totalPaidExact | 75.0% | 83.3% | 91.7% |
+| dateExact | 8.3% | 16.7% | 16.7% |
+| storeMatch | 41.7% | 33.3% | 50.0% |
+| reconcilePassRate | 41.7% | 91.7% | 100.0% |
+| cost / receipt | $0.0052 | $0.0057 | $0.0072 |
+| latency p50 (ms) | 9144 | 14437 | 22732 |
+| latency p95 (ms) | 22518 | 27201 | 59530 |
+
+**`lineF1` plateaus at `low`, but `lineExact`/`reconcilePassRate` keep climbing through `medium`** —
+the opposite shape from the other two models' rows, where `lineF1` itself was the metric that kept
+moving. `lineF1` is flat 95.3%→95.3% from `low` to `medium`, but `lineExact` still rises
+44.3%→51.1% and `reconcilePassRate` closes the last gap to 100% (91.7%→100.0%) — a config can read
+as plateaued on the headline metric while a stricter one is still improving underneath it. `none` is
+a real floor, not a rounding artifact: `reconcilePassRate` more than doubles (41.7%→91.7%) on the
+single step to `low`, the largest jump either axis produced anywhere in this file.
+
+## Family parity at `medium`
+
+The models measured at `medium` reasoning effort, cheapest to most expensive:
+
+| model | lineF1 | totalPaidExact | reconcilePassRate | cost / receipt | latency p50 (ms) |
+| --- | --- | --- | --- | --- | --- |
+| `gpt-5.6-luna` (floating) | 92.4% | 83.3% | 83.3% | $0.0083 | 24662 |
+| `gpt-5.4-nano-2026-03-17` | 95.3% | 91.7% | 100.0% | $0.0072 | 22732 |
+| `gpt-5.4-mini-2026-03-17` | 98.9% | 100.0% | 100.0% | $0.0264 | 28117 |
+| `gpt-5.4-2026-03-05` (full) | 98.9% | 100.0% | 100.0% | $0.0736 | 27714 |
+
+**`gpt-5.4-mini` and the full `gpt-5.4` are identical on every accuracy row at `medium`** —
+`lineF1`, `totalPaidExact` and `reconcilePassRate` all match exactly — while the full model costs
+2.8x as much per receipt. On this corpus, at this effort level, mini is not a cheaper-but-worse
+option; it is the same result for a third of the price. **`nano` is the value outlier, not `mini`**:
+it already matches both larger models on `reconcilePassRate` (100.0%) and comes within 3.6-4.7 pts
+of them on `lineF1`/`totalPaidExact`, at roughly a quarter of mini's cost and a tenth of the full
+model's. `luna`, the cheapest by per-token rate, is not the cheapest per receipt here (nano is) and
+is also the weakest on every accuracy row — consistent with [[extraction-bench-plan]]'s existing
+`gpt-5.4-nano` accuracy-per-euro caveat, now measured with reasoning effort in the picture rather
+than mechanically off a raw lineF1/$ ratio.
+
 ## Cross-model read
 
 - **`medium` is the practical ceiling for both models on this corpus — `high` buys nothing on
@@ -86,6 +155,16 @@ with more reasoning, on a small-n row (3 of 12 correct at `high`).
   artifact of one floating alias.
 - **Only `gpt-5.4-mini` is pinned**, so it is the one of these two sweeps a future run can actually
   reproduce byte-for-byte; the `luna` numbers are a snapshot, not a baseline.
+- **`gpt-5.4-nano`'s plateau replicates the shape a third time, on the cheapest model yet, but on the
+  metric that keeps moving rather than the one that stops.** Its `lineF1` plateaus at `low` already
+  (one step earlier than the other two models), while `reconcilePassRate` is still visibly climbing
+  at `medium` — the same "medium is the ceiling" conclusion, reached by watching a different metric.
+  `high` was not run for nano, so unlike the other two rows this is inference from three points, not
+  a measured fourth-point plateau.
+- **`gpt-5.4-mini` matching the full `gpt-5.4` exactly at `medium`** (see Family parity above) is the
+  single most actionable number in this file for a routing decision — it says the accuracy ceiling
+  on this corpus is reachable at a third of the full model's price, at least at this reasoning-effort
+  level and on this 12-receipt dev sample.
 
 ## Caveats
 
@@ -96,9 +175,17 @@ with more reasoning, on a small-n row (3 of 12 correct at `high`).
   is the safe read there rather than "proven equal." The smaller-magnitude rows (`dateExact`,
   `storeMatch`) are noise at this n regardless of direction.
 - **`luna` is a floating alias**; re-running its exact command later may hit a different model
-  version entirely. `gpt-5.4-mini-2026-03-17` does not have this problem.
-- **n=12 scored receipts per run** (1 of 13 dev receipts skipped every time, both models, all four
-  levels). Same small-corpus caveat as every other file in this directory: a two-point gap is not a
-  result.
+  version entirely. `gpt-5.4-mini-2026-03-17` and `gpt-5.4-nano-2026-03-17` do not have this problem.
+- **n=12 scored receipts per run** (1 of 13 dev receipts skipped every time, every model, every
+  level run). Same small-corpus caveat as every other file in this directory: a two-point gap is not
+  a result.
+- **`gpt-5.4-nano` was deliberately not run at `high`** — the user judged `medium` the ceiling from
+  the `low`→`medium` shape (both other models plateau by `medium`, and this axis's own strongest
+  jump was `none`→`low`) and chose not to spend a fourth call confirming it. Read the nano row as
+  three points, not four; the "medium is the ceiling" claim for nano rests on pattern-matching the
+  other two rows, not on a measured `high` data point of its own.
+- **`gpt-5.4` (full) has exactly one data point** — `medium` only, no `none`/`low`/`high` comparison
+  on this model. The Family parity table's "mini matches full" finding is therefore a single paired
+  comparison at one effort level, not a swept relationship the way the other three model rows are.
 - `routing.json` was not re-derived from these runs — reasoning effort is a call-time param, not a
   routing candidate in its current form.
