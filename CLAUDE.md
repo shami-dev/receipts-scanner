@@ -17,6 +17,8 @@
 - Conventional Commit subjects; PRs are squash-merged, branch deleted after merge.
 - PR body: What / Why / Verification.
 - Deploys are Vercel-only (GitHub Actions runs CI, never a deploy).
-- See `/ship-pr` for the end-to-end PR sequence.
+- See `/commit-push-pr` for the end-to-end PR sequence.
 - The `code-reviewer` subagent (`.claude/agents/code-reviewer.md`) runs proactively after code
   changes to check conventions above plus correctness, security, and maintainability.
+- End every chat by updating memory (decisions, roadmap state, feedback worth persisting)
+  before stopping — whether the chat ends at a shipped PR or just an approved plan.
