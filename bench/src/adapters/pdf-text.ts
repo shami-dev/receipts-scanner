@@ -12,9 +12,9 @@
 
 import type { PreparedInput } from "../prep";
 import {
-	type ChatParseFn,
 	callExtraction,
-	realChatParse,
+	type ResponsesParseFn,
+	realResponsesParse,
 } from "./openai-client";
 import {
 	type AdapterResult,
@@ -26,7 +26,7 @@ import {
 export const PDF_TEXT_VERSION = "v1";
 
 export function createPdfTextAdapter(
-	chatParse: ChatParseFn = realChatParse,
+	responsesParse: ResponsesParseFn = realResponsesParse,
 ): ExtractionAdapter {
 	return {
 		id: "pdf-text",
@@ -48,12 +48,12 @@ export function createPdfTextAdapter(
 				);
 			}
 			return callExtraction(
-				chatParse,
+				responsesParse,
 				config.model,
 				requirePrompt(config, "pdf-text"),
 				[
 					{
-						type: "text",
+						type: "input_text",
 						text: `Receipt text, extracted from the PDF's text layer (\`pdftotext -layout\`):\n\n${input.textLayer}`,
 					},
 				],

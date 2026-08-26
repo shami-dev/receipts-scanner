@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedInput } from "../prep";
-import type { ChatParseFn } from "./openai-client";
+import type { ResponsesParseFn } from "./openai-client";
 import { createOpenAiVisionAdapter } from "./openai-vision";
 
 const imageInput: PreparedInput = {
@@ -23,19 +23,21 @@ describe("openai-vision adapter", () => {
 		expect(adapter.accepts(pdfInput)).toBe(false);
 	});
 
-	it("sends the image as a data URL to the injected chatParse", async () => {
+	it("sends the image as a data URL to the injected responsesParse", async () => {
 		let seenContent: unknown;
-		const chatParse: ChatParseFn = async (params) => {
-			seenContent = params.messages[1]?.content;
+		const responsesParse: ResponsesParseFn = async (params) => {
+			const [item] = params.input;
+			seenContent = item && "content" in item ? item.content : undefined;
 			return {
 				id: "x",
-				object: "chat.completion",
-				created: 0,
+				object: "response",
+				created_at: 0,
 				model: params.model,
-				choices: [],
-			} as Awaited<ReturnType<ChatParseFn>>;
+				output: [],
+				output_parsed: null,
+			} as unknown as Awaited<ReturnType<ResponsesParseFn>>;
 		};
-		const adapter = createOpenAiVisionAdapter(chatParse);
+		const adapter = createOpenAiVisionAdapter(responsesParse);
 		await adapter.extract(imageInput, {
 			model: "m",
 			prompt: "p",
@@ -45,10 +47,10 @@ describe("openai-vision adapter", () => {
 		expect(Array.isArray(seenContent)).toBe(true);
 		const parts = seenContent as {
 			type: string;
-			image_url?: { url: string };
+			image_url?: string;
 		}[];
-		const image = parts.find((p) => p.type === "image_url");
-		expect(image?.image_url?.url).toMatch(/^data:image\/jpeg;base64,/);
+		const image = parts.find((p) => p.type === "input_image");
+		expect(image?.image_url).toMatch(/^data:image\/jpeg;base64,/);
 	});
 
 	it("throws if extract is called on an input accepts() would reject", async () => {

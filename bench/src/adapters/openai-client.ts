@@ -1,22 +1,28 @@
 /**
- * The one place that actually talks to the OpenAI chat completions API.
- * Both `openai-vision` and `pdf-text` differ only in what content they put
- * in the user message (an image vs. plain text) — everything about calling
- * the model, classifying failures, and turning usage into a cost is shared
- * here.
+ * The one place that actually talks to the OpenAI Responses API. Both
+ * `openai-vision` and `pdf-text` differ only in what content they put in the
+ * input message (an image vs. plain text) — everything about calling the
+ * model, classifying failures, and turning usage into a cost is shared here.
  *
- * `chatParse` is injectable so adapter tests never need `OPENAI_API_KEY` or
- * a network call — same shape as `decode-heic.ts`/`probe-pdf-text.ts`'s
+ * On the Responses API (not Chat Completions) because only its `ImageDetail`
+ * type offers `detail: "original"`, which lifts the image pixel budget past
+ * the 2048px/2,500-patch ceiling `"high"` imposes — see `bench/README.md`'s
+ * "Untried lead" note. This PR is the transport migration only; `detail` is
+ * still set to `"auto"` here, matching what Chat Completions did implicitly.
+ *
+ * `responsesParse` is injectable so adapter tests never need `OPENAI_API_KEY`
+ * or a network call — same shape as `decode-heic.ts`/`probe-pdf-text.ts`'s
  * runner injection.
  */
 
 import OpenAI from "openai";
-import { zodResponseFormat } from "openai/helpers/zod";
+import { zodTextFormat } from "openai/helpers/zod";
 import type {
-	ChatCompletionContentPart,
-	ChatCompletionMessageParam,
-	ParsedChatCompletion,
-} from "openai/resources/chat/completions";
+	ParsedResponse,
+	ResponseInputImage,
+	ResponseInputItem,
+	ResponseInputText,
+} from "openai/resources/responses/responses";
 import { z } from "zod";
 import { costUsdFor, loadPricing, type PricingTable } from "../pricing";
 import {
@@ -26,15 +32,18 @@ import {
 } from "./openai-schema";
 import type { AdapterResult } from "./types";
 
-export type ChatParseParams = {
+export type ResponseContentItem = ResponseInputText | ResponseInputImage;
+
+export type ResponsesParseParams = {
 	model: string;
-	messages: ChatCompletionMessageParam[];
+	instructions: string;
+	input: ResponseInputItem[];
 };
 
-/** Returns the parsed chat completion. Thrown errors are caught and classified by `callExtraction`. */
-export type ChatParseFn = (
-	params: ChatParseParams,
-) => Promise<ParsedChatCompletion<OpenAiReceipt>>;
+/** Returns the parsed response. Thrown errors are caught and classified by `callExtraction`. */
+export type ResponsesParseFn = (
+	params: ResponsesParseParams,
+) => Promise<ParsedResponse<OpenAiReceipt>>;
 
 /**
  * OpenAI's reasoning-era models (`gpt-5*`, `o1`/`o3`/`o4`) reject any
@@ -57,25 +66,26 @@ function getClient(): OpenAI {
 }
 
 /** Reads `OPENAI_API_KEY` from the environment via the SDK's default behavior. */
-export const realChatParse: ChatParseFn = (params) =>
-	getClient().chat.completions.parse({
+export const realResponsesParse: ResponsesParseFn = (params) =>
+	getClient().responses.parse({
 		...params,
 		...(acceptsTemperature(params.model) ? { temperature: 0 } : {}),
-		response_format: zodResponseFormat(openaiReceiptSchema, "receipt"),
+		text: { format: zodTextFormat(openaiReceiptSchema, "receipt") },
 	});
 
-function textContent(text: string): ChatCompletionContentPart {
-	return { type: "text", text };
+function textContent(text: string): ResponseInputText {
+	return { type: "input_text", text };
 }
 
 export function imageContent(
 	bytes: Uint8Array,
 	mime: string,
-): ChatCompletionContentPart {
+): ResponseInputImage {
 	const base64 = Buffer.from(bytes).toString("base64");
 	return {
-		type: "image_url",
-		image_url: { url: `data:${mime};base64,${base64}` },
+		type: "input_image",
+		image_url: `data:${mime};base64,${base64}`,
+		detail: "auto",
 	};
 }
 
@@ -85,19 +95,19 @@ export function imageContent(
  * data for the scorer, not an exception for the runner to catch.
  */
 export async function callExtraction(
-	chatParse: ChatParseFn,
+	responsesParse: ResponsesParseFn,
 	model: string,
 	systemPrompt: string,
-	userContent: ChatCompletionContentPart[],
+	userContent: ResponseContentItem[],
 	pricing: PricingTable = loadPricing(),
 ): Promise<AdapterResult> {
 	const start = Date.now();
-	let completion: ParsedChatCompletion<OpenAiReceipt>;
+	let response: ParsedResponse<OpenAiReceipt>;
 	try {
-		completion = await chatParse({
+		response = await responsesParse({
 			model,
-			messages: [
-				{ role: "system", content: systemPrompt },
+			instructions: systemPrompt,
+			input: [
 				{
 					role: "user",
 					content: [textContent("Extract this receipt."), ...userContent],
@@ -126,42 +136,46 @@ export async function callExtraction(
 	}
 	const latencyMs = Date.now() - start;
 
-	const usage = completion.usage
+	const usage = response.usage
 		? {
-				inputTokens: completion.usage.prompt_tokens,
-				outputTokens: completion.usage.completion_tokens,
+				inputTokens: response.usage.input_tokens,
+				outputTokens: response.usage.output_tokens,
 				costUsd: costUsdFor(
 					pricing,
 					model,
-					completion.usage.prompt_tokens,
-					completion.usage.completion_tokens,
+					response.usage.input_tokens,
+					response.usage.output_tokens,
 				),
 			}
 		: undefined;
 
-	const choice = completion.choices[0];
-	if (!choice) {
+	const messageItem = response.output.find((item) => item.type === "message");
+	if (!messageItem) {
 		return {
-			raw: completion,
+			raw: response,
 			receipt: null,
-			failure: { kind: "invalid-json", message: "no choices in completion" },
+			failure: {
+				kind: "invalid-json",
+				message: "no message in response output",
+			},
 			usage,
 			latencyMs,
 		};
 	}
-	if (choice.message.refusal) {
+	const refusal = messageItem.content.find((part) => part.type === "refusal");
+	if (refusal) {
 		return {
-			raw: completion,
+			raw: response,
 			receipt: null,
-			failure: { kind: "refusal", message: choice.message.refusal },
+			failure: { kind: "refusal", message: refusal.refusal },
 			usage,
 			latencyMs,
 		};
 	}
-	const parsed = choice.message.parsed;
+	const parsed = response.output_parsed;
 	if (parsed === null || parsed === undefined) {
 		return {
-			raw: completion,
+			raw: response,
 			receipt: null,
 			failure: {
 				kind: "invalid-json",
@@ -174,11 +188,11 @@ export async function callExtraction(
 
 	try {
 		const receipt = mapOpenAiReceipt(parsed);
-		return { raw: completion, receipt, usage, latencyMs };
+		return { raw: response, receipt, usage, latencyMs };
 	} catch (error) {
 		const message = error instanceof z.ZodError ? error.message : String(error);
 		return {
-			raw: completion,
+			raw: response,
 			receipt: null,
 			failure: { kind: "schema", message },
 			usage,
