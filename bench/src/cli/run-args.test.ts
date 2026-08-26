@@ -77,7 +77,13 @@ describe("parseRunArgs", () => {
 
 	it("rejects a --reasoning-effort that is not a real level", () => {
 		expect(() =>
-			parseRunArgs([...base, "--config", "a:b", "--reasoning-effort", "extreme"]),
+			parseRunArgs([
+				...base,
+				"--config",
+				"a:b",
+				"--reasoning-effort",
+				"extreme",
+			]),
 		).toThrow(/--reasoning-effort must be one of/);
 	});
 
