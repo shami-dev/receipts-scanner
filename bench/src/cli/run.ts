@@ -23,6 +23,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unpinnedReason } from "../adapters/floating-alias";
+import {
+	supportsReasoningEffort,
+	supportsVerbosity,
+} from "../adapters/openai-client";
 import { getAdapter } from "../adapters/registry";
 import type { ExtractionAdapter, RunConfig } from "../adapters/types";
 import { CORPUS_DIR, lengthStratumOf, loadCorpus } from "../corpus";
@@ -68,7 +72,9 @@ import {
 	type Args,
 	parseObjective,
 	parseRunArgs,
+	type ReasoningEffort,
 	ROUTED_ADAPTER_ID,
+	type Verbosity,
 } from "./run-args";
 
 const PROMPT_PATH = join(
@@ -93,6 +99,8 @@ type Execution = {
 		| "promptHash"
 		| "routing"
 		| "strategy"
+		| "reasoningEffort"
+		| "verbosity"
 	>;
 	touchKey: string;
 	/** What to name in an "unpriced" message — one model, or every model the router could reach. */
@@ -110,9 +118,17 @@ function runConfigFor(
 	adapter: ExtractionAdapter,
 	model: string,
 	prompt: string,
+	reasoningEffort: ReasoningEffort | null = null,
+	verbosity: Verbosity | null = null,
 ): RunConfig {
 	const used = adapter.usesPrompt === false ? null : prompt;
-	return { model, prompt: used, promptHash: used && hashPrompt(used) };
+	return {
+		model,
+		prompt: used,
+		promptHash: used && hashPrompt(used),
+		...(reasoningEffort ? { reasoningEffort } : {}),
+		...(verbosity ? { verbosity } : {}),
+	};
 }
 
 function resolveStrategyFor(
@@ -153,7 +169,24 @@ async function runSingleConfig(
 	assertRunnable(adapter, args.model, args.allowFloating);
 	const strategy = resolveStrategyFor(adapter, args);
 
-	const runConfig = runConfigFor(adapter, args.model, loadPrompt());
+	// Both axes are OpenAI-Responses-API-only: gate them on the model here,
+	// once, so a config that can never use either (a non-OpenAI adapter, or
+	// an OpenAI model outside the reasoning-era regex) never gains a run-id
+	// or touch-key segment for a param it never sends — that segment would
+	// otherwise silently reset `incrementTestTouches`'s counter for every
+	// pre-existing config the moment this axis shipped.
+	const reasoningEffort = supportsReasoningEffort(args.model)
+		? args.reasoningEffort
+		: null;
+	const verbosity = supportsVerbosity(args.model) ? args.verbosity : null;
+
+	const runConfig = runConfigFor(
+		adapter,
+		args.model,
+		loadPrompt(),
+		reasoningEffort,
+		verbosity,
+	);
 	const runId = buildRunId(
 		adapter.id,
 		args.model,
@@ -161,6 +194,8 @@ async function runSingleConfig(
 		args.split,
 		new Date(),
 		strategySlug(args.strategy),
+		reasoningEffort,
+		verbosity,
 	);
 	console.log(
 		`run ${runId}: ${sources.length} receipt(s) x${args.repeat} repeat(s)${strategy ? `, strategy ${formatStrategy(args.strategy)}` : ""}`,
@@ -188,6 +223,10 @@ async function runSingleConfig(
 			prep: args.prep,
 			promptFile: runConfig.prompt === null ? null : "prompts/extract.v1.md",
 			promptHash: runConfig.promptHash,
+			...(runConfig.reasoningEffort
+				? { reasoningEffort: runConfig.reasoningEffort }
+				: {}),
+			...(runConfig.verbosity ? { verbosity: runConfig.verbosity } : {}),
 			...(strategy
 				? {
 						strategy: {
@@ -199,7 +238,7 @@ async function runSingleConfig(
 					}
 				: {}),
 		},
-		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}`,
+		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}${reasoningEffort ? `:${reasoningEffort}` : ""}${verbosity ? `:${verbosity}` : ""}`,
 		spendLabel: spendLabelFor(args.model, strategy),
 	};
 }

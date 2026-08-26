@@ -30,6 +30,10 @@ export type RunManifest = {
 	createdAt: string;
 	/** How many times this config has touched `test`, including this run. Unset on a `dev` run. */
 	testTouchCount?: number;
+	/** OpenAI `reasoning.effort`, when set — see `RunConfig.reasoningEffort`. */
+	reasoningEffort?: "none" | "low" | "medium" | "high";
+	/** OpenAI `text.verbosity`, when set — see `RunConfig.verbosity`. */
+	verbosity?: "low" | "medium" | "high";
 	/**
 	 * Set only by a `routed` run: which frozen table, at which fingerprint,
 	 * decided each receipt's config. Without it a routed run's numbers could
@@ -144,10 +148,23 @@ export function buildRunId(
 	split: SplitName,
 	now: Date = new Date(),
 	strategySlug = "single",
+	/** Omitted (`null`) for every config that never sets `RunConfig.reasoningEffort`. */
+	reasoningEffort: "none" | "low" | "medium" | "high" | null = null,
+	/**
+	 * Omitted (`null`) for every config the OpenAI Responses API param doesn't
+	 * apply to — a non-OpenAI adapter, or an OpenAI model outside
+	 * `supportsVerbosity`'s reasoning-era regex — even though the CLI's own
+	 * `--verbosity` flag defaults to `"low"`; `cli/run.ts` gates the value it
+	 * passes here on the model, so this never collides an existing config's
+	 * run id/touch key with one that never sent the param.
+	 */
+	verbosity: "low" | "medium" | "high" | null = null,
 ): string {
 	const stamp = now.toISOString().replace(/[:.]/g, "-");
 	const strategy = strategySlug === "single" ? "" : `${strategySlug}__`;
-	return `${adapterId}__${model}__${prep}__${strategy}${split}__${stamp}`;
+	const effort = reasoningEffort ? `${reasoningEffort}__` : "";
+	const verb = verbosity ? `${verbosity}__` : "";
+	return `${adapterId}__${model}__${prep}__${strategy}${effort}${verb}${split}__${stamp}`;
 }
 
 export function buildUnlabelledRunId(
