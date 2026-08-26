@@ -150,7 +150,14 @@ export function buildRunId(
 	strategySlug = "single",
 	/** Omitted (`null`) for every config that never sets `RunConfig.reasoningEffort`. */
 	reasoningEffort: "none" | "low" | "medium" | null = null,
-	/** Omitted only for a config predating this axis — the CLI itself always passes a value. */
+	/**
+	 * Omitted (`null`) for every config the OpenAI Responses API param doesn't
+	 * apply to — a non-OpenAI adapter, or an OpenAI model outside
+	 * `supportsVerbosity`'s reasoning-era regex — even though the CLI's own
+	 * `--verbosity` flag defaults to `"low"`; `cli/run.ts` gates the value it
+	 * passes here on the model, so this never collides an existing config's
+	 * run id/touch key with one that never sent the param.
+	 */
 	verbosity: "low" | "medium" | "high" | null = null,
 ): string {
 	const stamp = now.toISOString().replace(/[:.]/g, "-");

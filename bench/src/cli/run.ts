@@ -23,6 +23,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unpinnedReason } from "../adapters/floating-alias";
+import {
+	supportsReasoningEffort,
+	supportsVerbosity,
+} from "../adapters/openai-client";
 import { getAdapter } from "../adapters/registry";
 import type { ExtractionAdapter, RunConfig } from "../adapters/types";
 import { CORPUS_DIR, lengthStratumOf, loadCorpus } from "../corpus";
@@ -115,7 +119,7 @@ function runConfigFor(
 	model: string,
 	prompt: string,
 	reasoningEffort: ReasoningEffort | null = null,
-	verbosity?: Verbosity,
+	verbosity: Verbosity | null = null,
 ): RunConfig {
 	const used = adapter.usesPrompt === false ? null : prompt;
 	return {
@@ -165,12 +169,23 @@ async function runSingleConfig(
 	assertRunnable(adapter, args.model, args.allowFloating);
 	const strategy = resolveStrategyFor(adapter, args);
 
+	// Both axes are OpenAI-Responses-API-only: gate them on the model here,
+	// once, so a config that can never use either (a non-OpenAI adapter, or
+	// an OpenAI model outside the reasoning-era regex) never gains a run-id
+	// or touch-key segment for a param it never sends — that segment would
+	// otherwise silently reset `incrementTestTouches`'s counter for every
+	// pre-existing config the moment this axis shipped.
+	const reasoningEffort = supportsReasoningEffort(args.model)
+		? args.reasoningEffort
+		: null;
+	const verbosity = supportsVerbosity(args.model) ? args.verbosity : null;
+
 	const runConfig = runConfigFor(
 		adapter,
 		args.model,
 		loadPrompt(),
-		args.reasoningEffort,
-		args.verbosity,
+		reasoningEffort,
+		verbosity,
 	);
 	const runId = buildRunId(
 		adapter.id,
@@ -179,8 +194,8 @@ async function runSingleConfig(
 		args.split,
 		new Date(),
 		strategySlug(args.strategy),
-		args.reasoningEffort,
-		args.verbosity,
+		reasoningEffort,
+		verbosity,
 	);
 	console.log(
 		`run ${runId}: ${sources.length} receipt(s) x${args.repeat} repeat(s)${strategy ? `, strategy ${formatStrategy(args.strategy)}` : ""}`,
@@ -223,7 +238,7 @@ async function runSingleConfig(
 					}
 				: {}),
 		},
-		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}${args.reasoningEffort ? `:${args.reasoningEffort}` : ""}:${args.verbosity}`,
+		touchKey: `${adapter.id}:${args.model}:${args.prep}:${strategySlug(args.strategy)}${reasoningEffort ? `:${reasoningEffort}` : ""}${verbosity ? `:${verbosity}` : ""}`,
 		spendLabel: spendLabelFor(args.model, strategy),
 	};
 }

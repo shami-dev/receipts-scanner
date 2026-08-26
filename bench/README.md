@@ -504,13 +504,17 @@ cheap model can win a class there without it being a claim about that model's vi
 declares its own one-line pipeline (`ExtractionAdapter.pipeline`) and `routing.md` prints them in a
 roster above the tables, so a reader is never asked to decode a config id unaided.
 
-**A run id and test-touch key both gain conditional trailing segments when `--reasoning-effort` or
-`--verbosity` is set** (`<adapter>__<model>__<prep>__[<effort>__][<verbosity>__]<split>__<timestamp>`
-for the run id; `<adapter>:<model>:<prep>:<strategy>[:<effort>]:<verbosity>` for the touch key) — the
-three-part `<adapter>:<model>:<prep>` id above is otherwise ambiguous between two runs of the same
-model at different reasoning-effort or verbosity settings. `--reasoning-effort` is opt-in and omitted
-from both when unset; `--verbosity` always appears, since it defaults to `"low"` rather than being
-left unset.
+**A run id and test-touch key both gain conditional trailing segments when the model actually
+consumes `--reasoning-effort` or `--verbosity`** (`<adapter>__<model>__<prep>__[<effort>__][<verbosity>__]<split>__<timestamp>`
+for the run id; `<adapter>:<model>:<prep>:<strategy>[:<effort>][:<verbosity>]` for the touch key) —
+the three-part `<adapter>:<model>:<prep>` id above is otherwise ambiguous between two runs of the same
+model at different reasoning-effort or verbosity settings. Both segments are gated on the model, in
+`cli/run.ts`, before either flag's value ever reaches `buildRunId`/`touchKey`: `--reasoning-effort` is
+opt-in and always omitted unless requested, and `--verbosity` defaults to `"low"` but only for a model
+`supportsVerbosity` — a non-OpenAI adapter or an OpenAI model outside the reasoning-era family gets
+neither segment, so every pre-existing config's run id and test-touch identity are unaffected by this
+axis shipping. A routed run (`--config routed:<objective>`) doesn't thread either flag at all — the
+frozen table's own targets decide their own configs.
 
 **`routed` is deliberately not an `ExtractionAdapter`.** It picks a *prep*, and prep happens before
 any adapter is handed anything, so an adapter is the wrong seam; it lives in

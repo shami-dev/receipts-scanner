@@ -63,9 +63,12 @@ export type RunConfig = {
 	reasoningEffort?: "none" | "low" | "medium";
 	/**
 	 * OpenAI Responses API `text.verbosity`, for a reasoning-era model.
-	 * Unlike `reasoningEffort`, this is expected to always be set by the CLI
-	 * (defaulting to `"low"`) — the bench opts into a lower baseline than the
-	 * API's own default (`"medium"`) rather than leaving it unset.
+	 * `cli/run.ts`'s `--verbosity` flag defaults to `"low"` for a single-config
+	 * run against a model `supportsVerbosity` — the bench opts into a lower
+	 * baseline than the API's own default (`"medium"`) rather than leaving it
+	 * unset there. Unset here for every other case: a non-OpenAI adapter, an
+	 * OpenAI model outside that regex, and a routed run (`runConfigFor`'s
+	 * routed call site does not pass this axis at all).
 	 */
 	verbosity?: "low" | "medium" | "high";
 };
