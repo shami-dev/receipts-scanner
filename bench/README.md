@@ -511,6 +511,16 @@ specifically — `downscale-fit`, `tiled` and `cropped` all rewrite the dimensio
 defined over, so classifying a resized input would let the routing decision depend on the prep it is
 supposed to be choosing.
 
+**`large-photo`'s accuracy route changed once `gpt-5.4-2026-03-05` joined the candidate set** (a
+new dev-split run, added to `derive-routing`'s inputs after the fact — still dev-only, the freeze
+rule was not touched). It ties `claude-opus-4-5` and `gpt-5.5` exactly on `lineF1` (98.3%, n=10)
+at roughly 1.98c/receipt — under half of Opus's 4.69c and a sixth of `gpt-5.5`'s 12.28c — which
+flips the `accuracy` route to it and narrows the accuracy/value gap against `azure-doc-intelligence`
+to about $0.98/month at 100 receipts. It also reuses the same `openai-vision` adapter the app
+already integrates, unlike the Opus route it displaced. `reconcilePassRate` is 90.0%, below Opus's
+100.0% and equal to Azure's — worth weighing if reconciliation matters more than raw `lineF1` for a
+given use.
+
 ## What 39 real receipts taught us
 
 **Tax class codes are store-specific, and not always letters.** Eight conventions across 19
