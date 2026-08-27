@@ -17,7 +17,7 @@ import {
 	routingTableHash,
 } from "./routing";
 import type { ClassCandidate, ClassDerivation } from "./routing-derive";
-import { ACCURACY_TIE_BAND, PRIMARY_METRIC } from "./routing-derive";
+import { PRIMARY_METRIC } from "./routing-derive";
 
 export type ClassCensus = {
 	inputClass: InputClass;
@@ -95,6 +95,9 @@ function candidateRow(
 		`\`${formatRouteTarget(candidate.target)}\``,
 		`${candidate.covered}/${candidate.classSize}`,
 		pct(m.lineF1),
+		candidate.repeats < 2
+			? "—"
+			: `${((candidate.lineF1Spread ?? 0) * 100).toFixed(1)} (n=${candidate.repeats})`,
 		pct(m.receiptExactRate),
 		pct(m.droppedLineRate),
 		pct(m.reconcilePassRate),
@@ -128,6 +131,7 @@ function classSection(
 					"config",
 					"coverage",
 					"lineF1",
+					"spread",
 					"receiptExact",
 					"dropped",
 					"reconcile",
@@ -251,16 +255,28 @@ export function renderRoutingReport(input: RoutingReportInput): string {
 		"  shown with its coverage and marked `_partial_`, and cannot win: ranking it",
 		"  on the subset it accepted is the sub-setting bias `bench compare` already",
 		"  refuses.",
-		`- **Ties.** Candidates within ${(ACCURACY_TIE_BAND * 100).toFixed(0)} points of the best \`${PRIMARY_METRIC}\` are treated as`,
-		"  tied and broken on cost, then p50 latency, then run id.",
+		`- **Ties, on a measured band.** Candidates within one class's tie band of`,
+		`  the best \`${PRIMARY_METRIC}\` are treated as tied and broken on cost, then p50`,
+		"  latency, then run id. The band is not a constant: it is the widest",
+		"  run-to-run `lineF1` spread any eligible candidate for that class showed",
+		"  across its own repeats — the most a config disagreed with *itself* on",
+		"  identical inputs. Each class states its own band, and says so when no",
+		"  candidate was repeated and the band is a prior rather than a measurement.",
+		"- **The `spread` column is `max − min` of a config's per-repeat `lineF1`,**",
+		"  with the repeat count beside it. It is a range — not a standard",
+		"  deviation, not a confidence interval — and `—` means the config was run",
+		"  once, which is an absence of measurement rather than an absence of noise.",
 		"- **Value is `lineF1` per dollar.** A ratio will crown a much less accurate",
 		"  config that is much cheaper — that is the question, and the absolute",
 		"  `lineF1` is in the adjacent column so the trade is visible.",
 		"",
 		"## Configs in this comparison",
 		"",
-		"A config id reads `<adapter>:<model>:<prep>`, which is misleading for the",
-		"two composite pipelines: their model never sees a pixel, so a cheap model",
+		"A config id reads `<adapter>:<model>:<prep>`, optionally followed by",
+		"`:effort=<level>` and `:verbosity=<level>` where the model takes those",
+		"call params — two efforts of one snapshot are two configs at two prices,",
+		"not one config listed twice. The base triple is misleading for the two",
+		"composite pipelines: their model never sees a pixel, so a cheap model",
 		"winning a class there is not the same claim as a cheap model doing vision.",
 		"",
 		table(["config", "what it actually does"], configRoster(input)),

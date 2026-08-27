@@ -21,6 +21,7 @@ import { prepare } from "./prep";
 import {
 	formatRouteTarget,
 	type ResolvedRoute,
+	type RouteTarget,
 	type RoutingObjective,
 	type RoutingTable,
 	resolveRoute,
@@ -36,8 +37,14 @@ import {
 export type RoutedDeps = RunnerDeps & {
 	/** Injected in tests; defaults to the real registry lookup at the call site in `cli/run.ts`. */
 	getAdapter: (id: string) => ExtractionAdapter | undefined;
-	/** Builds the per-adapter `RunConfig` — the shared prompt, or `null` for a promptless adapter. */
-	makeRunConfig: (adapter: ExtractionAdapter, model: string) => RunConfig;
+	/**
+	 * Builds the per-adapter `RunConfig` — the shared prompt, or `null` for a
+	 * promptless adapter. It takes the whole `RouteTarget`, not just the model,
+	 * because a v2 target can carry `reasoningEffort`/`verbosity` and those have
+	 * to reach the call: routing to `gpt-5.4-mini @ medium` and then sending no
+	 * effort at all would run a config the table never measured.
+	 */
+	makeRunConfig: (adapter: ExtractionAdapter, target: RouteTarget) => RunConfig;
 };
 
 export async function classifySource(
@@ -77,7 +84,13 @@ export async function runOneRouted(
 	const inputClass = await classifySource(source, deps);
 	const route = resolveRoute(table, objective, inputClass);
 	const adapter = requireAdapter(route, deps.getAdapter);
+	const runConfig = deps.makeRunConfig(adapter, route.target);
 
+	// Read the call params back off the `RunConfig` `makeRunConfig` actually
+	// produced, not off `route.target` — the two can legitimately disagree
+	// (`makeRunConfig` gates each axis on model support, same as a single-config
+	// run does), and a `RouteRecord` naming a param the call never sent would
+	// misdescribe what happened.
 	const record: RouteRecord = {
 		inputClass,
 		decision: route.source,
@@ -85,13 +98,17 @@ export async function runOneRouted(
 		adapterVersion: adapter.version,
 		model: route.target.model,
 		prep: route.target.prep,
+		...(runConfig.reasoningEffort
+			? { reasoningEffort: runConfig.reasoningEffort }
+			: {}),
+		...(runConfig.verbosity ? { verbosity: runConfig.verbosity } : {}),
 	};
 
 	const artifact = await runOneReceipt(
 		adapter,
 		source,
 		route.target.prep,
-		deps.makeRunConfig(adapter, route.target.model),
+		runConfig,
 		repeat,
 		deps,
 	);

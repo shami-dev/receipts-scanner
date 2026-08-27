@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
 	aggregate,
 	type Metrics,
+	meanMetrics,
 	metricsFor,
 	oracleAgreementFor,
 	percentile,
 	summarizeRepeats,
 } from "./aggregate";
+import { LINE_FIELDS, RECEIPT_FIELDS, type ScoredField } from "./fields";
 import { discountedReceipt, goldEntry, simpleReceipt } from "./fixtures";
 import { dropLine, splitLine } from "./mutate";
 import { type Prediction, type ReceiptScore, scoreReceipt } from "./receipt";
@@ -210,5 +212,79 @@ describe("summarizeRepeats", () => {
 			max: null,
 			spread: null,
 		});
+	});
+});
+
+const emptyFieldAccuracy = Object.fromEntries(
+	[...LINE_FIELDS, ...RECEIPT_FIELDS].map((field) => [field, null]),
+) as Record<ScoredField, number | null>;
+
+describe("meanMetrics", () => {
+	const base = (over: Partial<Metrics>): Metrics => ({
+		receipts: 10,
+		goldLines: 30,
+		predictedLines: 30,
+		hardFailureRate: 0,
+		receiptExactRate: 0,
+		lineRecall: 1,
+		linePrecision: 1,
+		lineF1: 1,
+		droppedLineRate: 0,
+		extraLineRate: 0,
+		lineExactRate: 1,
+		totalPaidExactRate: 1,
+		dateExactRate: 1,
+		storeMatchRate: 1,
+		fieldAccuracy: emptyFieldAccuracy,
+		reconcilePassRate: 1,
+		costUsdPerReceipt: 0.02,
+		latencyMsP50: 100,
+		latencyMsP95: 200,
+		...over,
+	});
+
+	it("returns a single repeat's metrics unchanged, as a fresh object", () => {
+		const only = base({ lineF1: 0.9 });
+		expect(meanMetrics([only])).toEqual(only);
+		expect(meanMetrics([only])).not.toBe(only);
+	});
+
+	it("averages across repeats rather than pooling them", () => {
+		const averaged = meanMetrics([
+			base({ lineF1: 1, costUsdPerReceipt: 0.02 }),
+			base({ lineF1: 0.8, costUsdPerReceipt: 0.04 }),
+		]);
+		expect(averaged.lineF1).toBeCloseTo(0.9, 10);
+		expect(averaged.costUsdPerReceipt).toBeCloseTo(0.03, 10);
+		// A count is the same in every repeat, so its mean is that count — a
+		// sum here would report twice the corpus.
+		expect(averaged.receipts).toBe(10);
+		expect(averaged.goldLines).toBe(30);
+	});
+
+	it("averages only the repeats that produced a value, and keeps null when none did", () => {
+		const averaged = meanMetrics([
+			base({ lineF1: 1, latencyMsP50: null }),
+			base({ lineF1: null, latencyMsP50: null }),
+		]);
+		expect(averaged.lineF1).toBe(1);
+		expect(averaged.latencyMsP50).toBe(null);
+	});
+
+	it("refuses an empty list rather than inventing a zero", () => {
+		expect(() => meanMetrics([])).toThrow(/at least one repeat/);
+	});
+
+	it("averages fieldAccuracy per field, skipping a repeat that never scored it", () => {
+		const fa = (over: Partial<Record<ScoredField, number | null>>) =>
+			({ ...emptyFieldAccuracy, ...over }) as Metrics["fieldAccuracy"];
+		const averaged = meanMetrics([
+			base({ fieldAccuracy: fa({ storeName: 1, transactionDate: 0.5 }) }),
+			base({ fieldAccuracy: fa({ storeName: 0.6, transactionDate: null }) }),
+		]);
+		expect(averaged.fieldAccuracy.storeName).toBeCloseTo(0.8, 10);
+		// Only one repeat scored `transactionDate`, so the mean is that
+		// repeat's value, not halved by the repeat that never attempted it.
+		expect(averaged.fieldAccuracy.transactionDate).toBe(0.5);
 	});
 });

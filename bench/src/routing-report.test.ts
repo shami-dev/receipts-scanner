@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { InputClass } from "./input-class";
-import { parseRoutingTable, type RoutingTable } from "./routing";
+import {
+	parseRoutingTable,
+	ROUTING_TABLE_VERSION,
+	type RoutingTable,
+} from "./routing";
 import { deriveClass } from "./routing-derive";
 import { renderRoutingReport } from "./routing-report";
 import { findCorpusLeaks } from "./score";
@@ -21,7 +25,7 @@ function scoreWith(receiptId: string, dropped: number, costUsd?: number) {
 const fallback = { adapter: "vision-a", model: "m1", prep: "raw" as const };
 
 const table: RoutingTable = parseRoutingTable({
-	version: 1,
+	version: ROUTING_TABLE_VERSION,
 	derivedFrom: {
 		split: "dev",
 		primaryMetric: "lineF1",
@@ -85,12 +89,12 @@ const twoCandidates = deriveClass(
 		{
 			runId: "run-one",
 			target: fallback,
-			scores: [scoreWith("r1", 0, 0.05), scoreWith("r2", 0, 0.05)],
+			repeats: [[scoreWith("r1", 0, 0.05), scoreWith("r2", 0, 0.05)]],
 		},
 		{
 			runId: "run-two",
 			target: { adapter: "ocr-then-text", model: "m2", prep: "raw" },
-			scores: [scoreWith("r1", 1, 0.001), scoreWith("r2", 1, 0.001)],
+			repeats: [[scoreWith("r1", 1, 0.001), scoreWith("r2", 1, 0.001)]],
 		},
 	],
 );

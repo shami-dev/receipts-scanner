@@ -306,7 +306,22 @@ async function runRouted(
 
 	const artifacts = await runAllRouted(sources, table, objective, args.repeat, {
 		getAdapter,
-		makeRunConfig: (adapter, model) => runConfigFor(adapter, model, prompt),
+		// The route's own call params, not the CLI's: a routed run takes no
+		// --reasoning-effort/--verbosity, so whatever the frozen table recorded
+		// for the winning target is exactly what gets sent — gated on model
+		// support the same way `runSingleConfig` gates the CLI's own flags just
+		// above, so a target naming an axis its model cannot take never produces
+		// a `RunConfig` that claims to have sent it.
+		makeRunConfig: (adapter, target) =>
+			runConfigFor(
+				adapter,
+				target.model,
+				prompt,
+				supportsReasoningEffort(target.model)
+					? (target.reasoningEffort ?? null)
+					: null,
+				supportsVerbosity(target.model) ? (target.verbosity ?? null) : null,
+			),
 	});
 
 	return {

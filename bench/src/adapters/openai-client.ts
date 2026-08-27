@@ -26,6 +26,7 @@ import type {
 	ResponseInputText,
 } from "openai/resources/responses/responses";
 import { z } from "zod";
+import type { ReasoningEffort, Verbosity } from "../call-params";
 import { costUsdFor, loadPricing, type PricingTable } from "../pricing";
 import {
 	mapOpenAiReceipt,
@@ -40,8 +41,8 @@ export type ResponsesParseParams = {
 	model: string;
 	instructions: string;
 	input: ResponseInputItem[];
-	reasoningEffort?: "none" | "low" | "medium" | "high";
-	verbosity?: "low" | "medium" | "high";
+	reasoningEffort?: ReasoningEffort;
+	verbosity?: Verbosity;
 };
 
 /** Returns the parsed response. Thrown errors are caught and classified by `callExtraction`. */
@@ -143,8 +144,8 @@ export async function callExtraction(
 	systemPrompt: string,
 	userContent: ResponseContentItem[],
 	pricing: PricingTable = loadPricing(),
-	reasoningEffort?: "none" | "low" | "medium" | "high",
-	verbosity?: "low" | "medium" | "high",
+	reasoningEffort?: ReasoningEffort,
+	verbosity?: Verbosity,
 ): Promise<AdapterResult> {
 	const start = Date.now();
 	let response: ParsedResponse<OpenAiReceipt>;

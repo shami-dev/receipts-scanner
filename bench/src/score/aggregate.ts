@@ -277,6 +277,68 @@ export type RepeatAggregate = {
 };
 
 /**
+ * One `Metrics` averaged across a run's repeats — every numeric field is the
+ * unweighted mean of the per-repeat values, `null` where no repeat produced
+ * one.
+ *
+ * Deliberately **not** `metricsFor(everyRepeatsScoresConcatenated)`: pooling
+ * every repeat's lines into one micro-average would weight a repeat that
+ * happened to emit more lines more heavily, and it is the same "score each
+ * repeat to completion, then average" rule `summarizeRepeats` and the report
+ * footnote already commit to. A single-repeat run returns a shallow copy of
+ * its own metrics.
+ *
+ * Counts (`receipts`, `goldLines`) are averaged by the same rule rather than
+ * summed — every repeat sees the same receipts, so the mean *is* the count,
+ * and a sum would silently multiply the corpus by the repeat count.
+ */
+export function meanMetrics(perRepeat: readonly Metrics[]): Metrics {
+	if (perRepeat.length === 0) {
+		throw new Error("meanMetrics needs at least one repeat's metrics");
+	}
+	const first = perRepeat[0] as Metrics;
+	if (perRepeat.length === 1) return { ...first };
+
+	const meanOf = (pick: (m: Metrics) => number | null): number | null => {
+		const values = perRepeat
+			.map(pick)
+			.filter((v): v is number => typeof v === "number");
+		return values.length === 0
+			? null
+			: values.reduce((sum, v) => sum + v, 0) / values.length;
+	};
+	const meanRequired = (pick: (m: Metrics) => number): number =>
+		perRepeat.reduce((sum, m) => sum + pick(m), 0) / perRepeat.length;
+
+	const fieldAccuracy = {} as Record<ScoredField, number | null>;
+	for (const field of Object.keys(first.fieldAccuracy) as ScoredField[]) {
+		fieldAccuracy[field] = meanOf((m) => m.fieldAccuracy[field] ?? null);
+	}
+
+	return {
+		receipts: meanRequired((m) => m.receipts),
+		goldLines: meanRequired((m) => m.goldLines),
+		predictedLines: meanRequired((m) => m.predictedLines),
+		hardFailureRate: meanRequired((m) => m.hardFailureRate),
+		receiptExactRate: meanRequired((m) => m.receiptExactRate),
+		lineRecall: meanOf((m) => m.lineRecall),
+		linePrecision: meanOf((m) => m.linePrecision),
+		lineF1: meanOf((m) => m.lineF1),
+		droppedLineRate: meanOf((m) => m.droppedLineRate),
+		extraLineRate: meanOf((m) => m.extraLineRate),
+		lineExactRate: meanOf((m) => m.lineExactRate),
+		totalPaidExactRate: meanOf((m) => m.totalPaidExactRate),
+		dateExactRate: meanOf((m) => m.dateExactRate),
+		storeMatchRate: meanOf((m) => m.storeMatchRate),
+		fieldAccuracy,
+		reconcilePassRate: meanRequired((m) => m.reconcilePassRate),
+		costUsdPerReceipt: meanOf((m) => m.costUsdPerReceipt),
+		latencyMsP50: meanOf((m) => m.latencyMsP50),
+		latencyMsP95: meanOf((m) => m.latencyMsP95),
+	};
+}
+
+/**
  * Summarise one `Metrics` per repeat into a mean/min/max/spread/n per headline
  * metric. Each repeat is scored to completion *first* (by `scoreArtifacts`), so
  * a rate here is macro-averaged across repeats — deliberately not the same as

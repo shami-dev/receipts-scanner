@@ -1,5 +1,5 @@
 {
-	"version": 1,
+	"version": 2,
 	"derivedFrom": {
 		"split": "dev",
 		"primaryMetric": "lineF1",
@@ -19,7 +19,7 @@
 			"pdf-text__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T15-49-53-313Z"
 		],
 		"corpusHash": "e117eb0ff6a8",
-		"generatedAt": "2026-08-26T14:32:41.130Z"
+		"generatedAt": "2026-08-27T11:33:04.832Z"
 	},
 	"objectives": {
 		"accuracy": {

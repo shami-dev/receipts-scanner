@@ -14,6 +14,7 @@
  * against the stored response for free, without re-billing the provider.
  */
 
+import type { ReasoningEffort, Verbosity } from "../call-params";
 import type { PreparedInput } from "../prep";
 import type { CanonicalReceipt } from "../schema";
 import type {
@@ -60,17 +61,19 @@ export type RunConfig = {
 	 * Unset means "don't send the param" — not "send the SDK default" — so a
 	 * non-OpenAI adapter's config never has to know this field exists.
 	 */
-	reasoningEffort?: "none" | "low" | "medium" | "high";
+	reasoningEffort?: ReasoningEffort;
 	/**
 	 * OpenAI Responses API `text.verbosity`, for a reasoning-era model.
 	 * `cli/run.ts`'s `--verbosity` flag defaults to `"low"` for a single-config
 	 * run against a model `supportsVerbosity` — the bench opts into a lower
 	 * baseline than the API's own default (`"medium"`) rather than leaving it
-	 * unset there. Unset here for every other case: a non-OpenAI adapter, an
-	 * OpenAI model outside that regex, and a routed run (`runConfigFor`'s
-	 * routed call site does not pass this axis at all).
+	 * unset there. Unset here for a non-OpenAI adapter or an OpenAI model
+	 * outside that regex — including via a routed run, whose call site gates
+	 * this axis (and `reasoningEffort`) on model support exactly the same way,
+	 * so a `RouteTarget` naming an axis its model cannot take never reaches
+	 * here set.
 	 */
-	verbosity?: "low" | "medium" | "high";
+	verbosity?: Verbosity;
 };
 
 /**
