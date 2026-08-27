@@ -40,12 +40,17 @@ import {
 	type GoldEntry,
 	type Prediction,
 	type ReceiptScore,
+	type RepeatAggregate,
 	scoreReceipt,
+	summarizeRepeats,
 } from "./score";
 import type { StrategyRecord } from "./strategy/types";
 
-export type ScoredRun = {
-	manifest: RunManifest;
+/**
+ * One repeat's worth of scoring — exactly what a standalone single-repeat run
+ * produces. `--repeat 3` yields three of these, scored independently.
+ */
+export type ScoredArtifacts = {
 	scores: ReceiptScore[];
 	summary: Aggregate;
 	forbidden: string[];
@@ -54,6 +59,29 @@ export type ScoredRun = {
 	routes: ReadonlyMap<string, RouteRecord>;
 	/** Per-receipt strategy record, for a run with a strategy. Empty for a single-call run. */
 	strategies: StrategyRecord[];
+};
+
+export type RepeatScore = ScoredArtifacts & { repeat: number };
+
+/** What `--intersect` had to drop to make the repeats comparable. `null` when every repeat scored the same receipts. */
+export type IntersectInfo = {
+	/** Receipt ids not scored in *every* repeat, excluded from all of them. */
+	excluded: string[];
+	/** Receipts common to every repeat — the set every per-repeat score is now over. */
+	commonReceiptCount: number;
+};
+
+export type ScoredRun = ScoredArtifacts & {
+	manifest: RunManifest;
+	/**
+	 * One entry per repeat index found on disk, ascending. Exactly one for every
+	 * stored run today (`--repeat` defaulted to 1 and was never passed). The
+	 * top-level `scores` / `summary` / `routes` / `strategies` mirror `repeats[0]`.
+	 */
+	repeats: RepeatScore[];
+	/** Cross-repeat mean / min / max / spread / n per headline metric. `n === 1`, `spread === 0` for a single-repeat run. */
+	repeatSummary: RepeatAggregate;
+	intersect: IntersectInfo | null;
 };
 
 /**
@@ -115,7 +143,7 @@ export function scoreArtifacts(
 	goldById: ReadonlyMap<string, GoldEntry>,
 	lookupAdapter: (id: string) => ExtractionAdapter | undefined = getAdapter,
 	pricing: PricingTable = loadPricing(),
-): Omit<ScoredRun, "manifest"> {
+): ScoredArtifacts {
 	const adapterFor = (artifact: { route?: RouteRecord }): ExtractionAdapter => {
 		const id = artifact.route?.adapter ?? manifest.adapter;
 		const found = lookupAdapter(id);
@@ -180,7 +208,127 @@ export function scoreArtifacts(
 	};
 }
 
-export function scoreRun(runId: string): ScoredRun {
+export type ScoreOptions = {
+	/**
+	 * Score only the receipts common to every repeat when the repeats scored
+	 * different sets — otherwise a mismatch throws. Explicit by design: a mean
+	 * over an unequal receipt set measures corpus composition, not model noise.
+	 */
+	intersect?: boolean;
+};
+
+/**
+ * The pure multi-repeat half: from every artifact on disk (all repeats) to one
+ * `ScoredArtifacts` per repeat plus the cross-repeat summary. No filesystem, so
+ * CI can test the grouping and the mismatch guard without the corpus.
+ *
+ * `--repeat 3` triples the API bill; before this function it scored nothing
+ * extra (`score-run.ts` filtered to `repeat === 0`), which is why no config was
+ * ever repeated. Each repeat is now run through `scoreArtifacts` exactly as a
+ * standalone run is — no new scoring logic, no second artifact shape.
+ */
+export function scoreRepeats(
+	manifest: RunManifest,
+	artifacts: readonly RunArtifact[],
+	goldById: ReadonlyMap<string, GoldEntry>,
+	options: ScoreOptions = {},
+	lookupAdapter: (id: string) => ExtractionAdapter | undefined = getAdapter,
+	pricing: PricingTable = loadPricing(),
+): Omit<ScoredRun, "manifest"> {
+	const byRepeat = new Map<number, RunArtifact[]>();
+	for (const artifact of artifacts) {
+		const list = byRepeat.get(artifact.repeat) ?? [];
+		list.push(artifact);
+		byRepeat.set(artifact.repeat, list);
+	}
+	if (byRepeat.size === 0) {
+		throw new Error(`run "${manifest.runId}" has no artifacts to score`);
+	}
+	const repeatIndices = [...byRepeat.keys()].sort((x, y) => x - y);
+
+	// Keyed on *extracted* receipts, not artifact presence: a receipt skipped in
+	// one repeat and extracted in another must read as a mismatch, because
+	// `summarizeRepeats` would otherwise macro-average over an unequal scored set
+	// — the exact thing the guard below exists to reject.
+	const idsByRepeat = new Map(
+		repeatIndices.map((r) => [
+			r,
+			new Set(
+				(byRepeat.get(r) ?? [])
+					.filter((a) => a.status === "extracted")
+					.map((a) => a.receiptId),
+			),
+		]),
+	);
+
+	let intersect: IntersectInfo | null = null;
+	let scoringArtifacts = byRepeat;
+
+	if (repeatIndices.length > 1) {
+		const union = new Set<string>();
+		for (const ids of idsByRepeat.values()) {
+			for (const id of ids) union.add(id);
+		}
+		const common = [...union]
+			.filter((id) => repeatIndices.every((r) => idsByRepeat.get(r)?.has(id)))
+			.sort();
+
+		if (common.length !== union.size) {
+			if (!options.intersect) {
+				const perRepeat = repeatIndices
+					.map((r) => {
+						const missing = [...union]
+							.filter((id) => !idsByRepeat.get(r)?.has(id))
+							.sort();
+						return `  repeat ${r}: ${idsByRepeat.get(r)?.size ?? 0} receipt(s)${
+							missing.length ? `, missing ${missing.join(", ")}` : ""
+						}`;
+					})
+					.join("\n");
+				throw new Error(
+					`run "${manifest.runId}" scored different receipts in different repeats — a mean across an unequal receipt set measures corpus composition, not run-to-run variance. Re-run the missing repeats, or pass --intersect to score only the ${common.length} receipt(s) common to all ${repeatIndices.length} repeats.\n${perRepeat}`,
+				);
+			}
+			if (common.length === 0) {
+				throw new Error(
+					`run "${manifest.runId}" has no receipt scored in every one of its ${repeatIndices.length} repeats — --intersect has nothing to score.`,
+				);
+			}
+			const commonSet = new Set(common);
+			scoringArtifacts = new Map(
+				repeatIndices.map((r) => [
+					r,
+					(byRepeat.get(r) ?? []).filter((a) => commonSet.has(a.receiptId)),
+				]),
+			);
+			intersect = {
+				excluded: [...union].filter((id) => !commonSet.has(id)).sort(),
+				commonReceiptCount: common.length,
+			};
+		}
+	}
+
+	const repeats: RepeatScore[] = repeatIndices.map((r) => ({
+		repeat: r,
+		...scoreArtifacts(
+			manifest,
+			scoringArtifacts.get(r) ?? [],
+			goldById,
+			lookupAdapter,
+			pricing,
+		),
+	}));
+
+	const { repeat: _repeat, ...primary } = repeats[0];
+	return {
+		...primary,
+		repeats,
+		repeatSummary: summarizeRepeats(repeats.map((x) => x.summary.overall)),
+		intersect,
+	};
+}
+
+export function scoreRun(runId: string, options: ScoreOptions = {}): ScoredRun {
 	const manifest: RunManifest = JSON.parse(
 		readFileSync(join(RUNS_DIR, runId, "manifest.json"), "utf-8"),
 	);
@@ -196,9 +344,7 @@ export function scoreRun(runId: string): ScoredRun {
 		]),
 	);
 
-	const artifacts = readArtifacts(RUNS_DIR, runId).filter(
-		(a) => a.repeat === 0,
-	);
+	const artifacts = readArtifacts(RUNS_DIR, runId);
 
-	return { manifest, ...scoreArtifacts(manifest, artifacts, goldById) };
+	return { manifest, ...scoreRepeats(manifest, artifacts, goldById, options) };
 }

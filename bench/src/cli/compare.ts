@@ -14,31 +14,22 @@
 
 import { join } from "node:path";
 import {
+	meanPerReceipt,
 	pairedBootstrap,
-	pairScores,
+	pairMeans,
 	renderComparisonReport,
 	writeReport,
 } from "../score";
 import { scoreRun } from "../score-run";
+import { metricExtractor, parseCompareArgs } from "./compare-args";
 
 const RESULTS_DIR = join(import.meta.dirname, "..", "..", "results");
 
-function parseArgs(argv: string[]): { a: string; b: string; out?: string } {
-	const get = (flag: string): string | undefined => {
-		const i = argv.indexOf(flag);
-		return i === -1 ? undefined : argv[i + 1];
-	};
-	const a = get("--a");
-	const b = get("--b");
-	if (!a || !b) throw new Error("--a <runId> and --b <runId> are required");
-	return { a, b, out: get("--out") };
-}
-
 function main() {
-	const args = parseArgs(process.argv.slice(2));
+	const args = parseCompareArgs(process.argv.slice(2));
 
-	const runA = scoreRun(args.a);
-	const runB = scoreRun(args.b);
+	const runA = scoreRun(args.a, { intersect: args.intersect });
+	const runB = scoreRun(args.b, { intersect: args.intersect });
 
 	if (runA.manifest.split !== runB.manifest.split) {
 		throw new Error(
@@ -54,21 +45,33 @@ function main() {
 	const configA = configId(runA.manifest);
 	const configB = configId(runB.manifest);
 
-	const pairs = pairScores(runA.scores, runB.scores);
+	// A multi-repeat run is paired on its per-receipt *mean across repeats* —
+	// the whole point of `--repeat`: shrink the per-receipt draw noise (σ ≈ 2 pt
+	// on lineF1) before the bootstrap. A single-repeat run collapses to applying
+	// the metric to each score, exactly as the old `pairScores` path did.
+	const extract = metricExtractor(args.metric);
+	const meansA = meanPerReceipt(runA.repeats, extract);
+	const meansB = meanPerReceipt(runB.repeats, extract);
+	const pairs = pairMeans(meansA, meansB);
 	const comparison = pairedBootstrap(pairs);
 
+	const repeatsA = runA.repeatSummary.n;
+	const repeatsB = runB.repeatSummary.n;
+
 	const notes: string[] = [];
-	if (pairs.length < runA.scores.length || pairs.length < runB.scores.length) {
+	if (pairs.length < meansA.size || pairs.length < meansB.size) {
 		notes.push(
-			`${runA.scores.length} receipt(s) scored for A, ${runB.scores.length} for B, but only ${pairs.length} were scored on both sides and are paired below.`,
+			`${meansA.size} receipt(s) scored for A, ${meansB.size} for B, but only ${pairs.length} were scored on both sides and are paired below.`,
 		);
 	}
 
 	const markdown = renderComparisonReport(comparison, pairs, {
 		configA,
 		configB,
-		metric: "receiptExact",
+		metric: args.metric,
 		split: runA.manifest.split,
+		repeatsA,
+		repeatsB,
 		generatedAt: new Date().toISOString(),
 		notes,
 	});
@@ -77,6 +80,9 @@ function main() {
 		args.out ?? join(RESULTS_DIR, `compare__${args.a}__vs__${args.b}.md`);
 	writeReport(out, markdown, [...runA.forbidden, ...runB.forbidden]);
 	console.log(`wrote ${out}`);
+	console.log(
+		`metric ${args.metric} · ${comparison.n} receipts paired · ${repeatsA}×/${repeatsB}× repeats · ${comparison.wins}W/${comparison.losses}L/${comparison.ties}T`,
+	);
 	console.log(
 		`B − A meanDiff ${(comparison.meanDiff * 100).toFixed(1)} pt, 95% CI [${(comparison.ci95[0] * 100).toFixed(1)}, ${(comparison.ci95[1] * 100).toFixed(1)}] pt, n=${comparison.n}`,
 	);

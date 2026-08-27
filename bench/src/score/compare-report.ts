@@ -13,6 +13,9 @@ export type ComparisonMeta = {
 	configB: string;
 	metric: string;
 	split: "dev" | "test";
+	/** Repeats per side. Rendered only when either exceeds 1 — a single-repeat comparison reproduces every existing `compare__*.md` byte-for-byte. */
+	repeatsA?: number;
+	repeatsB?: number;
 	generatedAt?: string;
 	notes?: string[];
 };
@@ -24,6 +27,19 @@ function pct(value: number): string {
 function signed(value: number): string {
 	const pctValue = value * 100;
 	return `${pctValue >= 0 ? "+" : ""}${pctValue.toFixed(1)} pt`;
+}
+
+/** `receiptExact` pairs are 0/1 and render as integers (unchanged); `lineF1` means are floats. */
+function cell(value: number): string {
+	return Number.isInteger(value) ? String(value) : value.toFixed(3);
+}
+
+/** Δ from the *displayed* (rounded) values, so a row's three cells are internally consistent. */
+function deltaCell(a: number, b: number): string {
+	const shown = (v: number) => (Number.isInteger(v) ? v : Number(v.toFixed(3)));
+	const d = shown(b) - shown(a);
+	const text = Number.isInteger(d) ? String(d) : d.toFixed(3);
+	return d >= 0 ? `+${text}` : text;
 }
 
 export function renderComparisonReport(
@@ -41,6 +57,9 @@ export function renderComparisonReport(
 			`- metric: \`${meta.metric}\``,
 			`- split: \`${meta.split}\``,
 			`- paired receipts: **${comparison.n}**`,
+			(meta.repeatsA ?? 1) > 1 || (meta.repeatsB ?? 1) > 1
+				? `- repeats per side: A ${meta.repeatsA ?? 1}× · B ${meta.repeatsB ?? 1}× (paired on each run's per-receipt mean across its repeats)`
+				: null,
 			`- bootstrap: ${comparison.iterations} resamples, seed ${comparison.seed} (deterministic — rerunning this comparison reproduces this file exactly)`,
 			meta.generatedAt ? `- generated: ${meta.generatedAt}` : null,
 		]
@@ -77,7 +96,7 @@ export function renderComparisonReport(
 			"| --- | --- | --- | --- |",
 			...pairs.map(
 				(pair) =>
-					`| ${anonymizeReceiptId(pair.receiptId)} | ${pair.a} | ${pair.b} | ${pair.b - pair.a >= 0 ? "+" : ""}${pair.b - pair.a} |`,
+					`| ${anonymizeReceiptId(pair.receiptId)} | ${cell(pair.a)} | ${cell(pair.b)} | ${deltaCell(pair.a, pair.b)} |`,
 			),
 		].join("\n"),
 	);

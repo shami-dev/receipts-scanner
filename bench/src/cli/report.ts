@@ -7,43 +7,64 @@
  * calls a model, so a scorer bug is re-runnable against a stored run for
  * free (see `bench/README.md`'s caching section).
  *
- * Scope note: with `--repeat > 1`, only repeat index 0 is scored here. The
- * other repeats are still captured on disk for a future variance pass —
- * see the bench plan's clean-experiment rule 4 — this PR does not implement
- * the mean-and-range analysis itself.
+ * Scope note: with `--repeat > 1`, every repeat is scored independently and
+ * the headline metrics are aggregated across them (mean + spread); all other
+ * sections reflect repeat 0. `--intersect` scores only the receipts common to
+ * every repeat when the repeats disagree on their receipt set.
  */
 
 import { join } from "node:path";
 import { getAdapter } from "../adapters/registry";
 import type { ReportMeta } from "../score";
-import { renderReport, writeReport } from "../score";
+import { anonymizeReceiptId, renderReport, writeReport } from "../score";
 import { scoreRun } from "../score-run";
 import { strategyNotes } from "../strategy/summary";
 
 const RESULTS_DIR = join(import.meta.dirname, "..", "..", "results");
 
-function parseArgs(argv: string[]): { runId: string; out: string } {
+function parseArgs(argv: string[]): {
+	runId: string;
+	out: string;
+	intersect: boolean;
+} {
 	const get = (flag: string): string | undefined => {
 		const i = argv.indexOf(flag);
 		return i === -1 ? undefined : argv[i + 1];
 	};
 	const runId = get("--run");
 	if (!runId) throw new Error("--run <runId> is required");
-	return { runId, out: get("--out") ?? join(RESULTS_DIR, `${runId}.md`) };
+	return {
+		runId,
+		out: get("--out") ?? join(RESULTS_DIR, `${runId}.md`),
+		intersect: argv.includes("--intersect"),
+	};
 }
 
 function main() {
 	const args = parseArgs(process.argv.slice(2));
 
-	const { manifest, scores, summary, forbidden, skippedCount, strategies } =
-		scoreRun(args.runId);
+	const {
+		manifest,
+		scores,
+		summary,
+		forbidden,
+		skippedCount,
+		strategies,
+		repeatSummary,
+		intersect,
+	} = scoreRun(args.runId, { intersect: args.intersect });
 
 	const notes = [
 		`${skippedCount} receipt(s) skipped (config could not accept the prepared input for this run).`,
 	];
-	if (manifest.repeat > 1) {
+	if (repeatSummary.n > 1) {
 		notes.push(
-			`this run captured ${manifest.repeat} repeats per receipt; this report scores repeat 0 only.`,
+			`${repeatSummary.n} repeats per receipt were scored and aggregated; the headline shows the mean and spread (max − min) across them, and every other section reflects repeat 0.`,
+		);
+	}
+	if (intersect) {
+		notes.push(
+			`\`--intersect\`: ${intersect.excluded.length} receipt(s) were not scored in every repeat and were excluded from all of them, leaving the ${intersect.commonReceiptCount} receipt(s) common to every repeat. Excluded: ${intersect.excluded.map(anonymizeReceiptId).join(", ")}.`,
 		);
 	}
 
@@ -94,6 +115,7 @@ function main() {
 		prep: manifest.prep,
 		split: manifest.split,
 		repeat: manifest.repeat,
+		repeatsScored: repeatSummary.n,
 		testTouchCount: manifest.testTouchCount,
 		gitSha: manifest.gitSha ?? undefined,
 		corpusHash: manifest.corpusHash,
@@ -101,11 +123,14 @@ function main() {
 		notes,
 	};
 
-	const markdown = renderReport(scores, summary, meta);
+	const markdown = renderReport(scores, summary, meta, repeatSummary);
 	writeReport(args.out, markdown, forbidden);
 	console.log(`wrote ${args.out}`);
+	const lineF1 = repeatSummary.byMetric.lineF1;
 	console.log(
-		`receiptExact ${(summary.overall.receiptExactRate * 100).toFixed(1)}%, ${scores.length} scored, ${skippedCount} skipped`,
+		repeatSummary.n > 1
+			? `lineF1 ${((lineF1.mean ?? 0) * 100).toFixed(1)}% (mean of ${repeatSummary.n}; spread ${((lineF1.spread ?? 0) * 100).toFixed(1)} pp), ${scores.length} scored/repeat, ${skippedCount} skipped`
+			: `receiptExact ${(summary.overall.receiptExactRate * 100).toFixed(1)}%, ${scores.length} scored, ${skippedCount} skipped`,
 	);
 }
 

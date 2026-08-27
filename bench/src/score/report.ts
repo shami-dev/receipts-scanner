@@ -12,7 +12,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Aggregate, Metrics } from "./aggregate";
+import type {
+	Aggregate,
+	MetricSpread,
+	Metrics,
+	RepeatAggregate,
+	RepeatMetricKey,
+} from "./aggregate";
 import { LINE_FIELDS, RECEIPT_FIELDS } from "./fields";
 import type { GoldEntry, ReceiptScore } from "./receipt";
 
@@ -31,6 +37,8 @@ export type ReportMeta = {
 	prep?: string;
 	split: "dev" | "test";
 	repeat?: number;
+	/** How many repeats `scoreRun` actually scored and aggregated. `> 1` switches the headline to mean + spread. */
+	repeatsScored?: number;
 	/** Set when responses were replayed rather than re-requested — may mix model versions across days. */
 	replayOf?: string;
 	gitSha?: string;
@@ -62,24 +70,63 @@ export function table(header: string[], rows: string[][]): string {
 		.join("\n");
 }
 
-function headlineRows(metrics: Metrics): string[][] {
+/**
+ * A headline cell. With a repeat summary of `n > 1` it reads
+ * `98.9% (mean of 3; spread 1.7 pp)` — the point value shown is the mean across
+ * repeats, and the spread is `max − min`. **Not `±1.7`**: that notation implies
+ * a symmetric interval or a standard error, and this is neither. `pp`
+ * (percentage points) is the unit for a rate spread; a `$`/plain spread for the
+ * cost and latency rows.
+ */
+function headlineCell(
+	render: (v: number | null | undefined) => string,
+	pointValue: number | null | undefined,
+	spread: MetricSpread | undefined,
+	spreadUnit: "pp" | "money" | "plain",
+): string {
+	if (!spread || spread.n <= 1) return render(pointValue);
+	const s = spread.spread ?? 0;
+	const spreadText =
+		spreadUnit === "pp"
+			? `${(s * 100).toFixed(1)} pp`
+			: spreadUnit === "money"
+				? `$${s.toFixed(4)}`
+				: num(s);
+	return `${render(spread.mean)} (mean of ${spread.n}; spread ${spreadText})`;
+}
+
+function headlineRows(
+	metrics: Metrics,
+	repeatSummary?: RepeatAggregate,
+): string[][] {
+	const by = repeatSummary?.byMetric;
+	const rate = (key: RepeatMetricKey, value: number | null): string =>
+		headlineCell(pct, value, by?.[key], "pp");
 	return [
 		["receipts", String(metrics.receipts)],
 		["gold lines", String(metrics.goldLines)],
-		["receiptExact", pct(metrics.receiptExactRate)],
-		["lineF1", pct(metrics.lineF1)],
-		["lineExact", pct(metrics.lineExactRate)],
-		["droppedLineRate", pct(metrics.droppedLineRate)],
-		["extraLineRate", pct(metrics.extraLineRate)],
-		["totalPaidExact", pct(metrics.totalPaidExactRate)],
-		["dateExact", pct(metrics.dateExactRate)],
-		["storeMatch", pct(metrics.storeMatchRate)],
-		["reconcilePassRate", pct(metrics.reconcilePassRate)],
-		["hardFailureRate", pct(metrics.hardFailureRate)],
-		["cost / receipt", money(metrics.costUsdPerReceipt)],
+		["receiptExact", rate("receiptExactRate", metrics.receiptExactRate)],
+		["lineF1", rate("lineF1", metrics.lineF1)],
+		["lineExact", rate("lineExactRate", metrics.lineExactRate)],
+		["droppedLineRate", rate("droppedLineRate", metrics.droppedLineRate)],
+		["extraLineRate", rate("extraLineRate", metrics.extraLineRate)],
+		["totalPaidExact", rate("totalPaidExactRate", metrics.totalPaidExactRate)],
+		["dateExact", rate("dateExactRate", metrics.dateExactRate)],
+		["storeMatch", rate("storeMatchRate", metrics.storeMatchRate)],
+		["reconcilePassRate", rate("reconcilePassRate", metrics.reconcilePassRate)],
+		["hardFailureRate", rate("hardFailureRate", metrics.hardFailureRate)],
+		[
+			"cost / receipt",
+			headlineCell(
+				money,
+				metrics.costUsdPerReceipt,
+				by?.costUsdPerReceipt,
+				"money",
+			),
+		],
 		[
 			"latency p50 / p95 (ms)",
-			`${num(metrics.latencyMsP50)} / ${num(metrics.latencyMsP95)}`,
+			`${headlineCell(num, metrics.latencyMsP50, by?.latencyMsP50, "plain")} / ${headlineCell(num, metrics.latencyMsP95, by?.latencyMsP95, "plain")}`,
 		],
 	];
 }
@@ -95,7 +142,11 @@ function metaSection(meta: ReportMeta): string {
 		meta.prep ? `- prep: \`${meta.prep}\`` : null,
 		`- split: \`${meta.split}\`${meta.repeat ? ` x${meta.repeat}` : ""}`,
 		meta.testTouchCount !== undefined
-			? `- test-split touches by this config: **${meta.testTouchCount}**`
+			? `- test-split touches by this config: **${meta.testTouchCount}**${
+					meta.repeatsScored && meta.repeatsScored > 1
+						? ` (${meta.repeatsScored} repeats)`
+						: ""
+				}`
 			: null,
 		meta.gitSha ? `- git: \`${meta.gitSha}\`` : null,
 		meta.corpusHash ? `- corpus: \`${meta.corpusHash}\`` : null,
@@ -114,14 +165,28 @@ export function renderReport(
 	scores: ReceiptScore[],
 	summary: Aggregate,
 	meta: ReportMeta,
+	repeatSummary?: RepeatAggregate,
 ): string {
 	const sections: string[] = [];
+	const multiRepeat = repeatSummary !== undefined && repeatSummary.n > 1;
 
 	sections.push(`# Bench A — ${meta.configId}`);
 	sections.push(metaSection(meta));
 
 	sections.push("## Headline");
-	sections.push(table(["metric", "value"], headlineRows(summary.overall)));
+	sections.push(
+		table(["metric", "value"], headlineRows(summary.overall, repeatSummary)),
+	);
+	if (multiRepeat) {
+		sections.push(
+			[
+				`This run was scored as **${repeatSummary.n} independent repeats**. Each headline metric above shows the unweighted mean across them, then the spread; every other section reflects repeat 0 only.`,
+				"- **n** is the number of repeats, never a receipt count.",
+				"- **mean** is the unweighted arithmetic mean of the per-repeat values. Each repeat is scored to completion first, so a rate is macro-averaged *across* repeats — deliberately not pooled over every line from every repeat.",
+				"- **spread** is `max − min` across repeats. It is a range, not a standard deviation and not a confidence interval; nothing converts it to σ, a standard error, or a CI.",
+			].join("\n"),
+		);
+	}
 
 	sections.push("## Per stratum");
 	sections.push(
