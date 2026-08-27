@@ -8,6 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import type { ReasoningEffort, Verbosity } from "./call-params";
 import type { CorpusEntry } from "./corpus";
 import type { PrepName } from "./prep";
 import type { ReceiptSource } from "./runner";
@@ -31,9 +32,9 @@ export type RunManifest = {
 	/** How many times this config has touched `test`, including this run. Unset on a `dev` run. */
 	testTouchCount?: number;
 	/** OpenAI `reasoning.effort`, when set — see `RunConfig.reasoningEffort`. */
-	reasoningEffort?: "none" | "low" | "medium" | "high";
+	reasoningEffort?: ReasoningEffort;
 	/** OpenAI `text.verbosity`, when set — see `RunConfig.verbosity`. */
-	verbosity?: "low" | "medium" | "high";
+	verbosity?: Verbosity;
 	/**
 	 * Set only by a `routed` run: which frozen table, at which fingerprint,
 	 * decided each receipt's config. Without it a routed run's numbers could
@@ -149,7 +150,7 @@ export function buildRunId(
 	now: Date = new Date(),
 	strategySlug = "single",
 	/** Omitted (`null`) for every config that never sets `RunConfig.reasoningEffort`. */
-	reasoningEffort: "none" | "low" | "medium" | "high" | null = null,
+	reasoningEffort: ReasoningEffort | null = null,
 	/**
 	 * Omitted (`null`) for every config the OpenAI Responses API param doesn't
 	 * apply to — a non-OpenAI adapter, or an OpenAI model outside
@@ -158,7 +159,7 @@ export function buildRunId(
 	 * passes here on the model, so this never collides an existing config's
 	 * run id/touch key with one that never sent the param.
 	 */
-	verbosity: "low" | "medium" | "high" | null = null,
+	verbosity: Verbosity | null = null,
 ): string {
 	const stamp = now.toISOString().replace(/[:.]/g, "-");
 	const strategy = strategySlug === "single" ? "" : `${strategySlug}__`;

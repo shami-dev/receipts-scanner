@@ -3,6 +3,12 @@
  * rules can be unit-tested: importing `run.ts` would execute the run.
  */
 
+import {
+	REASONING_EFFORTS,
+	type ReasoningEffort,
+	VERBOSITY_LEVELS,
+	type Verbosity,
+} from "../call-params";
 import { PREP_NAMES, type PrepName } from "../prep";
 import { ROUTING_OBJECTIVES, type RoutingObjective } from "../routing";
 import type { SplitName } from "../split";
@@ -32,11 +38,12 @@ export type Args = {
 
 export const ROUTED_ADAPTER_ID = "routed";
 
-export const REASONING_EFFORTS = ["none", "low", "medium", "high"] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
-
-export const VERBOSITY_LEVELS = ["low", "medium", "high"] as const;
-export type Verbosity = (typeof VERBOSITY_LEVELS)[number];
+export {
+	REASONING_EFFORTS,
+	type ReasoningEffort,
+	VERBOSITY_LEVELS,
+	type Verbosity,
+} from "../call-params";
 
 export function parseObjective(model: string): RoutingObjective {
 	if (!(ROUTING_OBJECTIVES as readonly string[]).includes(model)) {

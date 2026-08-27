@@ -9,6 +9,7 @@ export {
 	aggregate,
 	type MetricSpread,
 	type Metrics,
+	meanMetrics,
 	metricsFor,
 	type OracleAgreement,
 	oracleAgreementFor,

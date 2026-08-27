@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { InputClass } from "./input-class";
 import type { PrepName } from "./prep";
 import {
-	ACCURACY_TIE_BAND,
 	type CandidateRun,
 	deriveAllClasses,
 	deriveClass,
+	tieBandFor,
+	UNMEASURED_TIE_BAND,
 } from "./routing-derive";
 import type { CanonicalReceipt } from "./schema";
 import { goldEntry, simpleReceipt } from "./score/fixtures";
@@ -46,7 +47,7 @@ function run(
 	scores: ReturnType<typeof scoreWith>[],
 	prep: PrepName = "raw",
 ): CandidateRun {
-	return { runId, target: target(adapter, "m", prep), scores };
+	return { runId, target: target(adapter, "m", prep), repeats: [scores] };
 }
 
 describe("deriveClass coverage", () => {
@@ -156,7 +157,7 @@ describe("deriveClass ranking", () => {
 		const gap =
 			(derived.candidates[0]?.metrics.lineF1 ?? 0) -
 			(derived.candidates[1]?.metrics.lineF1 ?? 0);
-		expect(gap).toBeGreaterThan(ACCURACY_TIE_BAND);
+		expect(gap).toBeGreaterThan(UNMEASURED_TIE_BAND);
 		expect(derived.accuracyWinner?.target.adapter).toBe("accurate");
 	});
 
@@ -258,5 +259,318 @@ describe("deriveAllClasses", () => {
 			"small-image",
 		]);
 		expect(derived[1]?.accuracyWinner).toBeNull();
+	});
+});
+
+/**
+ * Ten receipts of three lines each, `dropped` of them missing one line — a
+ * dial fine enough to place three candidates so that each neighbouring pair
+ * is inside the 2 pt band and the outer pair is not. That configuration is
+ * what makes a tolerance comparator non-transitive.
+ */
+function tenReceipts(
+	dropped: number,
+	extras: { costUsd?: number; latencyMs?: number } = {},
+) {
+	return Array.from({ length: 10 }, (_, i) =>
+		scoreWith(`r${i}`, i < dropped ? 1 : 0, extras),
+	);
+}
+
+const TEN_IDS = Array.from({ length: 10 }, (_, i) => `r${i}`);
+
+function permutations<T>(items: T[]): T[][] {
+	if (items.length <= 1) return [items];
+	return items.flatMap((item, i) =>
+		permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [
+			item,
+			...rest,
+		]),
+	);
+}
+
+describe("tie band selection is transitive", () => {
+	// best ~ mid (1.7 pt) and mid ~ worst (1.8 pt), both inside the 2 pt band,
+	// while best - worst (3.5 pt) is outside it. Under the old
+	// band-inside-the-comparator sort this triple had no consistent order and
+	// the winner depended on the order the runs were listed in.
+	const best = run("best", "a", tenReceipts(0, { costUsd: 0.09 }));
+	const mid = run("mid", "b", tenReceipts(1, { costUsd: 0.02 }));
+	const worst = run("worst", "c", tenReceipts(2, { costUsd: 0.001 }));
+
+	it("places the three candidates in the configuration that broke transitivity", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [best, mid, worst]);
+		const f1 = new Map(
+			derived.candidates.map((c) => [c.runId, c.metrics.lineF1 ?? 0]),
+		);
+		const bestF1 = f1.get("best") ?? 0;
+		const midF1 = f1.get("mid") ?? 0;
+		const worstF1 = f1.get("worst") ?? 0;
+
+		expect(bestF1 - midF1).toBeLessThanOrEqual(UNMEASURED_TIE_BAND);
+		expect(midF1 - worstF1).toBeLessThanOrEqual(UNMEASURED_TIE_BAND);
+		expect(bestF1 - worstF1).toBeGreaterThan(UNMEASURED_TIE_BAND);
+	});
+
+	it("picks the same winner for every listing order of the same runs", () => {
+		const winners = new Set(
+			permutations([best, mid, worst]).map(
+				(runs) =>
+					deriveClass("large-photo", TEN_IDS, runs).accuracyWinner?.runId,
+			),
+		);
+		expect([...winners]).toEqual(["mid"]);
+	});
+
+	it("excludes a candidate outside the band even though it ties the middle one", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [best, mid, worst]);
+		// `worst` is the cheapest of the three by 20x, so it would win any
+		// ranking that let it into the tied set.
+		expect(derived.accuracyWinner?.runId).toBe("mid");
+		expect(derived.notes.join(" ")).toContain("wins it on cost");
+	});
+
+	it("still names the accuracy runner-up, not the second-cheapest tied config", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [best, mid, worst]);
+		expect(derived.winnerMargin?.runnerUp.adapter).toBe("a");
+	});
+});
+
+function repeated(
+	runId: string,
+	adapter: string,
+	repeats: ReturnType<typeof scoreWith>[][],
+): CandidateRun {
+	return { runId, target: target(adapter), repeats };
+}
+
+describe("tie band is measured from repeat spread", () => {
+	it("falls back to the prior, and says so, when nothing was repeated", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			run("only", "a", tenReceipts(0, { costUsd: 0.01 })),
+		]);
+		expect(derived.tieBand).toMatchObject({
+			band: UNMEASURED_TIE_BAND,
+			source: "unmeasured",
+			widestRunId: null,
+		});
+		expect(derived.notes.join(" ")).toContain("**not measured**");
+	});
+
+	it("takes the widest spread across eligible candidates, not the mean", () => {
+		// steady swings 0 pt between its repeats; jumpy swings a full line.
+		const steady = repeated("steady", "a", [
+			tenReceipts(0, { costUsd: 0.01 }),
+			tenReceipts(0, { costUsd: 0.01 }),
+		]);
+		const jumpy = repeated("jumpy", "b", [
+			tenReceipts(0, { costUsd: 0.02 }),
+			tenReceipts(2, { costUsd: 0.02 }),
+		]);
+
+		const derived = deriveClass("large-photo", TEN_IDS, [steady, jumpy]);
+		const jumpySpread =
+			derived.candidates.find((c) => c.runId === "jumpy")?.lineF1Spread ?? 0;
+
+		expect(derived.tieBand.source).toBe("measured");
+		expect(derived.tieBand.widestRunId).toBe("jumpy");
+		expect(derived.tieBand.band).toBeCloseTo(jumpySpread, 10);
+		expect(derived.tieBand.band).toBeGreaterThan(0);
+	});
+
+	it("ignores the spread of a candidate that cannot win the class", () => {
+		const covers = repeated("covers", "a", [
+			tenReceipts(0, { costUsd: 0.01 }),
+			tenReceipts(0, { costUsd: 0.01 }),
+		]);
+		// Wildly unstable, but it only ever scored one of the ten receipts, so
+		// it is not eligible and its noise is not evidence about this class.
+		const partial = repeated("partial", "b", [
+			[scoreWith("r0", 0, { costUsd: 0.02 })],
+			[scoreWith("r0", 2, { costUsd: 0.02 })],
+		]);
+
+		const derived = deriveClass("large-photo", TEN_IDS, [covers, partial]);
+		// `partial`'s swing is excluded entirely; the only eligible candidate
+		// left (`covers`) agreed with itself exactly, which floors the band at
+		// the unmeasured prior rather than collapsing it to zero — see
+		// "tieBandFor on an exact-zero measured spread" below.
+		expect(derived.tieBand.source).toBe("measured-zero");
+		expect(derived.tieBand.widestRunId).toBe("covers");
+		expect(derived.tieBand.band).toBe(UNMEASURED_TIE_BAND);
+	});
+
+	it("computes the band directly from the eligible candidates it is given", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			repeated("a", "a", [
+				tenReceipts(0, { costUsd: 0.01 }),
+				tenReceipts(1, { costUsd: 0.01 }),
+			]),
+		]);
+		const eligible = derived.candidates.filter((c) => c.eligible);
+		expect(tieBandFor(eligible)).toEqual(derived.tieBand);
+	});
+});
+
+describe("a multi-repeat candidate", () => {
+	it("reports metrics averaged across repeats rather than the first one", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			repeated("swings", "a", [
+				tenReceipts(0, { costUsd: 0.01 }),
+				tenReceipts(2, { costUsd: 0.01 }),
+			]),
+		]);
+		const candidate = derived.candidates[0];
+		const perfect = deriveClass("large-photo", TEN_IDS, [
+			run("perfect", "a", tenReceipts(0, { costUsd: 0.01 })),
+		]).candidates[0];
+		const dropped = deriveClass("large-photo", TEN_IDS, [
+			run("dropped", "a", tenReceipts(2, { costUsd: 0.01 })),
+		]).candidates[0];
+
+		expect(candidate?.repeats).toBe(2);
+		expect(candidate?.metrics.lineF1 ?? 0).toBeCloseTo(
+			((perfect?.metrics.lineF1 ?? 0) + (dropped?.metrics.lineF1 ?? 0)) / 2,
+			10,
+		);
+		// Averaged, not pooled: ten receipts scored twice is still ten receipts.
+		expect(candidate?.metrics.receipts).toBe(10);
+	});
+
+	it("counts coverage from the worst repeat, so one skip loses eligibility", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			repeated("mostly", "a", [
+				tenReceipts(0, { costUsd: 0.01 }),
+				tenReceipts(0, { costUsd: 0.01 }).slice(0, 9),
+			]),
+		]);
+		expect(derived.candidates[0]?.covered).toBe(9);
+		expect(derived.candidates[0]?.eligible).toBe(false);
+		expect(derived.accuracyWinner).toBe(null);
+	});
+});
+
+function uniformReceipts(
+	droppedEach: number,
+	extras: { costUsd?: number; latencyMs?: number } = {},
+) {
+	return TEN_IDS.map((id) => scoreWith(id, droppedEach, extras));
+}
+
+describe("a winner the paired test actually rejects is flagged, not silently frozen", () => {
+	it("adds a distinct note when the CI is entirely negative for the winner", () => {
+		// A wide anchor's own instability sets a band big enough to tie a
+		// clearly-worse-but-cheap config with the clear accuracy leader — the
+		// exact shape that let a band-driven pick survive with no per-receipt
+		// evidence behind it.
+		const dearHigh = run(
+			"dear-high",
+			"a",
+			uniformReceipts(0, { costUsd: 0.05 }),
+		);
+		const cheapLow = run(
+			"cheap-low",
+			"b",
+			uniformReceipts(1, { costUsd: 0.001 }),
+		);
+		const jumpyAnchor = repeated("jumpy-anchor", "c", [
+			uniformReceipts(0, { costUsd: 0.02 }),
+			uniformReceipts(2, { costUsd: 0.02 }),
+		]);
+
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			dearHigh,
+			cheapLow,
+			jumpyAnchor,
+		]);
+
+		expect(derived.accuracyWinner?.runId).toBe("cheap-low");
+		expect(derived.winnerMargin?.runnerUp.adapter).toBe("a");
+		const [, high] = derived.winnerMargin?.comparison.ci95 ?? [0, 0];
+		expect(high).toBeLessThan(0);
+		expect(derived.notes.join(" ")).toContain(
+			"the paired test says the runner-up actually beats this winner",
+		);
+	});
+
+	it("still uses the straddles-zero note, not the rejected-winner one, for a genuine tie", () => {
+		const a = run(
+			"a",
+			"a",
+			uniformReceipts(0, { costUsd: 0.01, latencyMs: 5 }),
+		);
+		const b = run(
+			"b",
+			"b",
+			uniformReceipts(0, { costUsd: 0.01, latencyMs: 5 }),
+		);
+		const derived = deriveClass("large-photo", TEN_IDS, [a, b]);
+		expect(derived.notes.join(" ")).toContain("does not clear its own 95%");
+		expect(derived.notes.join(" ")).not.toContain("actually beats this winner");
+	});
+});
+
+describe("the cost-tiebreak note only fires when cost actually decided it", () => {
+	it("does not claim a strict accuracy leader won on cost", () => {
+		const topAndCheapest = run(
+			"top-and-cheapest",
+			"a",
+			uniformReceipts(0, { costUsd: 0.01 }),
+		);
+		const worseAndDearer = run(
+			"worse-and-dearer",
+			"b",
+			uniformReceipts(1, { costUsd: 0.05 }),
+		);
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			topAndCheapest,
+			worseAndDearer,
+		]);
+		expect(derived.accuracyWinner?.runId).toBe("top-and-cheapest");
+		expect(derived.notes.join(" ")).not.toContain("wins it on cost");
+	});
+
+	it("still claims it when a genuinely tied cheaper config wins", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			run("aaa", "a", uniformReceipts(0, { costUsd: 0.05, latencyMs: 5 })),
+			run("bbb", "b", uniformReceipts(0, { costUsd: 0.01, latencyMs: 5 })),
+		]);
+		expect(derived.accuracyWinner?.runId).toBe("bbb");
+		expect(derived.notes.join(" ")).toContain("wins it on cost");
+	});
+});
+
+describe("a repeat that scores none of a class breaks eligibility", () => {
+	it("is caught even though it contributes nothing to `scored`", () => {
+		const run1 = uniformReceipts(0, { costUsd: 0.01 });
+		// One repeat covers the whole class; the other scores a receipt outside
+		// it entirely, so its filtered, in-class contribution is empty — the
+		// case `scored.every` alone could not see.
+		const run2 = [scoreWith("outside-the-class", 0, { costUsd: 0.01 })];
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			repeated("half-blind", "a", [run1, run2]),
+		]);
+		expect(derived.candidates[0]?.covered).toBe(0);
+		expect(derived.candidates[0]?.eligible).toBe(false);
+		expect(derived.accuracyWinner).toBe(null);
+	});
+});
+
+describe("tieBandFor on an exact-zero measured spread", () => {
+	it("floors at the unmeasured prior and says a repeat actually ran", () => {
+		const derived = deriveClass("large-photo", TEN_IDS, [
+			repeated("steady", "a", [
+				uniformReceipts(0, { costUsd: 0.01 }),
+				uniformReceipts(0, { costUsd: 0.01 }),
+			]),
+		]);
+		expect(derived.tieBand).toEqual({
+			band: UNMEASURED_TIE_BAND,
+			source: "measured-zero",
+			widestRunId: "steady",
+		});
+		const note = derived.notes.find((n) => n.startsWith("tie band"));
+		expect(note).toContain("zero");
+		expect(note).not.toContain("not measured");
 	});
 });

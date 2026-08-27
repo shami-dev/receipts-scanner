@@ -11,7 +11,11 @@ import {
 	runAllRouted,
 	runOneRouted,
 } from "./routed-run";
-import { parseRoutingTable, type RoutingTable } from "./routing";
+import {
+	parseRoutingTable,
+	ROUTING_TABLE_VERSION,
+	type RoutingTable,
+} from "./routing";
 import type { ReceiptSource } from "./runner";
 
 const fallbackTarget = {
@@ -24,7 +28,7 @@ function makeTable(
 	routes: Record<string, { adapter: string; model: string; prep: string }>,
 ): RoutingTable {
 	return parseRoutingTable({
-		version: 1,
+		version: ROUTING_TABLE_VERSION,
 		derivedFrom: {
 			split: "dev",
 			primaryMetric: "lineF1",
@@ -115,8 +119,8 @@ describe("runOneRouted", () => {
 
 		const artifact = await runOneRouted(source, table, "accuracy", 0, {
 			getAdapter: () => routed,
-			makeRunConfig: (_adapter, model) => ({
-				model,
+			makeRunConfig: (_adapter, target) => ({
+				model: target.model,
 				prompt: "p",
 				promptHash: "h",
 			}),
@@ -144,7 +148,11 @@ describe("runOneRouted", () => {
 
 		const artifact = await runOneRouted(source, table, "accuracy", 0, {
 			getAdapter: () => fakeAdapter("fallback-adapter", calls),
-			makeRunConfig: (_a, model) => ({ model, prompt: null, promptHash: null }),
+			makeRunConfig: (_a, target) => ({
+				model: target.model,
+				prompt: null,
+				promptHash: null,
+			}),
 			prepareFn,
 		});
 
@@ -162,7 +170,11 @@ describe("runOneRouted", () => {
 
 		const artifact = await runOneRouted(source, table, "accuracy", 0, {
 			getAdapter: () => refuses,
-			makeRunConfig: (_a, model) => ({ model, prompt: null, promptHash: null }),
+			makeRunConfig: (_a, target) => ({
+				model: target.model,
+				prompt: null,
+				promptHash: null,
+			}),
 			prepareFn,
 		});
 
@@ -180,8 +192,8 @@ describe("runOneRouted", () => {
 		await expect(
 			runOneRouted(source, table, "accuracy", 0, {
 				getAdapter: () => undefined,
-				makeRunConfig: (_a, model) => ({
-					model,
+				makeRunConfig: (_a, target) => ({
+					model: target.model,
 					prompt: null,
 					promptHash: null,
 				}),
@@ -204,8 +216,8 @@ describe("runAllRouted", () => {
 			2,
 			{
 				getAdapter: () => fakeAdapter("fallback-adapter", calls),
-				makeRunConfig: (_a, model) => ({
-					model,
+				makeRunConfig: (_a, target) => ({
+					model: target.model,
 					prompt: null,
 					promptHash: null,
 				}),

@@ -19,10 +19,20 @@
  *   is listed with its coverage and excluded from selection — it has not
  *   solved that class, and ranking it on the subset it did accept is exactly
  *   the sub-setting bias `bench compare` already refuses elsewhere.
- * - **A lead inside the tie band is not a lead.** Two points of `lineF1`
- *   over 10 receipts is well inside run-to-run spread, so candidates within
- *   `ACCURACY_TIE_BAND` of the best are tied and broken on cost, then
- *   latency, then config id for determinism.
+ * - **A lead inside the tie band is not a lead, and the band is measured.**
+ *   It used to be a hardcoded two points of `lineF1` — a guess that happened
+ *   to sit near the right order of magnitude. It is now `tieBandFor`: the
+ *   largest `lineF1` spread any eligible candidate showed across its own
+ *   repeats, i.e. the most this class's own configs disagreed with
+ *   *themselves* on identical inputs. A gap narrower than that cannot be
+ *   attributed to the config. Candidates inside the band are tied and broken
+ *   on cost, then latency, then config id for determinism.
+ * - **Selection is two-phase, because a tolerance band is not an ordering.**
+ *   "Within the band, compare on cost; outside it, compare on accuracy" is
+ *   not transitive — A ties B, B ties C, yet A beats C — so feeding it to
+ *   `sort` returned a winner that depended on the order the runs were listed
+ *   in. The band is now applied once, against the single best accuracy, and
+ *   only the survivors are ordered, on keys that are a total order.
  * - **A winner still has to survive the paired test.** Picking the top of a
  *   ranking says nothing about whether the gap is real, so each class also
  *   carries a paired bootstrap of the winner against its runner-up on
@@ -41,23 +51,38 @@ import type { RouteTarget } from "./routing";
 import {
 	lineF1Metric,
 	type Metrics,
+	meanMetrics,
+	meanPerReceipt,
 	metricsFor,
 	type PairedComparison,
 	pairedBootstrap,
-	pairScores,
+	pairMeans,
 	type ReceiptScore,
+	summarizeRepeats,
 } from "./score";
 
-/** `lineF1` points within which two candidates are treated as indistinguishable. */
-export const ACCURACY_TIE_BAND = 0.02;
+/**
+ * The band to use when **nothing was repeated** and there is therefore no
+ * measured noise to derive one from — the pre-repeat constant, kept as an
+ * explicitly-labelled prior rather than deleted, because the alternative
+ * (a zero band) asserts that run-to-run noise is zero, which this bench has
+ * directly measured to be false. A derivation that falls back to it says so
+ * in its notes.
+ */
+export const UNMEASURED_TIE_BAND = 0.02;
 
 export const PRIMARY_METRIC = "lineF1";
 
 export type CandidateRun = {
 	runId: string;
 	target: RouteTarget;
-	/** Per-receipt scores from `scoreRun` — one entry per receipt the run actually extracted. */
-	scores: readonly ReceiptScore[];
+	/**
+	 * One entry per repeat, each holding one score per receipt that repeat
+	 * extracted — `scoreRun`'s `repeats`, straight through. A single-repeat run
+	 * has exactly one entry, and every rule below collapses to its pre-repeat
+	 * behaviour on that input.
+	 */
+	repeats: readonly (readonly ReceiptScore[])[];
 };
 
 export type ClassCandidate = {
@@ -68,13 +93,27 @@ export type ClassCandidate = {
 	classSize: number;
 	/** False when the config skipped part of the class — reported, never selected. */
 	eligible: boolean;
+	/** Averaged across repeats, never pooled across them — see `meanMetrics`. */
 	metrics: Metrics;
+	/** How many repeats fed `metrics`. 1 for every run made before `--repeat` scored anything. */
+	repeats: number;
+	/**
+	 * `max − min` of this candidate's per-repeat `lineF1` within the class — a
+	 * range, not a σ and not a CI. `0` for a single repeat, which means "not
+	 * measured", not "no noise"; `null` when no repeat produced a value.
+	 */
+	lineF1Spread: number | null;
 	/** `lineF1` per dollar per receipt; null when cost is unknown or zero. */
 	valuePerUsd: number | null;
 	/** Fields this config's schema cannot express, which is what makes its oracle column not like-for-like. */
 	notAttempted: readonly string[];
-	/** This candidate's per-receipt scores within the class — what the paired test resamples. */
-	scores: readonly ReceiptScore[];
+	/**
+	 * This candidate's per-receipt `lineF1`, averaged across its repeats and
+	 * restricted to the class — what the paired test resamples. Averaging
+	 * before the bootstrap is what makes the interval read a config difference
+	 * rather than a draw difference.
+	 */
+	meanLineF1ByReceipt: ReadonlyMap<string, number>;
 };
 
 export type ClassDerivation = {
@@ -88,8 +127,28 @@ export type ClassDerivation = {
 		runnerUp: RouteTarget;
 		comparison: PairedComparison;
 	} | null;
+	/** The tie band this class was decided with, and where it came from. */
+	tieBand: TieBand;
 	/** Why a winner is missing, or why one was picked on thin evidence. Rendered into the report verbatim. */
 	notes: string[];
+};
+
+export type TieBand = {
+	/** `lineF1` points within which two candidates are treated as indistinguishable. */
+	band: number;
+	/**
+	 * "measured" — derived from a non-zero repeat spread among this class's
+	 * eligible candidates. "unmeasured" — nothing in this class was repeated,
+	 * so `UNMEASURED_TIE_BAND` stood in and the band is a prior, not a result.
+	 * "measured-zero" — something *was* repeated and showed no spread at all,
+	 * which is a real observation but does not license a zero band: at three
+	 * draws on a dozen receipts, "no spread yet" is "not resolved at this n",
+	 * not "no noise exists" — the same prior the unmeasured case uses stands in
+	 * here too, but the note says a repeat actually ran.
+	 */
+	source: "measured" | "unmeasured" | "measured-zero";
+	/** The candidate whose spread set the band, for the report to name. Also set for `"measured-zero"`, naming a repeated candidate. */
+	widestRunId: string | null;
 };
 
 function accuracyOf(candidate: ClassCandidate): number {
@@ -97,14 +156,12 @@ function accuracyOf(candidate: ClassCandidate): number {
 }
 
 /**
- * Best `lineF1`, then cheapest, then fastest, then config id. Everything
- * after the first key exists so that the choice is reproducible rather than
- * dependent on the order runs happened to be listed in.
+ * Cheapest, then fastest, then config id — the keys a tie is broken on once
+ * the band has already decided who is tied. Each key is a total order and
+ * they are applied in sequence, so this is transitive and `sort`-safe, which
+ * the old band-inside-the-comparator version was not.
  */
-function betterOnAccuracy(a: ClassCandidate, b: ClassCandidate): number {
-	const byAccuracy = accuracyOf(b) - accuracyOf(a);
-	if (Math.abs(byAccuracy) > ACCURACY_TIE_BAND) return byAccuracy;
-
+function betterOnCost(a: ClassCandidate, b: ClassCandidate): number {
 	const costA = a.metrics.costUsdPerReceipt ?? Number.POSITIVE_INFINITY;
 	const costB = b.metrics.costUsdPerReceipt ?? Number.POSITIVE_INFINITY;
 	if (costA !== costB) return costA - costB;
@@ -113,7 +170,22 @@ function betterOnAccuracy(a: ClassCandidate, b: ClassCandidate): number {
 	const latencyB = b.metrics.latencyMsP50 ?? Number.POSITIVE_INFINITY;
 	if (latencyA !== latencyB) return latencyA - latencyB;
 
-	return a.runId.localeCompare(b.runId);
+	// Plain comparison, not `localeCompare` — this key exists so the tiebreak
+	// is machine-independent, and locale collation is exactly the thing that
+	// would put it back in a different reader's hands.
+	return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0;
+}
+
+/**
+ * Display order for the candidate table: strictly by accuracy, then the
+ * tiebreak keys. No band — the band decides the *winner*, and folding it into
+ * the listing too would print a table whose rows are not in the order the
+ * column says they are.
+ */
+function betterOnAccuracy(a: ClassCandidate, b: ClassCandidate): number {
+	const byAccuracy = accuracyOf(b) - accuracyOf(a);
+	if (byAccuracy !== 0) return byAccuracy;
+	return betterOnCost(a, b);
 }
 
 function valueRatio(candidate: ClassCandidate): number {
@@ -126,26 +198,118 @@ function betterOnValue(a: ClassCandidate, b: ClassCandidate): number {
 	return betterOnAccuracy(a, b);
 }
 
+/**
+ * The band for one class: the widest `lineF1` spread any eligible candidate
+ * showed across its own repeats.
+ *
+ * **Max, not mean, and that is a deliberate bias.** A wider band ties more
+ * candidates, and a tie breaks toward the cheaper config — so erring wide errs
+ * toward not paying for a lead that has not been demonstrated. Taking the max
+ * across candidates also refuses to average away the one config that turned
+ * out to be unstable: if any candidate in the class swings that much between
+ * identical repeats, a gap of that size is not evidence about any of them.
+ *
+ * Only *eligible* candidates count. A config that skipped part of the class
+ * cannot win it, so letting its spread widen the band would let a config that
+ * is not in the running decide who is.
+ */
+export function tieBandFor(eligible: readonly ClassCandidate[]): TieBand {
+	let band = 0;
+	let widestRunId: string | null = null;
+	// The first repeated candidate seen, kept only for the zero-spread report —
+	// once any candidate's spread is actually positive it is replaced below.
+	let firstRepeatedRunId: string | null = null;
+	let repeatedCount = 0;
+	for (const candidate of eligible) {
+		if (candidate.repeats < 2 || candidate.lineF1Spread === null) continue;
+		repeatedCount += 1;
+		firstRepeatedRunId ??= candidate.runId;
+		if (candidate.lineF1Spread > band) {
+			band = candidate.lineF1Spread;
+			widestRunId = candidate.runId;
+		}
+	}
+	if (repeatedCount === 0) {
+		return {
+			band: UNMEASURED_TIE_BAND,
+			source: "unmeasured",
+			widestRunId: null,
+		};
+	}
+	// Something was repeated, but every eligible candidate's repeats agreed
+	// exactly — a real result, not evidence of zero noise at this n. Floor at
+	// the same prior the unmeasured case uses rather than collapsing the band
+	// to a value that turns the cost tiebreak into float-equality trivia.
+	if (band === 0) {
+		return {
+			band: UNMEASURED_TIE_BAND,
+			source: "measured-zero",
+			widestRunId: firstRepeatedRunId,
+		};
+	}
+	return { band, source: "measured", widestRunId };
+}
+
+/**
+ * The tied set: every eligible candidate whose `lineF1` is within the band of
+ * the best. Applied once, against one reference value, rather than pairwise —
+ * that is what makes membership independent of listing order.
+ */
+function tiedWithBest(
+	eligible: readonly ClassCandidate[],
+	band: number,
+): ClassCandidate[] {
+	if (eligible.length === 0) return [];
+	const best = Math.max(...eligible.map(accuracyOf));
+	return eligible.filter((candidate) => best - accuracyOf(candidate) <= band);
+}
+
+/**
+ * Coverage is judged per repeat and then required of *every* repeat: a config
+ * that read the whole class twice and skipped a receipt on the third has not
+ * covered the class. `covered` reports the worst repeat, so the number in the
+ * table is the guarantee rather than the best case.
+ */
 function candidateFor(
 	run: CandidateRun,
 	classMembers: readonly string[],
 ): ClassCandidate | null {
 	const members = new Set(classMembers);
-	const scores = run.scores.filter((score) => members.has(score.receiptId));
-	if (scores.length === 0) return null;
+	const perRepeat = run.repeats.map((scores) =>
+		scores.filter((score) => members.has(score.receiptId)),
+	);
+	// A repeat that scored *nothing* of this class still counts against
+	// eligibility and coverage below — only dropped from `scored`, which feeds
+	// the metrics a repeat that scored zero of the class has nothing to add to.
+	const scored = perRepeat.filter((scores) => scores.length > 0);
+	if (scored.length === 0) return null;
 
-	const metrics = metricsFor([...scores]);
+	const perRepeatMetrics = scored.map((scores) => metricsFor([...scores]));
+	const metrics = meanMetrics(perRepeatMetrics);
+	const spread = summarizeRepeats(perRepeatMetrics).byMetric.lineF1;
+
 	const cost = metrics.costUsdPerReceipt;
 	const f1 = metrics.lineF1;
 	return {
 		runId: run.runId,
 		target: run.target,
-		covered: scores.length,
+		covered: Math.min(...perRepeat.map((scores) => scores.length)),
 		classSize: classMembers.length,
-		eligible: scores.length === classMembers.length,
+		eligible: perRepeat.every(
+			(scores) => scores.length === classMembers.length,
+		),
 		metrics,
-		notAttempted: [...new Set(scores.flatMap((s) => s.notAttempted))].sort(),
-		scores,
+		repeats: scored.length,
+		lineF1Spread: spread.spread,
+		notAttempted: [
+			...new Set(
+				scored.flatMap((scores) => scores.flatMap((s) => s.notAttempted)),
+			),
+		].sort(),
+		meanLineF1ByReceipt: meanPerReceipt(
+			scored.map((scores) => ({ scores })),
+			lineF1Metric,
+		),
 		valuePerUsd: cost !== null && cost > 0 && f1 !== null ? f1 / cost : null,
 	};
 }
@@ -167,20 +331,35 @@ export function deriveClass(
 		.sort(betterOnAccuracy);
 
 	const eligible = candidates.filter((candidate) => candidate.eligible);
-	const accuracyWinner = eligible[0] ?? null;
+	const tieBand = tieBandFor(eligible);
+	// Phase 1: who is indistinguishable from the best. Phase 2: order those,
+	// and only those, on the tiebreak keys.
+	const tied = tiedWithBest(eligible, tieBand.band).sort(betterOnCost);
+	const accuracyWinner = tied[0] ?? null;
 	const valueWinner =
 		[...eligible].sort(betterOnValue).find((c) => c.valuePerUsd !== null) ??
 		null;
 
-	const runnerUp = eligible[1] ?? null;
+	// The runner-up is the best candidate the winner actually beat or tied,
+	// in accuracy order — not `tied[1]`, which is ordered on cost and would
+	// make the margin a comparison against whoever happened to be second
+	// cheapest.
+	const runnerUp =
+		eligible.filter((c) => c !== accuracyWinner).sort(betterOnAccuracy)[0] ??
+		null;
 	const winnerMargin =
 		accuracyWinner && runnerUp
 			? {
 					runnerUp: runnerUp.target,
 					// a = runner-up, b = winner, so a positive meanDiff is the
 					// winner's lead — the same orientation `bench compare` uses.
+					// Paired on per-receipt means across repeats, matching what
+					// `cli/compare.ts` does for a multi-repeat run.
 					comparison: pairedBootstrap(
-						pairScores(runnerUp.scores, accuracyWinner.scores, lineF1Metric),
+						pairMeans(
+							runnerUp.meanLineF1ByReceipt,
+							accuracyWinner.meanLineF1ByReceipt,
+						),
 					),
 				}
 			: null;
@@ -200,11 +379,48 @@ export function deriveClass(
 			`this class has ${classMembers.length} dev receipt(s); its winner rests on that much evidence and no more.`,
 		);
 	}
+	if (eligible.length > 0) {
+		const pt = (tieBand.band * 100).toFixed(1);
+		const widest = tieBand.widestRunId ? ` (\`${tieBand.widestRunId}\`)` : "";
+		notes.push(
+			tieBand.source === "measured"
+				? `tie band ${pt} pt \`lineF1\`, measured as the widest run-to-run spread among this class's eligible candidates${widest}; candidates within that of the best are tied and broken on cost, then latency.`
+				: tieBand.source === "measured-zero"
+					? `tie band ${pt} pt \`lineF1\` — this class's repeats${widest} showed **zero** spread, which is a real observation but not enough to trust as "no noise" at this repeat count: falling back to the pre-repeat prior rather than a zero band.`
+					: `tie band ${pt} pt \`lineF1\` — **not measured**: no candidate for this class was run more than once, so this is the pre-repeat prior, not a result. Re-run the candidates with \`--repeat\` to derive it.`,
+		);
+	}
+	const accuracyBest =
+		eligible.length > 0 ? Math.max(...eligible.map(accuracyOf)) : null;
+	// Fires when cost is what actually distinguished the winner: either the
+	// winner isn't the accuracy max at all (the band let a cheaper, less
+	// accurate candidate through), or more than one candidate shares the exact
+	// max and cost broke that tie. It must NOT fire just because some other,
+	// strictly-worse candidate happens to also fall inside the band — a unique
+	// accuracy leader that is also cheapest was decided by accuracy, and saying
+	// otherwise is the false claim this branch's review caught.
+	const atAccuracyBest = eligible.filter(
+		(c) => accuracyOf(c) === accuracyBest,
+	).length;
+	if (
+		tied.length > 1 &&
+		accuracyWinner &&
+		accuracyBest !== null &&
+		(accuracyOf(accuracyWinner) < accuracyBest || atAccuracyBest > 1)
+	) {
+		notes.push(
+			`${tied.length} candidates fall inside the tie band; \`${accuracyWinner.runId}\` wins it on cost, not on accuracy.`,
+		);
+	}
 	if (winnerMargin) {
 		const [low, high] = winnerMargin.comparison.ci95;
 		if (low <= 0 && high >= 0) {
 			notes.push(
 				"the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.",
+			);
+		} else if (high < 0) {
+			notes.push(
+				"**the paired test says the runner-up actually beats this winner** — the tie band put them in the same set on the mean, micro-style `lineF1` comparison, but the per-receipt paired bootstrap excludes zero in the runner-up's favor. Treat this route as unresolved rather than decided; widening the repeat count or narrowing the band is the fix, not taking this route as measured.",
 			);
 		}
 	}
@@ -243,6 +459,7 @@ export function deriveClass(
 		accuracyWinner,
 		valueWinner,
 		winnerMargin,
+		tieBand,
 		notes,
 	};
 }

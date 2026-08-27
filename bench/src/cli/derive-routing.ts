@@ -1,6 +1,6 @@
 /**
  * `bench derive-routing --run <runId> [--run <runId> ...] --fallback
- * <adapter:model:prep> [--out <path>] [--table <path>]`
+ * <adapter:model:prep> [--intersect] [--out <path>] [--table <path>]`
  *
  * Reads dev-split runs that already exist on disk, scores them (free — no
  * network, no provider), groups every receipt by the input class computed
@@ -29,6 +29,7 @@ import { corpusHash, currentGitSha } from "../manifest";
 import { type PrepName, prepare } from "../prep";
 import {
 	formatRouteTarget,
+	parseRouteTarget,
 	parseRoutingTable,
 	ROUTING_TABLE_PATH,
 	ROUTING_TABLE_VERSION,
@@ -58,19 +59,20 @@ const CLASS_RULES: Record<InputClass, string> = {
 type Args = {
 	runIds: string[];
 	fallback: RouteTarget;
+	/** Passed through to every `scoreRun` — see `cli/report.ts`'s `--intersect`. A `--repeat`d dev run is now the normal input here, and one dropped receipt in one repeat should not make the whole derivation unrunnable except by re-billing the run. */
+	intersect: boolean;
 	out: string;
 	tablePath: string;
 };
 
+// `parseRouteTarget` is `formatRouteTarget`'s inverse and lives beside it, so
+// the id this CLI accepts cannot drift from the id its report prints.
 function parseTarget(raw: string): RouteTarget {
-	const parts = raw.split(":");
-	if (parts.length !== 3 || parts.some((p) => p.length === 0)) {
-		throw new Error(
-			`--fallback must be "<adapter>:<model>:<prep>", got "${raw}"`,
-		);
+	try {
+		return parseRouteTarget(raw);
+	} catch (error) {
+		throw new Error(`--fallback ${(error as Error).message}`);
 	}
-	const [adapter, model, prep] = parts;
-	return { adapter, model, prep: prep as PrepName };
 }
 
 function parseArgs(argv: string[]): Args {
@@ -96,6 +98,7 @@ function parseArgs(argv: string[]): Args {
 	return {
 		runIds,
 		fallback: parseTarget(fallback),
+		intersect: argv.includes("--intersect"),
 		out: get("--out") ?? join(RESULTS_DIR, "routing.md"),
 		tablePath: get("--table") ?? ROUTING_TABLE_PATH,
 	};
@@ -168,7 +171,7 @@ async function main() {
 	const seenTargets = new Map<string, string>();
 	const forbidden = new Set<string>();
 	for (const runId of args.runIds) {
-		const scored = scoreRun(runId);
+		const scored = scoreRun(runId, { intersect: args.intersect });
 		if (scored.manifest.split !== "dev") {
 			throw new Error(
 				`run "${runId}" is a ${scored.manifest.split} run — a routing table derived from test data is exactly the bias this table exists to avoid`,
@@ -179,10 +182,19 @@ async function main() {
 				`run "${runId}" is itself a routed run — deriving a table from one would fold the old table's choices into the new one`,
 			);
 		}
+		// The call params are part of the target's identity, so they come from
+		// the manifest the run actually recorded — two runs of one snapshot at
+		// different reasoning efforts are two candidates, not a duplicate.
 		const target: RouteTarget = {
 			adapter: scored.manifest.adapter,
 			model: scored.manifest.model,
 			prep: scored.manifest.prep as PrepName,
+			...(scored.manifest.reasoningEffort
+				? { reasoningEffort: scored.manifest.reasoningEffort }
+				: {}),
+			...(scored.manifest.verbosity
+				? { verbosity: scored.manifest.verbosity }
+				: {}),
 		};
 		const id = formatRouteTarget(target);
 		const duplicate = seenTargets.get(id);
@@ -193,7 +205,11 @@ async function main() {
 		}
 		seenTargets.set(id, runId);
 		for (const value of scored.forbidden) forbidden.add(value);
-		runs.push({ runId, target, scores: scored.scores });
+		runs.push({
+			runId,
+			target,
+			repeats: scored.repeats.map((repeat) => repeat.scores),
+		});
 	}
 
 	const fallbackId = formatRouteTarget(args.fallback);

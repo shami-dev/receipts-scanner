@@ -492,10 +492,13 @@ the numbers**: the primary metric is `lineF1` (a class holds a handful of dev re
 `receiptExact` is 0 for nearly every config and cannot separate them); a config must cover the whole
 class to win it, and one that skipped part of it is listed with its coverage and excluded, since
 ranking a config on the subset it accepted is the same sub-setting bias `bench compare` already
-refuses; candidates within 2 points of the best are treated as tied and broken on cost, then p50
-latency, then run id; and each class carries a paired bootstrap of the winner against its runner-up,
-so a lead that does not clear its own interval is reported as a tie rather than dressed up as a
-choice.
+refuses; candidates within the class's tie band of the best are treated as tied and broken on cost,
+then p50 latency, then run id; and each class carries a paired bootstrap of the winner against its
+runner-up, so a lead that does not clear its own interval is reported as a tie rather than dressed
+up as a choice. **The tie band is itself measured, not a constant**: it is the widest run-to-run
+`lineF1` spread any eligible candidate for that class showed across its own `--repeat`s — the most a
+config disagreed with *itself* on identical inputs — and falls back to a labelled 2-point prior for
+a class where nothing was repeated (`tieBandFor` in `routing-derive.ts`).
 
 **The freeze is the whole point** (clean-experiment rule 10). Choosing the best tool per class using
 test data is per-subgroup selection bias and would inflate the final number badly. The defence is
@@ -507,7 +510,11 @@ and the config that handled it — so a routed run's numbers can always be trace
 produced them, and `bench report` scores it with each receipt's own adapter conventions rather than
 one set for the whole run.
 
-**A config id is `<adapter>:<model>:<prep>`, which under-describes the two composite adapters.**
+**A route target's id is `<adapter>:<model>:<prep>`, optionally followed by `:effort=<level>` and
+`:verbosity=<level>` where the model takes those call params** (`formatRouteTarget`/
+`parseRouteTarget` in `routing.ts`) — two reasoning efforts of one snapshot are two candidates at two
+prices, not one config listed twice, which is why `RouteTarget` gained the two fields (routing table
+version 2). The base triple under-describes the two composite adapters, though:
 `local-ocr:gpt-4o-mini-2024-07-18:raw` is tesseract reading the image and the model only structuring
 recognized text; `pdf-text:gpt-4o-mini-2024-07-18:raw` is `pdftotext` extracting the embedded text
 layer and the model only structuring that. In neither does the model see a pixel — which is why a

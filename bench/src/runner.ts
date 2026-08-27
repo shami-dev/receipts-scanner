@@ -30,6 +30,7 @@ import type {
 	RunConfig,
 } from "./adapters/types";
 import { CACHE_DIR } from "./cache";
+import type { ReasoningEffort, Verbosity } from "./call-params";
 import type { InputClass } from "./input-class";
 import { mergeTiledResults } from "./merge-tiles";
 import {
@@ -65,6 +66,9 @@ export type RouteRecord = {
 	adapterVersion: string;
 	model: string;
 	prep: PrepName;
+	/** The route's call params, when it carries them — absent means none were sent, same as on a `RouteTarget`. */
+	reasoningEffort?: ReasoningEffort;
+	verbosity?: Verbosity;
 };
 
 /**
