@@ -114,8 +114,78 @@ it produces is precise.
 
 ## What was run
 
-_Empty until the runs happen._
+Both executed 2026-08-27, `--split test --repeat 3`, git `f4d52cc` (the commit that landed the
+pre-registration above), routing table `7d19bed24f7a`, corpus `e117eb0ff6a8`. A free dev-split
+smoke run of `routed:accuracy --repeat 1` preceded both (13 receipts, $0.1030, 0 hard failures) —
+the routed meta-config had never executed against real adapters before this branch; the smoke run
+exercised the untested dispatch-and-score path without spending a test touch, and its 96.8%
+`lineF1` landed within 0.6 pt of the receipt-weighted dev expectation, which is itself a small
+validation of that weighting.
+
+| # | config | run id | receipts×repeats | cost |
+| --- | --- | --- | --- | --- |
+| 1 | `routed:accuracy` | `routed__accuracy__routed__test__2026-08-27T14-43-57-351Z` | 26×3 | $0.6143 |
+| 2 | `routed:accuracy-per-euro` | `routed__accuracy-per-euro__routed__test__2026-08-27T14-56-43-200Z` | 26×3 | $0.3415 |
+
+26 of 26 test receipts scored in every repeat of both runs — 0 hard failures, 0 skips, 234 calls
+total. Both touch keys (`routed:accuracy:7d19bed24f7a`, `routed:accuracy-per-euro:7d19bed24f7a`)
+went from 0 to 1; no other config touched `test`. Total held-out spend **$0.9558**, against a
+combined estimate of ~$0.76 and the ~$3–4 program budget.
 
 ## Results
 
-_Empty until the runs happen._
+| objective | test `lineF1` (mean of 3) | spread | dev expectation | delta vs. expectation | cost/receipt |
+| --- | --- | --- | --- | --- | --- |
+| `routed:accuracy` | **97.6%** | 0.0 pt | 96.2% | **+1.4 pt** | $0.0079 |
+| `routed:accuracy-per-euro` | **96.1%** | 2.8 pt | 89.4% | **+6.7 pt** | $0.0044 |
+
+### Reading the two deltas against the pre-registered 4.7 pt band
+
+**`routed:accuracy` held up.** +1.4 pt is inside the band — the dev-derived expectation predicted
+this run to within the noise the derivation itself measured. No surprise, which is itself the
+finding: the frozen table generalizes to receipts it never touched.
+
+**`routed:accuracy-per-euro` did not — it beat its own expectation by +6.7 pt, outside the band on
+the optimistic side.** Per the pre-registered rule this is reported as a finding, not re-run:
+`gpt-5.4-nano:raw` (no reasoning effort) scored 86.2% on a single dev draw and 96.1% (mean of 3) on
+held-out test — the dev number that set this route was, in hindsight, an unlucky single draw on a
+10-receipt subset, not a representative one. The wrinkle flagged before these runs happened — that
+the value route uses effortless nano rather than the more-tested `@medium` nano — turned out not to
+be the liability it looked like going in.
+
+### Are the two objectives distinguishable on this evidence?
+
+**No — the paired bootstrap CI straddles zero.** `bench compare --metric lineF1`, paired on receipt
+id over per-receipt means across repeats:
+
+> B − A meanDiff **−1.2 pt**, 95% CI **[−3.8, +1.5] pt**, n=26, 3W/6L/17T
+> (A = `routed:accuracy`, B = `routed:accuracy-per-euro`)
+
+Per the pre-registered rule, a straddling interval means the two routes are indistinguishable on
+this evidence and **the cost delta decides**: `accuracy-per-euro` costs $0.0044/receipt against
+`accuracy`'s $0.0079 — **44% cheaper** — for a lineF1 difference the paired test cannot separate
+from noise.
+
+### Decision
+
+**The frozen table generalizes.** Both routed objectives performed at least as well on 26 receipts
+they had no part in choosing as the dev derivation predicted, and the `accuracy` route's own margin
+over `accuracy-per-euro` — the entire reason to prefer the more expensive route — is not
+statistically real on held-out data either, just as it was not real on the dev-split winner-vs-
+runner-up test in `dev-shortlist.md`. This does not overturn `routing.json`'s frozen accuracy pick
+(the table stays what it is — re-deriving it from this test data would be exactly the per-subgroup
+selection bias rule 10 exists to prevent) but it is directly relevant to
+`feat/app-adopt-winning-extractor`: paying roughly 2.2× more per receipt for the accuracy route buys
+a lineF1 delta this experiment could not distinguish from zero.
+
+## Caveats
+
+- 26 receipts is the entire held-out set and it is now spent — this file's numbers cannot be
+  refreshed without either extending the corpus or reusing test data, both of which change what the
+  split means.
+- 3 repeats measure a range (0.0–2.8 pt spread here), not a distribution; the same caveat the dev
+  shortlist carries applies unchanged.
+- `receiptExact` sits near zero for both routes (3.8% and 0.0%) and is reported, not ranked on, for
+  the same reason it was excluded from the dev derivation.
+- This is one household, one country, one phone's receipts, held out from the same corpus the table
+  was derived on — not an independent population.
