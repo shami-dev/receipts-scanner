@@ -43,42 +43,76 @@ const INPUT_FIELD = {
 	total: "totalInput",
 } as const satisfies Record<PriceField, keyof ReceiptItemDraft>;
 
+/** The other of the two money fields — what an edit to one has to keep in step. */
+const OTHER_PRICE_FIELD = {
+	unit: "total",
+	total: "unit",
+} as const satisfies Record<PriceField, PriceField>;
+
 /**
- * Writes one of the two money fields, keeping the line's own arithmetic true.
+ * Writes one of the two money fields, deriving the other through `quantity` so
+ * a line can never persist a unit price, quantity and total that disagree.
  *
- * `totalPriceCents` is the net figure, with the receipt's gross price and
- * discount sitting behind it under `gross - discount === total`. Editing the
- * total therefore moves the gross with it and leaves the printed discount
- * alone, so the line still reconciles when it reaches
- * `persistExtractedReceipts`.
+ * - **Unit price edited:** `totalPriceCents` becomes `round(quantity × unit)`.
+ *   A typed unit price is a correction with no discount information behind
+ *   it, so the discount decomposition is dropped with it — `discountCents`
+ *   goes to zero and `grossPriceCents` matches the new total. On an
+ *   undiscounted line this changes nothing about the discount fields.
+ * - **Total edited:** `unitPriceCents` becomes `round(total ÷ quantity)`
+ *   (or the total itself, if quantity is zero or negative — there is nothing
+ *   sensible to divide by). The printed discount is assumed still accurate
+ *   and is kept, with `grossPriceCents` moving to keep
+ *   `gross - discount === total`, same as before this derivation existed.
  *
- * The unit price displays what the receipt *printed*, which on a discounted
- * line is the pre-discount price — so `toNetLine` normally ignores it and
- * derives the net one from the total. A price a user types is different: it is
- * a correction, and it has to survive to the database. Taking it as the net
- * unit price is what makes it survive, and dropping the discount decomposition
- * with it is the honest consequence — once a human overrides the price, the
- * model's reading of how that line broke down no longer describes it. On an
- * undiscounted line this is a no-op.
+ *   On a discounted line this repaints the Unit field with a *derived* net
+ *   price rather than the printed pre-discount one — e.g. correcting a
+ *   receipt-printed total on a line discounted from €9.00 to €7.52 shows
+ *   €7.52 in the unit field too, a number that appears nowhere on the paper.
+ *   That is the point of making the two fields agree rather than a side
+ *   effect to work around: it is exactly what `toNetLine`
+ *   (`receipt-net-price.ts`) already derives at the persistence boundary for
+ *   any discounted line, now surfaced on screen instead of computed silently
+ *   after the user has stopped looking.
+ *
+ * `quantity` is treated as `1` when the receipt printed none, matching
+ * `toNetLine`'s reading of the same field at the persistence boundary. Dividing
+ * a total by a `quantity` it does not evenly divide rounds to the nearest cent,
+ * same as everywhere else in this file — round-tripping the result back through
+ * the other branch can land a cent off the original total, which is rounding,
+ * not a bug.
  */
 function setPriceCents(
 	item: ExtractedReceiptItem,
 	field: PriceField,
 	cents: number,
 ): ExtractedReceiptItem {
+	const quantity = item.quantity ?? 1;
+
 	if (field === "unit") {
+		const totalPriceCents = Math.round(quantity * cents);
 		return {
 			...item,
 			unitPriceCents: cents,
+			totalPriceCents,
 			discountCents: 0,
-			grossPriceCents: item.totalPriceCents,
+			grossPriceCents: totalPriceCents,
 		};
 	}
+
+	const unitPriceCents = quantity > 0 ? Math.round(cents / quantity) : cents;
 	return {
 		...item,
 		totalPriceCents: cents,
+		unitPriceCents,
 		grossPriceCents: cents + (item.discountCents ?? 0),
 	};
+}
+
+/** The input string for a price field, formatted from the item's current cents. */
+function priceInputFor(field: PriceField, item: ExtractedReceiptItem): string {
+	return field === "unit"
+		? unitPriceToInput(item.unitPriceCents)
+		: centsToInput(item.totalPriceCents);
 }
 
 /**
@@ -255,11 +289,19 @@ export function updateItemPriceInput(
 	field: PriceField,
 	value: string,
 ): ReceiptDraft {
-	return mapItem(draft, id, (entry) => ({
-		...entry,
-		[INPUT_FIELD[field]]: value,
-		item: setPriceCents(entry.item, field, inputToCents(value)),
-	}));
+	return mapItem(draft, id, (entry) => {
+		const item = setPriceCents(entry.item, field, inputToCents(value));
+		const other = OTHER_PRICE_FIELD[field];
+		return {
+			...entry,
+			[INPUT_FIELD[field]]: value,
+			// The field being typed into keeps the user's raw text; the other one
+			// just moved and shows its new value immediately, the same way it
+			// would in a spreadsheet.
+			[INPUT_FIELD[other]]: priceInputFor(other, item),
+			item,
+		};
+	});
 }
 
 export function commitItemPrice(
@@ -269,10 +311,13 @@ export function commitItemPrice(
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
 		const amount = parseAmount(entry[INPUT_FIELD[field]]);
+		const item = setPriceCents(entry.item, field, Math.round(amount * 100));
+		const other = OTHER_PRICE_FIELD[field];
 		return {
 			...entry,
 			[INPUT_FIELD[field]]: amount.toFixed(2),
-			item: setPriceCents(entry.item, field, Math.round(amount * 100)),
+			[INPUT_FIELD[other]]: priceInputFor(other, item),
+			item,
 		};
 	});
 }

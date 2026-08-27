@@ -267,9 +267,14 @@ describe("editing a discounted line", () => {
 		expect(item.grossPriceCents - item.discountCents).toBe(
 			item.totalPriceCents,
 		);
+		// Quantity 1, so the unit price is carried along with the total too —
+		// note this replaces the printed 9.00 with the derived net 7.52, on
+		// purpose: it's the same number toNetLine would derive at persistence,
+		// now shown rather than computed silently after review closes.
+		expect(item.unitPriceCents).toBe(752);
 	});
 
-	it("takes a typed unit price as the net one so the edit survives to the DB", () => {
+	it("takes a typed unit price as the net one and carries the total with it", () => {
 		const draft = updateItemPriceInput(
 			createReceiptDraft(makeExtracted()),
 			1,
@@ -278,15 +283,20 @@ describe("editing a discounted line", () => {
 		);
 		const item = bread(draft);
 		expect(item.unitPriceCents).toBe(950);
-		// The model's decomposition no longer describes a line a human retyped.
+		// The model's decomposition no longer describes a line a human retyped,
+		// and quantity 1 means the new total is simply the new unit price.
 		expect(item.discountCents).toBe(0);
-		expect(item.grossPriceCents).toBe(852);
-		expect(item.totalPriceCents).toBe(852);
+		expect(item.grossPriceCents).toBe(950);
+		expect(item.totalPriceCents).toBe(950);
 		// ...and that is what makes toNetLine keep it rather than re-derive it.
 		expect(toNetLine(item).unitPriceCents).toBe(950);
+		// The total input the user never touched now shows the carried value.
+		expect(draft.items[1].totalInput).toBe("9.50");
 	});
 
-	it("leaves an undiscounted line's other money untouched", () => {
+	it("carries a unit-price edit through a quantity other than one", () => {
+		// Milk is quantity 2 at 1.99 each — editing the unit price to 2.09 must
+		// move the total to 4.18, not leave it at the old 3.98.
 		const draft = updateItemPriceInput(
 			createReceiptDraft(makeExtracted()),
 			0,
@@ -296,8 +306,41 @@ describe("editing a discounted line", () => {
 		const item = draft.items[0].item;
 		expect(item.unitPriceCents).toBe(209);
 		expect(item.discountCents).toBe(0);
-		expect(item.grossPriceCents).toBe(398);
-		expect(item.totalPriceCents).toBe(398);
+		expect(item.grossPriceCents).toBe(418);
+		expect(item.totalPriceCents).toBe(418);
+		expect(draft.items[0].totalInput).toBe("4.18");
+	});
+
+	it("carries a total edit back to the unit price through quantity", () => {
+		// Same Milk row: editing the total to 5.00 for 2 units means 2.50 each.
+		const draft = commitItemPrice(
+			updateItemPriceInput(
+				createReceiptDraft(makeExtracted()),
+				0,
+				"total",
+				"5.00",
+			),
+			0,
+			"total",
+		);
+		const item = draft.items[0].item;
+		expect(item.totalPriceCents).toBe(500);
+		expect(item.unitPriceCents).toBe(250);
+		expect(draft.items[0].unitInput).toBe("2.50");
+	});
+
+	it("cannot derive a unit price from a zero quantity, so it keeps the total", () => {
+		let draft = createReceiptDraft(makeExtracted());
+		draft = updateItemField(draft, 0, "quantity", 0);
+		draft = commitItemPrice(
+			updateItemPriceInput(draft, 0, "total", "3.00"),
+			0,
+			"total",
+		);
+		const item = draft.items[0].item;
+		expect(item.totalPriceCents).toBe(300);
+		// Nothing to divide by — there is no per-unit price to report.
+		expect(item.unitPriceCents).toBe(300);
 	});
 
 	it("gives a row the user added an internally consistent zero", () => {
