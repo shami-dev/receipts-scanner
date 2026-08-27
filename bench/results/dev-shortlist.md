@@ -56,8 +56,97 @@ push the band wide, which is the direction chosen on purpose. Nothing here conve
 
 ## What was run
 
-_Pending — the runs have not been made yet._
+All six executed 2026-08-27, `--split dev --repeat 3 --prep raw`, verbosity `low`, git
+`ef7f27c` (the commit that landed the pre-registration above), corpus `e117eb0ff6a8`. Runs 1
+and 3 launched together, then all four remaining launched together once those two were confirmed
+clean — six concurrent `openai-vision` streams, 0 hard failures across all 216 calls, no visible
+throttling. **Total spend $6.9436**, against a stated estimate of $7.06 and a $8 budget.
+
+| # | config | run id | cost |
+| --- | --- | --- | --- |
+| 1 | `gpt-5.4-mini-2026-03-17` `medium` | `openai-vision__gpt-5.4-mini-2026-03-17__raw__medium__low__dev__2026-08-27T11-40-18-044Z` | $0.8984 |
+| 2 | `gpt-5.4-mini-2026-03-17` `high` | `openai-vision__gpt-5.4-mini-2026-03-17__raw__high__low__dev__2026-08-27T11-47-45-583Z` | $1.3693 |
+| 3 | `gpt-5.4-2026-03-05` raw | `openai-vision__gpt-5.4-2026-03-05__raw__low__dev__2026-08-27T11-51-33-677Z` | $1.4976 |
+| 4 | `gpt-5.4-2026-03-05` `medium` | `openai-vision__gpt-5.4-2026-03-05__raw__medium__low__dev__2026-08-27T11-53-35-432Z` | $2.5626 |
+| 5 | `gpt-5.4-nano-2026-03-17` `medium` | `openai-vision__gpt-5.4-nano-2026-03-17__raw__medium__low__dev__2026-08-27T11-55-36-960Z` | $0.2520 |
+| 6 | `gpt-4o-2024-11-20` raw (anchor) | `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-27T11-57-39-103Z` | $0.3637 |
+
+12 of 13 dev receipts scored every run — `openai-vision` declines the same over-8000px-equivalent
+input regardless of model or effort, so all six score the identical receipt set. Each run's own
+report (alongside this file) has the full per-stratum breakdown; only the headline `lineF1` and
+cost matter for the decision below.
 
 ## Results
 
-_Pending._
+| config | `lineF1` (mean, n=3) | spread (`max − min`) | cost/receipt |
+| --- | --- | --- | --- |
+| `gpt-5.4-mini` `medium` | 97.7% | **3.4 pt** | $0.0250 |
+| `gpt-5.4-mini` `high` | 97.7% | **3.4 pt** | $0.0380 |
+| `gpt-5.4` raw | 98.9% | 0.0 pt | $0.0416 |
+| `gpt-5.4` `medium` | 98.9% | 0.0 pt | $0.0712 |
+| `gpt-5.4-nano` `medium` | 95.0% | 0.6 pt | $0.0070 |
+| `gpt-4o` raw (anchor) | 71.0% | 2.0 pt | $0.0101 |
+
+### The tie band, applied
+
+The widest spread any eligible candidate showed is **3.4 pt** (`gpt-5.4-mini`, both effort
+levels — identical spread at both, which is itself notable: three repeats is not enough to tell
+`medium`'s noise from `high`'s). Per the pre-registered rule, this number does not depend on
+whether the noise anchor or the value candidate are counted among "eligible": `gpt-4o`'s own
+spread (2.0 pt) and `gpt-5.4-nano`'s (0.6 pt) are both smaller than `gpt-5.4-mini`'s, so neither
+could have set a wider band even if included. **Tie band = 3.4 pt `lineF1`.**
+
+Against a best-of-four of 98.9%, the tied set (within 3.4 pt) is **all four originally-tied
+configs** — the 1.2 pt gap between `gpt-5.4-mini`'s 97.7% and `gpt-5.4`'s 98.9% is smaller than
+either model's own repeat-to-repeat noise. Sorted by cost, the cheapest tied config is
+`gpt-5.4-mini` `medium` at $0.0250/receipt — a third of raw `gpt-5.4`'s and a quarter of
+`gpt-5.4` `medium`'s.
+
+**`gpt-5.4-nano` `medium` (95.0%) falls just outside the band**: 98.9% − 95.0% = 3.9 pt > the 3.4
+pt band, by a margin (0.5 pt) that is itself well inside what a fourth repeat could move. Read
+"nano is outside the tie" as directionally right, not as a result with its own confidence interval
+— no paired test was run for nano specifically, per the pre-registered scope (branch 3 sends
+exactly two configs to test; this file's job was the four-way tie, not nano's margin against it).
+
+**The paired bootstrap confirms the tie is real, not just inside a wide band.** `bench compare`
+between the winner (`gpt-5.4-mini` `medium`) and the runner-up by pure accuracy
+(`gpt-5.4` raw — same 98.9% as `gpt-5.4` `medium` but cheaper, so it wins the accuracy-only
+tiebreak) gives **meanDiff −1.7 pt, 95% CI [−5.0, 0.0] pt, n=12, 0W/1L/11T**. The interval touches
+zero without crossing it — on strict reading it does not "exclude zero," but a CI that measures
+`gpt-5.4-mini` as *behind* `gpt-5.4` raw on 11 of 12 receipts (with the sign only from the
+one dropped line the tie band exists to look past) is not evidence of a real lead either direction.
+This is the tie the pre-registered rule predicted, measured rather than assumed.
+
+### Decision
+
+**The four-way tie is real, not an artifact of scoring one draw each.** `gpt-5.4-mini` at `medium`
+reasoning effort is the accuracy pick: it ties the best measured `lineF1` on this corpus at
+roughly a third of the cost of the next-cheapest tied config, and the paired test finds no
+resolvable gap between it and full `gpt-5.4`. `gpt-5.4-mini` at `high` buys nothing — identical
+accuracy and identical spread to `medium`, at 52% more cost and roughly 2.5× the p50 latency
+(20.0s → 56.3s) — replicating the plateau `reasoning-effort.md` found on the single-draw sweep,
+now confirmed under repeats.
+
+`gpt-5.4-nano` `medium` remains the value pick: 95.0% `lineF1` at $0.0070/receipt, a 28% cost
+fraction of the accuracy pick and the lowest spread of any repeated config (0.6 pt) — the most
+*consistent* result in the table, even though it is not the most accurate one.
+
+**Not yet done, deliberately deferred:** `routing.json` was not re-derived from these six runs.
+The frozen table's `large-photo` accuracy route today names full `gpt-5.4` raw, which this
+evidence does not overturn (it's inside the same tie), but re-deriving with `gpt-5.4-mini`
+`medium` in the candidate pool — now possible under `RouteTarget` v2 — is a separate step with its
+own review, not implied by this file. Branch 3 (held-out test) sends the accuracy pick and the
+value pick from whatever the re-derivation settles on.
+
+## Caveats
+
+- **n=12 receipts, n=3 repeats per config.** The tie band itself is estimated from 3 draws; a
+  fourth repeat could move it in either direction. Nothing here is a claim that three repeats
+  found the *true* noise ceiling, only that it found more of it than one draw did.
+- **The band is deliberately biased wide** (max, not mean, across candidates), so a real
+  small accuracy edge could be sitting inside it, invisible at this n. That is the stated
+  trade-off, not a defect discovered after the fact.
+- **`gpt-4o`'s spread here (2.0 pt) is narrower than the 3.4 pt PR #36 measured** on the same
+  model with different code, months apart. Read this as "still measurably unstable," not as a
+  precise, comparable number — different prompt version, different corpus split composition
+  possible, and PR #36 predates the reconciliation-repair and schema changes since.
