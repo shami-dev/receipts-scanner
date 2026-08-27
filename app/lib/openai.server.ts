@@ -1,150 +1,114 @@
 import OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
+import type {
+	ResponseInputContent,
+	ResponseInputImage,
+} from "openai/resources/responses/responses";
 import { z } from "zod";
 import { requireOpenAIEnv } from "./env.server";
+import {
+	mapOpenAiReceipt,
+	openaiReceiptSchema,
+} from "./extraction-openai-schema";
+import { EXTRACTION_PROMPT } from "./extraction-prompt.server";
+import {
+	type CanonicalLine,
+	type CanonicalReceipt,
+	toReconciliationReceipt,
+} from "./extraction-schema";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
 	getSubcategoriesForCategory,
-	isValidCategoryId,
 	isValidSubcategory,
 } from "./receipt-taxonomy";
+import { reconcileReceipt } from "./reconciliation";
+
+/**
+ * How long one model call may take before the SDK gives up, and how many times
+ * it may try again.
+ *
+ * The adopted extraction config is slow: its own bench artifacts run 9.9s to
+ * 76.7s per receipt (p50 20.0s), against roughly 5s for the `gpt-4o` call it
+ * replaces — and `extractReceiptFromFile` then makes a second call to classify.
+ * The SDK's defaults (600s, 2 retries) would let a single upload sit for tens
+ * of minutes behind a platform timeout that fires long before, so a slow call
+ * ends as this app's own error message rather than a 504 the user cannot read.
+ *
+ * The ceiling above this one is the serverless function's own limit, which is a
+ * Vercel project setting rather than anything in this repo. Worst case here is
+ * `timeout x (retries + 1)` per call, twice per receipt; that has to stay under
+ * it, so raising either number means raising the platform limit first.
+ */
+const OPENAI_TIMEOUT_MS = 90_000;
+const OPENAI_MAX_RETRIES = 1;
 
 function getOpenAIClient(): OpenAI {
-	return new OpenAI({ apiKey: requireOpenAIEnv().OPENAI_API_KEY });
+	return new OpenAI({
+		apiKey: requireOpenAIEnv().OPENAI_API_KEY,
+		timeout: OPENAI_TIMEOUT_MS,
+		maxRetries: OPENAI_MAX_RETRIES,
+	});
+}
+
+/** The only currency the dashboard can add up — see `app/lib/format.ts`. */
+const APP_CURRENCY = "EUR";
+
+/**
+ * Turns a Zod failure into something a person can read.
+ *
+ * Both `responses.parse` (when the model's output misses the wire schema) and
+ * `mapOpenAiReceipt` (when it misses the canonical one) throw `ZodError`, whose
+ * `message` in Zod 4 is the full issue list as pretty-printed JSON. `upload.tsx`
+ * shows a failed extraction's `message` to the user verbatim, so letting one
+ * through puts kilobytes of JSON on the screen. The detail still reaches the
+ * logs, where it is useful.
+ */
+async function withReadableSchemaError<T>(
+	filename: string,
+	run: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (error instanceof z.ZodError) {
+			console.error(
+				`extraction schema failure for "${filename}":`,
+				error.issues,
+			);
+			throw new Error(
+				`Could not read "${filename}" — the extraction did not match the expected shape. Please try again.`,
+			);
+		}
+		throw error;
+	}
 }
 
 /* ---------- Pass 1: extraction (only what's printed on the receipt) ---------- */
 
-const StoreSchema = z.object({
-	name: z.string().min(1),
-	address: z.string().nullable(),
-});
-
-const ExtractedItemSchema = z.object({
-	rawName: z.string(),
-	quantity: z.number().nonnegative(),
-	unitPriceCents: z.number().int().nonnegative(),
-	totalPriceCents: z.number().int().nonnegative(),
-});
-
-// Accept ISO 8601 full datetime or date-only (YYYY-MM-DD)
-const isoDateString = z
-	.string()
-	.min(1)
-	.refine((s) => /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/i.test(s), {
-		message:
-			"transactionDate must be ISO 8601 (e.g. 2024-01-15 or 2024-01-15T12:00:00.000Z)",
-	});
-
-const ExtractionSchema = z.object({
-	store: StoreSchema,
-	receipt: z.object({
-		transactionDate: isoDateString,
-		totalPaidCents: z.number().int().nonnegative(),
-		currency: z.literal("EUR"),
-		items: z.array(ExtractedItemSchema).min(1),
-	}),
-});
-
-type RawExtraction = z.infer<typeof ExtractionSchema>;
-
-function buildExtractionPrompt(): string {
-	return `You are a receipt data extraction assistant. Analyze the provided receipt document and return a single JSON object with this exact structure (no markdown, no code fence):
-
-{
-  "store": {
-    "name": "<store name as shown>",
-    "address": "<full address or null if not present>"
-  },
-  "receipt": {
-    "transactionDate": "<ISO 8601 date of transaction, e.g. 2024-01-15T12:30:00.000Z>",
-    "totalPaidCents": <total amount paid as integer cents, e.g. 1050 for 10.50>,
-    "currency": "EUR",
-    "items": [
-      {
-        "rawName": "<exact line text from receipt>",
-        "quantity": <number, e.g. 1 or 0.5 for half kilo>,
-        "unitPriceCents": <integer cents per unit>,
-        "totalPriceCents": <integer cents for this line>
-      }
-    ]
-  }
-}
-
-Rules:
-- Treat the entire PDF as a single receipt. If multiple receipts appear, use the main one or the first.
-- All monetary values must be integers in cents (e.g. €10.50 → 1050). No decimals in prices.
-- quantity can be a float (e.g. 0.5 for 500g).
-- transactionDate must be ISO 8601 (YYYY-MM-DD or full datetime with Z).
-- rawName is the product description text only, without prices, quantities, currency symbols, or trailing letters like A/B. For example: "PAO TRIGO DA AVO 0,59 B" → rawName: "PAO TRIGO DA AVO".
-- When an item line is immediately followed by a promotion/discount line (e.g. "Promoção Lidl Plus -0,59"), treat the promotion as a discount on that item, NOT as a separate item.
-- For such cases:
-  - Use the **final price paid after all discounts** for 'unitPriceCents' and 'totalPriceCents'.
-  - Do NOT create a separate item for the promotion line.
-- Examples:
-  - "PAO TRIGO DA AVO 0,59 B"
-  "Promoção Lidl Plus -0,59"
-  → one item with totalPriceCents = 0.
-  - "BISCOITOS DE AMENDOA 1,89 A"
-  "Promoção Lidl Plus -0,28"
-  → one item with totalPriceCents = 161 (1.61 EUR).
-- Return only the JSON object, no other text.`;
-}
-
 /**
- * Parses and validates the model's Pass 1 (extraction) response.
- * Throws with a descriptive message if validation fails.
+ * Pass 1 is not defined here. Its prompt (`app/lib/prompts/extract.v1.md`),
+ * its wire schema (`extraction-openai-schema.ts`) and the canonical contract
+ * behind it (`extraction-schema.ts`) are the same modules the bench runs, so
+ * "what the bench measured" and "what the app sends" cannot drift apart. The
+ * only thing left here is the call.
  */
-function parseAndValidateExtraction(jsonString: string): RawExtraction {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(jsonString) as unknown;
-	} catch (e) {
-		throw new Error(
-			`Receipt extraction returned invalid JSON: ${e instanceof Error ? e.message : String(e)}`,
-		);
-	}
-
-	const result = ExtractionSchema.safeParse(parsed);
-	if (!result.success) {
-		const issues = result.error.issues
-			.map((i) => `${i.path.join(".")}: ${i.message}`)
-			.join("; ");
-		throw new Error(`Receipt extraction validation failed: ${issues}`);
-	}
-
-	const data = result.data;
-	// Sanity checks
-	if (data.receipt.totalPaidCents < 0) {
-		throw new Error("Receipt totalPaidCents must be non-negative.");
-	}
-	const itemsTotal = data.receipt.items.reduce(
-		(sum, i) => sum + i.totalPriceCents,
-		0,
-	);
-	// Allow small rounding difference (e.g. 1 cent)
-	if (Math.abs(itemsTotal - data.receipt.totalPaidCents) > 1) {
-		// Warn but don't fail; receipt totals sometimes include taxes or rounding
-		console.warn(
-			`Receipt items sum (${itemsTotal} cents) does not match totalPaidCents (${data.receipt.totalPaidCents}).`,
-		);
-	}
-	return data;
-}
 
 /* ---------- Pass 2: classification (cheap, text-only, over stored strings) ---------- */
 
-const ClassifiedItemSchema = z.object({
-	category: z.string().refine(isValidCategoryId, {
-		message: `category must be one of: ${CATEGORY_IDS.join(", ")}`,
-	}),
-	subcategory: z.string().min(1).refine(isValidSubcategory),
-	productType: z.string().min(1),
-});
+const ClassifiedItemSchema = z
+	.object({
+		category: z.enum(CATEGORY_IDS),
+		subcategory: z.string().min(1),
+		productType: z.string().min(1),
+	})
+	.strict();
 
-const ClassificationSchema = z.object({
-	items: z.array(ClassifiedItemSchema).min(1),
-});
+const ClassificationSchema = z
+	.object({
+		items: z.array(ClassifiedItemSchema).min(1),
+	})
+	.strict();
 
 type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
 
@@ -185,129 +149,219 @@ ${numberedItems}`;
 }
 
 /**
- * Parses and validates the model's Pass 2 (classification) response, and
- * checks it classified exactly one item per product sent.
+ * The two things the structured-output schema cannot guarantee on its own: that
+ * there is exactly one classification per product sent (it depends on the
+ * input, not the shape), and that each subcategory is one the app will accept.
  */
-function parseAndValidateClassification(
-	jsonString: string,
+function validateClassification(
+	items: ClassifiedItem[],
 	expectedCount: number,
 ): ClassifiedItem[] {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(jsonString) as unknown;
-	} catch (e) {
+	if (items.length !== expectedCount) {
 		throw new Error(
-			`Receipt classification returned invalid JSON: ${e instanceof Error ? e.message : String(e)}`,
+			`Receipt classification returned ${items.length} items, expected ${expectedCount}.`,
 		);
 	}
-
-	const result = ClassificationSchema.safeParse(parsed);
-	if (!result.success) {
-		const issues = result.error.issues
-			.map((i) => `${i.path.join(".")}: ${i.message}`)
-			.join("; ");
-		throw new Error(`Receipt classification validation failed: ${issues}`);
+	for (const item of items) {
+		if (!isValidSubcategory(item.subcategory)) {
+			throw new Error(
+				`Receipt classification returned an unusable subcategory: "${item.subcategory}".`,
+			);
+		}
 	}
-
-	if (result.data.items.length !== expectedCount) {
-		throw new Error(
-			`Receipt classification returned ${result.data.items.length} items, expected ${expectedCount}.`,
-		);
-	}
-
-	return result.data.items;
+	return items;
 }
 
-/* ---------- Combined public shape (unchanged by the split) ---------- */
+/* ---------- Combined public shape ---------- */
 
-const ReceiptItemSchema = ExtractedItemSchema.merge(ClassifiedItemSchema);
+/**
+ * A store as the app records it. The extraction contract requires an address
+ * (a receipt that prints none is a transcription the model should not be
+ * inventing), but `stores.address` has always been nullable and the review
+ * screen lets a user clear it — so the app's own shape stays wider than the
+ * model's.
+ */
+export type ExtractedStore = { name: string; address: string | null };
 
-const ReceiptSchema = z.object({
-	store: StoreSchema,
-	receipt: z.object({
-		transactionDate: isoDateString,
-		totalPaidCents: z.number().int().nonnegative(),
-		currency: z.literal("EUR"),
-		items: z.array(ReceiptItemSchema).min(1),
-	}),
-});
+/**
+ * One reviewable line: everything the receipt printed, plus where Pass 2 filed
+ * it. The money on it is still the receipt's own decomposition —
+ * `grossPriceCents - discountCents === totalPriceCents` — and is reduced to
+ * the two net columns `receipt_items` stores in `receipts.server.ts`, at the
+ * moment of writing and nowhere earlier.
+ */
+export type ExtractedReceiptItem = CanonicalLine & ClassifiedItem;
 
-export type ExtractedStore = z.infer<typeof StoreSchema>;
-export type ExtractedReceiptItem = z.infer<typeof ReceiptItemSchema>;
-export type ExtractedReceipt = z.infer<typeof ReceiptSchema>;
+export type ExtractedReceipt = {
+	store: ExtractedStore;
+	receipt: {
+		transactionDate: string;
+		totalPaidCents: number;
+		currency: string;
+		items: ExtractedReceiptItem[];
+	};
+};
 
-// Multimodal: reads the file itself. Only Pass 1 needs this, and only Pass 1
-// pays multimodal prices.
-const EXTRACTION_MODEL = "gpt-4o";
+/**
+ * Multimodal: reads the file itself. `openai-vision:gpt-5.4-mini-2026-03-17` at
+ * `medium` effort / `low` verbosity is the accuracy pick of
+ * `bench/results/dev-shortlist.md`: 97.7% `lineF1` (mean of 3) against
+ * `gpt-4o`'s 71.0%, at $0.0250 a receipt instead of $0.0101.
+ *
+ * Those are **dev** numbers, on 13 receipts. This config has never been sent to
+ * the held-out test split — the only configs that have are the `gpt-4o`
+ * baseline (78.2% there, not 71.0%) and the two routed objectives, whose
+ * accuracy/value gap did not survive a paired bootstrap
+ * (`bench/results/held-out-test.md`). The routed table itself is not what ships:
+ * two of its routes shell out to `tesseract`/`pdftotext`, which Vercel has not
+ * got.
+ *
+ * Pinned to a dated snapshot, never the floating `gpt-5.4-mini` alias: an alias
+ * silently re-points and every number above would then describe a different
+ * model.
+ */
+const EXTRACTION_MODEL = "gpt-5.4-mini-2026-03-17";
+const EXTRACTION_REASONING_EFFORT = "medium";
+const EXTRACTION_VERBOSITY = "low";
 // Text-only: reasons about already-extracted strings, so a cheaper model
-// suffices. Kept separate so the two passes can be swapped/benchmarked independently.
-const CLASSIFICATION_MODEL = "gpt-4o-mini";
+// suffices. Kept separate so the two passes can be swapped/benchmarked
+// independently — and dated for the same reason as the extraction model, even
+// though nothing has measured this pass yet.
+const CLASSIFICATION_MODEL = "gpt-4o-mini-2024-07-18";
+
+/**
+ * `detail: "original"` lifts the image past the 2048px / 2,500-patch ceiling
+ * `"high"` imposes, which is what stopped tall app-share receipts from
+ * arriving as ~246px of mush. Only the `gpt-5.4`/`5.5`/`5.6` families define
+ * that value, so it is tied to `EXTRACTION_MODEL` above — a model constant
+ * from an older family has to drop back to `"auto"`.
+ */
+function imageContent(base64: string, mimeType: string): ResponseInputImage {
+	return {
+		type: "input_image",
+		image_url: `data:${mimeType};base64,${base64}`,
+		detail: "original",
+	};
+}
 
 async function extractOneReceipt(
 	client: OpenAI,
 	filename: string,
 	data: Buffer,
 	mimeType: string,
-): Promise<RawExtraction> {
+): Promise<CanonicalReceipt> {
 	const base64 = data.toString("base64");
 
-	// PDFs go in as a "file" part; images (the format OpenAI's vision API
-	// actually reads) go in as "image_url" with a data URI. HEIC is never
-	// passed here directly — callers convert it to JPEG first, since OpenAI's
-	// vision API doesn't accept HEIC.
-	const fileContent: OpenAI.Chat.Completions.ChatCompletionContentPart =
+	// Images take the measured path. PDFs do not: the bench's `openai-vision`
+	// adapter accepts images only, so nothing behind the numbers above says how
+	// this model reads a PDF, and `detail: "original"` — the whole reason for
+	// the Responses API — applies to `input_image` alone. Sending them here
+	// keeps the app's existing PDF support working; measuring it is separate
+	// work. HEIC is never passed here, since callers convert it to JPEG first.
+	const fileContent: ResponseInputContent =
 		mimeType === "application/pdf"
 			? {
-					type: "file",
-					file: {
-						filename: filename || "receipt.pdf",
-						file_data: `data:application/pdf;base64,${base64}`,
-					},
+					type: "input_file",
+					filename: filename || "receipt.pdf",
+					file_data: `data:application/pdf;base64,${base64}`,
 				}
-			: {
-					type: "image_url",
-					image_url: { url: `data:${mimeType};base64,${base64}` },
-				};
+			: imageContent(base64, mimeType);
 
-	const completion = await client.chat.completions.create({
-		model: EXTRACTION_MODEL,
-		messages: [
-			{
-				role: "user",
-				content: [fileContent, { type: "text", text: buildExtractionPrompt() }],
+	const response = await withReadableSchemaError(filename, () =>
+		client.responses.parse({
+			model: EXTRACTION_MODEL,
+			instructions: EXTRACTION_PROMPT,
+			input: [
+				{
+					role: "user",
+					content: [
+						{ type: "input_text", text: "Extract this receipt." },
+						fileContent,
+					],
+				},
+			],
+			// No `temperature`: the reasoning-era models reject any value but the
+			// default with a 400 rather than ignoring it.
+			reasoning: { effort: EXTRACTION_REASONING_EFFORT },
+			text: {
+				format: zodTextFormat(openaiReceiptSchema, "receipt"),
+				verbosity: EXTRACTION_VERBOSITY,
 			},
-		],
-		response_format: { type: "json_object" },
-	});
+		}),
+	);
 
-	const content = completion.choices[0]?.message?.content;
-	if (!content || typeof content !== "string") {
+	const message = response.output.find((item) => item.type === "message");
+	const refusal = message?.content.find((part) => part.type === "refusal");
+	if (refusal) {
 		throw new Error(
-			`OpenAI returned no content for file "${filename}". Please try again.`,
+			`OpenAI declined to read "${filename}": ${refusal.refusal}`,
 		);
 	}
 
-	return parseAndValidateExtraction(content);
+	const parsed = response.output_parsed;
+	if (parsed === null || parsed === undefined) {
+		// A run that hit the token cap reports why; anything else is a genuine
+		// empty answer.
+		const reason = response.incomplete_details?.reason;
+		throw new Error(
+			reason
+				? `OpenAI could not finish reading "${filename}" (${reason}). Please try again.`
+				: `OpenAI returned no content for file "${filename}". Please try again.`,
+		);
+	}
+
+	// Re-validates against the canonical schema, which is what the bench
+	// scored — a wire-schema-shaped answer that the canonical schema rejects
+	// is a failed extraction here too.
+	const receipt = await withReadableSchemaError(filename, async () =>
+		mapOpenAiReceipt(parsed),
+	);
+
+	if (receipt.currency !== APP_CURRENCY) {
+		// The dashboard sums every receipt as euros (`app/lib/format.ts`), so a
+		// receipt in another currency would be silently added to a total it does
+		// not belong in. The shared contract accepts any ISO code because the
+		// bench scores that field; the app is the one that cannot spend it.
+		throw new Error(
+			`"${filename}" is priced in ${receipt.currency}. Only ${APP_CURRENCY} receipts can be added.`,
+		);
+	}
+
+	// Restores — and widens — the items-versus-total check the previous
+	// extractor did by hand. These are the same four oracles the bench scores
+	// with, over the receipt's own printed numbers. Advisory for now: surfacing
+	// the failures on the review screen is the follow-up this makes possible.
+	const check = reconcileReceipt(toReconciliationReceipt(receipt));
+	if (!check.ok) {
+		console.warn(
+			`"${filename}" does not reconcile:`,
+			check.failures.map((f) => `${f.oracle}: ${f.message}`).join("; "),
+		);
+	}
+
+	return receipt;
 }
 
 async function classifyItems(
 	client: OpenAI,
 	rawNames: string[],
 ): Promise<ClassifiedItem[]> {
-	const completion = await client.chat.completions.create({
-		model: CLASSIFICATION_MODEL,
-		messages: [{ role: "user", content: buildClassificationPrompt(rawNames) }],
-		response_format: { type: "json_object" },
-	});
+	const response = await withReadableSchemaError("item classification", () =>
+		client.responses.parse({
+			model: CLASSIFICATION_MODEL,
+			input: [{ role: "user", content: buildClassificationPrompt(rawNames) }],
+			text: { format: zodTextFormat(ClassificationSchema, "classification") },
+		}),
+	);
 
-	const content = completion.choices[0]?.message?.content;
-	if (!content || typeof content !== "string") {
+	const parsed = response.output_parsed;
+	if (parsed === null || parsed === undefined) {
 		throw new Error(
 			"OpenAI returned no content for item classification. Please try again.",
 		);
 	}
 
-	return parseAndValidateClassification(content, rawNames.length);
+	return validateClassification(parsed.items, rawNames.length);
 }
 
 /**
@@ -339,19 +393,25 @@ export async function extractReceiptFromFile(
 		);
 		const classifications = await classifyItems(
 			client,
-			extraction.receipt.items.map((item) => item.rawName),
+			extraction.items.map((item) => item.rawName),
 		);
 
-		const items: ExtractedReceiptItem[] = extraction.receipt.items.map(
-			(item, i) => ({
-				...item,
-				...classifications[i],
-			}),
-		);
+		const items: ExtractedReceiptItem[] = extraction.items.map((item, i) => ({
+			...item,
+			...classifications[i],
+		}));
 
 		results.push({
-			store: extraction.store,
-			receipt: { ...extraction.receipt, items },
+			store: {
+				name: extraction.store.name,
+				address: extraction.store.address,
+			},
+			receipt: {
+				transactionDate: extraction.transactionDate,
+				totalPaidCents: extraction.totalPaidCents,
+				currency: extraction.currency,
+				items,
+			},
 		});
 	}
 

@@ -18,6 +18,7 @@ import {
 	updateTotalPaidInput,
 	validateDraft,
 } from "~/lib/receipt-draft";
+import { toNetLine } from "~/lib/receipt-net-price";
 
 function makeExtracted(): ExtractedReceipt {
 	return {
@@ -33,17 +34,29 @@ function makeExtracted(): ExtractedReceipt {
 					subcategory: "Milk",
 					productType: "milk",
 					quantity: 2,
+					unit: "pieces",
 					unitPriceCents: 199,
+					grossPriceCents: 398,
+					discountCents: 0,
 					totalPriceCents: 398,
+					taxClass: "A",
+					taxRatePercent: 6,
 				},
 				{
+					// Discounted: the receipt printed 9.00 and took 48c off, so the
+					// gross price and the net total deliberately disagree.
 					rawName: "Bread",
 					category: "BAKERY",
 					subcategory: "Bread",
 					productType: "bread",
 					quantity: 1,
-					unitPriceCents: 852,
+					unit: "pieces",
+					unitPriceCents: 900,
+					grossPriceCents: 900,
+					discountCents: 48,
 					totalPriceCents: 852,
+					taxClass: "B",
+					taxRatePercent: 23,
 				},
 			],
 		},
@@ -150,7 +163,7 @@ describe("price inputs", () => {
 			"unit",
 			"9.99",
 		);
-		expect(draft.items[1].unitInput).toBe("8.52");
+		expect(draft.items[1].unitInput).toBe("9.00");
 	});
 });
 
@@ -189,7 +202,7 @@ describe("moveItem", () => {
 		const draft = moveItem(createReceiptDraft(makeExtracted()), 0, 1);
 		expect(names(draft)).toEqual(["Bread", "Milk"]);
 		expect(draft.items.map((entry) => entry.id)).toEqual([1, 0]);
-		expect(draft.items[0].unitInput).toBe("8.52");
+		expect(draft.items[0].unitInput).toBe("9.00");
 	});
 
 	it("is a no-op when the row is dropped on itself", () => {
@@ -222,5 +235,77 @@ describe("validateDraft", () => {
 		let draft = createReceiptDraft(makeExtracted());
 		draft = removeItem(removeItem(draft, 0), 1);
 		expect(validateDraft(draft)).toBe("At least one item is required.");
+	});
+});
+
+describe("editing a discounted line", () => {
+	/** `grossPriceCents - discountCents === totalPriceCents` is the line's own
+	 * arithmetic, and `persistExtractedReceipts` reduces it to a net pair. An
+	 * edit that left the gross behind would hand it a line that no longer adds
+	 * up. */
+	function bread(draft: ReceiptDraft) {
+		const entry = draft.items.find((e) => e.item.rawName === "Bread");
+		if (!entry) throw new Error("fixture lost its discounted row");
+		return entry.item;
+	}
+
+	it("moves the gross price with the total, keeping the printed discount", () => {
+		const draft = commitItemPrice(
+			updateItemPriceInput(
+				createReceiptDraft(makeExtracted()),
+				1,
+				"total",
+				"7.52",
+			),
+			1,
+			"total",
+		);
+		const item = bread(draft);
+		expect(item.totalPriceCents).toBe(752);
+		expect(item.discountCents).toBe(48);
+		expect(item.grossPriceCents).toBe(800);
+		expect(item.grossPriceCents - item.discountCents).toBe(
+			item.totalPriceCents,
+		);
+	});
+
+	it("takes a typed unit price as the net one so the edit survives to the DB", () => {
+		const draft = updateItemPriceInput(
+			createReceiptDraft(makeExtracted()),
+			1,
+			"unit",
+			"9.50",
+		);
+		const item = bread(draft);
+		expect(item.unitPriceCents).toBe(950);
+		// The model's decomposition no longer describes a line a human retyped.
+		expect(item.discountCents).toBe(0);
+		expect(item.grossPriceCents).toBe(852);
+		expect(item.totalPriceCents).toBe(852);
+		// ...and that is what makes toNetLine keep it rather than re-derive it.
+		expect(toNetLine(item).unitPriceCents).toBe(950);
+	});
+
+	it("leaves an undiscounted line's other money untouched", () => {
+		const draft = updateItemPriceInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"unit",
+			"2.09",
+		);
+		const item = draft.items[0].item;
+		expect(item.unitPriceCents).toBe(209);
+		expect(item.discountCents).toBe(0);
+		expect(item.grossPriceCents).toBe(398);
+		expect(item.totalPriceCents).toBe(398);
+	});
+
+	it("gives a row the user added an internally consistent zero", () => {
+		const draft = addItem(createReceiptDraft(makeExtracted()));
+		const { item } = draft.items[draft.items.length - 1];
+		expect(item.grossPriceCents - item.discountCents).toBe(
+			item.totalPriceCents,
+		);
+		expect(item.unit).toBe("pieces");
 	});
 });

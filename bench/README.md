@@ -17,16 +17,30 @@ you cannot tell whether the line was misread or misclassified.
     bench/vocabulary/  labels.jsonl for Bench B          (GITIGNORED)
     bench/runs/        raw response artifacts + manifests (GITIGNORED — real receipt content)
     bench/results/     aggregate scores                  (committed)
-    bench/prompts/     shared extraction prompts          (committed)
+    bench/prompts/     repair/arbitrate strategy prompts   (committed)
     bench/pricing.json pinned per-model USD pricing       (committed)
     bench/routing.json the frozen routing table           (committed)
     bench/src/         the harness itself                (committed)
 
+Three things the bench and the app must agree on byte-for-byte live in `app/lib/`
+and are imported from here, the same direction `prep.ts` and `reconcile.ts`
+already point: the extraction prompt (`app/lib/prompts/extract.v1.md`), the
+canonical contract (`app/lib/extraction-schema.ts`, re-exported by
+`bench/src/schema.ts`) and its wire mirror (`app/lib/extraction-openai-schema.ts`).
+The app ships the config this bench chose, so a second copy of any of them would
+be a second experiment. `bench/src/prompt.test.ts` pins the prompt's hash to
+`c94cac838173`, the value every stored run was scored under.
+
 `bench/` is its own standalone npm package — own `package.json`, own
 `node_modules`, not an npm workspace — so a root `npm ci` (and every Vercel
-deploy) never installs bench-only dependencies. See the root `bench:*` npm
-scripts, or run directly:
+deploy) never installs bench-only dependencies. The isolation is deliberately
+one-directional: the bench imports the shared modules above from `app/lib/`,
+and `zod` therefore resolves to the root install rather than a second copy
+here, which is why `zod` is not in `bench/package.json` and why a root
+`npm ci` has to have run before the bench does anything. See the root `bench:*`
+npm scripts, or run directly:
 
+    npm ci                                   # the bench reads app/lib/, so this comes first
     npm --prefix bench install
     npm --prefix bench run validate-corpus   # 39/39 parse + reconcile, writes corpus/splits.json
     npm --prefix bench run typecheck
@@ -195,7 +209,7 @@ model, so a scorer bug is free to re-run.
 
 **The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
 up by id from `bench/src/adapters/registry.ts`. Seven are registered. The five prompt-driven
-adapters all read `bench/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into
+adapters all read `app/lib/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into
 every manifest — and the two doc parsers read no prompt at all (see **Doc parsers are a different
 shape** below):
 
@@ -267,7 +281,8 @@ adapters aren't handed for free (see the asymmetries above), not a vision-qualit
 
 `openai-vision`, `pdf-text` and `local-ocr` go through `bench/src/adapters/openai-client.ts`, which uses the
 OpenAI SDK's `zodResponseFormat` (strict structured output) against
-`bench/src/adapters/openai-schema.ts` — a wire schema that mirrors the canonical contract but with
+`bench/src/adapters/openai-schema.ts` (a re-export of `app/lib/extraction-openai-schema.ts`) — a
+wire schema that mirrors the canonical contract but with
 every optional field `.nullable()` instead of `.optional()`, because OpenAI's strict mode requires
 every property present and signals "absent" with `null`. `anthropic-vision` and `gemini-vision`
 reuse the exact same wire schema: Anthropic's tool `input_schema` and Gemini's `responseJsonSchema`

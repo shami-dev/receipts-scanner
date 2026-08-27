@@ -1,7 +1,11 @@
 import { useState } from "react";
 import type { ItemDragHandlers } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
-import type { PriceField, ReceiptItemDraft } from "~/lib/receipt-draft";
+import type {
+	EditableItemField,
+	PriceField,
+	ReceiptItemDraft,
+} from "~/lib/receipt-draft";
 import {
 	CATEGORY_IDS,
 	getSubcategoriesForCategory,
@@ -16,7 +20,7 @@ interface ReceiptItemRowProps {
 	isDropTarget: boolean;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
-	onFieldChange: <Field extends keyof ExtractedReceiptItem>(
+	onFieldChange: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
 		value: ExtractedReceiptItem[Field],
@@ -147,7 +151,10 @@ export function ReceiptItemRow({
 					min={0}
 					step={0.001}
 					className="input input-bordered input-sm w-20"
-					value={item.quantity}
+					// A receipt that printed no quantity means one of the thing,
+					// which is what gets stored — so show that rather than a
+					// blank the user has to fill in.
+					value={item.quantity ?? 1}
 					onChange={(e) =>
 						onFieldChange(
 							id,

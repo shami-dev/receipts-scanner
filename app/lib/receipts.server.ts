@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { toNetLine } from "~/lib/receipt-net-price";
 import { db, schema } from "../../db";
 
 const {
@@ -368,13 +369,18 @@ export async function persistExtractedReceipts(
 					item.rawName,
 				);
 
+				// The persistence boundary: the receipt's gross price and
+				// discount are reduced to the net pair these columns hold, and
+				// go no further.
+				const net = toNetLine(item);
+
 				await tx.insert(receiptItems).values({
 					id: randomUUID(),
 					receiptId: receiptRow.id,
 					productId,
-					quantity: item.quantity,
-					unitPriceCents: item.unitPriceCents,
-					totalPriceCents: item.totalPriceCents,
+					quantity: net.quantity,
+					unitPriceCents: net.unitPriceCents,
+					totalPriceCents: net.totalPriceCents,
 				});
 			}
 		});

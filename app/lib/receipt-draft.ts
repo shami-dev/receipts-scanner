@@ -38,17 +38,54 @@ export type ReceiptDraft = {
 /** Which of an item's two money fields an edit refers to. */
 export type PriceField = "unit" | "total";
 
-const CENTS_FIELD = {
-	unit: "unitPriceCents",
-	total: "totalPriceCents",
-} as const satisfies Record<PriceField, keyof ExtractedReceiptItem>;
-
 const INPUT_FIELD = {
 	unit: "unitInput",
 	total: "totalInput",
 } as const satisfies Record<PriceField, keyof ReceiptItemDraft>;
 
-/** A blank row, built fresh each time so no two rows share an object. */
+/**
+ * Writes one of the two money fields, keeping the line's own arithmetic true.
+ *
+ * `totalPriceCents` is the net figure, with the receipt's gross price and
+ * discount sitting behind it under `gross - discount === total`. Editing the
+ * total therefore moves the gross with it and leaves the printed discount
+ * alone, so the line still reconciles when it reaches
+ * `persistExtractedReceipts`.
+ *
+ * The unit price displays what the receipt *printed*, which on a discounted
+ * line is the pre-discount price — so `toNetLine` normally ignores it and
+ * derives the net one from the total. A price a user types is different: it is
+ * a correction, and it has to survive to the database. Taking it as the net
+ * unit price is what makes it survive, and dropping the discount decomposition
+ * with it is the honest consequence — once a human overrides the price, the
+ * model's reading of how that line broke down no longer describes it. On an
+ * undiscounted line this is a no-op.
+ */
+function setPriceCents(
+	item: ExtractedReceiptItem,
+	field: PriceField,
+	cents: number,
+): ExtractedReceiptItem {
+	if (field === "unit") {
+		return {
+			...item,
+			unitPriceCents: cents,
+			discountCents: 0,
+			grossPriceCents: item.totalPriceCents,
+		};
+	}
+	return {
+		...item,
+		totalPriceCents: cents,
+		grossPriceCents: cents + (item.discountCents ?? 0),
+	};
+}
+
+/**
+ * A blank row, built fresh each time so no two rows share an object. A row a
+ * user typed has no printed tax class to report, and `"?"` says so — an empty
+ * string would claim the receipt showed one.
+ */
 function createEmptyItem(): ExtractedReceiptItem {
 	return {
 		rawName: "",
@@ -56,8 +93,13 @@ function createEmptyItem(): ExtractedReceiptItem {
 		subcategory: "Uncategorized",
 		productType: "",
 		quantity: 1,
+		unit: "pieces",
 		unitPriceCents: 0,
+		grossPriceCents: 0,
+		discountCents: 0,
 		totalPriceCents: 0,
+		taxClass: "?",
+		taxRatePercent: 0,
 	};
 }
 
@@ -75,6 +117,15 @@ export function parseAmount(value: string): number {
 
 export function inputToCents(value: string): number {
 	return Math.round(parseAmount(value) * 100);
+}
+
+/**
+ * The unit-price input needs a number, but the receipt may not have printed a
+ * unit price at all. An unprinted one shows as `0.00` and only becomes a real
+ * `0` if the user actually types in the field.
+ */
+export function unitPriceToInput(cents: number | null): string {
+	return centsToInput(cents ?? 0);
 }
 
 /** `<input type="date">` wants `YYYY-MM-DD`; the model holds an ISO string. */
@@ -99,7 +150,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		items: extracted.receipt.items.map((item, index) => ({
 			id: index,
 			item,
-			unitInput: centsToInput(item.unitPriceCents),
+			unitInput: unitPriceToInput(item.unitPriceCents),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
 		nextItemId: extracted.receipt.items.length,
@@ -176,7 +227,17 @@ function mapItem(
 	};
 }
 
-export function updateItemField<Field extends keyof ExtractedReceiptItem>(
+/**
+ * The four money fields are excluded on purpose: they are bound to each other
+ * by `gross - discount === total`, and a straight write here would break that
+ * silently. `updateItemPriceInput` / `commitItemPrice` are the way in.
+ */
+export type EditableItemField = Exclude<
+	keyof ExtractedReceiptItem,
+	"unitPriceCents" | "grossPriceCents" | "discountCents" | "totalPriceCents"
+>;
+
+export function updateItemField<Field extends EditableItemField>(
 	draft: ReceiptDraft,
 	id: number,
 	field: Field,
@@ -197,7 +258,7 @@ export function updateItemPriceInput(
 	return mapItem(draft, id, (entry) => ({
 		...entry,
 		[INPUT_FIELD[field]]: value,
-		item: { ...entry.item, [CENTS_FIELD[field]]: inputToCents(value) },
+		item: setPriceCents(entry.item, field, inputToCents(value)),
 	}));
 }
 
@@ -211,7 +272,7 @@ export function commitItemPrice(
 		return {
 			...entry,
 			[INPUT_FIELD[field]]: amount.toFixed(2),
-			item: { ...entry.item, [CENTS_FIELD[field]]: Math.round(amount * 100) },
+			item: setPriceCents(entry.item, field, Math.round(amount * 100)),
 		};
 	});
 }
@@ -225,7 +286,7 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 			{
 				id: draft.nextItemId,
 				item,
-				unitInput: centsToInput(item.unitPriceCents),
+				unitInput: unitPriceToInput(item.unitPriceCents),
 				totalInput: centsToInput(item.totalPriceCents),
 			},
 		],

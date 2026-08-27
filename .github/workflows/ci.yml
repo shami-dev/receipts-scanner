@@ -41,7 +41,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: bench/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            bench/package-lock.json
+
+      # The bench imports the shared extraction contract from `app/lib/`, and
+      # that is where `zod` resolves from — so the root install has to happen
+      # here too. It stays one-directional: the root never installs the bench's
+      # heavy native deps, which is what the nesting exists to prevent.
+      - run: npm ci
+        working-directory: .
 
       # bench/corpus/ is gitignored (real receipts), so this job only ever
       # sees synthetic fixtures — no corpus, no API keys. See bench/README.md.

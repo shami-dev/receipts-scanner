@@ -1,34 +1,18 @@
 /**
- * Bridges a CanonicalReceipt into the shape reconcileReceipt() expects.
- * reconcileReceipt itself is shared app code (app/lib/reconciliation.ts) —
- * bench imports it by relative path rather than duplicating the oracles.
+ * The bridge from a CanonicalReceipt into the shape `reconcileReceipt()`
+ * expects is app code now (`app/lib/extraction-schema.ts`), alongside the
+ * schema it reads — the app runs the same oracles over the same contract. Both
+ * it and `reconcileReceipt` itself are imported by relative path rather than
+ * duplicated here.
  */
 
 import {
-	type ReconciliationReceipt,
-	reconcileReceipt,
-} from "../../app/lib/reconciliation";
-import type { CanonicalReceipt } from "./schema";
+	type CanonicalReceipt,
+	toReconciliationReceipt,
+} from "../../app/lib/extraction-schema";
+import { reconcileReceipt } from "../../app/lib/reconciliation";
 
-export function toReconciliationReceipt(
-	receipt: CanonicalReceipt,
-): ReconciliationReceipt {
-	return {
-		totalPaidCents: receipt.totalPaidCents,
-		basketDiscountCents: receipt.basketDiscountCents,
-		totalSavingsCents: receipt.totalSavingsCents,
-		reportedSavingsCents: receipt.reportedSavingsCents,
-		items: receipt.items.map((item) => ({
-			rawName: item.rawName,
-			unit: item.unit,
-			grossPriceCents: item.grossPriceCents,
-			discountCents: item.discountCents,
-			totalPriceCents: item.totalPriceCents,
-			taxClass: item.taxClass,
-			ean: item.ean,
-		})),
-	};
-}
+export { toReconciliationReceipt };
 
 export function reconcileCanonicalReceipt(receipt: CanonicalReceipt) {
 	return reconcileReceipt(toReconciliationReceipt(receipt));

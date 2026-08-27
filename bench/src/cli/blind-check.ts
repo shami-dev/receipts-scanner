@@ -45,6 +45,7 @@ import {
 } from "../manifest";
 import { PREP_NAMES, type PrepName } from "../prep";
 import { formatSpend, summarizeSpend } from "../pricing";
+import { EXTRACT_PROMPT_FILE, loadExtractPrompt } from "../prompt";
 import {
 	type ReceiptSource,
 	RUNS_DIR,
@@ -67,13 +68,6 @@ type PassName = string;
 
 const SPLIT = "dev" as const;
 
-const PROMPT_PATH = join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"prompts",
-	"extract.v1.md",
-);
 const BLIND_DIR = join(RUNS_DIR, "blind-check");
 const PASSES_PATH = join(BLIND_DIR, "passes.json");
 const WORKSHEET_PATH = join(BLIND_DIR, "worksheet.json");
@@ -177,7 +171,7 @@ async function runPass(argv: string[]): Promise<void> {
 	}
 
 	const { entries, all } = loadDevEntries();
-	const prompt = readFileSync(PROMPT_PATH, "utf-8");
+	const prompt = loadExtractPrompt();
 	const sources: ReceiptSource[] = entries.map(({ gold }) => ({
 		id: gold.id,
 		strata: gold.strata,
@@ -206,7 +200,7 @@ async function runPass(argv: string[]): Promise<void> {
 		split: SPLIT,
 		repeat: 1,
 		allowFloating: argv.includes("--allow-floating"),
-		promptFile: "prompts/extract.v1.md",
+		promptFile: EXTRACT_PROMPT_FILE,
 		promptHash: hashPrompt(prompt),
 		gitSha: currentGitSha(),
 		corpusHash: corpusHash(all),
@@ -360,7 +354,7 @@ function reportCommand(): void {
 		);
 	}
 
-	const prompt = readFileSync(PROMPT_PATH, "utf-8");
+	const prompt = loadExtractPrompt();
 	const { entries, all } = loadDevEntries();
 
 	const markdown = renderAnchoringReport(anchoring, {
@@ -370,7 +364,7 @@ function reportCommand(): void {
 			Object.entries(index).map(([pass, record]) => [pass, record.model]),
 		),
 		runIds: worksheet.runs,
-		promptFile: "prompts/extract.v1.md",
+		promptFile: EXTRACT_PROMPT_FILE,
 		promptHash: hashPrompt(prompt),
 		prep: index[reference]?.prep ?? "raw",
 		split: SPLIT,

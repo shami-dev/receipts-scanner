@@ -10,7 +10,7 @@
  * on a large directory rather than running the whole thing unattended.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAdapter } from "../adapters/registry";
 import type { RunConfig } from "../adapters/types";
@@ -22,22 +22,11 @@ import {
 	unlabelledCorpusHash,
 } from "../manifest";
 import { formatSpend, summarizeSpend } from "../pricing";
+import { EXTRACT_PROMPT_FILE, loadExtractPrompt } from "../prompt";
 import { RUNS_DIR, runAll, writeArtifact } from "../runner";
 import { loadUnlabelledCorpus } from "../unlabelled-corpus";
 import { assertRunnable } from "./assert-runnable";
 import { parseRunUnlabelledArgs } from "./run-unlabelled-args";
-
-const PROMPT_PATH = join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"prompts",
-	"extract.v1.md",
-);
-
-function loadPrompt(): string {
-	return readFileSync(PROMPT_PATH, "utf-8");
-}
 
 async function main() {
 	const args = parseRunUnlabelledArgs(process.argv.slice(2));
@@ -62,7 +51,7 @@ async function main() {
 	const targets =
 		args.limit === undefined ? sources : sources.slice(0, args.limit);
 
-	const prompt = adapter.usesPrompt === false ? null : loadPrompt();
+	const prompt = adapter.usesPrompt === false ? null : loadExtractPrompt();
 	const runConfig: RunConfig = {
 		model: args.model,
 		prompt,
@@ -85,7 +74,7 @@ async function main() {
 		adapterVersion: adapter.version,
 		model: args.model,
 		prep: args.prep,
-		promptFile: prompt === null ? null : "prompts/extract.v1.md",
+		promptFile: prompt === null ? null : EXTRACT_PROMPT_FILE,
 		promptHash: runConfig.promptHash,
 		gitSha: currentGitSha(),
 		corpusHash: unlabelledCorpusHash(targets),
