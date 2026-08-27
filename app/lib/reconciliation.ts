@@ -8,7 +8,15 @@
  * Money is integer cents throughout, per this repo's convention.
  */
 
-export type ReconciliationUnit = "pieces" | "kg";
+/**
+ * The units a line can be sold in. A value rather than a bare type because
+ * `app/lib/extraction-schema.ts` has to enumerate them for the extraction
+ * contract, and `weighedLineTolerance` below keys off `"kg"` — one list, no
+ * "keep in sync" comment.
+ */
+export const UNITS = ["pieces", "kg"] as const;
+
+export type ReconciliationUnit = (typeof UNITS)[number];
 
 export type ReconciliationLine = {
 	/** Only used to identify a line in failure messages. */

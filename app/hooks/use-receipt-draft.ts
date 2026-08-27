@@ -8,6 +8,7 @@ import {
 	commitItemPrice,
 	commitTotalPaid,
 	createReceiptDraft,
+	type EditableItemField,
 	moveItem,
 	type PriceField,
 	type ReceiptDraft,
@@ -32,7 +33,7 @@ export type ReceiptDraftActions = {
 	setTransactionDate: (isoDate: string) => void;
 	setTotalPaidInput: (value: string) => void;
 	commitTotalPaidInput: () => void;
-	setItemField: <Field extends keyof ExtractedReceiptItem>(
+	setItemField: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
 		value: ExtractedReceiptItem[Field],
@@ -85,7 +86,7 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 	const commitTotalPaidInput = useCallback(() => setDraft(commitTotalPaid), []);
 
 	const setItemField = useCallback(
-		<Field extends keyof ExtractedReceiptItem>(
+		<Field extends EditableItemField>(
 			id: number,
 			field: Field,
 			value: ExtractedReceiptItem[Field],

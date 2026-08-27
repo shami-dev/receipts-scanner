@@ -1,18 +1,27 @@
 /**
- * The canonical extraction contract: one Zod schema mirroring the gold
- * `truth` shape. Every adapter's output is mapped into `canonicalReceiptSchema`
- * and every gold file's `truth` block validates against it — see
- * bench/README.md for the field-by-field rationale (tax markers, discount
- * shapes, weight-omitted lines, etc).
+ * The gold-corpus schemas, layered on the canonical extraction contract.
  *
- * Money is integer cents, never floats — same rule as the app. `null` means
- * "the receipt does not print this", never a fabricated value.
+ * That contract — `canonicalReceiptSchema` and the line schema under it — is
+ * app code (`app/lib/extraction-schema.ts`) and is re-exported here so the
+ * ~30 bench modules that already import it from `./schema` keep working. It
+ * moved there in `feat/app-adopt-winning-extractor`: the app runs the config
+ * the bench picked, so both have to validate against one schema rather than
+ * two that a comment asks a human to keep in sync.
+ *
+ * What stays here is what only the corpus has: how a source file was
+ * captured, how a receipt is stratified, and the shape of a gold file.
  */
 
 import { z } from "zod";
+import { canonicalReceiptSchema } from "../../app/lib/extraction-schema";
 
-/** Must stay in sync with ReconciliationUnit in app/lib/reconciliation.ts. */
-export const UNITS = ["pieces", "kg"] as const;
+export {
+	type CanonicalLine,
+	type CanonicalReceipt,
+	canonicalLineSchema,
+	canonicalReceiptSchema,
+	UNITS,
+} from "../../app/lib/extraction-schema";
 
 /**
  * How the source file was captured. Closed on purpose: prep.ts switches on
@@ -36,63 +45,6 @@ export const LENGTH_STRATA = [
 	"medium",
 	"long",
 ] as const;
-
-const centsSchema = z.number().int();
-
-export const canonicalLineSchema = z
-	.object({
-		rawName: z.string().min(1),
-		quantity: z.number().nullable(),
-		unit: z.enum(UNITS),
-		unitPriceCents: centsSchema.nullable(),
-		grossPriceCents: centsSchema,
-		discountCents: centsSchema,
-		totalPriceCents: centsSchema,
-		taxClass: z.string().min(1),
-		taxRatePercent: z.number(),
-		storeSection: z.string().min(1).optional(),
-		storeProductCode: z.string().min(1).optional(),
-		ean: z.string().min(1).optional(),
-		/**
-		 * A checksummable barcode whose GTIN-ness is unconfirmed (as opposed to
-		 * `ean`, recorded when it is). Deliberately not read by the
-		 * reconciliation bridge — the oracle's EAN check is scoped to `ean`
-		 * only; widening it to include unverified barcodes is a separate call.
-		 */
-		barcode: z.string().min(1).optional(),
-		originalUnitPriceCents: centsSchema.optional(),
-		loyaltyDiscountCents: centsSchema.optional(),
-		discountPercent: z.number().optional(),
-		lineKind: z.string().min(1).optional(),
-		/** Set when a rendered page and its own PDF text layer disagree — bench/README.md's `lidl-A` case. */
-		rawNameFromTextLayer: z.string().min(1).optional(),
-		/** Field names on this line that are a judgement call or genuinely hard to read. */
-		lowConfidence: z.array(z.string().min(1)).optional(),
-	})
-	.strict();
-
-export const canonicalReceiptSchema = z
-	.object({
-		store: z
-			.object({
-				name: z.string().min(1),
-				address: z.string().min(1),
-			})
-			.strict(),
-		transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/),
-		currency: z.string().regex(/^[A-Z]{3}$/),
-		receiptKind: z.string().min(1),
-		pantryRelevant: z.boolean(),
-		totalPaidCents: centsSchema,
-		totalSavingsCents: centsSchema.optional(),
-		loyaltySavingsCents: centsSchema.optional(),
-		/** Reported but NOT deducted (Continente shelf-tag promotions) — deliberately unused by reconcileReceipt. */
-		reportedSavingsCents: centsSchema.optional(),
-		basketDiscountCents: centsSchema.optional(),
-		lineRoundingDeltaCents: centsSchema.optional(),
-		items: z.array(canonicalLineSchema).min(1),
-	})
-	.strict();
 
 export const goldSourceSchema = z
 	.object({
@@ -125,7 +77,5 @@ export const goldFileSchema = z
 		}
 	});
 
-export type CanonicalLine = z.infer<typeof canonicalLineSchema>;
-export type CanonicalReceipt = z.infer<typeof canonicalReceiptSchema>;
 export type GoldSource = z.infer<typeof goldSourceSchema>;
 export type GoldFile = z.infer<typeof goldFileSchema>;

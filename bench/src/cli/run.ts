@@ -39,6 +39,7 @@ import {
 } from "../manifest";
 import type { PrepName } from "../prep";
 import { formatSpend, summarizeSpend } from "../pricing";
+import { EXTRACT_PROMPT_FILE, loadExtractPrompt } from "../prompt";
 import { preflightRouted, runAllRouted } from "../routed-run";
 import {
 	formatRouteTarget,
@@ -77,14 +78,6 @@ import {
 	type Verbosity,
 } from "./run-args";
 
-const PROMPT_PATH = join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"prompts",
-	"extract.v1.md",
-);
-
 type Execution = {
 	runId: string;
 	artifacts: RunArtifact[];
@@ -106,10 +99,6 @@ type Execution = {
 	/** What to name in an "unpriced" message — one model, or every model the router could reach. */
 	spendLabel: string;
 };
-
-function loadPrompt(): string {
-	return readFileSync(PROMPT_PATH, "utf-8");
-}
 
 // A doc parser has a fixed output schema and takes no instructions, so it
 // gets no prompt at all rather than one it would silently ignore — and the
@@ -183,7 +172,7 @@ async function runSingleConfig(
 	const runConfig = runConfigFor(
 		adapter,
 		args.model,
-		loadPrompt(),
+		loadExtractPrompt(),
 		reasoningEffort,
 		verbosity,
 	);
@@ -221,7 +210,7 @@ async function runSingleConfig(
 			adapterVersion: adapter.version,
 			model: args.model,
 			prep: args.prep,
-			promptFile: runConfig.prompt === null ? null : "prompts/extract.v1.md",
+			promptFile: runConfig.prompt === null ? null : EXTRACT_PROMPT_FILE,
 			promptHash: runConfig.promptHash,
 			...(runConfig.reasoningEffort
 				? { reasoningEffort: runConfig.reasoningEffort }
@@ -297,7 +286,7 @@ async function runRouted(
 		);
 	}
 
-	const prompt = loadPrompt();
+	const prompt = loadExtractPrompt();
 	const tableHash = routingTableHash(table);
 	const runId = buildRunId(ROUTED_ADAPTER_ID, objective, "routed", args.split);
 	console.log(
@@ -334,7 +323,7 @@ async function runRouted(
 			prep: "routed",
 			// Every prompt-driven target used this file; the promptless ones
 			// ignored it, which each artifact's own route makes checkable.
-			promptFile: "prompts/extract.v1.md",
+			promptFile: EXTRACT_PROMPT_FILE,
 			promptHash: hashPrompt(prompt),
 			routing: {
 				objective,
