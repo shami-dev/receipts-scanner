@@ -8,26 +8,30 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `a2eca9842ceb` (version 2)
+- table fingerprint: `7d19bed24f7a` (version 2)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-27T11:33:04.832Z
-- git: `2a756f823a62f26b7c5b0a8d7f41d6af0048bcc5`
-- generated: 2026-08-27T11:33:04.832Z
+- derived at: 2026-08-27T14:13:14.027Z
+- git: `bbf51c987675390655f5e714ffd9b57cbf29b34c`
+- generated: 2026-08-27T14:13:14.027Z
 
-Candidate runs (13):
+Candidate runs (17):
 
-- `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-26T14-09-35-645Z`
+- `openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-27T11-57-39-103Z`
 - `openai-vision__gpt-4o-2024-11-20__cropped__dev__2026-08-25T14-43-14-089Z`
 - `openai-vision__gpt-4o-2024-11-20__tiled__dev__2026-08-25T14-47-19-729Z`
 - `openai-vision__gpt-5.5-2026-04-23__raw__dev__2026-08-24T21-32-50-488Z`
-- `openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-26T14-26-12-169Z`
+- `openai-vision__gpt-5.4-2026-03-05__raw__low__dev__2026-08-27T11-51-33-677Z`
+- `openai-vision__gpt-5.4-2026-03-05__raw__medium__low__dev__2026-08-27T11-53-35-432Z`
 - `openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T14-30-25-382Z`
+- `openai-vision__gpt-5.4-mini-2026-03-17__raw__medium__low__dev__2026-08-27T11-40-18-044Z`
+- `openai-vision__gpt-5.4-mini-2026-03-17__raw__high__low__dev__2026-08-27T11-47-45-583Z`
 - `openai-vision__gpt-5.4-nano-2026-03-17__raw__dev__2026-08-26T12-01-06-097Z`
+- `openai-vision__gpt-5.4-nano-2026-03-17__raw__medium__low__dev__2026-08-27T11-55-36-960Z`
+- `azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-27T14-07-09-342Z`
 - `anthropic-vision__claude-opus-4-5-20251101__raw__dev__2026-08-25T08-35-16-988Z`
 - `anthropic-vision__claude-opus-4-5-20251101__tiled__dev__2026-08-25T15-21-06-871Z`
-- `azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-25T12-26-16-169Z`
 - `aws-textract__analyze-expense__raw__dev__2026-08-25T12-28-22-831Z`
 - `local-ocr__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T14-14-36-364Z`
 - `pdf-text__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T15-49-53-313Z`
@@ -76,9 +80,13 @@ winning a class there is not the same claim as a cheap model doing vision.
 | `openai-vision:gpt-4o-2024-11-20:cropped` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-4o-2024-11-20:raw` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | the receipt image itself to an OpenAI vision model, structured output |
-| `openai-vision:gpt-5.4-2026-03-05:raw` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-2026-03-05:raw:effort=medium:verbosity=low` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=high:verbosity=low` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=medium:verbosity=low` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | the receipt image itself to an OpenAI vision model, structured output |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw:effort=medium:verbosity=low` | the receipt image itself to an OpenAI vision model, structured output |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | the receipt image itself to an OpenAI vision model, structured output |
 | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdftotext` extracts the PDF's embedded text layer; the named model only structures that text and never sees a pixel |
 
@@ -104,7 +112,7 @@ cross-check that each pixel rule found a real population.
 | `pdf-text-layer` | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdf-text:gpt-4o-mini-2024-07-18:raw` |
 | `pdf-no-text-layer` | _fallback_ | _fallback_ |
 | `tall-narrow-render` | `local-ocr:gpt-4o-mini-2024-07-18:raw` | `local-ocr:gpt-4o-mini-2024-07-18:raw` |
-| `large-photo` | `openai-vision:gpt-5.4-2026-03-05:raw` | `openai-vision:gpt-5.4-nano-2026-03-17:raw` |
+| `large-photo` | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | `openai-vision:gpt-5.4-nano-2026-03-17:raw` |
 | `small-image` | _fallback_ | _fallback_ |
 | _fallback_ | `openai-vision:gpt-4o-2024-11-20:raw` | `openai-vision:gpt-4o-2024-11-20:raw` |
 
@@ -119,14 +127,14 @@ cross-check that each pixel rule found a real population.
 | config | coverage | lineF1 | spread | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `pdf-text:gpt-4o-mini-2024-07-18:raw` | 1/1 | 100.0% | — | 0.0% | 0.0% | 0.0% | $0.0005 | 1841.1 | **accuracy** **value** |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 1/1 | 100.0% | — | 0.0% | 0.0% | 100.0% | $0.0100 | 100.0 |  |
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 1/1 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0100 | 100.0 |  |
 | `aws-textract:analyze-expense:raw` | 1/1 | 88.9% | — | 0.0% | 0.0% | 0.0% | $0.0100 | 88.9 |  |
 
 Winner against runner-up `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=1 (0W / 0L / 1T).
 
 > this class has 1 dev receipt(s); its winner rests on that much evidence and no more.
 
-> tie band 2.0 pt `lineF1` — **not measured**: no candidate for this class was run more than once, so this is the pre-repeat prior, not a result. Re-run the candidates with `--repeat` to derive it.
+> tie band 2.0 pt `lineF1` — this class's repeats (`azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-27T14-07-09-342Z`) showed **zero** spread, which is a real observation but not enough to trust as "no noise" at this repeat count: falling back to the pre-repeat prior rather than a zero band.
 
 > 2 candidates fall inside the tie band; `pdf-text__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T15-49-53-313Z` wins it on cost, not on accuracy.
 
@@ -153,12 +161,16 @@ No dev run produced a score for this class.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 2/2 | 100.0% | — | 0.0% | 0.0% | 0.0% | $0.0012 | 824.0 | **accuracy** **value** |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 2/2 | 100.0% | — | 0.0% | 0.0% | 100.0% | $0.0126 | 79.1 |  |
-| `openai-vision:gpt-5.4-2026-03-05:raw` | 2/2 | 100.0% | — | 0.0% | 0.0% | 100.0% | $0.0390 | 25.6 |  |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=medium:verbosity=low` | 2/2 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0188 | 53.1 |  |
+| `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low` | 2/2 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0390 | 25.6 |  |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=high:verbosity=low` | 2/2 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0404 | 24.8 |  |
+| `openai-vision:gpt-5.4-2026-03-05:raw:effort=medium:verbosity=low` | 2/2 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0770 | 13.0 |  |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 2/2 | 100.0% | — | 0.0% | 0.0% | 100.0% | $0.1557 | 6.4 |  |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw:effort=medium:verbosity=low` | 2/2 | 98.9% | 1.6 (n=3) | 0.0% | 0.0% | 66.7% | $0.0062 | 159.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 2/2 | 87.3% | — | 0.0% | 20.0% | 0.0% | $0.0173 | 50.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 2/2 | 84.5% | — | 0.0% | 0.0% | 0.0% | $0.0572 | 14.8 |  |
-| `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 69.4% | — | 0.0% | 43.3% | 0.0% | $0.0145 | 48.0 |  |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | — | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 |  |
+| `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 70.4% | 4.3 (n=3) | 0.0% | 44.4% | 0.0% | $0.0136 | 51.8 |  |
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | 0.0 (n=3) | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 |  |
 | `aws-textract:analyze-expense:raw` | 2/2 | 41.4% | — | 0.0% | 60.0% | 0.0% | $0.0100 | 41.4 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:tiled` | 2/2 | 35.0% | — | 0.0% | 76.7% | 0.0% | $0.2429 | 1.4 |  |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 2/2 | 20.0% | — | 0.0% | 86.7% | 0.0% | $0.0010 | 195.9 |  |
@@ -168,9 +180,9 @@ Winner against runner-up `openai-vision:gpt-5.4-mini-2026-03-17:raw`, paired on 
 
 > this class has 2 dev receipt(s); its winner rests on that much evidence and no more.
 
-> tie band 2.0 pt `lineF1` — **not measured**: no candidate for this class was run more than once, so this is the pre-repeat prior, not a result. Re-run the candidates with `--repeat` to derive it.
+> tie band 4.3 pt `lineF1`, measured as the widest run-to-run spread among this class's eligible candidates (`openai-vision__gpt-4o-2024-11-20__raw__dev__2026-08-27T11-57-39-103Z`); candidates within that of the best are tied and broken on cost, then latency.
 
-> 4 candidates fall inside the tie band; `local-ocr__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T14-14-36-364Z` wins it on cost, not on accuracy.
+> 8 candidates fall inside the tie band; `local-ocr__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T14-14-36-364Z` wins it on cost, not on accuracy.
 
 > the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.
 
@@ -186,25 +198,29 @@ Winner against runner-up `openai-vision:gpt-5.4-mini-2026-03-17:raw`, paired on 
 
 | config | coverage | lineF1 | spread | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `openai-vision:gpt-5.4-2026-03-05:raw` | 10/10 | 98.3% | — | 10.0% | 1.7% | 100.0% | $0.0421 | 23.3 | **accuracy** |
+| `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low` | 10/10 | 98.3% | 0.0 (n=3) | 10.0% | 1.7% | 93.3% | $0.0421 | 23.3 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 10/10 | 98.3% | — | 10.0% | 1.7% | 100.0% | $0.0469 | 20.9 |  |
+| `openai-vision:gpt-5.4-2026-03-05:raw:effort=medium:verbosity=low` | 10/10 | 98.3% | 0.0 (n=3) | 6.7% | 1.7% | 100.0% | $0.0700 | 14.0 |  |
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | — | 0.0% | 1.7% | 100.0% | $0.1228 | 8.0 |  |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=medium:verbosity=low` | 10/10 | 96.6% | 5.2 (n=3) | 3.3% | 3.4% | 100.0% | $0.0262 | 36.9 |  |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=high:verbosity=low` | 10/10 | 96.6% | 5.2 (n=3) | 3.3% | 3.4% | 96.7% | $0.0376 | 25.7 |  |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 95.7% | — | 0.0% | 5.2% | 90.0% | $0.0206 | 46.5 |  |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | — | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 |  |
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 0.0 (n=3) | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 | **accuracy** |
+| `openai-vision:gpt-5.4-nano-2026-03-17:raw:effort=medium:verbosity=low` | 10/10 | 92.9% | 0.0 (n=3) | 0.0% | 10.3% | 93.3% | $0.0072 | 129.7 |  |
 | `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | — | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 |  |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 10/10 | 86.2% | — | 0.0% | 13.8% | 60.0% | $0.0020 | 441.2 | **value** |
-| `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 74.5% | — | 0.0% | 34.5% | 50.0% | $0.0094 | 79.3 |  |
+| `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 71.2% | 3.9 (n=3) | 0.0% | 37.4% | 40.0% | $0.0094 | 75.7 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 10/10 | 58.7% | — | 0.0% | 53.4% | 40.0% | $0.0094 | 62.6 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 10/10 | 50.8% | — | 0.0% | 46.6% | 0.0% | $0.0263 | 19.3 |  |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 10/10 | — | — | 0.0% | 100.0% | 80.0% | $0.0003 | — |  |
 
-The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-2026-03-05:raw` at 4.21c/receipt (98.3% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 4.02c a receipt — $4.02 a month at 100 receipts, which is small enough that accuracy should probably win it.
+The two objectives disagree here. Accuracy picks `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` at 1.00c/receipt (95.0% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 0.80c a receipt — $0.80 a month at 100 receipts, which is small enough that accuracy should probably win it.
 
-Winner against runner-up `anthropic-vision:claude-opus-4-5-20251101:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=10 (0W / 0L / 10T).
+Winner against runner-up `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low`, paired on receipt id over per-receipt lineF1: **-2.9 pt**, 95% CI [-8.6, +0.0] pt, n=10 (0W / 1L / 9T).
 
-> tie band 2.0 pt `lineF1` — **not measured**: no candidate for this class was run more than once, so this is the pre-repeat prior, not a result. Re-run the candidates with `--repeat` to derive it.
+> tie band 5.2 pt `lineF1`, measured as the widest run-to-run spread among this class's eligible candidates (`openai-vision__gpt-5.4-mini-2026-03-17__raw__medium__low__dev__2026-08-27T11-40-18-044Z`); candidates within that of the best are tied and broken on cost, then latency.
 
-> 3 candidates fall inside the tie band; `openai-vision__gpt-5.4-2026-03-05__raw__dev__2026-08-26T14-26-12-169Z` wins it on cost, not on accuracy.
+> 8 candidates fall inside the tie band; `azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-27T14-07-09-342Z` wins it on cost, not on accuracy.
 
 > the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.
 

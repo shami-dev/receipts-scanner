@@ -131,12 +131,31 @@ now confirmed under repeats.
 fraction of the accuracy pick and the lowest spread of any repeated config (0.6 pt) — the most
 *consistent* result in the table, even though it is not the most accurate one.
 
-**Not yet done, deliberately deferred:** `routing.json` was not re-derived from these six runs.
-The frozen table's `large-photo` accuracy route today names full `gpt-5.4` raw, which this
-evidence does not overturn (it's inside the same tie), but re-deriving with `gpt-5.4-mini`
-`medium` in the candidate pool — now possible under `RouteTarget` v2 — is a separate step with its
-own review, not implied by this file. Branch 3 (held-out test) sends the accuracy pick and the
-value pick from whatever the re-derivation settles on.
+### `routing.json` re-derivation
+
+Re-derived after this file's own results landed, with the six new runs folded into the candidate
+pool (the two single-repeat runs they supersede — old `gpt-5.4` raw and old `gpt-4o` raw — dropped
+from the list rather than left in as stale duplicates). Full detail in `routing.md`; the one
+consequential change:
+
+**`large-photo`'s accuracy route flips from `gpt-5.4` raw to `azure-doc-intelligence`** — not
+because of anything in this file's own four-way tie (`gpt-5.4` raw stays inside it), but because
+`gpt-5.4-mini`'s repeat spread *on the `large-photo` subset specifically* is 5.2 pt, wider than the
+3.4 pt measured on the full 12-receipt dev set. That wider, class-local band pulls in 8 candidates,
+and `azure-doc-intelligence` — a fixed-schema OCR pipeline with no LLM call at all — is the
+cheapest of the eight at $0.0100/receipt, cheaper than every vision-LLM candidate including
+`gpt-5.4-mini`'s own cheapest variant. Its own noise was unmeasured at derivation time, so it was
+repeated separately (`--repeat 3`, $0.36, 13×3 calls) before accepting the route: it came back
+**perfectly deterministic** (0.0 pt spread on every metric, including cost and both latency
+percentiles) with one consistent hard failure outside the `large-photo` class, so coverage and
+eligibility are unaffected. The remaining caveat is structural, not something a repeat closes: a
+fixed-schema pipeline can't express every field an LLM attempts, so it gives the reconciliation
+oracles less to catch — `routing.md`'s own per-class note says so, and it's the reason this flip
+is worth rereading before branch 3, not a reason to have blocked it.
+
+`large-photo`'s value route, both `pdf-text-layer` and `tall-narrow-render` routes, and every
+fallback are unchanged by this re-derivation. Branch 3 (held-out test) sends the accuracy pick and
+the value pick this table now names.
 
 ## Caveats
 
