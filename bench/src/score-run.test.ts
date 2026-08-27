@@ -1,12 +1,16 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AdapterUsage, ExtractionAdapter } from "./adapters/types";
 import type { RunManifest } from "./manifest";
 import type { PricingTable } from "./pricing";
 import type { RunArtifact } from "./runner";
+import type { CanonicalReceipt } from "./schema";
 import { goldEntry, simpleReceipt } from "./score/fixtures";
+import { dropLine } from "./score/mutate";
 import type { GoldEntry } from "./score/receipt";
-import { scoreArtifacts } from "./score-run";
+import { scoreArtifacts, scoreRepeats } from "./score-run";
 import type { StrategyRecord } from "./strategy/types";
+import { TEST_TOUCHES_PATH } from "./test-touches";
 
 function adapter(
 	id: string,
@@ -312,5 +316,147 @@ describe("scoreArtifacts", () => {
 
 		expect(scored.skippedCount).toBe(1);
 		expect(scored.scores).toHaveLength(1);
+	});
+});
+
+describe("scoreRepeats", () => {
+	const golds = new Map<string, GoldEntry>([
+		["r1", goldEntry("r1", simpleReceipt())],
+		["r2", goldEntry("r2", simpleReceipt())],
+	]);
+
+	function at(
+		repeat: number,
+		receiptId: string,
+		receipt: CanonicalReceipt,
+	): RunArtifact {
+		return {
+			receiptId,
+			repeat,
+			status: "extracted",
+			result: { raw: {}, receipt, latencyMs: 5 },
+		};
+	}
+
+	const skippedAt = (repeat: number, receiptId: string): RunArtifact => ({
+		receiptId,
+		repeat,
+		status: "skipped",
+		reason: "adapter does not accept this input",
+	});
+
+	const score = (artifacts: RunArtifact[], options?: { intersect?: boolean }) =>
+		scoreRepeats(
+			manifest,
+			artifacts,
+			golds,
+			options,
+			(id) => adapter(id),
+			pricing,
+		);
+
+	it("scores each repeat independently and summarises mean, spread and n", () => {
+		const perfect = simpleReceipt();
+		const scored = score([
+			at(0, "r1", perfect),
+			at(1, "r1", dropLine(perfect, 1)),
+			at(2, "r1", perfect),
+		]);
+
+		expect(scored.repeats).toHaveLength(3);
+		expect(scored.repeatSummary.n).toBe(3);
+
+		const exact = scored.repeatSummary.byMetric.receiptExactRate;
+		// per-repeat receiptExactRate is 1, 0, 1
+		expect(exact.mean).toBeCloseTo(2 / 3);
+		expect(exact.min).toBe(0);
+		expect(exact.max).toBe(1);
+		expect(exact.spread).toBe(1);
+
+		// per-repeat droppedLineRate is 0, 1/3, 0
+		expect(scored.repeatSummary.byMetric.droppedLineRate.spread).toBeCloseTo(
+			1 / 3,
+		);
+	});
+
+	it("a single-repeat run has n 1, spread 0, and a mean equal to that repeat", () => {
+		const scored = score([at(0, "r1", simpleReceipt())]);
+
+		expect(scored.repeatSummary.n).toBe(1);
+		const f1 = scored.repeatSummary.byMetric.lineF1;
+		expect(f1.spread).toBe(0);
+		expect(f1.mean).toBe(scored.repeats[0].summary.overall.lineF1);
+		// the top-level fields mirror repeat 0
+		expect(scored.scores).toBe(scored.repeats[0].scores);
+		expect(scored.intersect).toBeNull();
+	});
+
+	it("throws, naming the differing receipts, when repeats scored different sets", () => {
+		expect(() =>
+			score([
+				at(0, "r1", simpleReceipt()),
+				at(0, "r2", simpleReceipt()),
+				at(1, "r1", simpleReceipt()),
+			]),
+		).toThrow(/different receipts in different repeats[\s\S]*r2/);
+	});
+
+	it("counts a receipt as mismatched when one repeat skipped it and another scored it", () => {
+		expect(() =>
+			score([
+				at(0, "r1", simpleReceipt()),
+				at(0, "r2", simpleReceipt()),
+				at(1, "r1", simpleReceipt()),
+				skippedAt(1, "r2"),
+			]),
+		).toThrow(/different receipts in different repeats[\s\S]*r2/);
+	});
+
+	it("--intersect with no receipt common to every repeat fails loudly", () => {
+		expect(() =>
+			score([at(0, "r1", simpleReceipt()), at(1, "r2", simpleReceipt())], {
+				intersect: true,
+			}),
+		).toThrow(/no receipt scored in every one of its 2 repeats/);
+	});
+
+	it("--intersect scores the common subset and records the exclusions", () => {
+		const scored = score(
+			[
+				at(0, "r1", simpleReceipt()),
+				at(0, "r2", simpleReceipt()),
+				at(1, "r1", simpleReceipt()),
+			],
+			{ intersect: true },
+		);
+
+		expect(scored.intersect).toEqual({
+			excluded: ["r2"],
+			commonReceiptCount: 1,
+		});
+		expect(scored.repeatSummary.n).toBe(2);
+		for (const repeat of scored.repeats) {
+			expect(repeat.scores.map((s) => s.receiptId)).toEqual(["r1"]);
+		}
+	});
+
+	it("never touches the test-split counter, even for a test-split manifest", () => {
+		const before = existsSync(TEST_TOUCHES_PATH)
+			? readFileSync(TEST_TOUCHES_PATH, "utf-8")
+			: null;
+
+		scoreRepeats(
+			{ ...manifest, split: "test", testTouchCount: 1 },
+			[at(0, "r1", simpleReceipt())],
+			golds,
+			{},
+			(id) => adapter(id),
+			pricing,
+		);
+
+		const after = existsSync(TEST_TOUCHES_PATH)
+			? readFileSync(TEST_TOUCHES_PATH, "utf-8")
+			: null;
+		expect(after).toBe(before);
 	});
 });

@@ -340,9 +340,15 @@ Page counts come from each service's own response (Azure's `pages` array, Textra
 `DocumentMetadata.Pages`), never assumed to be 1. A model with no entry costs `undefined` in the
 report, never a fabricated number — add an entry by hand before trusting a new model's cost column.
 
-**`--repeat` captures, but this PR does not yet analyze, variance.** `bench run --repeat 3` writes
-three artifacts per receipt; `bench report` currently scores repeat 0 only and says so in the
-report's caveats. The mean-and-range analysis clean-experiment rule 4 asks for is future work.
+**`--repeat` measures run-to-run variance.** `bench run --repeat 3` writes three artifacts per
+receipt; `bench report` now scores every repeat independently and the headline shows the unweighted
+**mean across repeats** and the **spread** (`max − min`, a range — not a σ, standard error or CI),
+e.g. `98.9% (mean of 3; spread 1.7 pp)`. Every other section still reflects repeat 0. A single-repeat
+run is unchanged (`n = 1`, spread 0). If the repeats scored different receipt sets (a transient 500,
+a mid-run abort) `bench report` throws rather than average an unequal set — `--intersect` scores only
+the receipts common to every repeat and stamps the exclusions into the report. This is clean-experiment
+rule 4, and per `bench/results/repair-strategies.md` it is **not optional** for a comparison on this
+corpus: `temperature: 0` still spans 3.4 pt of `lineF1` across three calls seconds apart.
 
 **Test-split touches are counted.** Every `--split test` run increments a per-config counter in
 `bench/runs/test-touch-counts.json` (gitignored — local bookkeeping) and records the running total
@@ -350,13 +356,18 @@ in that run's manifest, so a report can print how many times its config has alre
 
 **Head-to-head comparisons use a paired bootstrap, never a bare mean subtraction.**
 
-    npm --prefix bench run compare -- --a <runIdA> --b <runIdB>
+    npm --prefix bench run compare -- --a <runIdA> --b <runIdB> [--metric lineF1|receiptExact]
 
 `bench compare` scores both runs (the same `scoreRun` path `bench report` uses — one scoring
 implementation, not two that could quietly disagree), pairs them by receipt id, and writes a
-seeded 10,000-resample bootstrap 95% CI on the paired `receiptExact` difference to
-`bench/results/`, alongside win/loss/tie counts — clean-experiment rule 5. The seed is fixed
-(`20260825`), so re-running the same two run ids reproduces the same file byte-for-byte. It refuses
+seeded 10,000-resample bootstrap 95% CI on the paired metric difference to `bench/results/`,
+alongside win/loss/tie counts — clean-experiment rule 5. `--metric` defaults to **`lineF1`**:
+`receiptExact` sits at 0.0% for nearly every dev config, so it resolves nothing there; pass
+`--metric receiptExact` to reproduce the older comparisons. A multi-repeat run is paired on its
+**per-receipt mean across repeats**, which is the point of `--repeat` — it shrinks per-receipt draw
+noise before the bootstrap. The header line states the metric, receipts paired and repeats per side.
+The seed is fixed (`20260825`), so re-running the same two run ids reproduces the same file
+byte-for-byte. It refuses
 to compare across splits, and it prints — in the report itself, not just the console — whether the
 interval excludes zero; **an interval straddling zero means the corpus cannot resolve a winner at
 this n, and the report says so rather than letting a positive mean read as a result.** Only receipts

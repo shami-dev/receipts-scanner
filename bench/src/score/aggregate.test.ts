@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	aggregate,
+	type Metrics,
 	metricsFor,
 	oracleAgreementFor,
 	percentile,
+	summarizeRepeats,
 } from "./aggregate";
 import { discountedReceipt, goldEntry, simpleReceipt } from "./fixtures";
 import { dropLine, splitLine } from "./mutate";
@@ -152,5 +154,61 @@ describe("aggregate", () => {
 			"discountCents",
 			"grossPriceCents",
 		]);
+	});
+});
+
+describe("summarizeRepeats", () => {
+	const m = (over: Partial<Metrics>): Metrics =>
+		({
+			receipts: 12,
+			goldLines: 100,
+			predictedLines: 100,
+			hardFailureRate: 0,
+			receiptExactRate: 0,
+			lineRecall: null,
+			linePrecision: null,
+			lineF1: null,
+			droppedLineRate: null,
+			extraLineRate: null,
+			lineExactRate: null,
+			totalPaidExactRate: null,
+			dateExactRate: null,
+			storeMatchRate: null,
+			fieldAccuracy: {} as Metrics["fieldAccuracy"],
+			reconcilePassRate: 0,
+			costUsdPerReceipt: null,
+			latencyMsP50: null,
+			latencyMsP95: null,
+			...over,
+		}) as Metrics;
+
+	it("takes the unweighted mean and the max-minus-min range across repeats", () => {
+		const summary = summarizeRepeats([
+			m({ lineF1: 0.73 }),
+			m({ lineF1: 0.728 }),
+			m({ lineF1: 0.699 }),
+		]);
+		expect(summary.n).toBe(3);
+		const f1 = summary.byMetric.lineF1;
+		expect(f1.mean).toBeCloseTo((0.73 + 0.728 + 0.699) / 3);
+		expect(f1.min).toBeCloseTo(0.699);
+		expect(f1.max).toBeCloseTo(0.73);
+		expect(f1.spread).toBeCloseTo(0.031);
+	});
+
+	it("reports spread 0 and n 1 for a single repeat", () => {
+		const f1 = summarizeRepeats([m({ lineF1: 0.9 })]).byMetric.lineF1;
+		expect(f1).toEqual({ n: 1, mean: 0.9, min: 0.9, max: 0.9, spread: 0 });
+	});
+
+	it("leaves a metric no repeat produced as null, not zero", () => {
+		const dropped = summarizeRepeats([m({}), m({})]).byMetric.droppedLineRate;
+		expect(dropped).toEqual({
+			n: 2,
+			mean: null,
+			min: null,
+			max: null,
+			spread: null,
+		});
 	});
 });

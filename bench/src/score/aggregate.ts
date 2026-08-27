@@ -228,6 +228,87 @@ export function oracleAgreementFor(scores: ReceiptScore[]): OracleAgreement {
 	};
 }
 
+/**
+ * The headline scalar metrics a multi-repeat run summarises *across* its
+ * repeats. A fixed allow-list, not "every number on `Metrics`": the nested
+ * `fieldAccuracy` map and the structural counts (`receipts`, `goldLines`,
+ * `predictedLines`) are not run-to-run noise and would only clutter the
+ * spread footnote.
+ */
+export const REPEAT_METRIC_KEYS = [
+	"hardFailureRate",
+	"receiptExactRate",
+	"lineRecall",
+	"linePrecision",
+	"lineF1",
+	"droppedLineRate",
+	"extraLineRate",
+	"lineExactRate",
+	"totalPaidExactRate",
+	"dateExactRate",
+	"storeMatchRate",
+	"reconcilePassRate",
+	"costUsdPerReceipt",
+	"latencyMsP50",
+	"latencyMsP95",
+] as const satisfies readonly (keyof Metrics)[];
+
+export type RepeatMetricKey = (typeof REPEAT_METRIC_KEYS)[number];
+
+export type MetricSpread = {
+	/** Number of *repeats* scored — never a receipt count. 1 for every stored run today. */
+	n: number;
+	/** Unweighted arithmetic mean of the per-repeat values. `null` if no repeat produced a value. */
+	mean: number | null;
+	min: number | null;
+	max: number | null;
+	/**
+	 * `max − min` across repeats. A **range** — not a standard deviation and not
+	 * a confidence interval; nothing here converts it to σ, a standard error or
+	 * a CI. `0` for a single repeat, `null` when no repeat produced a value.
+	 */
+	spread: number | null;
+};
+
+export type RepeatAggregate = {
+	/** Number of repeats aggregated. */
+	n: number;
+	byMetric: Record<RepeatMetricKey, MetricSpread>;
+};
+
+/**
+ * Summarise one `Metrics` per repeat into a mean/min/max/spread/n per headline
+ * metric. Each repeat is scored to completion *first* (by `scoreArtifacts`), so
+ * a rate here is macro-averaged across repeats — deliberately not the same as
+ * pooling every line from every repeat, because equal weight per repeat is what
+ * makes the spread readable as run-to-run variation.
+ */
+export function summarizeRepeats(
+	perRepeat: readonly Metrics[],
+): RepeatAggregate {
+	const n = perRepeat.length;
+	const byMetric = {} as Record<RepeatMetricKey, MetricSpread>;
+	for (const key of REPEAT_METRIC_KEYS) {
+		const values = perRepeat
+			.map((m) => m[key])
+			.filter((v): v is number => typeof v === "number");
+		if (values.length === 0) {
+			byMetric[key] = { n, mean: null, min: null, max: null, spread: null };
+			continue;
+		}
+		const min = Math.min(...values);
+		const max = Math.max(...values);
+		byMetric[key] = {
+			n,
+			mean: values.reduce((sum, v) => sum + v, 0) / values.length,
+			min,
+			max,
+			spread: max - min,
+		};
+	}
+	return { n, byMetric };
+}
+
 export function aggregate(scores: ReceiptScore[]): Aggregate {
 	const strata = [...new Set(scores.flatMap((s) => s.strata))].sort();
 	const notAttempted = [

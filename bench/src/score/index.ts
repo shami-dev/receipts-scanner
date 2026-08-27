@@ -7,11 +7,16 @@
 export {
 	type Aggregate,
 	aggregate,
+	type MetricSpread,
 	type Metrics,
 	metricsFor,
 	type OracleAgreement,
 	oracleAgreementFor,
 	percentile,
+	REPEAT_METRIC_KEYS,
+	type RepeatAggregate,
+	type RepeatMetricKey,
+	summarizeRepeats,
 } from "./aggregate";
 export {
 	type Alignment,
@@ -22,9 +27,11 @@ export {
 export {
 	lineF1Metric,
 	type MetricExtractor,
+	meanPerReceipt,
 	type Pair,
 	type PairedComparison,
 	pairedBootstrap,
+	pairMeans,
 	pairScores,
 	receiptExactMetric,
 } from "./compare";

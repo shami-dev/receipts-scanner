@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { pairedBootstrap, pairScores, receiptExactMetric } from "./compare";
+import {
+	lineF1Metric,
+	meanPerReceipt,
+	pairedBootstrap,
+	pairMeans,
+	pairScores,
+	receiptExactMetric,
+} from "./compare";
 import { discountedReceipt, goldEntry, simpleReceipt } from "./fixtures";
+import { dropLine } from "./mutate";
 import { scoreReceipt } from "./receipt";
 
 const options = { discountConvention: "gross-and-discount" as const };
@@ -34,6 +42,41 @@ describe("pairScores", () => {
 		const b = [failedScore("r1")];
 
 		expect(pairScores(a, b)).toEqual([{ receiptId: "r1", a: 1, b: 0 }]);
+	});
+});
+
+describe("meanPerReceipt / pairMeans", () => {
+	const options = { discountConvention: "gross-and-discount" as const };
+	const gold = goldEntry("r1", simpleReceipt());
+	const perfect = () =>
+		scoreReceipt(gold, { receipt: simpleReceipt() }, options);
+	const dropped = () =>
+		scoreReceipt(gold, { receipt: dropLine(simpleReceipt(), 1) }, options);
+
+	it("averages a receipt's metric across a run's repeats", () => {
+		// lineF1 for a clean simpleReceipt is 1; dropping 1 of 3 lines gives
+		// 2 matched of (3 gold + 2 predicted) = 0.8.
+		const means = meanPerReceipt(
+			[
+				{ scores: [perfect()] },
+				{ scores: [dropped()] },
+				{ scores: [perfect()] },
+			],
+			lineF1Metric,
+		);
+		expect(means.get("r1")).toBeCloseTo((1 + 0.8 + 1) / 3);
+	});
+
+	it("pairs only receipts present on both sides", () => {
+		const a = new Map([
+			["r1", 0.9],
+			["r2", 0.5],
+		]);
+		const b = new Map([
+			["r1", 0.7],
+			["r3", 0.1],
+		]);
+		expect(pairMeans(a, b)).toEqual([{ receiptId: "r1", a: 0.9, b: 0.7 }]);
 	});
 });
 

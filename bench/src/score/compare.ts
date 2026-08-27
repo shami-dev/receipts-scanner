@@ -6,19 +6,21 @@
  * seeded, so a comparison is exactly reproducible from the two scored runs —
  * no network call, no corpus needed to unit-test it (see fixtures.ts).
  *
- * The primary metric is `receiptExact`: bench/README.md calls it "the
- * strictest, most honest headline", and it is the one metric every adapter
- * in the roster can produce regardless of `discountConvention` or
- * `notAttemptedFields` — a per-field accuracy comparison would have to
- * account for two configs attempting different field sets, which the report
- * already flags as a caveat rather than silently averaging over.
+ * Two metrics are wired (`cli/compare-args.ts` picks between them):
+ * `receiptExact` — bench/README.md's "strictest, most honest headline", and
+ * the one metric every adapter can produce regardless of `discountConvention`
+ * or `notAttemptedFields` — and `lineF1`, the CLI default, because
+ * `receiptExact` sits at 0.0% for nearly every dev config and so cannot
+ * adjudicate a dev comparison at all. A per-field accuracy comparison is still
+ * out: it would have to account for two configs attempting different field
+ * sets, which the report flags as a caveat rather than silently averaging.
  */
 
 import type { ReceiptScore } from "./receipt";
 
 export type MetricExtractor = (score: ReceiptScore) => number;
 
-/** `receiptExact` as 1/0 — see the module doc for why this is the default primary metric. */
+/** `receiptExact` as 1/0 — the strictest metric, and the CLI's `--metric receiptExact`. */
 export const receiptExactMetric: MetricExtractor = (score) =>
 	score.receiptExact ? 1 : 0;
 
@@ -43,6 +45,10 @@ export type Pair = { receiptId: string; a: number; b: number };
  * Only receipts scored on *both* sides are comparable — a receipt one config
  * skipped (e.g. an image Anthropic's 8000px limit rejects) would otherwise
  * silently unbalance the pairing the bootstrap CI relies on.
+ *
+ * The CLI pairs through `meanPerReceipt` + `pairMeans` now (it has to average
+ * across repeats first); this is the single-repeat reference the tests pin and
+ * `pairMeans` mirrors — kept, not called from `cli/compare.ts`.
  */
 export function pairScores(
 	scoresA: readonly ReceiptScore[],
@@ -59,6 +65,50 @@ export function pairScores(
 			a: metric(scoreA),
 			b: metric(scoreB),
 		});
+	}
+	return pairs;
+}
+
+/**
+ * Per-receipt mean of `metric` across a run's repeats — the noise-reduced
+ * per-receipt value a `--repeat 3` run exists to produce. Averaging *before*
+ * the bootstrap is the point: it shrinks the per-receipt draw noise the
+ * strategy runs measured (σ ≈ 2 pt on `lineF1`) so the paired test is reading
+ * a config difference rather than a coin flip. A single-repeat run collapses
+ * to "apply the metric to each score", identical to `pairScores`.
+ */
+export function meanPerReceipt(
+	repeats: readonly { scores: readonly ReceiptScore[] }[],
+	metric: MetricExtractor = receiptExactMetric,
+): Map<string, number> {
+	const sums = new Map<string, { total: number; count: number }>();
+	for (const repeat of repeats) {
+		for (const score of repeat.scores) {
+			const acc = sums.get(score.receiptId) ?? { total: 0, count: 0 };
+			acc.total += metric(score);
+			acc.count += 1;
+			sums.set(score.receiptId, acc);
+		}
+	}
+	return new Map(
+		[...sums].map(([id, { total, count }]) => [id, total / count]),
+	);
+}
+
+/**
+ * Pair two per-receipt mean maps by receipt id — the `meanPerReceipt`
+ * counterpart to `pairScores`. Only receipts present on *both* sides are
+ * comparable, same rule as `pairScores`.
+ */
+export function pairMeans(
+	a: ReadonlyMap<string, number>,
+	b: ReadonlyMap<string, number>,
+): Pair[] {
+	const pairs: Pair[] = [];
+	for (const [receiptId, aValue] of a) {
+		const bValue = b.get(receiptId);
+		if (bValue === undefined) continue;
+		pairs.push({ receiptId, a: aValue, b: bValue });
 	}
 	return pairs;
 }
