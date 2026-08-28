@@ -276,6 +276,57 @@ describe("product resolution", () => {
 		expect(await db.select().from(schema.productAliases)).toHaveLength(0);
 	});
 
+	it("groups product spend within its subcategory for the Mirror", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "BANANA KG",
+					subcategory: "Fruits",
+					productType: "Banana",
+					totalPriceCents: 900,
+				}),
+				line({
+					rawName: "MACA GALA",
+					subcategory: "Fruits",
+					productType: "Apple",
+					totalPriceCents: 100,
+				}),
+				line({
+					rawName: "QUEIJO FLAMENGO",
+					category: "DAIRY",
+					subcategory: "Cheese",
+					productType: "Cheese",
+					totalPriceCents: 300,
+				}),
+			]),
+		);
+
+		const rows =
+			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
+				USER_ID,
+			);
+
+		const fruits = rows
+			.filter((r) => r.subcategoryName === "Fruits")
+			.sort((a, b) => b.totalCents - a.totalCents);
+		expect(fruits.map((r) => [r.productName, r.totalCents])).toEqual([
+			["BANANA KG", 900],
+			["MACA GALA", 100],
+		]);
+		// Two subcategories, kept apart even though both roll up under PROD.
+		expect(new Set(rows.map((r) => r.subcategoryName))).toEqual(
+			new Set(["Fruits", "Cheese"]),
+		);
+
+		const cheese = rows.filter((r) => r.subcategoryName === "Cheese");
+		expect(cheese).toEqual([
+			expect.objectContaining({
+				productName: "QUEIJO FLAMENGO",
+				totalCents: 300,
+			}),
+		]);
+	});
+
 	it("stays correct when the same receipt is confirmed twice", async () => {
 		const only = receipt("Loja A", [line({ rawName: "PERA ROCHA 1KG" })]);
 

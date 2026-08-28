@@ -1,0 +1,226 @@
+import { describe, expect, it } from "vitest";
+import {
+	computeConcentration,
+	describeConcentration,
+	type SubcategoryProductSpend,
+	subcategoryDiversity,
+} from "~/lib/insights";
+
+/**
+ * Invented product and subcategory strings — the gold corpus is gitignored and
+ * holds real purchases.
+ */
+
+describe("computeConcentration", () => {
+	it("reports an empty group when nothing was spent", () => {
+		expect(computeConcentration([])).toEqual({
+			totalCents: 0,
+			memberCount: 0,
+			topName: null,
+			topShare: 0,
+			effectiveCount: 0,
+		});
+	});
+
+	it("treats an all-on-one group as one effective member", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "Bananas", totalCents: 900 },
+			{ id: "b", name: "Apples", totalCents: 100 },
+		]);
+		expect(c.totalCents).toBe(1000);
+		expect(c.memberCount).toBe(2);
+		expect(c.topName).toBe("Bananas");
+		expect(c.topShare).toBeCloseTo(0.9);
+		// 1 / (0.9^2 + 0.1^2) = 1 / 0.82
+		expect(c.effectiveCount).toBeCloseTo(1 / 0.82);
+	});
+
+	it("treats a perfectly even group as N effective members", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "A", totalCents: 100 },
+			{ id: "b", name: "B", totalCents: 100 },
+			{ id: "c", name: "C", totalCents: 100 },
+			{ id: "d", name: "D", totalCents: 100 },
+		]);
+		expect(c.topShare).toBeCloseTo(0.25);
+		expect(c.effectiveCount).toBeCloseTo(4);
+	});
+
+	it("never reports an effective count above the member count", () => {
+		// A share that has no exact binary fraction (1/3) makes `sumOfSquares`
+		// land just shy of 1/N, which would otherwise push `1 / sumOfSquares`
+		// past N.
+		const c = computeConcentration([
+			{ id: "a", name: "A", totalCents: 100 },
+			{ id: "b", name: "B", totalCents: 100 },
+			{ id: "c", name: "C", totalCents: 100 },
+		]);
+		expect(c.effectiveCount).toBeLessThanOrEqual(c.memberCount);
+	});
+
+	it("excludes zero- and negative-spend members from every figure", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "Paid", totalCents: 500 },
+			{ id: "b", name: "Free", totalCents: 0 },
+			{ id: "c", name: "Refunded", totalCents: -50 },
+		]);
+		expect(c.memberCount).toBe(1);
+		expect(c.topName).toBe("Paid");
+		expect(c.topShare).toBe(1);
+		expect(c.effectiveCount).toBeCloseTo(1);
+	});
+
+	it("returns an empty group when every member nets to zero", () => {
+		expect(
+			computeConcentration([{ id: "a", name: "Free", totalCents: 0 }]),
+		).toEqual({
+			totalCents: 0,
+			memberCount: 0,
+			topName: null,
+			topShare: 0,
+			effectiveCount: 0,
+		});
+	});
+});
+
+describe("subcategoryDiversity", () => {
+	const rows: SubcategoryProductSpend[] = [
+		{
+			subcategoryId: "PROD:fruits",
+			subcategoryName: "Fruits",
+			productId: "p1",
+			productName: "BANANA KG",
+			totalCents: 900,
+		},
+		{
+			subcategoryId: "PROD:fruits",
+			subcategoryName: "Fruits",
+			productId: "p2",
+			productName: "MACA GALA",
+			totalCents: 100,
+		},
+		{
+			subcategoryId: "DAIRY:cheese",
+			subcategoryName: "Cheese",
+			productId: "p3",
+			productName: "QUEIJO FLAMENGO",
+			totalCents: 300,
+		},
+	];
+
+	it("rolls product rows up per subcategory, most-spent first", () => {
+		const groups = subcategoryDiversity(rows);
+		expect(groups.map((g) => g.id)).toEqual(["PROD:fruits", "DAIRY:cheese"]);
+		expect(groups[0]).toMatchObject({
+			name: "Fruits",
+			totalCents: 1000,
+		});
+		expect(groups[0].concentration.topName).toBe("BANANA KG");
+		expect(groups[0].concentration.topShare).toBeCloseTo(0.9);
+		expect(groups[1]).toMatchObject({ name: "Cheese", totalCents: 300 });
+		expect(groups[1].concentration.memberCount).toBe(1);
+	});
+
+	it("computes a group's total and top share on its positive members only", () => {
+		const [group] = subcategoryDiversity([
+			{
+				subcategoryId: "MEAT:fish",
+				subcategoryName: "Fish",
+				productId: "p1",
+				productName: "SALMÃO",
+				totalCents: 800,
+			},
+			{
+				subcategoryId: "MEAT:fish",
+				subcategoryName: "Fish",
+				productId: "p2",
+				productName: "BACALHAU (refunded)",
+				totalCents: -200,
+			},
+		]);
+		expect(group.totalCents).toBe(800);
+		expect(group.concentration.memberCount).toBe(1);
+		expect(group.concentration.topName).toBe("SALMÃO");
+		expect(group.concentration.topShare).toBe(1);
+	});
+
+	it("drops a subcategory whose every line was fully discounted", () => {
+		const groups = subcategoryDiversity([
+			{
+				subcategoryId: "PANTRY:snacks",
+				subcategoryName: "Snacks",
+				productId: "p9",
+				productName: "FREE BAR",
+				totalCents: 0,
+			},
+		]);
+		expect(groups).toEqual([]);
+	});
+
+	it("returns nothing for no rows", () => {
+		expect(subcategoryDiversity([])).toEqual([]);
+	});
+});
+
+describe("describeConcentration", () => {
+	it("names the single kind when a subcategory has only one", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "QUEIJO FLAMENGO", totalCents: 300 },
+		]);
+		expect(describeConcentration(c)).toBe(
+			"100% QUEIJO FLAMENGO — the only kind bought",
+		);
+	});
+
+	it("gives the top share and effective count for a mixed subcategory", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "BANANA KG", totalCents: 900 },
+			{ id: "b", name: "MACA GALA", totalCents: 100 },
+		]);
+		expect(describeConcentration(c)).toBe(
+			"90% BANANA KG · 1.2 of 2 kinds by spend",
+		);
+	});
+
+	it("shows one decimal of effective count just below ten kinds", () => {
+		const members = Array.from({ length: 9 }, (_, i) => ({
+			id: String(i),
+			name: `P${i}`,
+			totalCents: 100,
+		}));
+		expect(describeConcentration(computeConcentration(members))).toBe(
+			"11% P0 · 9.0 of 9 kinds by spend",
+		);
+	});
+
+	it("rounds the effective count once it clears ten kinds", () => {
+		const members = Array.from({ length: 20 }, (_, i) => ({
+			id: String(i),
+			name: `P${i}`,
+			totalCents: 100,
+		}));
+		expect(describeConcentration(computeConcentration(members))).toBe(
+			"5% P0 · 20 of 20 kinds by spend",
+		);
+	});
+
+	it("says <1% rather than 0% when the top product is a sliver", () => {
+		const members = [
+			{ id: "big", name: "SPREAD", totalCents: 30 },
+			...Array.from({ length: 400 }, (_, i) => ({
+				id: String(i),
+				name: `P${i}`,
+				totalCents: 100,
+			})),
+		];
+		expect(describeConcentration(computeConcentration(members))).toContain(
+			"<1% P0 ·",
+		);
+	});
+
+	it("has something to say about an empty group", () => {
+		expect(describeConcentration(computeConcentration([]))).toBe(
+			"No spend to reflect on",
+		);
+	});
+});
