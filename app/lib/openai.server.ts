@@ -17,6 +17,11 @@ import {
 	toReconciliationReceipt,
 } from "./extraction-schema";
 import {
+	RECEIPT_KIND_DEFINITIONS,
+	RECEIPT_KINDS,
+	type ReceiptKind,
+} from "./receipt-relevance";
+import {
 	CATEGORY_IDS,
 	type CategoryId,
 	canonicalizeSubcategory,
@@ -101,16 +106,38 @@ const ClassifiedItemSchema = z
 		category: z.enum(CATEGORY_IDS),
 		subcategory: z.string().min(1),
 		productType: z.string().min(1),
+		/**
+		 * Whether this line is the kind of thing the grocery insights are
+		 * about. A sweater on a Lidl receipt is a real purchase on a real
+		 * grocery receipt, and it is not food — flagged here so it can be
+		 * shown at review and left out of the Mirror, never dropped.
+		 */
+		pantryRelevant: z.boolean(),
 	})
 	.strict();
 
+/**
+ * Relevance sits alongside the per-item classifications rather than in a call
+ * of its own: Pass 2 is already reading every product name on the receipt,
+ * which — with the store name — is the whole evidence a kind judgement has.
+ * So this costs no extra call and no extra latency.
+ */
 const ClassificationSchema = z
 	.object({
+		receiptKind: z.enum(RECEIPT_KINDS),
+		pantryRelevant: z.boolean(),
 		items: z.array(ClassifiedItemSchema).min(1),
 	})
 	.strict();
 
 type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
+
+/** Pass 2's whole answer: the receipt's own relevance plus one row per line. */
+export type ReceiptClassification = {
+	receiptKind: ReceiptKind;
+	pantryRelevant: boolean;
+	items: ClassifiedItem[];
+};
 
 /**
  * The vocabulary is given in full, not as the four-item sample it used to be.
@@ -120,28 +147,41 @@ type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
  * and the proposals that remain are the ones that mean something — a genuine
  * gap rather than an artefact of truncation.
  */
-function buildClassificationPrompt(rawNames: string[]): string {
+function buildClassificationPrompt(
+	storeName: string,
+	rawNames: string[],
+): string {
 	const categoryList = CATEGORY_IDS.join(", ");
 	const vocabulary = CATEGORY_IDS.map(
 		(id) =>
 			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId).join(", ")}`,
 	).join("\n");
 
+	const kindList = RECEIPT_KINDS.map(
+		(kind) => `- ${kind}: ${RECEIPT_KIND_DEFINITIONS[kind]}`,
+	).join("\n");
+
 	const numberedItems = rawNames
 		.map((name, i) => `${i + 1}. ${name}`)
 		.join("\n");
 
-	return `You are a grocery receipt classification assistant. Classify each of the following product names into the store taxonomy below. Return a single JSON object with this exact structure (no markdown, no code fence):
+	return `You are a grocery receipt classification assistant. Classify the receipt below, and each of its product names, into the store taxonomy. Return a single JSON object with this exact structure (no markdown, no code fence):
 
 {
+  "receiptKind": "<one of the receipt kinds below>",
+  "pantryRelevant": <true or false for the receipt as a whole>,
   "items": [
     {
       "category": "<one of: ${categoryList}>",
       "subcategory": "<a subcategory name from the vocabulary for that category>",
-      "productType": "<short human-readable product type>"
+      "productType": "<short human-readable product type>",
+      "pantryRelevant": <true or false for this line>
     }
   ]
 }
+
+Receipt kinds:
+${kindList}
 
 Subcategory vocabulary, by category:
 ${vocabulary}
@@ -151,7 +191,12 @@ Rules:
 - category must be exactly one of: ${categoryList}.
 - subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short singular-or-plural noun phrase in the same style as the list.
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
+- receiptKind describes the shop, judged from the store name and the products together. Prefer the store name when the two disagree.
+- The receipt's "pantryRelevant" is true when this is a shopping trip for food, drink or household provisions to take home — a grocery or variety store, and also a bakery or pharmacy run. It is false for a meal eaten or taken away, a fuel or fare receipt, and a shopping trip that bought no provisions at all.
+- An item's "pantryRelevant" is true when the product itself is food, drink, or a household or personal-care consumable. It is false for clothing, homeware, electronics, toys, stationery, tobacco, lottery tickets, gift cards, bags, deposits, and any non-purchase line. Judge every line on its own: a grocery receipt can hold a non-food item, and a restaurant receipt's lines are still food.
 - Return only the JSON object, no other text.
+
+Store: ${storeName}
 
 Products (${rawNames.length} total):
 ${numberedItems}`;
@@ -218,6 +263,14 @@ export type ExtractedReceipt = {
 		transactionDate: string;
 		totalPaidCents: number;
 		currency: string;
+		/** What kind of shop this receipt is from — Pass 2's judgement. */
+		receiptKind: ReceiptKind;
+		/**
+		 * Whether the receipt as a whole belongs in the grocery insights.
+		 * A flag, never a gate: a restaurant receipt is still saved in full,
+		 * because "eating out vs cooking at home" is a feature that needs it.
+		 */
+		pantryRelevant: boolean;
 		items: ExtractedReceiptItem[];
 	};
 };
@@ -365,14 +418,20 @@ async function extractOneReceipt(
 	return receipt;
 }
 
-async function classifyItems(
+async function classifyReceipt(
 	client: OpenAI,
+	storeName: string,
 	rawNames: string[],
-): Promise<ClassifiedItem[]> {
+): Promise<ReceiptClassification> {
 	const response = await withReadableSchemaError("item classification", () =>
 		client.responses.parse({
 			model: CLASSIFICATION_MODEL,
-			input: [{ role: "user", content: buildClassificationPrompt(rawNames) }],
+			input: [
+				{
+					role: "user",
+					content: buildClassificationPrompt(storeName, rawNames),
+				},
+			],
 			text: { format: zodTextFormat(ClassificationSchema, "classification") },
 		}),
 	);
@@ -384,15 +443,20 @@ async function classifyItems(
 		);
 	}
 
-	return validateClassification(parsed.items, rawNames.length);
+	return {
+		receiptKind: parsed.receiptKind,
+		pantryRelevant: parsed.pantryRelevant,
+		items: validateClassification(parsed.items, rawNames.length),
+	};
 }
 
 /**
  * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
  * using OpenAI. Two passes per file: Pass 1 reads the file for what's
  * literally printed (store, items, prices, date, total); Pass 2 classifies
- * each item's raw name into the taxonomy over text only, so it can later be
- * improved and re-run without re-reading any file. Processes files
+ * each item's raw name into the taxonomy over text only — and judges what kind
+ * of receipt it is and whether it belongs in the grocery insights — so all of
+ * that can later be improved and re-run without re-reading any file. Processes files
  * sequentially.
  * @param files - Array of { filename, data, mimeType } for each file. HEIC
  *   is not accepted here — callers convert it to JPEG first, since OpenAI's
@@ -414,14 +478,15 @@ export async function extractReceiptFromFile(
 			data,
 			mimeType,
 		);
-		const classifications = await classifyItems(
+		const classification = await classifyReceipt(
 			client,
+			extraction.store.name,
 			extraction.items.map((item) => item.rawName),
 		);
 
 		const items: ExtractedReceiptItem[] = extraction.items.map((item, i) => ({
 			...item,
-			...classifications[i],
+			...classification.items[i],
 		}));
 
 		results.push({
@@ -433,6 +498,14 @@ export async function extractReceiptFromFile(
 				transactionDate: extraction.transactionDate,
 				totalPaidCents: extraction.totalPaidCents,
 				currency: extraction.currency,
+				// Pass 1's own `receiptKind` / `pantryRelevant` are deliberately
+				// not read here. They are required by the shared extraction
+				// contract and the bench scores them, but the extraction prompt
+				// never mentions them and its first rule forbids inferring
+				// anything — so what comes back is whatever phrase the paper
+				// happened to print. Pass 2 is asked the question properly.
+				receiptKind: classification.receiptKind,
+				pantryRelevant: classification.pantryRelevant,
 				items,
 			},
 		});

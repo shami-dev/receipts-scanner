@@ -15,6 +15,7 @@ import {
 	removeItem,
 	updateItemField,
 	updateItemPriceInput,
+	updatePantryRelevant,
 	updateStore,
 	updateTotalPaidInput,
 	updateTransactionDate,
@@ -33,6 +34,7 @@ export type ReceiptDraftActions = {
 	setTransactionDate: (isoDate: string) => void;
 	setTotalPaidInput: (value: string) => void;
 	commitTotalPaidInput: () => void;
+	setPantryRelevant: (pantryRelevant: boolean) => void;
 	setItemField: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -84,6 +86,12 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 	);
 
 	const commitTotalPaidInput = useCallback(() => setDraft(commitTotalPaid), []);
+
+	const setPantryRelevant = useCallback(
+		(pantryRelevant: boolean) =>
+			setDraft((prev) => updatePantryRelevant(prev, pantryRelevant)),
+		[],
+	);
 
 	const setItemField = useCallback(
 		<Field extends EditableItemField>(
@@ -162,6 +170,7 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 			setTransactionDate,
 			setTotalPaidInput,
 			commitTotalPaidInput,
+			setPantryRelevant,
 			setItemField,
 			setItemPriceInput,
 			commitItemPriceInput,

@@ -2,6 +2,7 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
+import { type ReceiptKind, toReceiptKind } from "~/lib/receipt-relevance";
 import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
 
 /**
@@ -31,6 +32,13 @@ export type ReceiptDraft = {
 	currency: ExtractedReceipt["receipt"]["currency"];
 	totalPaidCents: number;
 	totalPaidInput: string;
+	/** What kind of shop Pass 2 thinks this is. Not editable at review — the
+	 * decision a user actually needs to make is the flag below. */
+	receiptKind: ReceiptKind;
+	/** Whether this receipt counts towards the grocery insights. The user has
+	 * the last word: the model is guessing from a store name and a product
+	 * list, and a corner shop that sells both is a genuine judgement call. */
+	pantryRelevant: boolean;
 	items: ReceiptItemDraft[];
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
 	nextItemId: number;
@@ -135,6 +143,8 @@ function createEmptyItem(): ExtractedReceiptItem {
 		totalPriceCents: 0,
 		taxClass: "?",
 		taxRatePercent: 0,
+		// A row a user typed is a row a user meant to count.
+		pantryRelevant: true,
 	};
 }
 
@@ -175,6 +185,16 @@ export function fromDateInputValue(value: string): string {
 
 /* ---------- Construction ---------- */
 
+/**
+ * Builds the review form's state from an extraction.
+ *
+ * The relevance fields are read defensively even though the type says they are
+ * always there: a draft is stored as JSON in `pending_receipts` and replayed
+ * days later, so a review opened after this shipped may be reading a row
+ * written before it. Missing means "nobody judged", which is `true` — the
+ * behaviour every receipt had yesterday — rather than an exclusion the user
+ * never asked for.
+ */
 export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 	return {
 		store: extracted.store,
@@ -182,9 +202,11 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		currency: extracted.receipt.currency,
 		totalPaidCents: extracted.receipt.totalPaidCents,
 		totalPaidInput: centsToInput(extracted.receipt.totalPaidCents),
+		receiptKind: toReceiptKind(extracted.receipt.receiptKind),
+		pantryRelevant: extracted.receipt.pantryRelevant !== false,
 		items: extracted.receipt.items.map((item, index) => ({
 			id: index,
-			item,
+			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
 			unitInput: unitPriceToInput(item.unitPriceCents),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
@@ -199,6 +221,8 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
 			transactionDate: draft.transactionDate,
 			totalPaidCents: draft.totalPaidCents,
 			currency: draft.currency,
+			receiptKind: draft.receiptKind,
+			pantryRelevant: draft.pantryRelevant,
 			items: draft.items.map((entry) => entry.item),
 		},
 	};
@@ -225,6 +249,19 @@ export function updateTransactionDate(
 	isoDate: string,
 ): ReceiptDraft {
 	return { ...draft, transactionDate: isoDate };
+}
+
+/**
+ * The user's verdict on whether this receipt counts towards the grocery
+ * insights, overriding Pass 2's. `receiptKind` is deliberately left alone: it
+ * records what the model thought, and rewriting it to match a corrected flag
+ * would erase the only evidence of the disagreement.
+ */
+export function updatePantryRelevant(
+	draft: ReceiptDraft,
+	pantryRelevant: boolean,
+): ReceiptDraft {
+	return { ...draft, pantryRelevant };
 }
 
 /** Keystroke on the total field: keep the raw text, track the parsed cents. */

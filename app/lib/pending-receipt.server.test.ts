@@ -53,6 +53,8 @@ const extracted: ExtractedReceipt = {
 		transactionDate: "2026-08-20",
 		totalPaidCents: 1234,
 		currency: "EUR",
+		receiptKind: "grocery",
+		pantryRelevant: true,
 		items: [
 			{
 				rawName: "Milch 1L",
@@ -67,6 +69,7 @@ const extracted: ExtractedReceipt = {
 				totalPriceCents: 1234,
 				taxClass: "A",
 				taxRatePercent: 7,
+				pantryRelevant: true,
 			},
 		],
 	},
@@ -219,6 +222,43 @@ describe("pending receipts", () => {
 		await expect(
 			pendingReceipts.getPendingReceipt(token, USER_ID),
 		).resolves.toBeUndefined();
+	});
+
+	it("takes the stored file with it when a review is discarded", async () => {
+		// The opposite of the case above: nothing will ever reference this blob
+		// again, and leaving it would reserve that file's content hash as a
+		// false duplicate for the rest of the TTL.
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "burger-king.jpg",
+			cloudinaryPublicId: "receipts/user-1/bk.jpg",
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+		await pendingReceipts.discardPendingReceipt(token, USER_ID);
+
+		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/bk.jpg");
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toBeUndefined();
+	});
+
+	it("will not let one user discard another's review or file", async () => {
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		await pendingReceipts.discardPendingReceipt(token, OTHER_USER_ID);
+
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toBeDefined();
 	});
 
 	it("leaves another user's review alone when deleting by token", async () => {

@@ -88,6 +88,27 @@ export async function getSpendingsByCategoryForUserInRange(
 	}));
 }
 
+/**
+ * Restricts an aggregate to spend the grocery insights are about: a receipt
+ * the user did not exclude at review, and a line that is food, drink or a
+ * household consumable rather than the sweater bought alongside it.
+ *
+ * Both flags default to `true` in the schema, so nothing saved before
+ * relevance existed is quietly dropped from a figure it used to be in.
+ *
+ * This is deliberately *not* applied to the spend breakdowns or to the totals
+ * stat. Those answer "where did my money go", and a Categories tab that
+ * silently omitted a restaurant meal would stop adding up to the Total spent
+ * beside it. The Mirror and the opportunity cost are the two readings that
+ * are *about* groceries, and those are the two that filter.
+ */
+function pantryOnlyConditions() {
+	return [
+		eq(receipts.pantryRelevant, true),
+		eq(receiptItems.pantryRelevant, true),
+	];
+}
+
 export type SpendingBySubcategoryRow = {
 	categoryId: string;
 	categoryName: string;
@@ -96,14 +117,22 @@ export type SpendingBySubcategoryRow = {
 	totalCents: number;
 };
 
+/**
+ * `pantryOnly` is a parameter rather than a fixed rule because this one query
+ * serves two readings with different questions. The Subcategories tab is a
+ * spend breakdown and shows everything; the opportunity-cost stat asks what a
+ * household spends on grocery treats, and a restaurant bill is not that.
+ */
 export async function getSpendingsBySubcategoryForUserInRange(
 	userId: string,
 	from?: Date,
 	to?: Date,
+	options: { pantryOnly?: boolean } = {},
 ): Promise<SpendingBySubcategoryRow[]> {
 	const conditions = [eq(receipts.userId, userId)];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+	if (options.pantryOnly) conditions.push(...pantryOnlyConditions());
 
 	const rows = await db
 		.select({
@@ -188,13 +217,18 @@ export type ProductSpendWithinSubcategoryRow = {
  * is `getSpendingsBySubcategoryForUserInRange`'s, walked one level short: it
  * stops at `products` instead of collapsing them away, and does not join
  * `categories` since the Mirror groups by subcategory only.
+ *
+ * Unconditionally pantry-only, unlike the breakdown above: the Mirror is the
+ * grocery-diversity reading and has no second caller wanting a whole-spend
+ * version of it. "60% of your Fruits spend is bananas" is not improved by a
+ * restaurant bill or a pair of socks being in the denominator.
  */
 export async function getProductSpendWithinSubcategoryForUserInRange(
 	userId: string,
 	from?: Date,
 	to?: Date,
 ): Promise<ProductSpendWithinSubcategoryRow[]> {
-	const conditions = [eq(receipts.userId, userId)];
+	const conditions = [eq(receipts.userId, userId), ...pantryOnlyConditions()];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
 
@@ -592,6 +626,12 @@ export async function persistExtractedReceipts(
 					transactionDate,
 					totalPaidCents: receiptData.receipt.totalPaidCents,
 					currency: receiptData.receipt.currency,
+					receiptKind: receiptData.receipt.receiptKind ?? null,
+					// The review payload is client JSON, so the flags are read
+					// defensively here as well as when the draft is built: only
+					// an explicit `false` excludes a receipt or a line, and an
+					// older draft that carries neither field keeps counting.
+					pantryRelevant: receiptData.receipt.pantryRelevant !== false,
 					sourcePublicId: source.publicId,
 					sourceFilename: source.filename,
 					sourceContentType: source.contentType,
@@ -613,6 +653,7 @@ export async function persistExtractedReceipts(
 					quantity: net.quantity,
 					unitPriceCents: net.unitPriceCents,
 					totalPriceCents: net.totalPriceCents,
+					pantryRelevant: item.pantryRelevant !== false,
 				});
 			}
 		});

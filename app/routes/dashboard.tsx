@@ -143,7 +143,13 @@ export async function loader({ request }: Route.LoaderArgs) {
 		getTotalsForUserInRange(user.id, from, to),
 		loadBreakdown(tab, user.id, from, to),
 		getTotalsForUserInRange(user.id, ytdFrom, ytdTo),
-		getSpendingsBySubcategoryForUserInRange(user.id, ytdFrom, ytdTo),
+		// Pantry-only: the opportunity cost annualises what a household spends
+		// on grocery treats, so a restaurant bill or a non-food line is not
+		// part of the question. The Subcategories tab above deliberately reads
+		// the same query unfiltered — it is a spend breakdown, not an insight.
+		getSpendingsBySubcategoryForUserInRange(user.id, ytdFrom, ytdTo, {
+			pantryOnly: true,
+		}),
 	]);
 
 	const currentMonthIndex = now.getMonth();
@@ -425,6 +431,12 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						<p className="text-sm text-base-content/60 mb-3">
 							How much of each subcategory's spend goes to one product.{" "}
 							{rangeLabel}
+						</p>
+						{/* The filtering has to be visible, or a total that quietly
+						    disagrees with the Subcategories tab reads as a bug. */}
+						<p className="text-sm text-base-content/60 mb-3">
+							Groceries only — receipts and lines marked as non-grocery during
+							review are left out, here and in the opportunity cost.
 						</p>
 						<SpendingBreakdown
 							title="Subcategories"

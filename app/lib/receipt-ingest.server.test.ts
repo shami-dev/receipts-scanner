@@ -126,6 +126,8 @@ const extracted: ExtractedReceipt = {
 		transactionDate: "2026-08-20",
 		totalPaidCents: 100,
 		currency: "EUR",
+		receiptKind: "grocery",
+		pantryRelevant: true,
 		items: [
 			{
 				rawName: "Banana",
@@ -140,6 +142,7 @@ const extracted: ExtractedReceipt = {
 				totalPriceCents: 100,
 				taxClass: "A",
 				taxRatePercent: 6,
+				pantryRelevant: true,
 			},
 		],
 	},

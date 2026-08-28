@@ -208,3 +208,32 @@ export async function deletePendingReceipt(
 			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
 		);
 }
+
+/**
+ * Ends a review and reclaims the file with it — the "this is not a receipt I
+ * want" choice on the review screen.
+ *
+ * The blob goes because nothing else will ever reference it: a pending row is
+ * by construction not a saved receipt (the ingest pre-flight resolves an
+ * already-saved file to `saved` and never opens a second review for it), so
+ * the row is the blob's only owner. Leaving it would reserve that file's
+ * content hash as a false duplicate for the next 30 days.
+ *
+ * The delete is best-effort for the same reason expiry's is: a surviving blob
+ * costs storage, while failing the request would cost the user their choice.
+ */
+export async function discardPendingReceipt(
+	token: string,
+	userId: string,
+): Promise<void> {
+	const deleted = await db
+		.delete(pendingReceipts)
+		.where(
+			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
+		)
+		.returning();
+
+	await Promise.all(
+		deleted.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
+	);
+}
