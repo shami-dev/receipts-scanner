@@ -19,6 +19,23 @@
  *   is listed with its coverage and excluded from selection — it has not
  *   solved that class, and ranking it on the subset it did accept is exactly
  *   the sub-setting bias `bench compare` already refuses elsewhere.
+ * - **A candidate must be able to express the fields the product needs.**
+ *   Coverage of the *class* is not the only coverage that matters: a config
+ *   whose schema has no slot for `taxClass`, `storeSection`, `ean`, `lineKind`
+ *   or the gross/discount split is not a more-or-less accurate version of the
+ *   contract, it is a different and smaller one, and routing to it would ship
+ *   a tool that cannot produce fields the product is built on. That is the
+ *   whole argument, and it holds whatever the numbers say — `lineF1` is
+ *   matching-based (`score/assign.ts` pairs on name and net money) and is
+ *   *not* inflated by a narrow schema, so this is not a claim that such a
+ *   config's rank is unearned. What a narrow schema does inflate is
+ *   everything a reader compares next to that rank: `not-attempted` is not a
+ *   failure, so `receiptExact` and per-field accuracy are computed over fewer
+ *   and easier fields, and the reconciliation oracles have less to fire on.
+ *   The old footnote asked the reader to hold all of that in mind while
+ *   reading the table; that was a gate's job. It is now a gate: a config
+ *   missing any `REQUIRED_FIELDS` entry is listed with what it cannot
+ *   express, and is not selectable for either objective.
  * - **A lead inside the tie band is not a lead, and the band is measured.**
  *   It used to be a hardcoded two points of `lineF1` — a guess that happened
  *   to sit near the right order of magnitude. It is now `tieBandFor`: the
@@ -47,8 +64,9 @@
  */
 
 import type { InputClass } from "./input-class";
-import type { RouteTarget } from "./routing";
+import { formatRouteTarget, type RouteTarget } from "./routing";
 import {
+	LINE_FIELDS,
 	lineF1Metric,
 	type Metrics,
 	meanMetrics,
@@ -57,7 +75,9 @@ import {
 	type PairedComparison,
 	pairedBootstrap,
 	pairMeans,
+	RECEIPT_FIELDS,
 	type ReceiptScore,
+	type ScoredField,
 	summarizeRepeats,
 } from "./score";
 
@@ -72,6 +92,25 @@ import {
 export const UNMEASURED_TIE_BAND = 0.02;
 
 export const PRIMARY_METRIC = "lineF1";
+
+/**
+ * The fields a config has to be *able* to produce to be a candidate at all.
+ *
+ * Today that is the whole scored contract, and the constant exists so that
+ * narrowing it later is one reviewable line rather than a rewrite: if a field
+ * is ever agreed to be optional for the product, it comes off this list on
+ * purpose and the report shows the routes move.
+ *
+ * Deriving it from the field lists rather than restating them fails closed —
+ * a field added to the contract is required until someone deliberately
+ * exempts it, which is the direction that cannot silently let a narrower tool
+ * back in. (`transactionDay` is on it and costs nothing: scoring makes it
+ * `not-attempted` only when `transactionDate` already is.)
+ */
+export const REQUIRED_FIELDS: readonly ScoredField[] = [
+	...LINE_FIELDS,
+	...RECEIPT_FIELDS,
+];
 
 export type CandidateRun = {
 	runId: string;
@@ -91,7 +130,11 @@ export type ClassCandidate = {
 	/** Receipts of this class the run scored, over the class's total dev membership. */
 	covered: number;
 	classSize: number;
-	/** False when the config skipped part of the class — reported, never selected. */
+	/** Every receipt of the class read in every repeat. Kept beside `eligible` so the report can name which gate a candidate failed. */
+	coversClass: boolean;
+	/** `REQUIRED_FIELDS` this config's schema cannot express. Non-empty means it is measuring a smaller contract than the others. */
+	missingRequired: readonly ScoredField[];
+	/** False when the config skipped part of the class or cannot express a required field — reported, never selected. */
 	eligible: boolean;
 	/** Averaged across repeats, never pooled across them — see `meanMetrics`. */
 	metrics: Metrics;
@@ -105,8 +148,16 @@ export type ClassCandidate = {
 	lineF1Spread: number | null;
 	/** `lineF1` per dollar per receipt; null when cost is unknown or zero. */
 	valuePerUsd: number | null;
-	/** Fields this config's schema cannot express, which is what makes its oracle column not like-for-like. */
-	notAttempted: readonly string[];
+	/**
+	 * Every field this config's schema cannot express, required or not.
+	 * Alphabetical; `missingRequired` is the required subset, in contract order.
+	 *
+	 * Read only by the `asymmetric` note at the bottom of `deriveClass`, which
+	 * is unreachable while `REQUIRED_FIELDS` is the whole contract. Both exist
+	 * for the day a field is deliberately exempted — do not delete this as dead
+	 * weight without deleting that note and the caveat it carries.
+	 */
+	notAttempted: readonly ScoredField[];
 	/**
 	 * This candidate's per-receipt `lineF1`, averaged across its repeats and
 	 * restricted to the class — what the paired test resamples. Averaging
@@ -138,9 +189,12 @@ export type TieBand = {
 	band: number;
 	/**
 	 * "measured" — derived from a non-zero repeat spread among this class's
-	 * eligible candidates. "unmeasured" — nothing in this class was repeated,
-	 * so `UNMEASURED_TIE_BAND` stood in and the band is a prior, not a result.
-	 * "measured-zero" — something *was* repeated and showed no spread at all,
+	 * eligible candidates. "unmeasured" — no *eligible* candidate in this class
+	 * was repeated, so `UNMEASURED_TIE_BAND` stood in and the band is a prior,
+	 * not a result; a repeated but ineligible candidate prints a spread in the
+	 * table without setting the band, so the two can disagree on the page and
+	 * the note says why. "measured-zero" — an *eligible* candidate was repeated
+	 * and showed no spread at all,
 	 * which is a real observation but does not license a zero band: at three
 	 * draws on a dozen receipts, "no spread yet" is "not resolved at this n",
 	 * not "no noise exists" — the same prior the unmeasured case uses stands in
@@ -209,9 +263,10 @@ function betterOnValue(a: ClassCandidate, b: ClassCandidate): number {
  * out to be unstable: if any candidate in the class swings that much between
  * identical repeats, a gap of that size is not evidence about any of them.
  *
- * Only *eligible* candidates count. A config that skipped part of the class
- * cannot win it, so letting its spread widen the band would let a config that
- * is not in the running decide who is.
+ * Only *eligible* candidates count — under both gates. A config that skipped
+ * part of the class, or that cannot express a required field, cannot win it,
+ * so letting its spread widen the band would let a config that is not in the
+ * running decide who is.
  */
 export function tieBandFor(eligible: readonly ClassCandidate[]): TieBand {
 	let band = 0;
@@ -290,22 +345,33 @@ function candidateFor(
 
 	const cost = metrics.costUsdPerReceipt;
 	const f1 = metrics.lineF1;
+	const coversClass = perRepeat.every(
+		(scores) => scores.length === classMembers.length,
+	);
+	// Pooled across the class's repeats and receipts: a field is unexpressable
+	// for this config if any scored receipt said so, since it is a property of
+	// the adapter's schema, not of a receipt. `notAttempted` below is derived
+	// from this same set rather than recomputed, so the two cannot drift.
+	const unexpressable = new Set(
+		scored.flatMap((scores) => scores.flatMap((score) => score.notAttempted)),
+	);
+	const missingRequired = REQUIRED_FIELDS.filter((field) =>
+		unexpressable.has(field),
+	);
 	return {
 		runId: run.runId,
 		target: run.target,
 		covered: Math.min(...perRepeat.map((scores) => scores.length)),
 		classSize: classMembers.length,
-		eligible: perRepeat.every(
-			(scores) => scores.length === classMembers.length,
-		),
+		coversClass,
+		// In `REQUIRED_FIELDS` order — deterministic, and it groups line fields
+		// before receipt ones, which reads better in the note than alphabetical.
+		missingRequired,
+		eligible: coversClass && missingRequired.length === 0,
 		metrics,
 		repeats: scored.length,
 		lineF1Spread: spread.spread,
-		notAttempted: [
-			...new Set(
-				scored.flatMap((scores) => scores.flatMap((s) => s.notAttempted)),
-			),
-		].sort(),
+		notAttempted: [...unexpressable].sort(),
 		meanLineF1ByReceipt: meanPerReceipt(
 			scored.map((scores) => ({ scores })),
 			lineF1Metric,
@@ -370,8 +436,18 @@ export function deriveClass(
 			"no dev run scored any receipt of this class — routing falls back to the table's default config.",
 		);
 	} else if (eligible.length === 0) {
+		// Three exact messages rather than one hedged one: naming the wrong
+		// gate sends a reader after a bigger corpus when the answer is a
+		// narrower schema, or the reverse. Each says only what actually held.
+		const bestCoverage = Math.max(...candidates.map((c) => c.covered));
+		const anyNarrow = candidates.some((c) => c.missingRequired.length > 0);
+		const allCovered = candidates.every((c) => c.coversClass);
 		notes.push(
-			`every candidate skipped part of this class (best coverage ${Math.max(...candidates.map((c) => c.covered))}/${classMembers.length}), so none is eligible to win it.`,
+			allCovered
+				? `every candidate covered this class but none can express all ${REQUIRED_FIELDS.length} required fields, so none is eligible to win it.`
+				: anyNarrow
+					? `no candidate both covered this class (best coverage ${bestCoverage}/${classMembers.length}) and expressed every required field, so none is eligible to win it.`
+					: `every candidate skipped part of this class (best coverage ${bestCoverage}/${classMembers.length}), so none is eligible to win it.`,
 		);
 	}
 	if (classMembers.length > 0 && classMembers.length < 3) {
@@ -386,8 +462,8 @@ export function deriveClass(
 			tieBand.source === "measured"
 				? `tie band ${pt} pt \`lineF1\`, measured as the widest run-to-run spread among this class's eligible candidates${widest}; candidates within that of the best are tied and broken on cost, then latency.`
 				: tieBand.source === "measured-zero"
-					? `tie band ${pt} pt \`lineF1\` — this class's repeats${widest} showed **zero** spread, which is a real observation but not enough to trust as "no noise" at this repeat count: falling back to the pre-repeat prior rather than a zero band.`
-					: `tie band ${pt} pt \`lineF1\` — **not measured**: no candidate for this class was run more than once, so this is the pre-repeat prior, not a result. Re-run the candidates with \`--repeat\` to derive it.`,
+					? `tie band ${pt} pt \`lineF1\` — this class's eligible repeats${widest} showed **zero** spread, which is a real observation but not enough to trust as "no noise" at this repeat count: falling back to the pre-repeat prior rather than a zero band.`
+					: `tie band ${pt} pt \`lineF1\` — **not measured**: no *eligible* candidate for this class was run more than once, so this is the pre-repeat prior, not a result. A repeated candidate that cannot win the class does not set its band, so this can read unmeasured while the table above prints a spread. Re-run an eligible candidate with \`--repeat\` to derive it.`,
 		);
 	}
 	const accuracyBest =
@@ -425,25 +501,59 @@ export function deriveClass(
 		}
 	}
 	if (accuracyWinner && eligible.length === 1) {
+		// `eligible` is now two gates, so this note must not name only the
+		// first: a class where every candidate read every receipt can still
+		// have exactly one selectable config, and saying "only one covered the
+		// class" directly under a table of full-coverage rows is a false claim.
 		notes.push(
-			"only one candidate covered the whole class, so this is an unopposed winner rather than a measured lead.",
+			candidates.length === 1
+				? "only one candidate scored this class at all, so this is an unopposed winner rather than a measured lead."
+				: `only ${eligible.length} of ${candidates.length} candidates was eligible — covered the class *and* expressed every required field — so this is an unopposed winner rather than a measured lead.`,
 		);
 	}
-	const skipped = candidates.filter((c) => !c.eligible);
+	const skipped = candidates.filter((c) => !c.coversClass);
+	const narrow = candidates.filter((c) => c.missingRequired.length > 0);
 	if (skipped.length > 0) {
 		notes.push(
 			`${skipped.length} candidate(s) listed but not selectable — incomplete coverage of the class.`,
 		);
 	}
-	// A config that cannot express savings or discounts has less for the
-	// oracles to catch, so it passes them more easily than one that attempts
-	// those fields and gets them wrong. Where the class mixes the two, the
-	// reconcile column is not a like-for-like comparison — PR #30's
-	// `not-attempted` asymmetry, showing up again one report further on.
-	const expressive = candidates.filter((c) => c.notAttempted.length === 0);
-	if (expressive.length > 0 && expressive.length < candidates.length) {
+	if (narrow.length > 0) {
+		// One line: a note is rendered as a single markdown blockquote, so a
+		// template literal wrapped for source width would put tabs in the report.
+		// Fields are backticked to match every other field list in these reports.
+		const listing = narrow
+			.map(
+				(c) =>
+					`\`${formatRouteTarget(c.target)}\` (${c.missingRequired.map((f) => `\`${f}\``).join(", ")})`,
+			)
+			.join("; ");
+		// Deliberately does *not* claim their `lineF1` is inflated: the primary
+		// metric is match-based and a narrow schema does not raise it. What it
+		// raises are the columns printed beside it, which is what a reader
+		// comparing rows would otherwise take at face value.
+		const alsoSkipped = narrow.filter((c) => !c.coversClass).length;
 		notes.push(
-			"this class mixes configs that attempt every canonical field with fixed-schema ones that cannot express some of them; the latter give the reconciliation oracles less to catch, so read the reconcile column per config rather than as a ranking.",
+			`${narrow.length} candidate(s) listed but not selectable — they cannot express fields the contract requires: ${listing}.${alsoSkipped > 0 ? ` ${alsoSkipped} of them also appear in the coverage note above.` : ""} Their \`receiptExact\` and per-field numbers are computed over fewer and easier fields than their neighbours', and their reconcile column has fewer oracles firing on it, so those columns are not like-for-like — which is why they are listed rather than ranked.`,
+		);
+	}
+	// Unreachable while `REQUIRED_FIELDS` is the whole scored contract: every
+	// not-attempted field is then also required, so the gate above already
+	// caught it — including the `grossPriceCents`/`discountCents` pair that
+	// `notAttemptedFields` derives from a `net-only` convention rather than
+	// from any adapter declaration. It survives for the day a field is
+	// deliberately exempted from `REQUIRED_FIELDS`: a config could then skip
+	// something and stay selectable, and PR #30's caveat would have to be
+	// said again for exactly what the gate no longer covers.
+	const asymmetric = candidates.filter(
+		(c) => c.notAttempted.length > 0 && c.missingRequired.length === 0,
+	);
+	if (
+		asymmetric.length > 0 &&
+		candidates.some((c) => c.notAttempted.length === 0)
+	) {
+		notes.push(
+			"this class mixes configs that attempt every canonical field with ones that skip a field the requirement list does not cover; the latter give the reconciliation oracles less to catch, so read the reconcile column per config rather than as a ranking.",
 		);
 	}
 	if (valueWinner && candidates.some((c) => c.valuePerUsd === null)) {
@@ -462,6 +572,36 @@ export function deriveClass(
 		tieBand,
 		notes,
 	};
+}
+
+/**
+ * The `REQUIRED_FIELDS` a declared fallback cannot express.
+ *
+ * The gate keeps a narrow config from *winning* a class. A fallback is not
+ * won, it is declared, and it serves every class with no dev evidence at all —
+ * so the same config the gate rejects everywhere can still land on exactly the
+ * inputs least is known about. Read off the run rather than off the derived
+ * candidates: a run that scored nothing inside any class's dev membership
+ * produces no `ClassCandidate` anywhere, and scanning candidates would then
+ * return an empty list, which reads identically to "this fallback is fine" —
+ * the one conclusion this check exists to prevent.
+ *
+ * Not-attempted is a property of the adapter's schema, constant across the
+ * run, so the first scored receipt answers it.
+ */
+export function fallbackMissingRequired(
+	runs: readonly CandidateRun[],
+	fallbackId: string,
+	formatId: (target: RouteTarget) => string = formatRouteTarget,
+): ScoredField[] {
+	const run = runs.find((r) => formatId(r.target) === fallbackId);
+	if (!run) return [];
+	const notAttempted = new Set(
+		run.repeats.flatMap((repeat) =>
+			repeat.flatMap((score) => score.notAttempted),
+		),
+	);
+	return REQUIRED_FIELDS.filter((field) => notAttempted.has(field));
 }
 
 export function deriveAllClasses(

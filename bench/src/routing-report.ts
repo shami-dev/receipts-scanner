@@ -88,7 +88,15 @@ function candidateRow(
 	const marks = [
 		candidate === derivation.accuracyWinner ? "**accuracy**" : null,
 		candidate === derivation.valueWinner ? "**value**" : null,
-		candidate.eligible ? null : "_partial_",
+		// The two exclusions are marked apart on purpose: `_partial_` is a
+		// config that could not read every receipt, `_narrow_` one that read
+		// them and has no slot for part of what the contract asks for. The
+		// second is the one whose accuracy column reads high *because* of the
+		// exclusion, so a reader must not take it for the first.
+		candidate.coversClass ? null : "_partial_",
+		candidate.missingRequired.length > 0
+			? `_narrow (${candidate.missingRequired.length} field${candidate.missingRequired.length === 1 ? "" : "s"})_`
+			: null,
 	].filter((m): m is string => m !== null);
 	const m = candidate.metrics;
 	return [
@@ -255,6 +263,14 @@ export function renderRoutingReport(input: RoutingReportInput): string {
 		"  shown with its coverage and marked `_partial_`, and cannot win: ranking it",
 		"  on the subset it accepted is the sub-setting bias `bench compare` already",
 		"  refuses.",
+		"- **Express the contract or no win.** A config whose schema has no slot for",
+		"  a field the contract requires is marked `_narrow (N fields)_` with the",
+		"  count it cannot express, and cannot win either objective: whatever its",
+		"  `lineF1`, it cannot produce what the product needs, and the columns",
+		"  beside it (`receiptExact`, `reconcile`, per-field accuracy) are computed",
+		"  over a smaller set than its neighbours'. The class notes name the fields.",
+		"  It is still run, scored and listed — excluded from selection, not from",
+		"  the evidence.",
 		`- **Ties, on a measured band.** Candidates within one class's tie band of`,
 		`  the best \`${PRIMARY_METRIC}\` are treated as tied and broken on cost, then p50`,
 		"  latency, then run id. The band is not a constant: it is the widest",

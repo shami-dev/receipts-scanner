@@ -37,6 +37,10 @@ export const ORACLE_FREE_LINE_FIELDS: readonly LineField[] = [
  * excluded — all three are reconciled against the line sum. `currency` is
  * excluded as effectively constant across a one-country corpus: it would
  * pad the denominator with 12 free agreements and flatter every pass.
+ * `transactionDay` is excluded because it is `transactionDate` at coarser
+ * precision: including both would count one disagreement twice, and on a
+ * receipt where only the clock time differs it would count an agreement the
+ * finer field already scored as a miss.
  */
 export const ORACLE_FREE_RECEIPT_FIELDS: readonly ReceiptField[] = [
 	"storeName",

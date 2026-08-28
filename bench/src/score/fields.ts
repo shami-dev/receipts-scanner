@@ -34,6 +34,11 @@ export type DiscountConvention = "net-only" | "gross-and-discount";
  * artefact, not a finding; `"day"` compares the date half only. This is the
  * same shape of convention bridge as `DiscountConvention` — declared per
  * adapter, never inferred per receipt.
+ *
+ * It sets what `transactionDate` is scored at. It does **not** decide whether
+ * the day is scored at all: `transactionDay` below always compares the date
+ * half, for every adapter, so the two columns read side by side separate
+ * "landed on the wrong day" from "read the day and not the clock".
  */
 export type DateGranularity = "second" | "day";
 
@@ -58,6 +63,7 @@ export const RECEIPT_FIELDS = [
 	"storeName",
 	"storeAddress",
 	"transactionDate",
+	"transactionDay",
 	"currency",
 	"totalPaidCents",
 	"totalSavingsCents",
@@ -71,7 +77,9 @@ export type ScoredField = LineField | ReceiptField;
  * The receipt-level fields `receiptExact` requires. `storeAddress` is scored
  * per-field but left out: a receipt prints two addresses (the store's and the
  * legal seat's) and gold records the store's, so a formatting difference is
- * not the same class of error as misreading the total.
+ * not the same class of error as misreading the total. `transactionDay` is out
+ * for a different reason — it is the same reading as `transactionDate` at
+ * coarser precision, and counting both would weight the date twice.
  */
 export const HEADLINE_RECEIPT_FIELDS: readonly ReceiptField[] = [
 	"storeName",
@@ -303,6 +311,18 @@ export function compareReceiptFields(
 		)
 			? "correct"
 			: "wrong",
+		// Always `"day"`, never the adapter's declared granularity — the point
+		// of the column is that it is the same question asked of every config.
+		// For a `"day"` adapter it necessarily restates `transactionDate`;
+		// `score/report.ts`'s per-field section says so, so a reader does not
+		// take the pair for two independent readings.
+		transactionDay: datesMatch(
+			gold.transactionDate,
+			predicted.transactionDate,
+			"day",
+		)
+			? "correct"
+			: "wrong",
 		currency:
 			gold.currency.toUpperCase() === predicted.currency.toUpperCase()
 				? "correct"
@@ -326,6 +346,13 @@ export function compareReceiptFields(
 	for (const field of RECEIPT_FIELDS) {
 		if (notAttempted.has(field)) verdicts[field] = "not-attempted";
 	}
+	// A tool that cannot report a date cannot report the day inside one, so
+	// `transactionDay` follows `transactionDate` rather than asking every
+	// adapter to declare the pair. No adapter declares either today; this
+	// exists so the first one that does cannot score 0% on a derived field.
+	if (verdicts.transactionDate === "not-attempted") {
+		verdicts.transactionDay = "not-attempted";
+	}
 	return verdicts;
 }
 
@@ -336,5 +363,8 @@ export function notAttemptedFields(options: CompareOptions): ScoredField[] {
 		fields.add("grossPriceCents");
 		fields.add("discountCents");
 	}
+	// Mirrors the inheritance in `compareReceiptFields`, so a hard failure and
+	// a scored receipt agree about which fields this adapter never attempted.
+	if (fields.has("transactionDate")) fields.add("transactionDay");
 	return [...fields].sort();
 }

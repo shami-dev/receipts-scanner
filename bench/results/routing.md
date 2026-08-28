@@ -8,13 +8,13 @@ run records which fingerprint produced it.
 
 ## Provenance
 
-- table fingerprint: `7d19bed24f7a` (version 2)
+- table fingerprint: `d21009b8ddd5` (version 2)
 - derived from split: `dev`
 - primary metric: `lineF1`
 - corpus: `e117eb0ff6a8`
-- derived at: 2026-08-27T14:13:14.027Z
-- git: `bbf51c987675390655f5e714ffd9b57cbf29b34c`
-- generated: 2026-08-27T14:13:14.027Z
+- derived at: 2026-08-28T09:40:26.469Z
+- git: `ae37ada8af979cb95d080e5a4a6080e362e24aa4`
+- generated: 2026-08-28T09:40:26.469Z
 
 Candidate runs (17):
 
@@ -46,6 +46,14 @@ Candidate runs (17):
   shown with its coverage and marked `_partial_`, and cannot win: ranking it
   on the subset it accepted is the sub-setting bias `bench compare` already
   refuses.
+- **Express the contract or no win.** A config whose schema has no slot for
+  a field the contract requires is marked `_narrow (N fields)_` with the
+  count it cannot express, and cannot win either objective: whatever its
+  `lineF1`, it cannot produce what the product needs, and the columns
+  beside it (`receiptExact`, `reconcile`, per-field accuracy) are computed
+  over a smaller set than its neighbours'. The class notes name the fields.
+  It is still run, scored and listed — excluded from selection, not from
+  the evidence.
 - **Ties, on a measured band.** Candidates within one class's tie band of
   the best `lineF1` are treated as tied and broken on cost, then p50
   latency, then run id. The band is not a constant: it is the widest
@@ -112,7 +120,7 @@ cross-check that each pixel rule found a real population.
 | `pdf-text-layer` | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdf-text:gpt-4o-mini-2024-07-18:raw` |
 | `pdf-no-text-layer` | _fallback_ | _fallback_ |
 | `tall-narrow-render` | `local-ocr:gpt-4o-mini-2024-07-18:raw` | `local-ocr:gpt-4o-mini-2024-07-18:raw` |
-| `large-photo` | `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | `openai-vision:gpt-5.4-nano-2026-03-17:raw` |
+| `large-photo` | `openai-vision:gpt-5.4-mini-2026-03-17:raw` | `openai-vision:gpt-5.4-nano-2026-03-17:raw` |
 | `small-image` | _fallback_ | _fallback_ |
 | _fallback_ | `openai-vision:gpt-4o-2024-11-20:raw` | `openai-vision:gpt-4o-2024-11-20:raw` |
 
@@ -127,20 +135,16 @@ cross-check that each pixel rule found a real population.
 | config | coverage | lineF1 | spread | receiptExact | dropped | reconcile | cost/receipt | lineF1 per $ |  |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `pdf-text:gpt-4o-mini-2024-07-18:raw` | 1/1 | 100.0% | — | 0.0% | 0.0% | 0.0% | $0.0005 | 1841.1 | **accuracy** **value** |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 1/1 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0100 | 100.0 |  |
-| `aws-textract:analyze-expense:raw` | 1/1 | 88.9% | — | 0.0% | 0.0% | 0.0% | $0.0100 | 88.9 |  |
-
-Winner against runner-up `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw`, paired on receipt id over per-receipt lineF1: **+0.0 pt**, 95% CI [+0.0, +0.0] pt, n=1 (0W / 0L / 1T).
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 1/1 | 100.0% | 0.0 (n=3) | 0.0% | 0.0% | 100.0% | $0.0100 | 100.0 | _narrow (9 fields)_ |
+| `aws-textract:analyze-expense:raw` | 1/1 | 88.9% | — | 0.0% | 0.0% | 0.0% | $0.0100 | 88.9 | _narrow (10 fields)_ |
 
 > this class has 1 dev receipt(s); its winner rests on that much evidence and no more.
 
-> tie band 2.0 pt `lineF1` — this class's repeats (`azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-27T14-07-09-342Z`) showed **zero** spread, which is a real observation but not enough to trust as "no noise" at this repeat count: falling back to the pre-repeat prior rather than a zero band.
+> tie band 2.0 pt `lineF1` — **not measured**: no *eligible* candidate for this class was run more than once, so this is the pre-repeat prior, not a result. A repeated candidate that cannot win the class does not set its band, so this can read unmeasured while the table above prints a spread. Re-run an eligible candidate with `--repeat` to derive it.
 
-> 2 candidates fall inside the tie band; `pdf-text__gpt-4o-mini-2024-07-18__raw__dev__2026-08-25T15-49-53-313Z` wins it on cost, not on accuracy.
+> only 1 of 3 candidates was eligible — covered the class *and* expressed every required field — so this is an unopposed winner rather than a measured lead.
 
-> the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.
-
-> this class mixes configs that attempt every canonical field with fixed-schema ones that cannot express some of them; the latter give the reconciliation oracles less to catch, so read the reconcile column per config rather than as a ranking.
+> 2 candidate(s) listed but not selectable — they cannot express fields the contract requires: `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` (`grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`); `aws-textract:analyze-expense:raw` (`unit`, `grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`). Their `receiptExact` and per-field numbers are computed over fewer and easier fields than their neighbours', and their reconcile column has fewer oracles firing on it, so those columns are not like-for-like — which is why they are listed rather than ranked.
 
 ### `pdf-no-text-layer`
 
@@ -170,8 +174,8 @@ No dev run produced a score for this class.
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 2/2 | 87.3% | — | 0.0% | 20.0% | 0.0% | $0.0173 | 50.3 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 2/2 | 84.5% | — | 0.0% | 0.0% | 0.0% | $0.0572 | 14.8 |  |
 | `openai-vision:gpt-4o-2024-11-20:raw` | 2/2 | 70.4% | 4.3 (n=3) | 0.0% | 44.4% | 0.0% | $0.0136 | 51.8 |  |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | 0.0 (n=3) | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 |  |
-| `aws-textract:analyze-expense:raw` | 2/2 | 41.4% | — | 0.0% | 60.0% | 0.0% | $0.0100 | 41.4 |  |
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 2/2 | 53.3% | 0.0 (n=3) | 0.0% | 60.0% | 0.0% | $0.0100 | 53.3 | _narrow (9 fields)_ |
+| `aws-textract:analyze-expense:raw` | 2/2 | 41.4% | — | 0.0% | 60.0% | 0.0% | $0.0100 | 41.4 | _narrow (10 fields)_ |
 | `anthropic-vision:claude-opus-4-5-20251101:tiled` | 2/2 | 35.0% | — | 0.0% | 76.7% | 0.0% | $0.2429 | 1.4 |  |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 2/2 | 20.0% | — | 0.0% | 86.7% | 0.0% | $0.0010 | 195.9 |  |
 | `anthropic-vision:claude-opus-4-5-20251101:raw` | 2/2 | — | — | 0.0% | 100.0% | 0.0% | — | — |  |
@@ -186,7 +190,7 @@ Winner against runner-up `openai-vision:gpt-5.4-mini-2026-03-17:raw`, paired on 
 
 > the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.
 
-> this class mixes configs that attempt every canonical field with fixed-schema ones that cannot express some of them; the latter give the reconciliation oracles less to catch, so read the reconcile column per config rather than as a ranking.
+> 2 candidate(s) listed but not selectable — they cannot express fields the contract requires: `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` (`grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`); `aws-textract:analyze-expense:raw` (`unit`, `grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`). Their `receiptExact` and per-field numbers are computed over fewer and easier fields than their neighbours', and their reconcile column has fewer oracles firing on it, so those columns are not like-for-like — which is why they are listed rather than ranked.
 
 > candidates with no recorded cost are excluded from the accuracy-per-euro ranking.
 
@@ -204,27 +208,27 @@ Winner against runner-up `openai-vision:gpt-5.4-mini-2026-03-17:raw`, paired on 
 | `openai-vision:gpt-5.5-2026-04-23:raw` | 10/10 | 98.3% | — | 0.0% | 1.7% | 100.0% | $0.1228 | 8.0 |  |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=medium:verbosity=low` | 10/10 | 96.6% | 5.2 (n=3) | 3.3% | 3.4% | 100.0% | $0.0262 | 36.9 |  |
 | `openai-vision:gpt-5.4-mini-2026-03-17:raw:effort=high:verbosity=low` | 10/10 | 96.6% | 5.2 (n=3) | 3.3% | 3.4% | 96.7% | $0.0376 | 25.7 |  |
-| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 95.7% | — | 0.0% | 5.2% | 90.0% | $0.0206 | 46.5 |  |
-| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 0.0 (n=3) | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 | **accuracy** |
+| `openai-vision:gpt-5.4-mini-2026-03-17:raw` | 10/10 | 95.7% | — | 0.0% | 5.2% | 90.0% | $0.0206 | 46.5 | **accuracy** |
+| `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` | 10/10 | 95.0% | 0.0 (n=3) | 10.0% | 1.7% | 90.0% | $0.0100 | 95.0 | _narrow (9 fields)_ |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw:effort=medium:verbosity=low` | 10/10 | 92.9% | 0.0 (n=3) | 0.0% | 10.3% | 93.3% | $0.0072 | 129.7 |  |
-| `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | — | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 |  |
+| `aws-textract:analyze-expense:raw` | 10/10 | 90.2% | — | 0.0% | 5.2% | 40.0% | $0.0100 | 90.2 | _narrow (10 fields)_ |
 | `openai-vision:gpt-5.4-nano-2026-03-17:raw` | 10/10 | 86.2% | — | 0.0% | 13.8% | 60.0% | $0.0020 | 441.2 | **value** |
 | `openai-vision:gpt-4o-2024-11-20:raw` | 10/10 | 71.2% | 3.9 (n=3) | 0.0% | 37.4% | 40.0% | $0.0094 | 75.7 |  |
 | `openai-vision:gpt-4o-2024-11-20:cropped` | 10/10 | 58.7% | — | 0.0% | 53.4% | 40.0% | $0.0094 | 62.6 |  |
 | `openai-vision:gpt-4o-2024-11-20:tiled` | 10/10 | 50.8% | — | 0.0% | 46.6% | 0.0% | $0.0263 | 19.3 |  |
 | `local-ocr:gpt-4o-mini-2024-07-18:raw` | 10/10 | — | — | 0.0% | 100.0% | 80.0% | $0.0003 | — |  |
 
-The two objectives disagree here. Accuracy picks `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` at 1.00c/receipt (95.0% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 0.80c a receipt — $0.80 a month at 100 receipts, which is small enough that accuracy should probably win it.
+The two objectives disagree here. Accuracy picks `openai-vision:gpt-5.4-mini-2026-03-17:raw` at 2.06c/receipt (95.7% lineF1); value picks `openai-vision:gpt-5.4-nano-2026-03-17:raw` at 0.20c (86.2%). The whole argument is 1.86c a receipt — $1.86 a month at 100 receipts, which is small enough that accuracy should probably win it.
 
-Winner against runner-up `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low`, paired on receipt id over per-receipt lineF1: **-2.9 pt**, 95% CI [-8.6, +0.0] pt, n=10 (0W / 1L / 9T).
+Winner against runner-up `openai-vision:gpt-5.4-2026-03-05:raw:verbosity=low`, paired on receipt id over per-receipt lineF1: **-3.3 pt**, 95% CI [-10.0, +0.0] pt, n=10 (0W / 1L / 9T).
 
 > tie band 5.2 pt `lineF1`, measured as the widest run-to-run spread among this class's eligible candidates (`openai-vision__gpt-5.4-mini-2026-03-17__raw__medium__low__dev__2026-08-27T11-40-18-044Z`); candidates within that of the best are tied and broken on cost, then latency.
 
-> 8 candidates fall inside the tie band; `azure-doc-intelligence__prebuilt-receipt@2024-11-30__raw__dev__2026-08-27T14-07-09-342Z` wins it on cost, not on accuracy.
+> 7 candidates fall inside the tie band; `openai-vision__gpt-5.4-mini-2026-03-17__raw__dev__2026-08-26T14-30-25-382Z` wins it on cost, not on accuracy.
 
 > the winner's lead over the runner-up does not clear its own 95% interval — on this evidence the top two are indistinguishable, and the route is a tie broken by the rules above rather than a measured preference.
 
-> this class mixes configs that attempt every canonical field with fixed-schema ones that cannot express some of them; the latter give the reconciliation oracles less to catch, so read the reconcile column per config rather than as a ranking.
+> 2 candidate(s) listed but not selectable — they cannot express fields the contract requires: `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` (`grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`); `aws-textract:analyze-expense:raw` (`unit`, `grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent`, `ean`, `storeSection`, `lineKind`, `totalSavingsCents`, `basketDiscountCents`). Their `receiptExact` and per-field numbers are computed over fewer and easier fields than their neighbours', and their reconcile column has fewer oracles firing on it, so those columns are not like-for-like — which is why they are listed rather than ranked.
 
 > candidates with no recorded cost are excluded from the accuracy-per-euro ranking.
 
@@ -239,7 +243,6 @@ No dev run produced a score for this class.
 
 ## Caveats
 
-- Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).
 - Per-class receipt counts are single digits. A winner is the best config on the evidence available, which is not the same as a config that is better.
 - Costs are per-receipt averages against `bench/pricing.json`, whose rates are pinned but not all reconciled against a real bill — see that file's own `source` notes before treating the value column as a budget.
 - Classes are cut from pixels, not from labels, so the gold strata column can disagree with them; where it does, the class is what the router actually sees.
