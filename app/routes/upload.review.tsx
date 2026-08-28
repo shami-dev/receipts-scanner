@@ -12,7 +12,10 @@ import {
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
 import { toExtractedReceipt, validateDraft } from "~/lib/receipt-draft";
-import { persistExtractedReceipts } from "~/lib/receipts.server";
+import {
+	listSubcategoryNamesByCategory,
+	persistExtractedReceipts,
+} from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/upload.review";
@@ -45,10 +48,16 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const queue = await listPendingReceipts(user.id);
 	const position = queue.findIndex((entry) => entry.id === token) + 1;
 
+	// The subcategory select offers the canonical vocabulary plus everything
+	// already stored, so a name accepted once is offered thereafter. Global
+	// taxonomy table, no user scoping — see the query's own comment.
+	const knownSubcategories = await listSubcategoryNamesByCategory();
+
 	return {
 		token,
 		position,
 		queueLength: queue.length,
+		knownSubcategories,
 		filename: pending.filename,
 		contentType: pending.contentType,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
@@ -136,8 +145,15 @@ export default function UploadReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { token, position, queueLength, filename, previewUrl, extracted } =
-		loaderData;
+	const {
+		token,
+		position,
+		queueLength,
+		filename,
+		previewUrl,
+		extracted,
+		knownSubcategories,
+	} = loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -221,6 +237,7 @@ export default function UploadReview({
 										isDropTarget={dragOverIndex === index}
 										draggedIndex={draggedIndex}
 										canRemove={draft.items.length > 1}
+										knownSubcategories={knownSubcategories}
 										onFieldChange={actions.setItemField}
 										onPriceChange={actions.setItemPriceInput}
 										onPriceBlur={actions.commitItemPriceInput}

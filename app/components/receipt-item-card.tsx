@@ -8,8 +8,9 @@ import type {
 } from "~/lib/receipt-draft";
 import {
 	CATEGORY_IDS,
-	getSubcategoriesForCategory,
+	canonicalizeSubcategory,
 	isValidCategoryId,
+	subcategoryOptions,
 } from "~/lib/receipt-taxonomy";
 
 interface ReceiptItemCardProps {
@@ -23,6 +24,10 @@ interface ReceiptItemCardProps {
 	draggedIndex: number | null;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
+	/** Subcategory names already stored, keyed by category id. Offered in the
+	 * select alongside the canonical vocabulary, so a proposal accepted once
+	 * stops being re-proposed. */
+	knownSubcategories: Record<string, string[]>;
 	onFieldChange: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -41,6 +46,7 @@ export function ReceiptItemCard({
 	isDropTarget,
 	draggedIndex,
 	canRemove,
+	knownSubcategories,
 	onFieldChange,
 	onPriceChange,
 	onPriceBlur,
@@ -52,6 +58,28 @@ export function ReceiptItemCard({
 	// Chrome/Safari kill text selection inside any draggable ancestor, so the
 	// card is only `draggable` while the handle itself is held (see #19).
 	const [isHandleHeld, setIsHandleHeld] = useState(false);
+
+	// The select is driven by the *canonicalised* name, not the draft's raw one.
+	// A draft is stored as JSON and replayed later, so a line can arrive holding
+	// `vegetables` while the options offer `Vegetables` — and a select whose
+	// value matches no option falls back to the first one, silently re-filing
+	// the line under whatever happens to sort first. Resolving here means the
+	// value always matches an option, and the write boundary canonicalises to
+	// the same name, so what is shown and what is stored cannot disagree.
+	const resolved = canonicalizeSubcategory(item.category, item.subcategory);
+	const subcategoryValue = resolved?.name ?? "";
+	const isProposed = resolved?.canonical === false;
+
+	// Canonical vocabulary for the chosen category, plus names already stored,
+	// plus this line's own value — which may be neither, when Pass 2 proposed a
+	// name the vocabulary has no room for yet. That case is shown rather than
+	// coerced: the model finding a real gap is information, and silently
+	// rewriting it to "Miscellaneous" would throw it away.
+	const options = subcategoryOptions(
+		item.category,
+		knownSubcategories[item.category] ?? [],
+		subcategoryValue,
+	);
 
 	// The drop line sits on the trailing edge when dragging downward, the leading
 	// edge otherwise — so it always shows where the item comes to rest.
@@ -157,19 +185,35 @@ export function ReceiptItemCard({
 
 				<label className="form-control">
 					<span className="label-text mb-1">Subcategory</span>
-					<input
+					<select
 						id={`item-${index}-subcategory`}
-						type="text"
-						className="input input-bordered input-sm w-full"
-						list={`subcategory-${index}`}
-						value={item.subcategory}
+						className={`select select-bordered select-sm w-full ${
+							isProposed ? "select-warning" : ""
+						}`}
+						value={subcategoryValue}
 						onChange={(e) => onFieldChange(id, "subcategory", e.target.value)}
-					/>
-					<datalist id={`subcategory-${index}`}>
-						{getSubcategoriesForCategory(item.category).map((s) => (
-							<option key={s} value={s} />
+					>
+						{/* Only reachable from a legacy draft holding no subcategory at
+						    all. Disabled and empty so the browser cannot quietly pick the
+						    first real option on the user's behalf. */}
+						{resolved === null && (
+							<option value="" disabled>
+								Select a subcategory
+							</option>
+						)}
+						{options.map((option) => (
+							<option key={option.name} value={option.name}>
+								{option.name}
+								{option.canonical ? "" : " — proposed"}
+							</option>
 						))}
-					</datalist>
+					</select>
+					{isProposed && (
+						<span className="label-text mt-1 text-warning">
+							Not in the standard list. Keep it to add it, or pick an existing
+							name.
+						</span>
+					)}
 				</label>
 
 				<label className="form-control sm:col-span-2">

@@ -113,6 +113,156 @@ beforeEach(async () => {
 	await db.delete(schema.stores);
 });
 
+describe("subcategory canonicalisation", () => {
+	it("files two spellings of one subcategory under one row", async () => {
+		// Before this was fixed, the second confirm was a 500: the lookup
+		// compared display names and missed, then tried to insert the id the
+		// first row already held.
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "Alface", subcategory: "Vegetables" }),
+			]),
+			receipt("Loja B", [
+				line({ rawName: "Cenoura", subcategory: "vegetables" }),
+			]),
+		);
+
+		const rows = await db.select().from(schema.subcategories);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			id: "PROD:vegetables",
+			name: "Vegetables",
+		});
+	});
+
+	it("stores the canonical spelling even when no spelling of it matched", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Gelado",
+					category: "FROZEN",
+					subcategory: "ice cream",
+				}),
+			]),
+		);
+
+		const [row] = await db.select().from(schema.subcategories);
+		expect(row.name).toBe("Ice Cream");
+	});
+
+	it("keeps an off-vocabulary subcategory as the proposal it is", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Rebucados",
+					category: "PANTRY",
+					subcategory: "Sweets",
+				}),
+			]),
+		);
+
+		const [row] = await db.select().from(schema.subcategories);
+		expect(row).toMatchObject({ id: "PANTRY:sweets", name: "Sweets" });
+	});
+
+	it("collapses two spellings of one proposal too", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Rebucados",
+					category: "PANTRY",
+					subcategory: "Sweets",
+				}),
+			]),
+			receipt("Loja B", [
+				line({ rawName: "Gomas", category: "PANTRY", subcategory: "SWEETS" }),
+			]),
+		);
+
+		const rows = await db.select().from(schema.subcategories);
+		expect(rows).toHaveLength(1);
+		// First spelling in wins the display name; later ones resolve onto it.
+		expect(rows[0].name).toBe("Sweets");
+	});
+
+	it("files an unnameable subcategory under its own category, not OTHER", async () => {
+		// `Uncategorized` is canonical everywhere, so this is an unfiled DAIRY
+		// line rather than a proposal the user never made.
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "Coisa lactea", category: "DAIRY", subcategory: "" }),
+			]),
+		);
+
+		const [row] = await db.select().from(schema.subcategories);
+		expect(row).toMatchObject({
+			id: "DAIRY:uncategorized",
+			name: "Uncategorized",
+		});
+	});
+
+	it("falls back rather than writing a subcategory with no name in it", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "Coisa", category: "OTHER", subcategory: "   " }),
+			]),
+		);
+
+		const [row] = await db.select().from(schema.subcategories);
+		expect(row).toMatchObject({ id: "OTHER:uncategorized" });
+	});
+
+	it("files one subcategory name under each category that uses it", async () => {
+		// Subcategories are scoped by category, so this is two rows by design —
+		// the ids differ, and nothing collides.
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "Leite", category: "DAIRY", subcategory: "Milk" }),
+				line({
+					rawName: "Leite de aveia",
+					category: "PANTRY",
+					subcategory: "Milk",
+				}),
+			]),
+		);
+
+		const rows = await db.select().from(schema.subcategories);
+		expect(rows.map((r) => r.id).sort()).toEqual(["DAIRY:milk", "PANTRY:milk"]);
+	});
+});
+
+describe("product type canonicalisation", () => {
+	it("files two spellings of one product type under one row", async () => {
+		// The same 500 as above, one level down: `"Milk"` against a stored
+		// `"milk"` missed the lookup and then violated the primary key.
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Leite Mimosa",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "Whole Milk",
+				}),
+			]),
+			receipt("Loja B", [
+				line({
+					rawName: "Leite Agros",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "whole milk",
+				}),
+			]),
+		);
+
+		const rows = await db.select().from(schema.productTypes);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			id: "DAIRY:milk:whole-milk",
+			name: "Whole Milk",
+		});
+	});
+});
+
 describe("product resolution", () => {
 	it("collapses two spellings of one product onto one product row", async () => {
 		await confirm(

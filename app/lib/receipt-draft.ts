@@ -2,6 +2,7 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
+import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
 
 /**
  * The review form's model, kept deliberately separate from `ExtractedReceipt`.
@@ -124,7 +125,7 @@ function createEmptyItem(): ExtractedReceiptItem {
 	return {
 		rawName: "",
 		category: "OTHER",
-		subcategory: "Uncategorized",
+		subcategory: FALLBACK_SUBCATEGORY,
 		productType: "",
 		quantity: 1,
 		unit: "pieces",

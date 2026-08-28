@@ -8,6 +8,8 @@
  * already summed per (group, member); everything below is arithmetic.
  */
 
+import { type SubcategoryName, subcategoryKey } from "~/lib/receipt-taxonomy";
+
 export interface ConcentrationMember {
 	id: string;
 	name: string;
@@ -146,10 +148,18 @@ export function subcategoryDiversity(
 /**
  * Subcategory names that are treats rather than staples. The stat is only
  * interesting for spend a household could plausibly redirect, so it never
- * annualises Vegetables or Milk. Matched case-insensitively against the
- * subcategory names in `receipt-taxonomy.ts`.
+ * annualises Vegetables or Milk.
+ *
+ * Typed as `SubcategoryName[]`, so a name that is not in the canonical
+ * vocabulary is a compile error rather than a row that silently never matches.
+ * That is the point of this list being controlled: while subcategories were
+ * free text, a model returning "Sweets" instead of "Snacks" meant the
+ * opportunity-cost stat quietly never fired, and nothing anywhere said so.
+ *
+ * Matched by `subcategoryKey`, the same key the database rows are built from,
+ * so a stored name and a listed one agree here exactly when they are one row.
  */
-export const DISCRETIONARY_SUBCATEGORIES = [
+export const DISCRETIONARY_SUBCATEGORIES: readonly SubcategoryName[] = [
 	"Snacks",
 	"Cookies",
 	"Pastries",
@@ -157,7 +167,7 @@ export const DISCRETIONARY_SUBCATEGORIES = [
 	"Ice Cream",
 	"Soft Drinks",
 	"Alcohol",
-] as const;
+];
 
 export interface RecurringReference {
 	label: string;
@@ -220,7 +230,7 @@ export function opportunityCost(
 	if (reference.monthlyCents <= 0) return null;
 
 	const discretionary = new Set(
-		DISCRETIONARY_SUBCATEGORIES.map((s) => s.toLowerCase()),
+		DISCRETIONARY_SUBCATEGORIES.map(subcategoryKey),
 	);
 
 	// Biggest single discretionary row. The query groups by subcategory id, and
@@ -229,7 +239,7 @@ export function opportunityCost(
 	let top: { subcategoryName: string; totalCents: number } | null = null;
 	for (const row of subcategorySpend) {
 		if (row.totalCents <= 0) continue;
-		if (!discretionary.has(row.subcategoryName.toLowerCase())) continue;
+		if (!discretionary.has(subcategoryKey(row.subcategoryName))) continue;
 		if (top === null || row.totalCents > top.totalCents) top = row;
 	}
 	if (top === null) return null;
