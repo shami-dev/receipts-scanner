@@ -477,6 +477,33 @@ async function resolveProduct(
 	return winner;
 }
 
+/**
+ * Whether a saved receipt was extracted from the file at `publicId`.
+ *
+ * The upload pre-flight needs this to tell a genuine duplicate from an
+ * orphan. A Cloudinary blob used to exist only because the server had just
+ * written it, so existence alone meant "already scanned"; now the browser
+ * writes it, and a closed tab leaves a blob that nothing references. Only a
+ * blob a saved receipt or a live review points at is a reason to refuse.
+ *
+ * Receipts confirmed before `source_public_id` existed have none, so their
+ * files look like orphans and could be scanned a second time. That is the
+ * pre-existing shape of the column (it is nullable for exactly that reason)
+ * and affects only receipts saved before it was added.
+ */
+export async function findReceiptBySourcePublicId(
+	userId: string,
+	publicId: string,
+): Promise<{ id: string } | undefined> {
+	return db.query.receipts.findFirst({
+		columns: { id: true },
+		where: and(
+			eq(receipts.userId, userId),
+			eq(receipts.sourcePublicId, publicId),
+		),
+	});
+}
+
 /** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */
 export type ReceiptSource = {
 	/** Cloudinary `public_id` of the already-uploaded source file. */

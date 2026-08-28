@@ -164,28 +164,13 @@ export async function findPendingReceiptByPublicId(
 }
 
 /**
- * Discards a review *and* the Cloudinary blob it owns. Called when the user
- * re-uploads a file with a live review and explicitly chooses to start over:
- * the old draft (React-state-only, so its edits are already gone) and its
- * stored file are dropped so the fresh upload is not a duplicate of itself.
- */
-export async function discardPendingReceipt(
-	token: string,
-	userId: string,
-): Promise<void> {
-	const [row] = await db
-		.delete(pendingReceipts)
-		.where(
-			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
-		)
-		.returning();
-	if (!row) return;
-	await deleteBlobBestEffort(row.cloudinaryPublicId);
-}
-
-/**
- * Ends a review without touching Cloudinary. Called once the receipt is saved,
- * where the blob must outlive the row as the record that dedupes re-uploads.
+ * Ends a review without touching Cloudinary.
+ *
+ * Called once the receipt is saved, where the blob must outlive the row as the
+ * record that dedupes re-uploads — and when a user with a live review chooses
+ * "start over", where the blob is not stale at all: it is content-addressed,
+ * so the file the browser just re-uploaded is the very same file, and deleting
+ * it would delete the bytes the fresh extraction is about to read.
  */
 export async function deletePendingReceipt(
 	token: string,

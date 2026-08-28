@@ -84,3 +84,79 @@ describe("receiptPreviewUrl", () => {
 		expect(url).toContain("receipts/user-1/abc123.heic");
 	});
 });
+
+describe("signReceiptUpload", () => {
+	// The browser posts the file to Cloudinary itself now, so the ticket is
+	// what decides where a receipt ends up. Every stored id in the database was
+	// produced by the same `public_id` + `filename_override` pair the server
+	// used to send from the action — if this set drifts, Cloudinary answers
+	// with a different id and dedupe silently stops matching old receipts.
+	it("signs exactly the parameter set the server upload used to send", async () => {
+		const { createHash } = await import("node:crypto");
+
+		const ticket = cloudinary.signReceiptUpload("user-1", "abc123", "jpeg");
+		const { signature, api_key, ...signed } = ticket.fields;
+
+		expect(Object.keys(signed).sort()).toEqual([
+			"allowed_formats",
+			"filename_override",
+			"overwrite",
+			"public_id",
+			"timestamp",
+		]);
+		expect(signed.public_id).toBe("receipts/user-1/abc123");
+		expect(signed.filename_override).toBe("receipt.jpg");
+		// What makes an orphaned blob recoverable rather than a permanent
+		// false duplicate: the browser may write over a file nothing
+		// references. Safe because the id is the hash of the content.
+		expect(signed.overwrite).toBe("true");
+		// Cloudinary itself rejects bytes of any other format — the one
+		// constraint on the ticket nothing else in the URL or signature
+		// otherwise enforces.
+		expect(signed.allowed_formats).toBe("jpg");
+		expect(api_key).toBe("test-key");
+
+		const toSign = Object.keys(signed)
+			.sort()
+			.map((key) => `${key}=${signed[key]}`)
+			.join("&");
+		expect(signature).toBe(
+			createHash("sha1").update(`${toSign}test-secret`).digest("hex"),
+		);
+	});
+
+	it("names the id the file must land at, and the endpoint for its type", () => {
+		const image = cloudinary.signReceiptUpload("user-1", "abc123", "heic");
+		expect(image.publicId).toBe("receipts/user-1/abc123.heic");
+		expect(image.url).toBe(
+			"https://api.cloudinary.com/v1_1/test-cloud/image/upload",
+		);
+
+		// A PDF is an opaque blob to Cloudinary, and uploads to a different
+		// endpoint than the images do.
+		const pdf = cloudinary.signReceiptUpload("user-1", "abc123", "pdf");
+		expect(pdf.publicId).toBe("receipts/user-1/abc123.pdf");
+		expect(pdf.url).toBe(
+			"https://api.cloudinary.com/v1_1/test-cloud/raw/upload",
+		);
+	});
+});
+
+describe("receiptJpegUrl", () => {
+	// This replaces the eager `{ format: "jpg" }` the HEIC upload used to
+	// request: an eager entry would have to be part of the signed parameters
+	// the browser carries, and Cloudinary derives on first request anyway.
+	it("delivers a HEIC as full-size JPEG for the model to read", () => {
+		const url = cloudinary.receiptJpegUrl("receipts/user-1/abc123.heic");
+
+		expect(url).toContain(
+			"https://res.cloudinary.com/test-cloud/image/upload/",
+		);
+		expect(url).toContain("f_jpg");
+		expect(url).toContain("receipts/user-1/abc123.heic");
+		// Full size on purpose: `detail: "original"` in the extraction depends
+		// on this copy's resolution, so it is not the review's preview.
+		expect(url).not.toContain("w_1200");
+		expect(url).not.toContain("?_a=");
+	});
+});

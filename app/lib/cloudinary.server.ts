@@ -6,6 +6,11 @@ import {
 	EXTENSION_BY_TYPE,
 	RESOURCE_TYPE_BY_TYPE,
 } from "./file-type";
+import {
+	FILE_TOO_LARGE_MESSAGE,
+	MAX_FILE_SIZE_BYTES,
+	type ReceiptUploadTicket,
+} from "./receipt-upload";
 
 function getConfig() {
 	const env = requireCloudinaryEnv();
@@ -29,8 +34,12 @@ function getPublicId(userId: string, contentHash: string): string {
  * filename_override is used. The extension reflects the detected format
  * (`.pdf`, `.jpg`, `.png`, `.heic`), so the stored resource is at
  * {publicId}.{extension}. Use this when checking existence.
+ *
+ * Exported because the upload pre-flight knows a file only by the SHA-256 the
+ * browser computed — it never sees the bytes — and still has to name the
+ * resource the browser is about to write.
  */
-function getStoredPublicId(
+export function receiptStoredPublicId(
 	userId: string,
 	contentHash: string,
 	fileType: DetectableFileType,
@@ -46,21 +55,6 @@ function getStoredPublicId(
 function resourceTypeForPublicId(publicId: string): "raw" | "image" {
 	return publicId.endsWith(".pdf") ? "raw" : "image";
 }
-
-export type UploadReceiptResult =
-	| { isDuplicate: true; publicId: string }
-	| {
-			isDuplicate: false;
-			publicId: string;
-			/** JPEG delivery URL, present only when the upload was HEIC. */
-			convertedJpegUrl?: string;
-			/**
-			 * Screen-sized, browser-renderable copy of the receipt, for the
-			 * review page. Absent only when the copy could not be stored — a
-			 * preview is worth no part of an extraction already paid for.
-			 */
-			previewUrl?: string;
-	  };
 
 /**
  * The preview the review page renders beside the fields.
@@ -160,33 +154,24 @@ async function resourceExists(
 }
 
 /**
- * Returns true if a receipt with the same content (by hash) already exists in
- * Cloudinary for this user. Use this before calling OpenAI to avoid spending
- * tokens on duplicates.
+ * Whether a stored receipt file exists at `publicId`.
+ *
+ * Existence alone is no longer a verdict. Now that the browser does the
+ * uploading, a blob can outlive the request that created it — a closed tab
+ * leaves one that no row references — so what the caller does with a `true`
+ * depends on whether a saved receipt or a live review points at it. See
+ * `classifyReceiptFile` in `receipt-ingest.server.ts`.
  */
-export async function checkReceiptDuplicate(
-	data: Buffer,
-	userId: string,
-	fileType: DetectableFileType,
-): Promise<boolean> {
-	const config = getConfig();
-	cloudinary.config(config);
-	const contentHash = computeContentHash(data);
-	const storedPublicId = getStoredPublicId(userId, contentHash, fileType);
-	return resourceExists(storedPublicId, RESOURCE_TYPE_BY_TYPE[fileType]);
+export async function receiptFileExists(publicId: string): Promise<boolean> {
+	cloudinary.config(getConfig());
+	return resourceExists(publicId, resourceTypeForPublicId(publicId));
 }
 
-type UploadStreamResult = {
-	publicId: string;
-	wasExisting: boolean;
-	eagerUrls: (string | undefined)[];
-};
-
-/** One `upload_stream` call, promisified. */
+/** One `upload_stream` call, promisified. Only the PDF preview copy uses it. */
 function uploadStream(
 	data: Buffer,
 	options: Record<string, unknown>,
-): Promise<UploadStreamResult> {
+): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const stream = cloudinary.uploader.upload_stream(
 			options,
@@ -202,13 +187,7 @@ function uploadStream(
 					reject(new Error("Cloudinary upload returned no result"));
 					return;
 				}
-				const eager = result.eager as { secure_url?: string }[] | undefined;
-				resolve({
-					publicId: result.public_id as string,
-					// Cloudinary's own signal that the upload hit an existing resource.
-					wasExisting: result.existing === true,
-					eagerUrls: (eager ?? []).map((entry) => entry.secure_url),
-				});
+				resolve();
 			},
 		);
 		stream.write(data);
@@ -247,62 +226,138 @@ async function uploadPdfPreview(
 }
 
 /**
- * Uploads a receipt file to Cloudinary and detects duplicates by content
- * hash. Uses a deterministic public_id (receipts/{userId}/{sha256}) so the
- * same file always maps to the same resource. If the resource already
- * exists, returns isDuplicate: true and the file is not uploaded or scanned.
+ * Signs one direct-to-Cloudinary upload of a receipt file.
  *
- * HEIC uploads request an eager JPEG transform, since OpenAI's vision API
- * doesn't accept HEIC — `convertedJpegUrl` is Cloudinary's own decode of the
- * file, fetched by the caller instead of adding a HEIC-decode dependency to
- * the app. That copy is deliberately full-size: it is what the model reads.
+ * The bytes used to travel in our own request body, where Vercel's 4.5 MB
+ * proxy limit rejected a large phone photo before the function ever ran. They
+ * now go straight to Cloudinary and the server fetches them back by
+ * `public_id`, which keeps both things the extraction depends on intact: the
+ * original resolution (`detail: "original"`) and the SHA-256 of the original
+ * bytes that *is* the dedupe identity.
  *
- * Every format also gets a screen-sized `previewUrl` for the review page. For
- * images that is a transformation of the stored file and costs nothing here;
- * a PDF is a `raw` resource no transformation applies to, so it is uploaded a
- * second time as an image first.
+ * The signed parameters are deliberately the exact set `uploadReceiptFile`
+ * used to send — `public_id` without the extension plus a `filename_override`
+ * that carries it — because Cloudinary's answer to that pair is what every
+ * stored id in the database already looks like.
+ *
+ * `overwrite: true` is what makes an orphaned blob recoverable: a browser that
+ * uploaded and then closed the tab leaves a file no row references, and
+ * without permission to write over it that file would report "already
+ * uploaded" forever. Writing over it is safe precisely because the id is the
+ * hash of the content — the only bytes that can land there are the same bytes.
  */
-export async function uploadReceiptFile(
-	data: Buffer,
+export function signReceiptUpload(
 	userId: string,
+	contentHash: string,
 	fileType: DetectableFileType,
-): Promise<UploadReceiptResult> {
+): ReceiptUploadTicket {
 	const config = getConfig();
 	cloudinary.config(config);
 
-	const contentHash = computeContentHash(data);
-	const publicId = getPublicId(userId, contentHash);
-	const storedPublicId = getStoredPublicId(userId, contentHash, fileType);
-	const resourceType = RESOURCE_TYPE_BY_TYPE[fileType];
-
-	const exists = await resourceExists(storedPublicId, resourceType);
-	if (exists) {
-		return { isDuplicate: true, publicId: storedPublicId };
-	}
-
-	const result = await uploadStream(data, {
-		public_id: publicId,
-		overwrite: false,
-		resource_type: resourceType,
+	const fields: Record<string, string> = {
+		public_id: getPublicId(userId, contentHash),
 		filename_override: `receipt.${EXTENSION_BY_TYPE[fileType]}`,
-		...(fileType === "heic"
-			? { eager: [{ format: "jpg" }], eager_async: false }
-			: {}),
-	});
+		overwrite: "true",
+		timestamp: String(Math.floor(Date.now() / 1000)),
+		// The ticket names one `fileType`, but nothing in the URL or the
+		// signature otherwise stops the holder from POSTing different bytes to
+		// it — `resource_type` lives in the path, not the signed params. This
+		// is the one constraint Cloudinary itself will enforce: it rejects the
+		// upload outright if the bytes don't match this extension, rather than
+		// storing them and leaving the mismatch for `ingestReceiptFile` to
+		// catch (and pay a fetch for) after the fact.
+		allowed_formats: EXTENSION_BY_TYPE[fileType],
+	};
 
-	if (result.wasExisting) {
-		return { isDuplicate: true, publicId: result.publicId };
-	}
+	const signature = cloudinary.utils.api_sign_request(
+		fields,
+		config.api_secret,
+	);
 
 	return {
-		isDuplicate: false,
-		publicId: result.publicId,
-		...(fileType === "heic" ? { convertedJpegUrl: result.eagerUrls[0] } : {}),
-		previewUrl:
-			fileType === "pdf"
-				? await uploadPdfPreview(data, result.publicId)
-				: receiptPreviewUrl(result.publicId, fileType),
+		url: `https://api.cloudinary.com/v1_1/${config.cloud_name}/${RESOURCE_TYPE_BY_TYPE[fileType]}/upload`,
+		fields: { ...fields, api_key: config.api_key, signature },
+		publicId: receiptStoredPublicId(userId, contentHash, fileType),
 	};
+}
+
+/**
+ * Full-size JPEG delivery URL for a stored HEIC.
+ *
+ * OpenAI's vision API does not read HEIC, so this is the copy the model sees.
+ * It replaces the eager `{ format: "jpg" }` transform the upload used to
+ * request: Cloudinary derives on first request either way, and an eager entry
+ * would have to be part of the signed parameter set, which the browser has no
+ * business carrying. Full-size and not {@link PREVIEW_TRANSFORM} on purpose —
+ * `detail: "original"` in the extraction depends on this copy's resolution.
+ */
+export function receiptJpegUrl(publicId: string): string {
+	cloudinary.config(getConfig());
+	return cloudinary.url(publicId, {
+		resource_type: "image",
+		type: "upload",
+		secure: true,
+		analytics: false,
+		fetch_format: "jpg",
+	});
+}
+
+/**
+ * Reads a stored receipt back as the `Buffer` the rest of the pipeline still
+ * expects — `detectFileType`, `extractReceiptFromFile` and the PDF preview
+ * upload are all untouched by the browser doing the uploading.
+ *
+ * This is an *outbound* fetch, so Vercel's 4.5 MB request-body limit does not
+ * apply; the function's 2 GB does, and one in-flight file is ~30 MB of it. The
+ * `Content-Length` check restores the per-file cap that used to be enforced on
+ * `file.size` in the action, on the one copy of the number the client cannot
+ * choose.
+ */
+export async function fetchReceiptOriginal(publicId: string): Promise<Buffer> {
+	cloudinary.config(getConfig());
+	const url = cloudinary.url(publicId, {
+		resource_type: resourceTypeForPublicId(publicId),
+		type: "upload",
+		secure: true,
+		analytics: false,
+	});
+
+	const response = await fetch(url);
+	if (!response.ok) {
+		throw new Error(`Could not read the uploaded file (${response.status}).`);
+	}
+
+	const declaredLength = Number(response.headers.get("content-length"));
+	if (Number.isFinite(declaredLength) && declaredLength > MAX_FILE_SIZE_BYTES) {
+		throw new Error(FILE_TOO_LARGE_MESSAGE);
+	}
+
+	const data = Buffer.from(await response.arrayBuffer());
+	if (data.byteLength > MAX_FILE_SIZE_BYTES) {
+		throw new Error(FILE_TOO_LARGE_MESSAGE);
+	}
+	return data;
+}
+
+/**
+ * The screen-sized copy the review page renders beside the fields.
+ *
+ * An image needs nothing stored — the URL is a transformation of the file the
+ * browser already uploaded. A PDF is a `raw` resource that no transformation
+ * applies to, so its preview is a second upload of the same bytes as an
+ * `image` first. `undefined` when that copy could not be stored: a picture is
+ * worth no part of an extraction already paid for.
+ */
+export async function storeReceiptPreview(
+	data: Buffer,
+	publicId: string,
+	fileType: DetectableFileType,
+): Promise<string | undefined> {
+	if (fileType !== "pdf") {
+		return receiptPreviewUrl(publicId, fileType);
+	}
+	cloudinary.config(getConfig());
+	return uploadPdfPreview(data, publicId);
 }
 
 /**
@@ -317,7 +372,7 @@ export function receiptPublicId(
 	userId: string,
 	fileType: DetectableFileType,
 ): string {
-	return getStoredPublicId(userId, computeContentHash(data), fileType);
+	return receiptStoredPublicId(userId, computeContentHash(data), fileType);
 }
 
 /**
