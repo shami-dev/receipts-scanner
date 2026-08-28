@@ -11,6 +11,8 @@ import { formatCurrency } from "~/lib/format";
 import {
 	type Concentration,
 	describeConcentration,
+	describeOpportunityCost,
+	opportunityCost,
 	subcategoryDiversity,
 } from "~/lib/insights";
 import {
@@ -137,20 +139,26 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const { from: ytdFrom, to: ytdTo } = getYearToDateRange(now);
 
-	const [totals, breakdown, ytdTotals] = await Promise.all([
+	const [totals, breakdown, ytdTotals, ytdSubcategories] = await Promise.all([
 		getTotalsForUserInRange(user.id, from, to),
 		loadBreakdown(tab, user.id, from, to),
 		getTotalsForUserInRange(user.id, ytdFrom, ytdTo),
+		getSpendingsBySubcategoryForUserInRange(user.id, ytdFrom, ytdTo),
 	]);
 
 	const currentMonthIndex = now.getMonth();
 	const monthCount = currentMonthIndex + 1;
 	const avgMonthlySpentCents = ytdTotals.totalSpentCents / monthCount;
+	// `monthCount` is the month ordinal (Aug -> 8), so it slightly over-projects
+	// mid-month. Deliberately the same divisor `avgMonthlySpentCents` uses, to
+	// keep the two stats telling one consistent story.
+	const opportunity = opportunityCost(ytdSubcategories, monthCount);
 
 	return {
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
 		avgMonthlySpentCents,
+		opportunity,
 		breakdown,
 		rangeLabel,
 		rangeParam,
@@ -308,7 +316,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 				)}
 			</div>
 
-			<div className="stats shadow bg-base-200 mb-6 w-full lg:w-auto">
+			<div className="stats stats-vertical lg:stats-horizontal shadow bg-base-200 mb-6 w-full lg:w-auto">
 				<div className="stat">
 					<div className="stat-title">Total spent</div>
 					<div className="stat-value text-primary">
@@ -330,6 +338,21 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						Since Jan 1, {new Date().getFullYear()}
 					</div>
 				</div>
+
+				{loaderData.opportunity && (
+					<div className="stat">
+						<div className="stat-title">Opportunity cost</div>
+						<div className="stat-value text-accent">
+							{formatCurrency(loaderData.opportunity.annualCents)}
+						</div>
+						<div className="stat-desc">
+							{loaderData.opportunity.subcategoryName}, projected over a year
+						</div>
+						<div className="stat-desc text-base-content/60">
+							{describeOpportunityCost(loaderData.opportunity)}
+						</div>
+					</div>
+				)}
 			</div>
 
 			<div
