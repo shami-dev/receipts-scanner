@@ -11,6 +11,10 @@
 /.react-router/
 /build/
 
+# Local-only Claude Code helpers (dev-server launch config for the preview pane).
+/.claude/launch.json
+/.claude/settings.local.json
+
 #db
 db/data/*.db
 db/data/*-shm

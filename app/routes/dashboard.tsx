@@ -9,10 +9,16 @@ import {
 import { getYearToDateRange, resolveDateRange } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
+	type Concentration,
+	describeConcentration,
+	subcategoryDiversity,
+} from "~/lib/insights";
+import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
 } from "~/lib/receipt-taxonomy";
 import {
+	getProductSpendWithinSubcategoryForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
@@ -27,14 +33,18 @@ const TABS = [
 	{ id: "categories", label: "Categories" },
 	{ id: "subcategories", label: "Subcategories" },
 	{ id: "products", label: "Products" },
+	{ id: "diversity", label: "Diversity" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
+type DiversityRow = SpendingRow & { concentration: Concentration };
+
 type BreakdownResult =
 	| { tab: "categories"; rows: SpendingRow[] }
 	| { tab: "subcategories"; rows: SpendingRow[] }
-	| { tab: "products"; rows: SpendingByProductRow[] };
+	| { tab: "products"; rows: SpendingByProductRow[] }
+	| { tab: "diversity"; rows: DiversityRow[] };
 
 async function loadBreakdown(
 	tab: TabId,
@@ -65,6 +75,27 @@ async function loadBreakdown(
 			return {
 				tab,
 				rows: [...rows].sort((a, b) => b.totalCents - a.totalCents),
+			};
+		}
+		case "diversity": {
+			const rows = await getProductSpendWithinSubcategoryForUserInRange(
+				userId,
+				from,
+				to,
+			);
+			// `totalCents` here is the concentration total, which drops any
+			// product that nets to zero or below — so a subcategory's figure can
+			// sit a few cents under the same subcategory on the Subcategories tab
+			// when a line was fully refunded. Deliberate: the Mirror is a
+			// spend-diversity view, and a zero-spend product is not a "kind".
+			return {
+				tab,
+				rows: subcategoryDiversity(rows).map((group) => ({
+					id: group.id,
+					name: group.name,
+					totalCents: group.totalCents,
+					concentration: group.concentration,
+				})),
 			};
 		}
 		default: {
@@ -361,6 +392,22 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 									row.purchaseCount === 1 ? "time" : "times"
 								}`
 							}
+						/>
+					</>
+				)}
+
+				{breakdown.tab === "diversity" && (
+					<>
+						<h2 className="text-lg font-semibold mb-3">Spending diversity</h2>
+						<p className="text-sm text-base-content/60 mb-3">
+							How much of each subcategory's spend goes to one product.{" "}
+							{rangeLabel}
+						</p>
+						<SpendingBreakdown
+							title="Subcategories"
+							items={breakdown.rows}
+							emptyMessage="No categorized spending to reflect on in this period."
+							renderMeta={(row) => describeConcentration(row.concentration)}
 						/>
 					</>
 				)}

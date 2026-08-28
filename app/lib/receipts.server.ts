@@ -168,6 +168,61 @@ export async function getSpendingsByProductForUserInRange(
 	}));
 }
 
+export type ProductSpendWithinSubcategoryRow = {
+	subcategoryId: string;
+	subcategoryName: string;
+	productId: string;
+	productName: string;
+	totalCents: number;
+};
+
+/**
+ * Spend per product, carrying the subcategory each product sits under — the one
+ * shape none of the breakdowns above produce, because the Mirror groups
+ * products *within a parent* rather than ranking them globally. The join chain
+ * is `getSpendingsBySubcategoryForUserInRange`'s, walked one level short: it
+ * stops at `products` instead of collapsing them away, and does not join
+ * `categories` since the Mirror groups by subcategory only.
+ */
+export async function getProductSpendWithinSubcategoryForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<ProductSpendWithinSubcategoryRow[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			subcategoryId: subcategories.id,
+			subcategoryName: subcategories.name,
+			productId: products.id,
+			productName: products.rawName,
+			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
+		.where(and(...conditions))
+		.groupBy(
+			subcategories.id,
+			subcategories.name,
+			products.id,
+			products.rawName,
+		);
+
+	return rows.map((row) => ({
+		subcategoryId: row.subcategoryId,
+		subcategoryName: row.subcategoryName,
+		productId: row.productId,
+		productName: row.productName,
+		totalCents: Number(row.totalCents ?? 0),
+	}));
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function normalizeIdPart(value: string): string {
