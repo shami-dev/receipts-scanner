@@ -223,6 +223,9 @@ export function renderReport(
 	sections.push(
 		"Line-field accuracy is conditional on the line being matched at all — read it next to `droppedLineRate`, or a config that drops what it cannot read will look accurate.",
 	);
+	sections.push(
+		'`transactionDate` is scored at whatever precision this config can return; `transactionDay` is the date half, compared the same way for every config. The gap between the two rows is time-of-day error alone — a wrong clock time on the right day. Where an adapter declares `dateGranularity: "day"` the two rows are necessarily identical and the second is not a second reading.',
+	);
 	const fieldRows = [...LINE_FIELDS, ...RECEIPT_FIELDS].map((field) => [
 		field,
 		summary.notAttempted.includes(field)

@@ -160,6 +160,53 @@ describe("compareReceiptFields", () => {
 		);
 	});
 
+	describe("transactionDay", () => {
+		it("forgives a missing clock time that `transactionDate` calls wrong", () => {
+			// The finding this column exists to make standing: at `second` a
+			// vision model that read the right day and no time is simply wrong,
+			// and the two verdicts together say which of the two happened.
+			const gold = simpleReceipt();
+			const predicted = { ...gold, transactionDate: "2026-03-04T00:00:00" };
+			const verdicts = compareReceiptFields(gold, predicted, GROSS);
+			expect(verdicts.transactionDate).toBe("wrong");
+			expect(verdicts.transactionDay).toBe("correct");
+		});
+
+		it("is wrong when the day itself is wrong, time or no time", () => {
+			const gold = simpleReceipt();
+			const verdicts = compareReceiptFields(
+				gold,
+				{ ...gold, transactionDate: "2026-03-05T14:12:00" },
+				GROSS,
+			);
+			expect(verdicts.transactionDay).toBe("wrong");
+		});
+
+		it("ignores the adapter's declared granularity", () => {
+			// `dateGranularity` is what `transactionDate` is scored at. This
+			// column asks every config the same question regardless, so a
+			// `"day"` adapter's two verdicts agree rather than diverging.
+			const gold = simpleReceipt();
+			const predicted = { ...gold, transactionDate: "2026-03-04T00:00:00" };
+			const options: CompareOptions = { ...GROSS, dateGranularity: "day" };
+			const verdicts = compareReceiptFields(gold, predicted, options);
+			expect(verdicts.transactionDate).toBe("correct");
+			expect(verdicts.transactionDay).toBe("correct");
+		});
+
+		it("follows `transactionDate` into not-attempted without being declared", () => {
+			const gold = simpleReceipt();
+			const options: CompareOptions = {
+				...GROSS,
+				notAttempted: ["transactionDate"],
+			};
+			const verdicts = compareReceiptFields(gold, gold, options);
+			expect(verdicts.transactionDate).toBe("not-attempted");
+			expect(verdicts.transactionDay).toBe("not-attempted");
+			expect(notAttemptedFields(options)).toContain("transactionDay");
+		});
+	});
+
 	it("still catches a wrong date at day granularity", () => {
 		const gold = simpleReceipt();
 		const predicted = { ...gold, transactionDate: "2026-03-05T00:00:00" };

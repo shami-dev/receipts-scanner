@@ -130,7 +130,16 @@ adapter that cannot report a field has it scored **not-attempted** — never wro
 prints the not-attempted set, so a lossy adapter is not flattered by high accuracy over fewer
 fields. Verdicts are `correct` / `wrong` / `missing` / `fabricated` / `not-attempted` /
 `not-applicable`; the last two stay out of the denominator, and `missing` is split from `fabricated`
-because inventing data is worse than dropping it.
+because inventing data is worse than dropping it. Printing the not-attempted set turned out not to
+be enough on its own — a reader still has to remember it while reading the accuracy column — so
+`derive-routing` now also *gates* on it: see `REQUIRED_FIELDS` under **Routing** below.
+
+**The date is scored twice, at two granularities.** `transactionDate` is compared at whatever
+precision the adapter declares (`dateGranularity`, `"second"` unless a tool has no time field at
+all), and `transactionDay` is compared at the date half for **every** config. One number without
+the other cannot tell "landed on the wrong day" apart from "read the day and not the clock", and
+those are different failures: the first corrupts any time series built on it, the second is
+cosmetic. Only `transactionDate` counts toward `receiptExact`.
 
 **Metrics**, all reported per stratum: `receiptExact`, `lineF1`, `lineExact`, `droppedLineRate`,
 `extraLineRate`, `totalPaidExact`, `dateExact`, `storeMatch`, per-field accuracy,
@@ -319,7 +328,9 @@ into the report's caveats automatically:
   of the tool would actually experience. (Textract's `DISCOUNT` summary field is the awkward case —
   it exists, but the API does not define whether it is a basket-level deduction or a
   merely-reported savings figure, and those two readings have opposite oracle consequences, so
-  neither is claimed.)
+  neither is claimed.) Since `derive-routing`'s `REQUIRED_FIELDS` gate landed, this narrower schema
+  also means neither doc parser can *win* an input class — both are still run, scored and listed,
+  with the fields they cannot express named in the class notes.
 - **A date with no time, for Textract.** `INVOICE_RECEIPT_DATE` has no companion time field, so the
   adapter declares `dateGranularity: "day"` and scoring compares the date half only — a convention
   bridge of the same kind as the discount one, not a free pass. Azure has a real `TransactionTime`
@@ -507,13 +518,18 @@ the numbers**: the primary metric is `lineF1` (a class holds a handful of dev re
 `receiptExact` is 0 for nearly every config and cannot separate them); a config must cover the whole
 class to win it, and one that skipped part of it is listed with its coverage and excluded, since
 ranking a config on the subset it accepted is the same sub-setting bias `bench compare` already
-refuses; candidates within the class's tie band of the best are treated as tied and broken on cost,
-then p50 latency, then run id; and each class carries a paired bootstrap of the winner against its
-runner-up, so a lead that does not clear its own interval is reported as a tie rather than dressed
-up as a choice. **The tie band is itself measured, not a constant**: it is the widest run-to-run
-`lineF1` spread any eligible candidate for that class showed across its own `--repeat`s — the most a
-config disagreed with *itself* on identical inputs — and falls back to a labelled 2-point prior for
-a class where nothing was repeated (`tieBandFor` in `routing-derive.ts`).
+refuses; a config must also be able to *express* every field in `REQUIRED_FIELDS` (today the whole
+scored contract), because a field it cannot express is scored `not-attempted` and left out of its
+denominator, which grades it on fewer and easier fields than the configs it is being ranked against
+— the same sub-setting bias one level down, and the reason `azure-doc-intelligence` held the
+`large-photo` accuracy route until the gate landed; candidates within the class's tie band of the
+best are treated as tied and broken on cost, then p50 latency, then run id; and each class carries a
+paired bootstrap of the winner against its runner-up, so a lead that does not clear its own interval
+is reported as a tie rather than dressed up as a choice. **The tie band is itself measured, not a
+constant**: it is the widest run-to-run `lineF1` spread any eligible candidate for that class showed
+across its own `--repeat`s — the most a config disagreed with *itself* on identical inputs — and
+falls back to a labelled 2-point prior for a class where nothing was repeated (`tieBandFor` in
+`routing-derive.ts`).
 
 **The freeze is the whole point** (clean-experiment rule 10). Choosing the best tool per class using
 test data is per-subgroup selection bias and would inflate the final number badly. The defence is
@@ -571,11 +587,22 @@ longer needs an Anthropic or Azure client to serve its best-evidenced routes for
 dominant class — only `tall-narrow-render` (`local-ocr`, needing a local `tesseract` binary) and
 `pdf-text-layer` (`pdf-text`) still route away from `openai-vision`.
 
+**The `REQUIRED_FIELDS` gate then took `large-photo`'s accuracy route off `azure-doc-intelligence`
+and gave it to `gpt-5.4-mini-2026-03-17:raw`** (95.7% `lineF1`, n=10, at 2.06c/receipt against
+Azure's 95.0% at 1.00c). Azure had been winning on cost inside the tie band while being scored over
+nine fewer fields than the configs it was tied with — it cannot express `taxClass`,
+`taxRatePercent`, `storeSection`, `ean`, `lineKind`, `totalSavingsCents`, `basketDiscountCents` or
+the gross/discount split — so the comparison that produced that tie was never like-for-like. Same
+correction applies to `pdf-text-layer`, where both doc parsers are now listed rather than ranked.
+Nothing was re-run: the gate is a selection rule, and the change is a re-derivation over runs that
+were already on disk. Note that `bench/results/held-out-test.md` measured the *previous* table, so
+this accuracy route currently stands on dev evidence alone.
+
 **`gpt-5.4-nano-2026-03-17` then took `accuracy-per-euro` away from `mini` in turn, and this one is
-a caveat, not an endorsement.** `nano`'s `lineF1`/$ ratio (441.2) beats `mini`'s (131.8) only
+a caveat, not an endorsement.** `nano`'s `lineF1`/$ ratio (441.2) beats `mini:raw`'s (46.5) only
 because `nano` is extremely cheap (0.20c/receipt) — its absolute accuracy is markedly worse: 86.2%
 `lineF1`, 13.8% `droppedLineRate` (vs `mini`'s 5.2%), and `reconcilePassRate` collapses to 60.0%
-(vs `mini`'s 90.0%). The gap over `mini` is half a cent a receipt — **$0.52/month at 100
+(vs `mini`'s 90.0%). The gap over `mini` is 1.86c a receipt — **$1.86/month at 100
 receipts** — for materially more dropped lines and failed reconciliations. This is exactly the
 failure mode the selection rules above warn about ("a ratio will happily crown a much less accurate
 config that is much cheaper"): the frozen table takes `nano` because the rule is applied

@@ -39,6 +39,7 @@ import {
 import {
 	type CandidateRun,
 	deriveAllClasses,
+	fallbackMissingRequired,
 	PRIMARY_METRIC,
 } from "../routing-derive";
 import { type ClassCensus, renderRoutingReport } from "../routing-report";
@@ -271,7 +272,20 @@ async function main() {
 		.map(([id]) => id)
 		.sort();
 
+	// Warned rather than refused: the fallback is a deliberate operator
+	// choice, and the derivation should say what it costs rather than decide
+	// it. See `fallbackMissingRequired` for why this reads the runs.
+	const fallbackMissing = fallbackMissingRequired(runs, fallbackId);
 	const notes = [
+		...(fallbackMissing.length > 0
+			? [
+					`The fallback \`${fallbackId}\` cannot express ${fallbackMissing.length} required field(s) — ${fallbackMissing
+						.map((f) => `\`${f}\``)
+						.join(
+							", ",
+						)}. The same gate keeps it from winning any class, yet it still serves every class with no measured route, which are the inputs there is least evidence about. Pick a fallback that covers the contract.`,
+				]
+			: []),
 		...(unpriced.length > 0
 			? [
 					`${unpriced.length} config(s) have no pinned price in \`pricing.json\` — ${unpriced
@@ -281,7 +295,11 @@ async function main() {
 						)} — so they are excluded from the accuracy-per-euro ranking and sorted last in any accuracy tie-break. That is a gap in what has been priced, not a finding about those configs; pinning a rate and re-deriving may well move a route.`,
 				]
 			: []),
-		"Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).",
+		...(derivations.some((d) => d.candidates.some((c) => c.repeats > 1))
+			? []
+			: [
+					"Every candidate is a single run: no config here has been repeated, so run-to-run spread is unmeasured and a small lead is not a lead (clean-experiment rule 4).",
+				]),
 		"Per-class receipt counts are single digits. A winner is the best config on the evidence available, which is not the same as a config that is better.",
 		"Costs are per-receipt averages against `bench/pricing.json`, whose rates are pinned but not all reconciled against a real bill — see that file's own `source` notes before treating the value column as a budget.",
 		"Classes are cut from pixels, not from labels, so the gold strata column can disagree with them; where it does, the class is what the router actually sees.",

@@ -212,7 +212,10 @@ export type ExtractedReceipt = {
  * the held-out test split — the only configs that have are the `gpt-4o`
  * baseline (78.2% there, not 71.0%) and the two routed objectives, whose
  * accuracy/value gap did not survive a paired bootstrap
- * (`bench/results/held-out-test.md`). The routed table itself is not what ships:
+ * (`bench/results/held-out-test.md` — measured against routing table
+ * `7d19bed24f7a`, since superseded by a re-derivation that moved the
+ * `large-photo` accuracy route; that report's own banner says so).
+ * The routed table itself is not what ships:
  * two of its routes shell out to `tesseract`/`pdftotext`, which Vercel has not
  * got.
  *

@@ -31,6 +31,17 @@ and would score something nobody intends to ship. `README.md`'s Routing section 
 Routing table `7d19bed24f7a` (v2), derived on dev against corpus `e117eb0ff6a8` — unchanged and
 re-verified against the current corpus before this run, so the freeze holds.
 
+> **Superseded after this run, and the numbers below still describe `7d19bed24f7a`.**
+> `bench/routing.json` was later re-derived under `derive-routing`'s `REQUIRED_FIELDS` gate (a
+> config that cannot express the scored contract can no longer win a class), which moved
+> `large-photo`'s `accuracy` route from `azure-doc-intelligence:prebuilt-receipt@2024-11-30:raw` to
+> `openai-vision:gpt-5.4-mini-2026-03-17:raw`. That re-derivation used dev runs only, so no freeze
+> rule was broken — but it means **the current `accuracy` table has no held-out evidence for its
+> `large-photo` route**, which is 20 of this split's 26 receipts. Everything below is the
+> measurement of the table as it stood, not of the table as it now is. Do not quote these
+> `accuracy` numbers for the current table; re-testing it would cost a second pass over the
+> held-out split, which is a deliberate decision, not a formality.
+
 | input class | test receipts | `accuracy` route | `accuracy-per-euro` route |
 | --- | --- | --- | --- |
 | `pdf-text-layer` | 3 | `pdf-text:gpt-4o-mini-2024-07-18:raw` | `pdf-text:gpt-4o-mini-2024-07-18:raw` |

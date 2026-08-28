@@ -5,10 +5,12 @@ import {
 	type CandidateRun,
 	deriveAllClasses,
 	deriveClass,
+	fallbackMissingRequired,
 	tieBandFor,
 	UNMEASURED_TIE_BAND,
 } from "./routing-derive";
 import type { CanonicalReceipt } from "./schema";
+import type { ScoredField } from "./score";
 import { goldEntry, simpleReceipt } from "./score/fixtures";
 import { scoreReceipt } from "./score/receipt";
 
@@ -84,7 +86,9 @@ describe("deriveClass coverage", () => {
 
 		expect(derived.accuracyWinner).toBeNull();
 		expect(derived.valueWinner).toBeNull();
-		expect(derived.notes.join(" ")).toMatch(/none is eligible/);
+		// Pins *which* of the two ineligibility messages fires — the coverage
+		// one. The schema branch is asserted in the requirements suite below.
+		expect(derived.notes.join(" ")).toMatch(/best coverage/);
 	});
 
 	it("reports a class no run touched at all", () => {
@@ -572,5 +576,247 @@ describe("tieBandFor on an exact-zero measured spread", () => {
 		const note = derived.notes.find((n) => n.startsWith("tie band"));
 		expect(note).toContain("zero");
 		expect(note).not.toContain("not measured");
+	});
+});
+
+describe("deriveClass schema requirements", () => {
+	/**
+	 * A perfect score over a narrower contract — the doc-parser shape. It reads
+	 * every receipt of the class and every field it *does* have a slot for,
+	 * which is exactly why it must not be ranked against a config graded on
+	 * more fields.
+	 */
+	function narrowRun(
+		runId: string,
+		adapter: string,
+		receiptIds: string[],
+		notAttempted: ScoredField[],
+	): CandidateRun {
+		const scores = receiptIds.map((id) => {
+			const gold = goldEntry(id, simpleReceipt());
+			return scoreReceipt(
+				gold,
+				{ receipt: gold.truth, costUsd: 0.001 },
+				{ ...options, notAttempted },
+			);
+		});
+		return { runId, target: target(adapter, "m", "raw"), repeats: [scores] };
+	}
+
+	it("lists a config that cannot express a required field but refuses to let it win", () => {
+		// The narrow config is *more* accurate and cheaper. Under the old rules
+		// it took the class; the gate is the whole difference.
+		const narrow = narrowRun(
+			"narrow",
+			"doc-parser",
+			["r1", "r2"],
+			["taxClass", "storeSection", "ean", "lineKind"],
+		);
+		const full = run("full", "vision", [
+			scoreWith("r1", 1, { costUsd: 0.05 }),
+			scoreWith("r2", 1, { costUsd: 0.05 }),
+		]);
+
+		const derived = deriveClass("large-photo", ["r1", "r2"], [narrow, full]);
+
+		const listed = derived.candidates.find(
+			(c) => c.target.adapter === "doc-parser",
+		);
+		expect(listed).toBeDefined();
+		// Covered the class perfectly, and still not selectable — the two gates
+		// have to stay distinguishable or the report blames the wrong thing.
+		expect(listed).toMatchObject({ coversClass: true, eligible: false });
+		expect(listed?.missingRequired).toEqual([
+			"taxClass",
+			"ean",
+			"storeSection",
+			"lineKind",
+		]);
+		expect(listed?.metrics.lineF1).toBe(1);
+		expect(derived.accuracyWinner?.target.adapter).toBe("vision");
+		expect(derived.valueWinner?.target.adapter).toBe("vision");
+	});
+
+	it("names the fields that disqualified it", () => {
+		const derived = deriveClass(
+			"large-photo",
+			["r1"],
+			[
+				narrowRun("narrow", "doc-parser", ["r1"], ["lineKind"]),
+				run("full", "vision", [scoreWith("r1", 1, { costUsd: 0.05 })]),
+			],
+		);
+		const note = derived.notes.find((n) => n.includes("cannot express"));
+		expect(note).toContain("lineKind");
+		expect(note).toContain("doc-parser");
+	});
+
+	it("catches a net-only adapter through the convention-derived not-attempted pair", () => {
+		// `grossPriceCents` / `discountCents` are never declared by the adapter —
+		// `notAttemptedFields` adds them from the discount convention. The gate
+		// has to see those too, or every doc parser walks straight through it.
+		const gold = goldEntry("r1", simpleReceipt());
+		const netOnly: CandidateRun = {
+			runId: "net-only",
+			target: target("net-parser", "m", "raw"),
+			repeats: [
+				[
+					scoreReceipt(
+						gold,
+						{ receipt: gold.truth, costUsd: 0.001 },
+						{ discountConvention: "net-only" },
+					),
+				],
+			],
+		};
+
+		const derived = deriveClass("large-photo", ["r1"], [netOnly]);
+
+		expect(derived.candidates[0]?.missingRequired).toEqual([
+			"grossPriceCents",
+			"discountCents",
+		]);
+		expect(derived.accuracyWinner).toBeNull();
+		expect(derived.notes.join(" ")).toMatch(
+			/every candidate covered this class but none can express/,
+		);
+	});
+
+	it("does not blame coverage when the schema gate is what left one candidate", () => {
+		// Three candidates, all at full coverage, two of them narrow. The note
+		// used to read "only one candidate covered the whole class" directly
+		// under a table of `2/2` rows.
+		const derived = deriveClass(
+			"large-photo",
+			["r1", "r2"],
+			[
+				narrowRun("narrow-a", "doc-parser-a", ["r1", "r2"], ["lineKind"]),
+				narrowRun("narrow-b", "doc-parser-b", ["r1", "r2"], ["ean"]),
+				run("full", "vision", [
+					scoreWith("r1", 1, { costUsd: 0.05 }),
+					scoreWith("r2", 1, { costUsd: 0.05 }),
+				]),
+			],
+		);
+
+		expect(derived.candidates.every((c) => c.coversClass)).toBe(true);
+		expect(derived.accuracyWinner?.target.adapter).toBe("vision");
+		const unopposed = derived.notes.find((n) => n.includes("unopposed"));
+		expect(unopposed).toContain("1 of 3 candidates");
+		expect(unopposed).not.toContain("covered the whole class");
+		// The coverage note must stay silent — nothing here failed that gate.
+		expect(derived.notes.join(" ")).not.toMatch(/incomplete coverage/);
+	});
+
+	it("says the tie band is unmeasured because no *eligible* candidate repeated", () => {
+		// A repeated-but-narrow candidate prints a spread in the table while
+		// setting no band, which read as a flat contradiction before.
+		const gold = goldEntry("r1", simpleReceipt());
+		const narrowRepeated: CandidateRun = {
+			runId: "narrow-repeated",
+			target: target("doc-parser", "m", "raw"),
+			repeats: [
+				[
+					scoreReceipt(
+						gold,
+						{ receipt: gold.truth, costUsd: 0.001 },
+						{ ...options, notAttempted: ["lineKind"] },
+					),
+				],
+				[
+					scoreReceipt(
+						gold,
+						{ receipt: gold.truth, costUsd: 0.001 },
+						{ ...options, notAttempted: ["lineKind"] },
+					),
+				],
+			],
+		};
+		const derived = deriveClass(
+			"large-photo",
+			["r1"],
+			[narrowRepeated, run("full", "vision", [scoreWith("r1", 1)])],
+		);
+
+		expect(derived.tieBand.source).toBe("unmeasured");
+		const band = derived.notes.find((n) => n.startsWith("tie band"));
+		expect(band).toContain("no *eligible* candidate");
+	});
+
+	it("says a lone candidate scored the class at all, not that it was one of several", () => {
+		const derived = deriveClass(
+			"large-photo",
+			["r1"],
+			[run("only", "vision", [scoreWith("r1", 1, { costUsd: 0.05 })])],
+		);
+		expect(derived.notes.join(" ")).toContain(
+			"only one candidate scored this class at all",
+		);
+	});
+
+	it("says every candidate skipped the class when none is narrow", () => {
+		// The third message: no schema problem exists here, and hinting at one
+		// sends the reader after the wrong fix.
+		const derived = deriveClass(
+			"large-photo",
+			["r1", "r2"],
+			[run("partial", "vision", [scoreWith("r1", 0, { costUsd: 0.05 })])],
+		);
+		expect(derived.accuracyWinner).toBeNull();
+		const note = derived.notes.join(" ");
+		expect(note).toContain("every candidate skipped part of this class");
+		expect(note).not.toContain("expressed every required field");
+	});
+	it("leaves a fully-expressive candidate alone", () => {
+		const derived = deriveClass(
+			"large-photo",
+			["r1"],
+			[run("full", "vision", [scoreWith("r1", 0, { costUsd: 0.05 })])],
+		);
+		expect(derived.candidates[0]?.missingRequired).toEqual([]);
+		expect(derived.accuracyWinner?.target.adapter).toBe("vision");
+	});
+});
+
+describe("fallbackMissingRequired", () => {
+	const fallbackId = "doc-parser:m:raw";
+
+	it("reads the run, so a run that scored no class member still reports", () => {
+		// The hole this closes: deriving the answer from `ClassCandidate`s
+		// returns nothing for a run outside every class, which reads exactly
+		// like "this fallback expresses everything".
+		const gold = goldEntry("elsewhere", simpleReceipt());
+		const runs: CandidateRun[] = [
+			{
+				runId: "narrow",
+				target: target("doc-parser", "m", "raw"),
+				repeats: [
+					[
+						scoreReceipt(
+							gold,
+							{ receipt: gold.truth },
+							{ ...options, notAttempted: ["lineKind", "ean"] },
+						),
+					],
+				],
+			},
+		];
+		// Contract order, not alphabetical — `ean` precedes `lineKind` in LINE_FIELDS.
+		expect(fallbackMissingRequired(runs, fallbackId)).toEqual([
+			"ean",
+			"lineKind",
+		]);
+	});
+
+	it("is empty for a fallback that expresses the whole contract", () => {
+		const runs = [run("full", "vision", [scoreWith("r1", 0)])];
+		expect(fallbackMissingRequired(runs, "vision:m:raw")).toEqual([]);
+	});
+
+	it("is empty when the fallback is not among the runs at all", () => {
+		// The CLI already refuses that case upstream; this pins that the helper
+		// does not throw if the guard is ever moved or relaxed.
+		const runs = [run("full", "vision", [scoreWith("r1", 0)])];
+		expect(fallbackMissingRequired(runs, "absent:m:raw")).toEqual([]);
 	});
 });
