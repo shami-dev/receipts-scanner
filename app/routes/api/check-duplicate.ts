@@ -1,27 +1,43 @@
-import { Buffer } from "node:buffer";
 import type { ActionFunctionArgs } from "react-router";
+import { z } from "zod";
 import { auth } from "~/lib/auth.server";
 import {
-	checkReceiptDuplicate,
-	receiptPublicId,
+	receiptStoredPublicId,
+	signReceiptUpload,
 } from "~/lib/cloudinary.server";
-import { detectFileType, NOT_SUPPORTED_MESSAGE } from "~/lib/file-type";
-import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
+import { DETECTABLE_FILE_TYPES } from "~/lib/file-type";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
+import { classifyReceiptFile } from "~/lib/receipt-ingest.server";
+import type { PreflightResponse } from "~/lib/receipt-upload";
 
 /**
- * The client's pre-flight check before spending an upload on a file the user
- * already scanned. It answers with `duplicate`, never with the receipt.
+ * The pre-flight the browser runs before it uploads anything.
+ *
+ * It used to be handed the file, because the server was the only thing that
+ * could hash it. The browser hashes it now (`crypto.subtle.digest`) and this
+ * endpoint answers on the hash alone — so the request is a few hundred bytes
+ * whatever the file weighs, and the one round trip that used to carry a photo
+ * up to Vercel's 4.5 MB proxy limit carries nothing at all.
+ *
+ * In exchange it answers a second question: *where* to upload. A signed ticket
+ * is issued only when the file is one this user may actually store, which is
+ * what keeps a signature from becoming a general-purpose write token.
  *
  * Every field of the response is JSON because the caller is `fetch`, not a
  * navigation — this route has no component.
  */
-function json(body: Record<string, unknown>, status: number) {
+function json(body: PreflightResponse | { error: string }, status: number) {
 	return new Response(JSON.stringify(body), {
 		status,
 		headers: { "Content-Type": "application/json" },
 	});
 }
+
+/** A SHA-256 as `crypto.subtle.digest` renders it: 64 lowercase hex digits. */
+const RequestSchema = z.object({
+	hash: z.string().regex(/^[0-9a-f]{64}$/),
+	fileType: z.enum(DETECTABLE_FILE_TYPES),
+});
 
 export async function action({ request }: ActionFunctionArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
@@ -29,60 +45,67 @@ export async function action({ request }: ActionFunctionArgs) {
 		return json({ error: "Unauthorized" }, 401);
 	}
 
-	const formData = await request.formData();
-	const file = formData.get("file");
-
-	if (!(file instanceof File) || file.size === 0) {
-		return json({ error: "No file provided.", duplicate: false }, 400);
+	// A cross-origin `<form>` can send `text/plain` and still land here as
+	// naive JSON if this were skipped — the browser's cookie rides along
+	// regardless of origin, and only the body's declared type is under the
+	// requester's control. `request.json()` alone does not check it.
+	if (!request.headers.get("content-type")?.includes("application/json")) {
+		return json({ error: "Could not check receipt." }, 400);
 	}
 
-	const arrayBuffer = await file.arrayBuffer();
-	const data = Buffer.from(arrayBuffer);
+	const parsed = RequestSchema.safeParse(
+		await request.json().catch(() => null),
+	);
+	if (!parsed.success) {
+		return json({ error: "Could not check receipt." }, 400);
+	}
+
 	const userId = session.user.id;
+	const { hash, fileType } = parsed.data;
+	const publicId = receiptStoredPublicId(userId, hash, fileType);
 
-	// Same rule as the upload action: the bytes decide, not the filename. An
-	// unsupported format has no business reaching Cloudinary's Admin API either.
-	const fileType = detectFileType(data);
-	if (!fileType) {
-		return json({ error: NOT_SUPPORTED_MESSAGE, duplicate: false }, 400);
-	}
-
-	// This route is authenticated but otherwise unbounded, and each call costs
-	// an Admin API request against the account's rate limit. Counted after the
-	// free checks so a rejected file does not spend a slot.
+	// This route is authenticated but otherwise unbounded, and each call can
+	// cost an Admin API request against the account's rate limit. Counted after
+	// the free checks so a rejected request does not spend a slot.
 	const quota = await consumeDailyQuota(userId, "duplicate_check");
 	if (!quota.allowed) {
-		return json(
-			{
-				error: dailyLimitMessage(quota, "duplicate_check"),
-				duplicate: false,
-			},
-			429,
-		);
+		return json({ error: dailyLimitMessage(quota, "duplicate_check") }, 429);
 	}
 
 	try {
-		// A file whose review is still open is not a duplicate: its PDF is in
-		// Cloudinary only because the upload now stores it before the review.
-		// The client turns `resumable` into an explicit resume-or-start-over
-		// choice rather than silently reopening a stale draft.
-		const resumable = await findPendingReceiptByPublicId(
-			userId,
-			receiptPublicId(data, userId, fileType),
-		);
-		if (resumable) {
+		const verdict = await classifyReceiptFile(userId, publicId);
+
+		if (verdict.kind === "saved") {
+			return json({ publicId, duplicate: true }, 200);
+		}
+
+		if (verdict.kind === "pending") {
+			// A file whose review is still open is not a duplicate: it is in
+			// Cloudinary only because the upload stores it before the review.
+			// The client turns this into an explicit resume-or-start-over
+			// choice rather than silently reopening a stale draft.
 			return json(
 				{
+					publicId,
 					duplicate: false,
-					resumable: { token: resumable.id, filename: resumable.filename },
+					resumable: { token: verdict.token, filename: verdict.filename },
 				},
 				200,
 			);
 		}
 
-		const isDuplicate = await checkReceiptDuplicate(data, userId, fileType);
-		return json({ duplicate: isDuplicate }, 200);
+		// "new" and "orphan" both proceed. An orphan is a blob left behind by a
+		// browser that uploaded and then went away; the signed ticket carries
+		// `overwrite: true`, so the file is simply written again.
+		return json(
+			{
+				publicId,
+				duplicate: false,
+				upload: signReceiptUpload(userId, hash, fileType),
+			},
+			200,
+		);
 	} catch {
-		return json({ error: "Could not check receipt.", duplicate: false }, 500);
+		return json({ error: "Could not check receipt." }, 500);
 	}
 }

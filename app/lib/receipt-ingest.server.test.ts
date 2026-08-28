@@ -1,0 +1,526 @@
+import { Buffer } from "node:buffer";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+
+/**
+ * Ingestion is where the app stops trusting the browser.
+ *
+ * Moving the upload into the browser moved four claims with it — which file,
+ * whose it is, what is in it, and what format it is — and every one of them
+ * now arrives as an assertion rather than as bytes in our own request body.
+ * These tests are about the checks that turn those claims back into facts, so
+ * Cloudinary is a `Map` of stored blobs and OpenAI is a stub, while the
+ * database is the real (temporary, local) libSQL file the other server tests
+ * use: the duplicate, resume and quota decisions are all rows.
+ */
+
+const PREVIEW_URL = "https://res.cloudinary.test/image/upload/w_1200/x.jpg";
+
+const { cloudinary, extractReceiptFromFile } = vi.hoisted(() => {
+	const stored = new Map<string, Buffer>();
+	return {
+		extractReceiptFromFile: vi.fn(),
+		cloudinary: {
+			stored,
+			fetchReceiptOriginal: vi.fn(async (publicId: string) => {
+				const data = stored.get(publicId);
+				if (!data) throw new Error("Could not read the uploaded file (404).");
+				return data;
+			}),
+			receiptFileExists: vi.fn(async (publicId: string) =>
+				stored.has(publicId),
+			),
+			deleteReceiptFile: vi.fn(async (publicId: string) => {
+				stored.delete(publicId);
+			}),
+			storeReceiptPreview: vi.fn(async () => PREVIEW_URL),
+			receiptJpegUrl: vi.fn(
+				(publicId: string) => `https://cdn.test/${publicId}`,
+			),
+		},
+	};
+});
+
+// `receiptPublicId` and `receiptStoredPublicId` are deliberately the real
+// computation rather than stubs: they are the identity check itself, and a
+// stub would make every "the client lied" test below pass for the wrong
+// reason.
+vi.mock("~/lib/cloudinary.server", async () => {
+	const { createHash } = await import("node:crypto");
+	const { EXTENSION_BY_TYPE } = await import("~/lib/file-type");
+	return {
+		...cloudinary,
+		receiptPublicId: (
+			data: Buffer,
+			userId: string,
+			fileType: keyof typeof EXTENSION_BY_TYPE,
+		) =>
+			`receipts/${userId}/${createHash("sha256")
+				.update(data)
+				.digest("hex")}.${EXTENSION_BY_TYPE[fileType]}`,
+		receiptStoredPublicId: (
+			userId: string,
+			contentHash: string,
+			fileType: keyof typeof EXTENSION_BY_TYPE,
+		) => `receipts/${userId}/${contentHash}.${EXTENSION_BY_TYPE[fileType]}`,
+	};
+});
+
+vi.mock("~/lib/openai.server", () => ({ extractReceiptFromFile }));
+
+const directory = mkdtempSync(join(tmpdir(), "receipt-ingest-"));
+const databaseUrl = `file:${join(directory, "test.db")}`;
+
+// Set before anything imports db/config.ts, which resolves the target once at
+// module scope.
+process.env.DB_FILE_NAME = databaseUrl;
+process.env.DB_URL = "";
+process.env.USE_REMOTE_DB = "";
+
+type IngestModule = typeof import("~/lib/receipt-ingest.server");
+type PendingModule = typeof import("~/lib/pending-receipt.server");
+type ReceiptsModule = typeof import("~/lib/receipts.server");
+type DbModule = typeof import("../../db");
+
+let ingest: IngestModule;
+let pending: PendingModule;
+let receiptsServer: ReceiptsModule;
+let db: DbModule["db"];
+let schema: DbModule["schema"];
+
+const USER_ID = "user-1";
+
+/** Magic bytes plus filler, so each fixture has its own content hash. */
+function fileOf(header: number[], filler: string): Buffer {
+	return Buffer.concat([Buffer.from(header), Buffer.from(filler)]);
+}
+
+const JPEG = fileOf([0xff, 0xd8, 0xff], "a jpeg");
+const PNG = fileOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "a png");
+const PDF = Buffer.from("%PDF-1.7\nreceipt");
+const HEIC = Buffer.concat([
+	Buffer.from([0, 0, 0, 0x18]),
+	Buffer.from("ftypheic"),
+	Buffer.from("a heic photo"),
+]);
+const TEXT = Buffer.from("just some text, no magic bytes here");
+
+const extracted: ExtractedReceipt = {
+	store: { name: "Loja A", address: null },
+	receipt: {
+		transactionDate: "2026-08-20",
+		totalPaidCents: 100,
+		currency: "EUR",
+		items: [
+			{
+				rawName: "Banana",
+				category: "PROD",
+				subcategory: "Fruits",
+				productType: "Banana",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 100,
+				grossPriceCents: 100,
+				discountCents: 0,
+				totalPriceCents: 100,
+				taxClass: "A",
+				taxRatePercent: 6,
+			},
+		],
+	},
+};
+
+type FileType = "pdf" | "jpeg" | "png" | "heic";
+
+/** Puts a file where the browser would have put it, and names that place. */
+async function upload(
+	data: Buffer,
+	fileType: FileType,
+): Promise<{ publicId: string; hash: string; fileType: FileType }> {
+	const { createHash } = await import("node:crypto");
+	const { EXTENSION_BY_TYPE } = await import("~/lib/file-type");
+	const hash = createHash("sha256").update(data).digest("hex");
+	const publicId = `receipts/${USER_ID}/${hash}.${EXTENSION_BY_TYPE[fileType]}`;
+	cloudinary.stored.set(publicId, data);
+	return { publicId, hash, fileType };
+}
+
+function ingestOf(hash: string, fileType: FileType, discardPending = false) {
+	return ingest.ingestReceiptFile({
+		hash,
+		fileType,
+		filename: "receipt.jpg",
+		userId: USER_ID,
+		discardPending,
+	});
+}
+
+async function uploadCount(): Promise<number> {
+	const rows = await db.select().from(schema.dailyUsage);
+	return rows
+		.filter((row) => row.kind === "receipt_upload")
+		.reduce((sum, row) => sum + row.count, 0);
+}
+
+beforeAll(async () => {
+	const client = createClient({ url: databaseUrl });
+	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	client.close();
+
+	ingest = await import("~/lib/receipt-ingest.server");
+	pending = await import("~/lib/pending-receipt.server");
+	receiptsServer = await import("~/lib/receipts.server");
+	({ db, schema } = await import("../../db"));
+
+	await db
+		.insert(schema.user)
+		.values({ id: USER_ID, email: "one@example.com" });
+});
+
+afterAll(() => {
+	rmSync(directory, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+	vi.clearAllMocks();
+	cloudinary.stored.clear();
+	extractReceiptFromFile.mockResolvedValue([extracted]);
+	await db.delete(schema.pendingReceipts);
+	await db.delete(schema.receiptItems);
+	await db.delete(schema.receipts);
+	await db.delete(schema.dailyUsage);
+	await db.delete(schema.productAliases);
+	await db.delete(schema.products);
+	await db.delete(schema.productTypes);
+	await db.delete(schema.subcategories);
+	await db.delete(schema.categories);
+	await db.delete(schema.stores);
+});
+
+describe("ingesting a file the browser uploaded", () => {
+	it("turns a stored file into a review", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result).toEqual({ ok: true, token: expect.any(String) });
+		if (!result.ok) return;
+		await expect(
+			pending.getPendingReceipt(result.token, USER_ID),
+		).resolves.toMatchObject({
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			previewUrl: PREVIEW_URL,
+			extracted,
+		});
+	});
+
+	it("reads a HEIC through Cloudinary's JPEG rendering of it", async () => {
+		const { publicId, hash, fileType } = await upload(HEIC, "heic");
+		const converted = Buffer.from("decoded jpeg bytes");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(converted)),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: true,
+		});
+
+		expect(cloudinary.receiptJpegUrl).toHaveBeenCalledWith(publicId);
+		expect(extractReceiptFromFile).toHaveBeenCalledWith(
+			[expect.objectContaining({ mimeType: "image/jpeg", data: converted })],
+			USER_ID,
+		);
+		vi.unstubAllGlobals();
+	});
+
+	it("stores a PDF under its own content type", async () => {
+		const { publicId, hash, fileType } = await upload(PDF, "pdf");
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result.ok).toBe(true);
+		expect(cloudinary.storeReceiptPreview).toHaveBeenCalledWith(
+			PDF,
+			publicId,
+			"pdf",
+		);
+	});
+});
+
+describe("what the browser is not trusted about", () => {
+	// There is no `publicId` field to lie about any more — the id is derived
+	// from `userId` on the server, so a client cannot point ingestion at a
+	// path outside its own prefix by construction. What is left to check is
+	// the pieces the client still supplies: the hash and the declared format.
+	it("refuses a malformed hash without touching Cloudinary", async () => {
+		await expect(
+			ingest.ingestReceiptFile({
+				hash: "not-a-hash",
+				fileType: "jpeg",
+				filename: "receipt.jpg",
+				userId: USER_ID,
+			}),
+		).resolves.toMatchObject({ ok: false, status: 400 });
+
+		expect(cloudinary.fetchReceiptOriginal).not.toHaveBeenCalled();
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	it("refuses a hash with nothing stored behind it", async () => {
+		await expect(ingestOf("0".repeat(64), "jpeg")).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	it("rejects bytes whose hash is not the one it was checked against", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		cloudinary.stored.set(publicId, PNG);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+		expect(cloudinary.deleteReceiptFile).toHaveBeenCalledWith(publicId);
+	});
+
+	// The format the browser declares picks the stored extension, so a lie
+	// about it lands the file at an id the bytes do not produce.
+	it("rejects a file uploaded under the wrong extension", async () => {
+		const { hash } = await upload(JPEG, "png");
+
+		await expect(ingestOf(hash, "png")).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	it("rejects a format the app does not take", async () => {
+		const { hash } = await upload(TEXT, "jpeg");
+
+		await expect(ingestOf(hash, "jpeg")).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	it("charges no upload slot for a file it turned away", async () => {
+		const { hash } = await upload(TEXT, "jpeg");
+
+		await ingestOf(hash, "jpeg");
+
+		await expect(uploadCount()).resolves.toBe(0);
+	});
+});
+
+describe("a file that is already known", () => {
+	it("refuses one a saved receipt already came from", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: extracted,
+					source: {
+						publicId,
+						filename: "receipt.jpg",
+						contentType: "image/jpeg",
+					},
+				},
+			],
+			USER_ID,
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: false,
+			status: 409,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+		// The blob is the saved receipt's dedupe record — it must outlive a
+		// rejected re-upload of itself.
+		expect(cloudinary.stored.has(publicId)).toBe(true);
+	});
+
+	it("returns the open review rather than extracting a second time", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const token = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+		await expect(ingestOf(hash, fileType)).resolves.toEqual({
+			ok: true,
+			token,
+		});
+
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	// The blob is content-addressed, so the file the browser just re-uploaded
+	// is the same file the abandoned draft was made from. Deleting it here —
+	// which is what "discard" used to mean — would delete the bytes the fresh
+	// extraction is about to read.
+	it("starts over on the stored file without deleting it", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const stale = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+		const result = await ingestOf(hash, fileType, true);
+
+		expect(result).toEqual({ ok: true, token: expect.any(String) });
+		if (!result.ok) return;
+		expect(result.token).not.toBe(stale);
+		expect(extractReceiptFromFile).toHaveBeenCalledTimes(1);
+		expect(cloudinary.stored.has(publicId)).toBe(true);
+		await expect(
+			pending.getPendingReceipt(stale, USER_ID),
+		).resolves.toBeUndefined();
+	});
+
+	// The race the browser upload introduces: two ingests of the same file —
+	// two tabs, a retry after a slow extraction — can both see "no row yet"
+	// and both extract, but only one insert wins the row's unique index. The
+	// loser must resume the winner's review, not delete the blob the winner's
+	// review now depends on.
+	it("resumes the winner of a race instead of deleting the blob", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const winnerToken = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+		// The loser's own read of `pending_receipts` happened before the winner's
+		// row existed — simulated by making just the first lookup (the one
+		// `classifyReceiptFile` runs) come back empty, so this ingest proceeds
+		// to extract and only then collides on the insert.
+		const findSpy = vi
+			.spyOn(pending, "findPendingReceiptByPublicId")
+			.mockResolvedValueOnce(undefined);
+		const setSpy = vi
+			.spyOn(pending, "setPendingReceipt")
+			.mockRejectedValueOnce(
+				new Error(
+					"UNIQUE constraint failed: pending_receipts.user_id, pending_receipts.cloudinary_public_id",
+				),
+			);
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result).toEqual({ ok: true, token: winnerToken });
+		expect(cloudinary.stored.has(publicId)).toBe(true);
+
+		findSpy.mockRestore();
+		setSpy.mockRestore();
+	});
+});
+
+describe("classifying a stored file", () => {
+	it("calls a blob nothing references an orphan, not a duplicate", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+
+		await expect(
+			ingest.classifyReceiptFile(USER_ID, publicId),
+		).resolves.toEqual({ kind: "orphan" });
+	});
+
+	it("calls an id with nothing behind it new", async () => {
+		await expect(
+			ingest.classifyReceiptFile(USER_ID, `receipts/${USER_ID}/nothing.jpg`),
+		).resolves.toEqual({ kind: "new" });
+	});
+});
+
+describe("when extraction fails", () => {
+	it("reclaims the uploaded file and reports the failure", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(new Error("Model unavailable."));
+
+		await expect(ingestOf(hash, fileType)).resolves.toEqual({
+			ok: false,
+			message: "Model unavailable.",
+			status: 500,
+		});
+
+		expect(cloudinary.stored.has(publicId)).toBe(false);
+	});
+
+	// A failed extraction was still paid for. Refunding its slot would make
+	// "cause an error" the way around the daily cap.
+	it("still charges the upload slot it spent", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(new Error("Model unavailable."));
+
+		await ingestOf(hash, fileType);
+
+		await expect(uploadCount()).resolves.toBe(1);
+	});
+});
+
+describe("the size cap on the fetched copy", () => {
+	// The one fetch failure worth deleting the blob over: a client that
+	// ignored `MAX_FILE_SIZE_BYTES` when it uploaded. Every other fetch
+	// failure should leave the file for a retry to read, not erase it.
+	it("deletes the oversized blob and reports 400, not 502", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		cloudinary.fetchReceiptOriginal.mockRejectedValueOnce(
+			new Error("File is too large. Please keep it under 10 MB."),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		});
+
+		expect(cloudinary.stored.has(publicId)).toBe(false);
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	it("leaves the blob alone on a transient fetch failure", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		cloudinary.fetchReceiptOriginal.mockRejectedValueOnce(
+			new Error("Could not read the uploaded file (503)."),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: false,
+			status: 502,
+		});
+
+		expect(cloudinary.stored.has(publicId)).toBe(true);
+	});
+});

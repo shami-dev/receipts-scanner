@@ -1,0 +1,112 @@
+import { type DetectableFileType, detectFileType } from "./file-type";
+import {
+	CloudinaryUploadResponseSchema,
+	type PreflightRequest,
+	type PreflightResponse,
+	PreflightResponseSchema,
+	type ReceiptUploadTicket,
+} from "./receipt-upload";
+
+/**
+ * The browser's half of the upload.
+ *
+ * Vercel rejects a request body over 4.5 MB at the proxy, before the function
+ * runs, so a large phone photo could never reach the `/upload` action at all.
+ * It does not have to: Cloudinary takes the file directly, and the server
+ * fetches it back by `public_id`. The two things the pipeline depends on are
+ * untouched — the file's original resolution, and the SHA-256 of the original
+ * bytes that is its dedupe identity.
+ *
+ * The hash is computed here for the same reason: the pre-flight has to name
+ * the file without being sent it.
+ */
+
+/**
+ * The two things the pre-flight needs about a file, read in one pass.
+ *
+ * The type is sniffed with the same `detectFileType` the server runs, not
+ * guessed from the extension, because it decides which extension the stored
+ * `public_id` carries — a wrong guess would put the file at an id the server
+ * then refuses. It is still only a declaration: the server sniffs the bytes it
+ * fetched back and rejects anything that disagrees.
+ */
+export async function readReceiptFile(
+	file: File,
+): Promise<{ hash: string; fileType: DetectableFileType | null }> {
+	const bytes = await file.arrayBuffer();
+	const digest = await crypto.subtle.digest("SHA-256", bytes);
+	const hash = Array.from(new Uint8Array(digest))
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return { hash, fileType: detectFileType(new Uint8Array(bytes)) };
+}
+
+const GENERIC_ERROR = "Could not check receipt. Please try again.";
+
+/**
+ * Asks the server what this file is and, when it should be uploaded, where to
+ * put it. Sends the hash, never the bytes.
+ *
+ * The response is parsed against a schema, not just cast: it came back
+ * through `fetch`, outside the type checker's reach, and a response that
+ * merely looks right (a field renamed on the server, a proxy that mangled the
+ * body) would otherwise flow straight into an upload against whatever was
+ * left standing.
+ */
+export async function preflightReceipt(
+	hash: string,
+	fileType: DetectableFileType,
+): Promise<PreflightResponse> {
+	const body: PreflightRequest = { hash, fileType };
+	const response = await fetch("/api/check-duplicate", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+		credentials: "same-origin",
+	});
+
+	const parsed = PreflightResponseSchema.safeParse(
+		await response.json().catch(() => null),
+	);
+	if (!parsed.success) {
+		throw new Error(GENERIC_ERROR);
+	}
+	if (!response.ok) {
+		throw new Error(parsed.data.error ?? GENERIC_ERROR);
+	}
+	return parsed.data;
+}
+
+/**
+ * Uploads the file with a ticket the server signed, and returns the id it
+ * landed at.
+ *
+ * The returned `public_id` is compared against the one the ticket named rather
+ * than trusted: every stored id in the database was produced by Cloudinary's
+ * answer to the same `public_id` + `filename_override` pair, and if that
+ * answer ever changed shape, dedupe would quietly start missing instead of
+ * failing here.
+ */
+export async function uploadToCloudinary(
+	file: File,
+	ticket: ReceiptUploadTicket,
+): Promise<string> {
+	const form = new FormData();
+	for (const [key, value] of Object.entries(ticket.fields)) {
+		form.append(key, value);
+	}
+	form.append("file", file);
+
+	const response = await fetch(ticket.url, { method: "POST", body: form });
+	if (!response.ok) {
+		throw new Error("Could not upload your receipt. Please try again.");
+	}
+
+	const parsed = CloudinaryUploadResponseSchema.safeParse(
+		await response.json().catch(() => null),
+	);
+	if (!parsed.success || parsed.data.public_id !== ticket.publicId) {
+		throw new Error("Your receipt was stored in an unexpected place.");
+	}
+	return ticket.publicId;
+}
