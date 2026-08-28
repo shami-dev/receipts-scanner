@@ -63,14 +63,21 @@ export async function action({ request }: ActionFunctionArgs) {
 
 	try {
 		// A file whose review is still open is not a duplicate: its PDF is in
-		// Cloudinary only because the upload now stores it before the review,
-		// and uploading it again resumes that review.
+		// Cloudinary only because the upload now stores it before the review.
+		// The client turns `resumable` into an explicit resume-or-start-over
+		// choice rather than silently reopening a stale draft.
 		const resumable = await findPendingReceiptByPublicId(
 			userId,
 			receiptPublicId(data, userId, fileType),
 		);
 		if (resumable) {
-			return json({ duplicate: false }, 200);
+			return json(
+				{
+					duplicate: false,
+					resumable: { token: resumable.id, filename: resumable.filename },
+				},
+				200,
+			);
 		}
 
 		const isDuplicate = await checkReceiptDuplicate(data, userId, fileType);

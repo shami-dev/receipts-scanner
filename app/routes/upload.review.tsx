@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemRow } from "~/components/receipt-item-row";
@@ -42,8 +42,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		filename: pending.filename,
 		contentType: pending.contentType,
 		extracted: pending.extracted,
-		/** Unix timestamp (ms) when the review session expires. */
-		expiresAt: pending.expiresAt.getTime(),
 	};
 }
 
@@ -112,34 +110,16 @@ export async function action({ request }: Route.ActionArgs) {
 	return redirect("/dashboard");
 }
 
-function formatTimeRemaining(expiresAt: number): string {
-	const remaining = Math.max(0, expiresAt - Date.now());
-	const totalMinutes = Math.ceil(remaining / 60_000);
-	if (totalMinutes <= 0) return "less than a minute";
-	if (totalMinutes === 1) return "1 minute";
-	return `${totalMinutes} minutes`;
-}
-
 export default function UploadReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { token, filename, extracted, expiresAt } = loaderData;
+	const { token, filename, extracted } = loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
-	const [timeRemaining, setTimeRemaining] = useState(() =>
-		formatTimeRemaining(expiresAt),
-	);
 	const navigation = useNavigation();
 	const submit = useSubmit();
-
-	useEffect(() => {
-		const update = () => setTimeRemaining(formatTimeRemaining(expiresAt));
-		update();
-		const interval = setInterval(update, 60_000); // Update every minute
-		return () => clearInterval(interval);
-	}, [expiresAt]);
 
 	const isSaving = navigation.state === "submitting";
 	const errorMessage = clientError ?? actionData?.error;
@@ -162,13 +142,6 @@ export default function UploadReview({
 			<p className="mb-6 text-base-content/70">
 				Receipt: <strong>{filename}</strong>
 			</p>
-
-			<div className="alert alert-info mb-6">
-				<span>
-					You have <strong>{timeRemaining}</strong> to complete your review.
-					Save your receipt before the session expires.
-				</span>
-			</div>
 
 			<form onSubmit={handleSubmit} className="space-y-8">
 				{errorMessage && (

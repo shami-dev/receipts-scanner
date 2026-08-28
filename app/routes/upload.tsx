@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { type ChangeEvent, useRef, useState } from "react";
-import { data, redirect, useNavigation, useSubmit } from "react-router";
+import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
 	deleteReceiptFile,
@@ -17,6 +17,7 @@ import {
 	extractReceiptFromFile,
 } from "~/lib/openai.server";
 import {
+	discardPendingReceipt,
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
@@ -89,13 +90,21 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const userId = user.id;
 
-	// A review that was started for this exact file and abandoned is resumed
-	// rather than extracted again: its file is already in Cloudinary, so the
-	// second upload would otherwise be reported as a duplicate of itself.
+	// A review that was started for this exact file and not yet saved: its file
+	// is already in Cloudinary, so re-extracting would report a duplicate of
+	// itself. The client presents an explicit choice; `startOver` is set when
+	// the user picks it, and the stale draft plus its blob are discarded so the
+	// fresh upload goes through. Absent that flag (e.g. a non-JS submit) the
+	// safe default is to reopen the existing review rather than error.
 	const publicId = receiptPublicId(filePayload.data, userId, fileType);
 	const resumable = await findPendingReceiptByPublicId(userId, publicId);
 	if (resumable) {
-		return redirect(`/upload/review?token=${encodeURIComponent(resumable.id)}`);
+		if (formData.get("discardPending") !== "1") {
+			return redirect(
+				`/upload/review?token=${encodeURIComponent(resumable.id)}`,
+			);
+		}
+		await discardPendingReceipt(resumable.id, userId);
 	}
 
 	// Counted here rather than at the top of the action: everything above is
@@ -209,6 +218,11 @@ export default function Upload({
 	const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [isChecking, setIsChecking] = useState(false);
+	const [resumable, setResumable] = useState<{
+		token: string;
+		filename: string;
+	} | null>(null);
+	const [isStartingOver, setIsStartingOver] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	const navigation = useNavigation();
@@ -239,12 +253,24 @@ export default function Upload({
 		}
 
 		setClientError(null);
+		setResumable(null);
+		setIsStartingOver(false);
 		setSelectedFiles([file]);
+	}
+
+	function submitUpload(file: File, discardPending: boolean) {
+		const submitFormData = new FormData();
+		submitFormData.append("files", file);
+		if (discardPending) {
+			submitFormData.append("discardPending", "1");
+		}
+		submit(submitFormData, { method: "post", encType: "multipart/form-data" });
 	}
 
 	async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
 		e.preventDefault();
 		setClientError(null);
+		setResumable(null);
 		if (selectedFiles.length === 0) {
 			setClientError("Please upload a receipt file.");
 			return;
@@ -262,6 +288,7 @@ export default function Upload({
 			const result = (await res.json()) as {
 				duplicate?: boolean;
 				error?: string;
+				resumable?: { token: string; filename: string };
 			};
 			if (result.duplicate === true) {
 				setClientError(DUPLICATE_MESSAGE);
@@ -271,15 +298,19 @@ export default function Upload({
 				setClientError(result.error);
 				return;
 			}
+			if (result.resumable) {
+				// An unfinished review already exists for this exact file. Let the
+				// user choose rather than silently reopening a stale draft.
+				setResumable(result.resumable);
+				return;
+			}
 		} catch {
 			setClientError("Could not check receipt. Please try again.");
 			return;
 		} finally {
 			setIsChecking(false);
 		}
-		const submitFormData = new FormData();
-		submitFormData.append("files", file);
-		submit(submitFormData, { method: "post", encType: "multipart/form-data" });
+		submitUpload(file, false);
 	}
 
 	function formatFileSize(bytes: number) {
@@ -303,7 +334,8 @@ export default function Upload({
 			{expired && (
 				<div className="alert alert-warning mb-6">
 					<span>
-						Your review session expired. Please upload your receipt again.
+						We couldn&apos;t find that review — it may have been completed or
+						replaced. Please upload your receipt again.
 					</span>
 				</div>
 			)}
@@ -319,6 +351,37 @@ export default function Upload({
 				{(clientError || serverError) && (
 					<div className="alert alert-error">
 						<span>{clientError ?? serverError}</span>
+					</div>
+				)}
+
+				{resumable && (
+					<div className="alert alert-warning flex-col items-start gap-3">
+						<span>
+							You already have an unfinished review for{" "}
+							<strong>{resumable.filename}</strong>. Any edits you made then
+							were not saved.
+						</span>
+						<div className="flex flex-wrap gap-2">
+							<Link
+								to={`/upload/review?token=${encodeURIComponent(resumable.token)}`}
+								className="btn btn-sm btn-primary"
+							>
+								Resume review
+							</Link>
+							<button
+								type="button"
+								className="btn btn-sm btn-outline"
+								disabled={isSubmitting || isStartingOver}
+								onClick={() => {
+									if (isStartingOver || selectedFiles.length === 0) return;
+									setIsStartingOver(true);
+									setResumable(null);
+									submitUpload(selectedFiles[0], true);
+								}}
+							>
+								Start over
+							</button>
+						</div>
 					</div>
 				)}
 
