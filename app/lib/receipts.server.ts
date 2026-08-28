@@ -3,6 +3,11 @@ import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
+import {
+	canonicalizeSubcategory,
+	FALLBACK_SUBCATEGORY,
+	subcategoryKey,
+} from "~/lib/receipt-taxonomy";
 import { db, schema } from "../../db";
 
 const {
@@ -225,10 +230,6 @@ export async function getProductSpendWithinSubcategoryForUserInRange(
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function normalizeIdPart(value: string): string {
-	return value.trim().toLowerCase().replace(/\s+/g, "-");
-}
-
 async function findOrCreateStore(
 	tx: Tx,
 	store: ExtractedReceipt["store"],
@@ -281,25 +282,36 @@ async function findOrCreateCategory(
 	return inserted.id;
 }
 
+/**
+ * The subcategory row for a name, created on first sighting.
+ *
+ * Looked up **by id**, which `subcategoryKey` derives from the name, rather
+ * than by the name itself. The two are not interchangeable: a lookup by
+ * display name missed a stored `Produce` when the model returned `produce`,
+ * and then tried to insert the id that stored row already held — a primary-key
+ * violation surfacing as a 500 at save time. Keying the read the same way the
+ * write is keyed makes the collision a *hit* instead, which is the whole of
+ * "`produce` and `Produce` can no longer coexist".
+ *
+ * The first spelling to arrive supplies the stored display name; later ones
+ * resolve onto it. `canonicalizeSubcategory` runs before this, so a name in
+ * the canonical vocabulary has already been rewritten to the vocabulary's own
+ * spelling and cannot be the arbitrary one.
+ */
 async function findOrCreateSubcategory(
 	tx: Tx,
 	categoryId: string,
 	name: string,
 ): Promise<string> {
+	const id = `${categoryId}:${subcategoryKey(name)}`;
+
 	const existing = await tx
 		.select()
 		.from(subcategories)
-		.where(
-			and(
-				eq(subcategories.categoryId, categoryId),
-				eq(subcategories.name, name),
-			),
-		)
+		.where(eq(subcategories.id, id))
 		.limit(1);
 
 	if (existing.length > 0) return existing[0].id;
-
-	const id = `${categoryId}:${normalizeIdPart(name)}`;
 
 	const [inserted] = await tx
 		.insert(subcategories)
@@ -313,25 +325,30 @@ async function findOrCreateSubcategory(
 	return inserted.id;
 }
 
+/**
+ * The product-type row for a name, created on first sighting. Keyed by id for
+ * exactly the reason `findOrCreateSubcategory` is — `"Milk"` against a stored
+ * `"milk"` was the same 500 — and with the same first-spelling-wins rule for
+ * the stored display name.
+ *
+ * Product types have no canonical vocabulary of their own: they are the level
+ * the model is meant to invent at ("Whole Milk", "White Bread"). Keying them
+ * still collapses the spellings that carry no identity.
+ */
 async function findOrCreateProductType(
 	tx: Tx,
 	subcategoryId: string,
 	name: string,
 ): Promise<string> {
+	const id = `${subcategoryId}:${subcategoryKey(name)}`;
+
 	const existing = await tx
 		.select()
 		.from(productTypes)
-		.where(
-			and(
-				eq(productTypes.subcategoryId, subcategoryId),
-				eq(productTypes.name, name),
-			),
-		)
+		.where(eq(productTypes.id, id))
 		.limit(1);
 
 	if (existing.length > 0) return existing[0].id;
-
-	const id = `${subcategoryId}:${normalizeIdPart(name)}`;
 
 	const [inserted] = await tx
 		.insert(productTypes)
@@ -435,10 +452,21 @@ async function resolveProduct(
 	}
 
 	const categoryId = await findOrCreateCategory(tx, item.category);
+
+	// The write boundary is where canonicalisation has to happen, not merely
+	// where it usually already has. Pass 2 canonicalises its own output and the
+	// review select offers canonical names, but a draft is stored as JSON and
+	// replayed later, so the last thing before the row is written re-resolves
+	// the name rather than trusting it. An off-vocabulary name survives as
+	// itself — it was a deliberate proposal by the time it got here.
+	const subcategory = canonicalizeSubcategory(
+		item.category,
+		item.subcategory,
+	) ?? { name: FALLBACK_SUBCATEGORY, canonical: true };
 	const subcategoryId = await findOrCreateSubcategory(
 		tx,
 		categoryId,
-		item.subcategory,
+		subcategory.name,
 	);
 	const productTypeId = await findOrCreateProductType(
 		tx,
@@ -491,6 +519,39 @@ async function resolveProduct(
  * pre-existing shape of the column (it is nullable for exactly that reason)
  * and affects only receipts saved before it was added.
  */
+/**
+ * Every subcategory name already stored, grouped by category.
+ *
+ * Feeds the review screen's select, which offers the canonical vocabulary
+ * *plus* whatever has been learned — so a proposal a user accepted once is
+ * offered like any other name afterwards instead of being re-flagged as a
+ * proposal on every future receipt.
+ *
+ * Not scoped by `userId`, and deliberately so: `subcategories` is a global
+ * taxonomy table with no user column, alongside `stores`, `categories` and
+ * `products` — a subcategory is a property of the retail world, not of a
+ * household. It carries no personal data; the user-scoped tables are
+ * `receipts` and `receipt_items`, which this does not touch.
+ */
+export async function listSubcategoryNamesByCategory(): Promise<
+	Record<string, string[]>
+> {
+	const rows = await db
+		.select({
+			categoryId: subcategories.categoryId,
+			name: subcategories.name,
+		})
+		.from(subcategories);
+
+	const byCategory: Record<string, string[]> = {};
+	for (const row of rows) {
+		const names = byCategory[row.categoryId] ?? [];
+		names.push(row.name);
+		byCategory[row.categoryId] = names;
+	}
+	return byCategory;
+}
+
 export async function findReceiptBySourcePublicId(
 	userId: string,
 	publicId: string,

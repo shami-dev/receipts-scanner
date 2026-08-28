@@ -19,8 +19,8 @@ import {
 import {
 	CATEGORY_IDS,
 	type CategoryId,
+	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
-	isValidSubcategory,
 } from "./receipt-taxonomy";
 import { reconcileReceipt } from "./reconciliation";
 
@@ -112,14 +112,20 @@ const ClassificationSchema = z
 
 type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
 
+/**
+ * The vocabulary is given in full, not as the four-item sample it used to be.
+ * A model shown "e.g. Milk, Cheese, Yogurt, Butter" invents a name whenever
+ * the right one happens to sit outside the sample, and every invention is a
+ * subcategory row that splits a total. Shown the whole list, it picks from it,
+ * and the proposals that remain are the ones that mean something — a genuine
+ * gap rather than an artefact of truncation.
+ */
 function buildClassificationPrompt(rawNames: string[]): string {
 	const categoryList = CATEGORY_IDS.join(", ");
-	const subcategoryExamples = CATEGORY_IDS.map(
+	const vocabulary = CATEGORY_IDS.map(
 		(id) =>
-			`${id}: ${getSubcategoriesForCategory(id as CategoryId)
-				.slice(0, 4)
-				.join(", ")}`,
-	).join("; ");
+			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId).join(", ")}`,
+	).join("\n");
 
 	const numberedItems = rawNames
 		.map((name, i) => `${i + 1}. ${name}`)
@@ -131,16 +137,19 @@ function buildClassificationPrompt(rawNames: string[]): string {
   "items": [
     {
       "category": "<one of: ${categoryList}>",
-      "subcategory": "<specific subcategory name, e.g. from: ${subcategoryExamples}>",
+      "subcategory": "<a subcategory name from the vocabulary for that category>",
       "productType": "<short human-readable product type>"
     }
   ]
 }
 
+Subcategory vocabulary, by category:
+${vocabulary}
+
 Rules:
 - Return exactly ${rawNames.length} objects in "items", one per product below, in the same order.
 - category must be exactly one of: ${categoryList}.
-- subcategory should be a specific name that fits the category (e.g. Milk, Bread, Vegetables).
+- subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short singular-or-plural noun phrase in the same style as the list.
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
 - Return only the JSON object, no other text.
 
@@ -151,7 +160,14 @@ ${numberedItems}`;
 /**
  * The two things the structured-output schema cannot guarantee on its own: that
  * there is exactly one classification per product sent (it depends on the
- * input, not the shape), and that each subcategory is one the app will accept.
+ * input, not the shape), and that each subcategory is a name at all.
+ *
+ * Canonicalisation happens here too, so the draft a user reviews already reads
+ * `Produce` rather than whatever casing the model chose. Being *outside* the
+ * vocabulary is explicitly not a failure: the model is allowed to propose, and
+ * the review screen shows the proposal as one. Only a subcategory with nothing
+ * to key on — blank, or pure punctuation — is unusable, and that is a broken
+ * response rather than a proposal.
  */
 function validateClassification(
 	items: ClassifiedItem[],
@@ -162,14 +178,18 @@ function validateClassification(
 			`Receipt classification returned ${items.length} items, expected ${expectedCount}.`,
 		);
 	}
-	for (const item of items) {
-		if (!isValidSubcategory(item.subcategory)) {
+	return items.map((item) => {
+		const subcategory = canonicalizeSubcategory(
+			item.category,
+			item.subcategory,
+		);
+		if (subcategory === null) {
 			throw new Error(
 				`Receipt classification returned an unusable subcategory: "${item.subcategory}".`,
 			);
 		}
-	}
-	return items;
+		return { ...item, subcategory: subcategory.name };
+	});
 }
 
 /* ---------- Combined public shape ---------- */
