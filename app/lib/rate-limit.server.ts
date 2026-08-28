@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "../../db";
 
 const { dailyUsage } = schema;
@@ -18,8 +18,13 @@ const { dailyUsage } = schema;
  */
 
 export const DAILY_LIMITS = {
-	/** Extractions. Far above real use; low enough to cap a runaway loop. */
-	receipt_upload: 20,
+	/**
+	 * Extractions. Far above real use; low enough to cap a runaway loop. Sized
+	 * so a physical bag of receipts — around thirty — fits in one sitting now
+	 * that five upload at a time, since a cap that stops a genuine session is
+	 * doing the wrong job.
+	 */
+	receipt_upload: 50,
 	/**
 	 * Duplicate checks. Higher than the upload cap because the client runs one
 	 * before every upload attempt, and a rejected duplicate does not consume an
@@ -47,31 +52,47 @@ export function nextUtcMidnight(now: Date): Date {
 }
 
 /**
- * Counts one use of `kind` against today's cap, and reports whether it fit.
+ * Counts `count` uses of `kind` against today's cap, and reports whether they
+ * fit.
  *
  * The insert and the limit test are one statement on purpose. Reading the
  * count and then writing it back would let two concurrent uploads — the exact
  * shape of the abuse this guards against — both read the same value and both
  * pass. SQLite applies `ON CONFLICT DO UPDATE ... WHERE` atomically, so a row
  * comes back only when the increment actually happened.
+ *
+ * All `count` slots are claimed in that same statement rather than one call
+ * per file. A batch upload extracts N receipts, so charging 1 would be an N×
+ * hole in a cap whose whole job is bounding the bill; and claiming them one at
+ * a time would let a batch of five run out after four, having already spent
+ * the money, with nothing able to refund the difference. Either the whole
+ * batch fits or none of it is charged.
  */
 export async function consumeDailyQuota(
 	userId: string,
 	kind: UsageKind,
-	now: Date = new Date(),
+	{ count = 1, now = new Date() }: { count?: number; now?: Date } = {},
 ): Promise<QuotaResult> {
 	const limit = DAILY_LIMITS[kind];
 	const day = utcDay(now);
+
+	// The insert path has no `setWhere` to stop it, so a request for more than
+	// the whole day's allowance has to be refused before the statement runs.
+	if (count > limit) {
+		return { allowed: false, limit, resetAt: nextUtcMidnight(now) };
+	}
 
 	await sweepStaleDays(userId, day);
 
 	const [row] = await db
 		.insert(dailyUsage)
-		.values({ userId, day, kind, count: 1 })
+		.values({ userId, day, kind, count })
 		.onConflictDoUpdate({
 			target: [dailyUsage.userId, dailyUsage.day, dailyUsage.kind],
-			set: { count: sql`${dailyUsage.count} + 1` },
-			setWhere: lt(dailyUsage.count, limit),
+			set: { count: sql`${dailyUsage.count} + ${count}` },
+			// `lte(count, limit - n)` and not `lt(count, limit)`: the test is
+			// whether all n fit, not whether one does.
+			setWhere: lte(dailyUsage.count, limit - count),
 		})
 		.returning({ count: dailyUsage.count });
 

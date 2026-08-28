@@ -164,6 +164,32 @@ export async function findPendingReceiptByPublicId(
 }
 
 /**
+ * Every review this user still has open, oldest first.
+ *
+ * Five files upload as five independent rows, and until now nothing could
+ * reach the second one: a review was only ever addressable by the token the
+ * upload redirected to. This is what turns those rows into a queue — the
+ * review page reads it to know it is "Receipt 2 of 5" and where to go next,
+ * and `/upload` lists them so a batch abandoned halfway can be finished days
+ * later, which PR 1's 30-day TTL is what makes safe.
+ *
+ * Ordered by `createdAt` so the queue matches the order the files were
+ * selected in, and filtered by expiry on read like every other query here.
+ */
+export async function listPendingReceipts(
+	userId: string,
+): Promise<PendingReceiptEntry[]> {
+	await cleanupExpired(userId);
+
+	const rows = await db.query.pendingReceipts.findMany({
+		where: eq(pendingReceipts.userId, userId),
+		orderBy: (table, { asc }) => [asc(table.createdAt)],
+	});
+	const now = Date.now();
+	return rows.filter((row) => row.expiresAt.getTime() > now).map(toEntry);
+}
+
+/**
  * Ends a review without touching Cloudinary.
  *
  * Called once the receipt is saved, where the blob must outlive the row as the

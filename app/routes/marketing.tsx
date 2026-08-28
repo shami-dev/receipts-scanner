@@ -17,7 +17,7 @@ const benefits = [
 	{
 		title: "Upload & scan",
 		description:
-			"Drop PDF receipts—single or batch. We handle the rest with secure cloud storage.",
+			"Drop in receipts—PDFs or photos, one at a time or five at once. We handle the rest with secure cloud storage.",
 		icon: (
 			<svg
 				className="w-8 h-8"

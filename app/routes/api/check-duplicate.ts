@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "~/lib/auth.server";
 import {
 	receiptStoredPublicId,
+	receiptThumbnailUrl,
 	signReceiptUpload,
 } from "~/lib/cloudinary.server";
 import { DETECTABLE_FILE_TYPES } from "~/lib/file-type";
@@ -75,8 +76,18 @@ export async function action({ request }: ActionFunctionArgs) {
 	try {
 		const verdict = await classifyReceiptFile(userId, publicId);
 
+		// A stored file can be shown; one the browser has not uploaded yet
+		// cannot, so the thumbnail rides along only on the two verdicts that
+		// mean the bytes are already there.
 		if (verdict.kind === "saved") {
-			return json({ publicId, duplicate: true }, 200);
+			return json(
+				{
+					publicId,
+					duplicate: true,
+					thumbnailUrl: receiptThumbnailUrl(publicId, fileType),
+				},
+				200,
+			);
 		}
 
 		if (verdict.kind === "pending") {
@@ -89,6 +100,7 @@ export async function action({ request }: ActionFunctionArgs) {
 					publicId,
 					duplicate: false,
 					resumable: { token: verdict.token, filename: verdict.filename },
+					thumbnailUrl: receiptThumbnailUrl(publicId, fileType),
 				},
 				200,
 			);
