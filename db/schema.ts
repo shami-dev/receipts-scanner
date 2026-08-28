@@ -447,6 +447,19 @@ export const pendingReceipts = sqliteTable(
 		/** The OpenAI extraction, as returned to the review page. */
 		extracted: text("extracted", { mode: "json" }).notNull(),
 
+		/**
+		 * Delivery URL of a browser-renderable, screen-sized JPEG of the
+		 * receipt, shown beside the fields during review.
+		 *
+		 * Cloudinary's own eager transform, stored rather than composed:
+		 * `CLOUDINARY_CLOUD_NAME` is server-only, PDFs are `raw` resources
+		 * whose preview is a separate image copy, and HEIC cannot be decoded
+		 * by any browser. Nullable because rows written before previews
+		 * existed have none, and because a failed transform must not cost the
+		 * user their extraction.
+		 */
+		previewUrl: text("preview_url"),
+
 		createdAt: integer("created_at", { mode: "timestamp" })
 			.notNull()
 			.default(sql`(unixepoch())`),

@@ -193,6 +193,7 @@ export async function action({ request }: Route.ActionArgs) {
 			filename: filePayload.filename,
 			cloudinaryPublicId: uploadResult.publicId,
 			contentType: MIME_TYPE_BY_TYPE[fileType],
+			previewUrl: uploadResult.previewUrl,
 			extracted: extractedReceipts[0],
 		});
 	} catch {

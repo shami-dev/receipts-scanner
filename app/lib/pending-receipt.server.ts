@@ -19,6 +19,11 @@ export type PendingReceiptEntry = {
 	cloudinaryPublicId: string;
 	/** Detected MIME type of the uploaded file, e.g. "application/pdf". */
 	contentType: string;
+	/**
+	 * Delivery URL of a screen-sized JPEG of the receipt, or `null` when
+	 * Cloudinary produced none (and for rows written before previews existed).
+	 */
+	previewUrl: string | null;
 	extracted: ExtractedReceipt;
 	createdAt: Date;
 	expiresAt: Date;
@@ -46,6 +51,7 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		filename: row.filename,
 		cloudinaryPublicId: row.cloudinaryPublicId,
 		contentType: row.contentType,
+		previewUrl: row.previewUrl,
 		// Written by `setPendingReceipt` from a parsed extraction and read back
 		// by the same process family; the column is opaque JSON to the driver.
 		extracted: row.extracted as ExtractedReceipt,
@@ -98,6 +104,7 @@ export async function setPendingReceipt(entry: {
 	filename: string;
 	cloudinaryPublicId: string;
 	contentType: string;
+	previewUrl?: string;
 	extracted: ExtractedReceipt;
 }): Promise<string> {
 	await cleanupExpired(entry.userId);
@@ -110,6 +117,7 @@ export async function setPendingReceipt(entry: {
 		filename: entry.filename,
 		cloudinaryPublicId: entry.cloudinaryPublicId,
 		contentType: entry.contentType,
+		previewUrl: entry.previewUrl ?? null,
 		extracted: entry.extracted,
 		createdAt: now,
 		expiresAt: new Date(now.getTime() + PENDING_TTL_MS),
