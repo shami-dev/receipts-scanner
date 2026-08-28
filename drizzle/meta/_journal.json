@@ -57,6 +57,13 @@
 			"when": 1787926509658,
 			"tag": "0007_green_the_watchers",
 			"breakpoints": true
+		},
+		{
+			"idx": 8,
+			"version": "6",
+			"when": 1787947508340,
+			"tag": "0008_complete_doctor_spectrum",
+			"breakpoints": true
 		}
 	]
 }

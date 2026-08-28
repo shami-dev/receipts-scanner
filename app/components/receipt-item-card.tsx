@@ -55,6 +55,9 @@ export function ReceiptItemCard({
 }: ReceiptItemCardProps) {
 	const { id, item } = entry;
 	const label = `Item ${index + 1}`;
+	// Only an explicit `false` flags a line: a draft written before relevance
+	// existed carries nothing here, and "nobody judged" is not "not groceries".
+	const isFlagged = item.pantryRelevant === false;
 	// Chrome/Safari kill text selection inside any draggable ancestor, so the
 	// card is only `draggable` while the handle itself is held (see #19).
 	const [isHandleHeld, setIsHandleHeld] = useState(false);
@@ -104,9 +107,11 @@ export function ReceiptItemCard({
 				setIsHandleHeld(false);
 				drag.onDragEnd();
 			}}
-			className={`rounded-box border border-base-300 bg-base-100 p-4 ${
-				isDragging ? "opacity-50" : ""
-			} ${dropEdge}`}
+			className={`rounded-box border p-4 ${
+				isFlagged
+					? "border-warning bg-warning/10"
+					: "border-base-300 bg-base-100"
+			} ${isDragging ? "opacity-50" : ""} ${dropEdge}`}
 		>
 			<div className="mb-3 flex items-center gap-2">
 				{/* Mouse-only reorder affordance — `drag-handle` is a bare marker
@@ -137,6 +142,9 @@ export function ReceiptItemCard({
 					</svg>
 				</button>
 				<h3 className="font-medium text-sm">{label}</h3>
+				{isFlagged && (
+					<span className="badge badge-warning badge-sm">Not groceries</span>
+				)}
 				<button
 					id={`item-${index}-remove`}
 					type="button"
@@ -276,6 +284,32 @@ export function ReceiptItemCard({
 						/>
 					</label>
 				</div>
+
+				{/* Per line, because a grocery receipt routinely carries something
+				    that is not food, and the Mirror's "60% of your Fruits spend is
+				    bananas" is only true if a pair of socks is not in the
+				    denominator. Flag, never drop: the line stays on the receipt at
+				    its real price unless the user removes it with the × above. */}
+				<label className="form-control sm:col-span-2 cursor-pointer">
+					<span className="flex items-center gap-3">
+						<input
+							id={`item-${index}-pantryRelevant`}
+							type="checkbox"
+							className="checkbox checkbox-sm"
+							checked={!isFlagged}
+							onChange={(e) =>
+								onFieldChange(id, "pantryRelevant", e.target.checked)
+							}
+						/>
+						<span className="label-text">Counts as groceries</span>
+					</span>
+					{isFlagged && (
+						<span className="label-text mt-1 text-warning">
+							Kept on the receipt and in its total, but left out of the grocery
+							insights. Remove it with × if it should not be here at all.
+						</span>
+					)}
+				</label>
 			</div>
 		</li>
 	);

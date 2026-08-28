@@ -58,9 +58,24 @@ function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
 		totalPriceCents: 100,
 		taxClass: "A",
 		taxRatePercent: 6,
+		pantryRelevant: true,
 		...overrides,
 	};
 }
+
+/**
+ * A confirm payload as a tab opened before relevance shipped would send it:
+ * no `receiptKind`, no `pantryRelevant`, at either level. The review payload
+ * is client JSON, so this shape can genuinely still arrive, and the fields it
+ * omits are named here rather than cast away.
+ */
+type LegacyExtracted = {
+	store: ExtractedReceipt["store"];
+	receipt: Omit<
+		ExtractedReceipt["receipt"],
+		"receiptKind" | "pantryRelevant" | "items"
+	> & { items: Omit<Line, "pantryRelevant">[] };
+};
 
 function receipt(
 	storeName: string,
@@ -73,6 +88,8 @@ function receipt(
 			transactionDate: "2026-08-20",
 			totalPaidCents,
 			currency: "EUR",
+			receiptKind: "grocery",
+			pantryRelevant: true,
 			items,
 		},
 	};
@@ -488,5 +505,172 @@ describe("product resolution", () => {
 		// A repeated confirm is a duplicate receipt, not a merged one.
 		expect(await db.select().from(schema.receipts)).toHaveLength(2);
 		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
+	});
+});
+
+describe("relevance", () => {
+	it("stores the receipt's kind and both flags", async () => {
+		await confirm({
+			store: { name: "Burger Palace", address: null },
+			receipt: {
+				transactionDate: "2026-08-20",
+				totalPaidCents: 1200,
+				currency: "EUR",
+				receiptKind: "food-service",
+				pantryRelevant: false,
+				items: [line({ rawName: "Cheeseburger", totalPriceCents: 1200 })],
+			},
+		});
+
+		const [receipt] = await db.select().from(schema.receipts);
+		expect(receipt.receiptKind).toBe("food-service");
+		expect(receipt.pantryRelevant).toBe(false);
+
+		const [item] = await db.select().from(schema.receiptItems);
+		// The line itself is food, so it stays relevant — the receipt is what
+		// was excluded, not the burger.
+		expect(item.pantryRelevant).toBe(true);
+	});
+
+	it("counts a payload that carries no flags at all", async () => {
+		// The review payload is client JSON: an older tab still holding the
+		// pre-relevance draft shape must not have its receipt silently dropped
+		// out of every insight.
+		const { pantryRelevant: _flag, ...legacyLine } = line({
+			rawName: "Banana",
+		});
+		const legacy: LegacyExtracted = {
+			store: { name: "Old Tab", address: null },
+			receipt: {
+				transactionDate: "2026-08-20",
+				totalPaidCents: 100,
+				currency: "EUR",
+				items: [legacyLine],
+			},
+		};
+		// The one cast, at the boundary the production code casts at too:
+		// `upload.review.tsx` does `JSON.parse(payload) as ExtractedReceipt`
+		// over whatever the browser sent. `LegacyExtracted` above states in
+		// types exactly which fields are missing, rather than erasing them.
+		await confirm(legacy as ExtractedReceipt);
+
+		const [receipt] = await db.select().from(schema.receipts);
+		expect(receipt.pantryRelevant).toBe(true);
+		expect(receipt.receiptKind).toBeNull();
+		const [item] = await db.select().from(schema.receiptItems);
+		expect(item.pantryRelevant).toBe(true);
+	});
+
+	it("keeps a non-grocery receipt out of the Mirror but in the database", async () => {
+		await confirm(
+			receipt("Mercearia", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 300,
+				}),
+			]),
+			{
+				store: { name: "Burger Palace", address: null },
+				receipt: {
+					transactionDate: "2026-08-20",
+					totalPaidCents: 1200,
+					currency: "EUR",
+					receiptKind: "food-service",
+					pantryRelevant: false,
+					items: [
+						line({
+							rawName: "Cheeseburger",
+							subcategory: "Fruits",
+							totalPriceCents: 1200,
+						}),
+					],
+				},
+			},
+		);
+
+		// Still stored in full — this is the receipt "eating out vs cooking at
+		// home" will need, so it is flagged rather than refused.
+		expect(await db.select().from(schema.receipts)).toHaveLength(2);
+		expect(
+			(await receiptsServer.getTotalsForUser(USER_ID)).totalSpentCents,
+		).toBe(1500);
+
+		const mirror =
+			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
+				USER_ID,
+			);
+		expect(mirror.map((row) => row.productName)).toEqual(["Banana"]);
+		expect(mirror[0].totalCents).toBe(300);
+	});
+
+	it("keeps a non-grocery line out of the Mirror but in its receipt", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 300,
+				}),
+				line({
+					rawName: "Sweater",
+					category: "OTHER",
+					subcategory: "Miscellaneous",
+					productType: "Sweater",
+					totalPriceCents: 1999,
+					pantryRelevant: false,
+				}),
+			]),
+		);
+
+		// The sweater is a real purchase at a real price and stays on the
+		// receipt; it is simply not one of the "kinds" the Mirror counts.
+		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
+
+		const mirror =
+			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
+				USER_ID,
+			);
+		expect(mirror.map((row) => row.productName)).toEqual(["Banana"]);
+	});
+
+	it("filters the subcategory breakdown only when asked", async () => {
+		await confirm({
+			store: { name: "Burger Palace", address: null },
+			receipt: {
+				transactionDate: "2026-08-20",
+				totalPaidCents: 1200,
+				currency: "EUR",
+				receiptKind: "food-service",
+				pantryRelevant: false,
+				items: [
+					line({
+						rawName: "Cheeseburger",
+						category: "PANTRY",
+						subcategory: "Snacks",
+						totalPriceCents: 1200,
+					}),
+				],
+			},
+		});
+
+		// The Subcategories tab is a spend breakdown and shows everything, so
+		// it keeps adding up to the Total spent stat beside it...
+		const all = await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+			USER_ID,
+			undefined,
+			undefined,
+		);
+		expect(all.map((row) => row.totalCents)).toEqual([1200]);
+
+		// ...while the opportunity cost, which asks what a household spends on
+		// grocery treats, does not annualise a burger into a year of Snacks.
+		const pantry = await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+			USER_ID,
+			undefined,
+			undefined,
+			{ pantryOnly: true },
+		);
+		expect(pantry).toEqual([]);
 	});
 });

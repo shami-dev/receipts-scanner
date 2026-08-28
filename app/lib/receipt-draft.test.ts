@@ -14,6 +14,7 @@ import {
 	toExtractedReceipt,
 	updateItemField,
 	updateItemPriceInput,
+	updatePantryRelevant,
 	updateStore,
 	updateTotalPaidInput,
 	validateDraft,
@@ -27,6 +28,8 @@ function makeExtracted(): ExtractedReceipt {
 			transactionDate: "2026-03-15T12:00:00.000Z",
 			totalPaidCents: 1250,
 			currency: "EUR",
+			receiptKind: "grocery",
+			pantryRelevant: true,
 			items: [
 				{
 					rawName: "Milk",
@@ -41,6 +44,7 @@ function makeExtracted(): ExtractedReceipt {
 					totalPriceCents: 398,
 					taxClass: "A",
 					taxRatePercent: 6,
+					pantryRelevant: true,
 				},
 				{
 					// Discounted: the receipt printed 9.00 and took 48c off, so the
@@ -57,6 +61,7 @@ function makeExtracted(): ExtractedReceipt {
 					totalPriceCents: 852,
 					taxClass: "B",
 					taxRatePercent: 23,
+					pantryRelevant: true,
 				},
 			],
 		},
@@ -350,5 +355,66 @@ describe("editing a discounted line", () => {
 			item.totalPriceCents,
 		);
 		expect(item.unit).toBe("pieces");
+	});
+});
+
+describe("relevance", () => {
+	it("carries Pass 2's verdict into the draft and back out", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.receiptKind = "food-service";
+		extracted.receipt.pantryRelevant = false;
+		extracted.receipt.items[1].pantryRelevant = false;
+
+		const draft = createReceiptDraft(extracted);
+		expect(draft.receiptKind).toBe("food-service");
+		expect(draft.pantryRelevant).toBe(false);
+		expect(draft.items[1].item.pantryRelevant).toBe(false);
+
+		expect(toExtractedReceipt(draft).receipt).toMatchObject({
+			receiptKind: "food-service",
+			pantryRelevant: false,
+		});
+	});
+
+	it("counts a draft written before relevance existed", () => {
+		// A `pending_receipts` row is stored JSON replayed days later, so a
+		// review opened after this shipped can be reading one that predates it.
+		// Missing means nobody judged, which is not the same as "exclude it".
+		const fresh = makeExtracted();
+		const {
+			receiptKind: _k,
+			pantryRelevant: _p,
+			...legacyReceipt
+		} = fresh.receipt;
+		const { pantryRelevant: _i, ...legacyFirstItem } = fresh.receipt.items[0];
+		const extracted = {
+			...fresh,
+			receipt: {
+				...legacyReceipt,
+				items: [legacyFirstItem, ...fresh.receipt.items.slice(1)],
+			},
+		} as ExtractedReceipt;
+
+		const draft = createReceiptDraft(extracted);
+		expect(draft.receiptKind).toBe("grocery");
+		expect(draft.pantryRelevant).toBe(true);
+		expect(draft.items[0].item.pantryRelevant).toBe(true);
+	});
+
+	it("lets the user overrule the model without rewriting its verdict", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.receiptKind = "confectionery";
+		extracted.receipt.pantryRelevant = false;
+
+		const draft = updatePantryRelevant(createReceiptDraft(extracted), true);
+		expect(draft.pantryRelevant).toBe(true);
+		// The kind still records what Pass 2 thought — rewriting it to
+		// "grocery" would erase the only evidence of the disagreement.
+		expect(draft.receiptKind).toBe("confectionery");
+	});
+
+	it("counts a row the user typed", () => {
+		const draft = addItem(createReceiptDraft(makeExtracted()));
+		expect(draft.items[draft.items.length - 1].item.pantryRelevant).toBe(true);
 	});
 });

@@ -3,11 +3,13 @@ import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemCard } from "~/components/receipt-item-card";
 import { ReceiptPreview } from "~/components/receipt-preview";
+import { ReceiptRelevanceBanner } from "~/components/receipt-relevance-banner";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
+	discardPendingReceipt,
 	getPendingReceipt,
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
@@ -26,6 +28,21 @@ const ERROR_MESSAGE =
 /** The action's only non-redirect outcome, typed once so callers need no cast. */
 function actionError(status: number) {
 	return data({ error: ERROR_MESSAGE }, { status });
+}
+
+/**
+ * Where a finished review goes: straight on to the next one in the batch, and
+ * only the last of a batch ends at the dashboard. Always read *after* the row
+ * has been removed, so the review just finished is already gone from the
+ * queue. Shared by saving and discarding — a file the user threw away is as
+ * finished as one they saved.
+ */
+async function nextReview(userId: string) {
+	const [next] = await listPendingReceipts(userId);
+	if (next) {
+		return redirect(`/upload/review?token=${encodeURIComponent(next.id)}`);
+	}
+	return redirect("/dashboard");
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -77,15 +94,29 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const formData = await request.formData();
 	const token = formData.get("token");
-	const payloadStr = formData.get("payload");
+	const intent = formData.get("intent");
 
-	if (typeof token !== "string" || typeof payloadStr !== "string") {
+	if (typeof token !== "string") {
 		return actionError(400);
 	}
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
 		return redirect("/upload?expired=1");
+	}
+
+	// "This is not a receipt I want to keep" — the way out the relevance
+	// warning offers. Unlike saving, this takes the Cloudinary blob with it:
+	// nothing else references it, and leaving it would reserve that file's
+	// content hash as a false duplicate for the rest of the TTL.
+	if (intent === "discard") {
+		await discardPendingReceipt(token, user.id);
+		return nextReview(user.id);
+	}
+
+	const payloadStr = formData.get("payload");
+	if (typeof payloadStr !== "string") {
+		return actionError(400);
 	}
 
 	let edited: ExtractedReceipt;
@@ -131,14 +162,7 @@ export async function action({ request }: Route.ActionArgs) {
 	// upload of the same file a duplicate.
 	await deletePendingReceipt(token, userId);
 
-	// Straight on to the next receipt of the batch, if there is one — read
-	// after the delete, so the one just confirmed is already gone. Only the
-	// last review of a batch ends at the dashboard.
-	const [next] = await listPendingReceipts(userId);
-	if (next) {
-		return redirect(`/upload/review?token=${encodeURIComponent(next.id)}`);
-	}
-	return redirect("/dashboard");
+	return nextReview(userId);
 }
 
 export default function UploadReview({
@@ -163,6 +187,10 @@ export default function UploadReview({
 	const isSaving = navigation.state === "submitting";
 	const errorMessage = clientError ?? actionData?.error;
 
+	const flaggedItemCount = draft.items.filter(
+		(entry) => entry.item.pantryRelevant === false,
+	).length;
+
 	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
 		e.preventDefault();
 		const problem = validateDraft(draft);
@@ -172,6 +200,25 @@ export default function UploadReview({
 		const fd = new FormData();
 		fd.set("token", token);
 		fd.set("payload", JSON.stringify(toExtractedReceipt(draft)));
+		submit(fd, { method: "post" });
+	}
+
+	/**
+	 * Discarding throws away an extraction that has already been paid for and
+	 * a file that cannot be recovered, and it is one click away from Save — so
+	 * it asks first. The draft is not sent: there is nothing to persist.
+	 */
+	function handleDiscard() {
+		if (
+			!window.confirm(
+				"Discard this receipt? The uploaded file is deleted and nothing is saved.",
+			)
+		) {
+			return;
+		}
+		const fd = new FormData();
+		fd.set("token", token);
+		fd.set("intent", "discard");
 		submit(fd, { method: "post" });
 	}
 
@@ -202,6 +249,16 @@ export default function UploadReview({
 							<span>{errorMessage}</span>
 						</div>
 					)}
+
+					<ReceiptRelevanceBanner
+						receiptKind={draft.receiptKind}
+						pantryRelevant={draft.pantryRelevant}
+						flaggedItemCount={flaggedItemCount}
+						itemCount={draft.items.length}
+						onPantryRelevantChange={actions.setPantryRelevant}
+						onDiscard={handleDiscard}
+						disabled={isSaving}
+					/>
 
 					<ReceiptHeaderFields
 						store={draft.store}
