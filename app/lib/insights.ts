@@ -137,6 +137,125 @@ export function subcategoryDiversity(
 }
 
 /**
+ * Opportunity cost: a chunk of a year's discretionary grocery spend, priced in
+ * something relatable — "EUR 240/yr on Snacks ≈ 13 months of Claude Pro". A
+ * garnish on the Mirror: pure arithmetic over sums the query already returns,
+ * the same shape as the dashboard's avg-monthly stat.
+ */
+
+/**
+ * Subcategory names that are treats rather than staples. The stat is only
+ * interesting for spend a household could plausibly redirect, so it never
+ * annualises Vegetables or Milk. Matched case-insensitively against the
+ * subcategory names in `receipt-taxonomy.ts`.
+ */
+export const DISCRETIONARY_SUBCATEGORIES = [
+	"Snacks",
+	"Cookies",
+	"Pastries",
+	"Cakes",
+	"Ice Cream",
+	"Soft Drinks",
+	"Alcohol",
+] as const;
+
+export interface RecurringReference {
+	label: string;
+	monthlyCents: number;
+}
+
+/**
+ * The one recurring cost annual treat spend is priced against. Claude Pro at
+ * EUR 18/mo — a deliberately concrete, checkable number; update it if the price
+ * moves. This is the "= 5 months of Claude" half of the framing.
+ */
+export const OPPORTUNITY_COST_REFERENCE: RecurringReference = {
+	label: "Claude Pro",
+	monthlyCents: 1800,
+};
+
+export interface OpportunityCost {
+	/** The discretionary subcategory the figure is about, e.g. "Snacks". */
+	subcategoryName: string;
+	/** Projected 12-month spend on that subcategory, in cents. */
+	annualCents: number;
+	/** Whole months of `reference` that `annualCents` would cover (≥ 1). */
+	referenceMonths: number;
+	reference: RecurringReference;
+}
+
+/**
+ * Below this many months of data an annualised figure is more noise than
+ * signal — one holiday-party receipt in January would project to a year of it.
+ * The stat stays hidden until the window is wide enough to mean something.
+ */
+export const MIN_MONTHS_FOR_PROJECTION = 3;
+
+/**
+ * Scale a partial-period spend up to a full year. `monthsObserved` is months
+ * elapsed, not a count of months with receipts — same simplification the
+ * dashboard's avg-monthly stat makes, so the two figures stay consistent.
+ */
+export function annualizeCents(
+	observedCents: number,
+	monthsObserved: number,
+): number {
+	if (monthsObserved <= 0 || observedCents <= 0) return 0;
+	return Math.round((observedCents / monthsObserved) * 12);
+}
+
+/**
+ * Pick the biggest-spend discretionary subcategory, annualise it, and price it
+ * in `reference`. Returns `null` when fewer than `MIN_MONTHS_FOR_PROJECTION`
+ * months have elapsed, when there is no discretionary spend, or when a year of
+ * it wouldn't cover even one month of the reference — below that there is no
+ * "opportunity" worth naming.
+ */
+export function opportunityCost(
+	subcategorySpend: { subcategoryName: string; totalCents: number }[],
+	monthsObserved: number,
+	reference: RecurringReference = OPPORTUNITY_COST_REFERENCE,
+): OpportunityCost | null {
+	if (monthsObserved < MIN_MONTHS_FOR_PROJECTION) return null;
+	if (reference.monthlyCents <= 0) return null;
+
+	const discretionary = new Set(
+		DISCRETIONARY_SUBCATEGORIES.map((s) => s.toLowerCase()),
+	);
+
+	// Biggest single discretionary row. The query groups by subcategory id, and
+	// no two categories share a discretionary subcategory name today, so "biggest
+	// row" and "biggest name" are the same thing.
+	let top: { subcategoryName: string; totalCents: number } | null = null;
+	for (const row of subcategorySpend) {
+		if (row.totalCents <= 0) continue;
+		if (!discretionary.has(row.subcategoryName.toLowerCase())) continue;
+		if (top === null || row.totalCents > top.totalCents) top = row;
+	}
+	if (top === null) return null;
+
+	const annualCents = annualizeCents(top.totalCents, monthsObserved);
+	const referenceMonths = Math.floor(annualCents / reference.monthlyCents);
+	if (referenceMonths < 1) return null;
+
+	return {
+		subcategoryName: top.subcategoryName,
+		annualCents,
+		referenceMonths,
+		reference,
+	};
+}
+
+/**
+ * The one-liner shown under the stat — "≈ 13 months of Claude Pro". Descriptive,
+ * not a nudge.
+ */
+export function describeOpportunityCost(o: OpportunityCost): string {
+	const unit = o.referenceMonths === 1 ? "month" : "months";
+	return `≈ ${o.referenceMonths} ${unit} of ${o.reference.label}`;
+}
+
+/**
  * The one-line reflection shown under a subcategory's bar. Descriptive, never a
  * verdict — "90% bananas", not "too many bananas".
  */

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+	annualizeCents,
 	computeConcentration,
+	DISCRETIONARY_SUBCATEGORIES,
 	describeConcentration,
+	describeOpportunityCost,
+	opportunityCost,
 	type SubcategoryProductSpend,
 	subcategoryDiversity,
 } from "~/lib/insights";
+import { SUBCATEGORIES_BY_CATEGORY } from "~/lib/receipt-taxonomy";
 
 /**
  * Invented product and subcategory strings — the gold corpus is gitignored and
@@ -222,5 +227,102 @@ describe("describeConcentration", () => {
 		expect(describeConcentration(computeConcentration([]))).toBe(
 			"No spend to reflect on",
 		);
+	});
+});
+
+describe("annualizeCents", () => {
+	it("scales a partial period up to twelve months", () => {
+		expect(annualizeCents(6000, 8)).toBe(9000);
+	});
+
+	it("is zero for a non-positive span or spend", () => {
+		expect(annualizeCents(6000, 0)).toBe(0);
+		expect(annualizeCents(-100, 8)).toBe(0);
+	});
+});
+
+describe("opportunityCost", () => {
+	const spend = [
+		{ subcategoryName: "Vegetables", totalCents: 50000 },
+		{ subcategoryName: "Snacks", totalCents: 8000 },
+		{ subcategoryName: "Cookies", totalCents: 12000 },
+	];
+
+	it("annualises the biggest discretionary subcategory and prices it", () => {
+		const o = opportunityCost(spend, 6);
+		expect(o).not.toBeNull();
+		expect(o?.subcategoryName).toBe("Cookies");
+		// 12000 / 6 * 12 = 24000; 24000 / 1800 = 13.3 -> 13
+		expect(o?.annualCents).toBe(24000);
+		expect(o?.referenceMonths).toBe(13);
+		expect(o?.reference.label).toBe("Claude Pro");
+	});
+
+	it("ignores staple subcategories however large", () => {
+		expect(
+			opportunityCost([{ subcategoryName: "Milk", totalCents: 90000 }], 6),
+		).toBeNull();
+	});
+
+	it("matches subcategory names case-insensitively", () => {
+		const o = opportunityCost(
+			[{ subcategoryName: "SOFT DRINKS", totalCents: 6000 }],
+			6,
+		);
+		expect(o?.subcategoryName).toBe("SOFT DRINKS");
+	});
+
+	it("stays hidden until enough of the year has elapsed", () => {
+		expect(opportunityCost(spend, 2)).toBeNull();
+		expect(opportunityCost(spend, 3)).not.toBeNull();
+	});
+
+	it("returns null for a reference that costs nothing", () => {
+		expect(
+			opportunityCost(spend, 6, { label: "Free thing", monthlyCents: 0 }),
+		).toBeNull();
+	});
+
+	it("only names subcategories that exist in the taxonomy", () => {
+		const known = new Set(Object.values(SUBCATEGORIES_BY_CATEGORY).flat());
+		for (const name of DISCRETIONARY_SUBCATEGORIES) {
+			expect(known.has(name)).toBe(true);
+		}
+	});
+
+	it("returns null when a year of spend can't cover one reference month", () => {
+		expect(
+			opportunityCost([{ subcategoryName: "Snacks", totalCents: 400 }], 12),
+		).toBeNull();
+	});
+
+	it("skips non-positive spend", () => {
+		expect(
+			opportunityCost([{ subcategoryName: "Alcohol", totalCents: -500 }], 6),
+		).toBeNull();
+	});
+});
+
+describe("describeOpportunityCost", () => {
+	it("pluralises the month count", () => {
+		expect(
+			describeOpportunityCost({
+				subcategoryName: "Cookies",
+				annualCents: 24000,
+				referenceMonths: 13,
+				reference: { label: "Claude Pro", monthlyCents: 1800 },
+			}),
+		).toBe("≈ 13 months of Claude Pro");
+	});
+
+	it("uses the singular for exactly one month", () => {
+		expect(
+			describeOpportunityCost({
+				subcategoryName: "Snacks",
+				annualCents: 2000,
+				referenceMonths: 1,
+				reference: { label: "Claude Pro", monthlyCents: 1800 },
+			}),
+		).toBe("≈ 1 month of Claude Pro");
 	});
 });
