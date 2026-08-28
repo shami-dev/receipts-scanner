@@ -6,6 +6,7 @@ const {
 	receipts,
 	session,
 	account,
+	productAliases,
 	products,
 	productTypes,
 	subcategories,
@@ -47,6 +48,9 @@ async function purgeDb() {
 	console.log("  deleted session");
 	await db.delete(account);
 	console.log("  deleted account");
+	// Before `products`: an alias row references the product it resolves to.
+	await db.delete(productAliases);
+	console.log("  deleted product_aliases");
 	await db.delete(products);
 	console.log("  deleted products");
 	await db.delete(productTypes);

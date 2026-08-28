@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
 import { db, schema } from "../../db";
 
@@ -10,6 +11,7 @@ const {
 	subcategories,
 	productTypes,
 	products,
+	productAliases,
 	receipts,
 	receiptItems,
 } = schema;
@@ -292,19 +294,19 @@ async function findOrCreateProduct(
 	tx: Tx,
 	productTypeId: string,
 	rawName: string,
-): Promise<string> {
+): Promise<{ id: string; created: boolean }> {
 	const existing = await tx
 		.select()
 		.from(products)
 		.where(
 			and(
-				eq(products.productTypeId, productTypeId),
 				eq(products.rawName, rawName),
+				eq(products.productTypeId, productTypeId),
 			),
 		)
 		.limit(1);
 
-	if (existing.length > 0) return existing[0].id;
+	if (existing.length > 0) return { id: existing[0].id, created: false };
 
 	const [inserted] = await tx
 		.insert(products)
@@ -315,7 +317,109 @@ async function findOrCreateProduct(
 		})
 		.returning();
 
-	return inserted.id;
+	return { id: inserted.id, created: true };
+}
+
+/**
+ * Layer 1: the alias already learned for this normalised name, if any.
+ *
+ * The store-scoped row wins over the global one — see the table's own comment
+ * for why both exist.
+ */
+async function findAliasedProduct(
+	tx: Tx,
+	normalizedName: string,
+	storeId: string,
+): Promise<string | null> {
+	const matches = await tx
+		.select({
+			productId: productAliases.productId,
+			storeId: productAliases.storeId,
+		})
+		.from(productAliases)
+		.where(
+			and(
+				eq(productAliases.normalizedName, normalizedName),
+				or(eq(productAliases.storeId, storeId), isNull(productAliases.storeId)),
+			),
+		);
+
+	const scoped = matches.find((row) => row.storeId !== null);
+	return (scoped ?? matches[0])?.productId ?? null;
+}
+
+/**
+ * The product a receipt line names, resolving through the alias table and
+ * teaching it the answer when it does not already know.
+ *
+ * Layer 0 (`normalizeProductName`) collapses the spellings of a name that
+ * cannot carry identity; layer 1 looks the result up. **On a hit, the line's
+ * freshly extracted classification is deliberately discarded** — the alias's
+ * product, and therefore its product type, wins. That is the point of the
+ * table: without it, the same string classified `Fruits` today and `Produce`
+ * tomorrow becomes two products and every insight double-counts it. The
+ * taxonomy find-or-creates are skipped entirely on a hit rather than being run
+ * and thrown away, so a hit writes nothing but the receipt item.
+ *
+ * On a miss the taxonomy is walked as before and the resolution is written
+ * back, globally — so the *next* sighting of that spelling, at any store, is a
+ * single indexed lookup.
+ */
+async function resolveProduct(
+	tx: Tx,
+	item: ExtractedReceipt["receipt"]["items"][number],
+	storeId: string,
+): Promise<string> {
+	// An empty key would collapse every unnameable line onto one product, so
+	// those lines skip the cascade and fall back to the pre-alias behaviour.
+	const normalizedName = normalizeProductName(item.rawName);
+
+	if (normalizedName !== "") {
+		const aliased = await findAliasedProduct(tx, normalizedName, storeId);
+		if (aliased !== null) return aliased;
+	}
+
+	const categoryId = await findOrCreateCategory(tx, item.category);
+	const subcategoryId = await findOrCreateSubcategory(
+		tx,
+		categoryId,
+		item.subcategory,
+	);
+	const productTypeId = await findOrCreateProductType(
+		tx,
+		subcategoryId,
+		item.productType,
+	);
+	const product = await findOrCreateProduct(tx, productTypeId, item.rawName);
+
+	if (normalizedName === "") return product.id;
+
+	// `onConflictDoNothing` rather than a plain insert: two confirms racing on
+	// the same new name both miss the lookup above, and the loser must resolve
+	// to whatever the winner wrote instead of failing the whole receipt.
+	const [alias] = await tx
+		.insert(productAliases)
+		.values({
+			id: randomUUID(),
+			normalizedName,
+			storeId: null,
+			productId: product.id,
+		})
+		.onConflictDoNothing()
+		.returning();
+
+	if (alias !== undefined) return product.id;
+
+	const winner = await findAliasedProduct(tx, normalizedName, storeId);
+	if (winner === null || winner === product.id) return product.id;
+
+	// The line now points at the winner's product, so a row this call created
+	// a moment ago would be left with no items and no alias reaching it.
+	if (product.created) {
+		await tx.delete(products).where(eq(products.id, product.id));
+	}
+
+	return winner;
 }
 
 /** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */
@@ -352,22 +456,7 @@ export async function persistExtractedReceipts(
 				.returning();
 
 			for (const item of receiptData.receipt.items) {
-				const categoryId = await findOrCreateCategory(tx, item.category);
-				const subcategoryId = await findOrCreateSubcategory(
-					tx,
-					categoryId,
-					item.subcategory,
-				);
-				const productTypeId = await findOrCreateProductType(
-					tx,
-					subcategoryId,
-					item.productType,
-				);
-				const productId = await findOrCreateProduct(
-					tx,
-					productTypeId,
-					item.rawName,
-				);
+				const productId = await resolveProduct(tx, item, storeId);
 
 				// The persistence boundary: the receipt's gross price and
 				// discount are reduced to the net pair these columns hold, and
