@@ -23,7 +23,7 @@ import {
 export type ItemDragHandlers = {
 	onDragStart: (index: number) => void;
 	onDragOver: (event: DragEvent<HTMLElement>, index: number) => void;
-	onDragLeave: () => void;
+	onDragLeave: (event: DragEvent<HTMLElement>) => void;
 	onDrop: (event: DragEvent<HTMLElement>, index: number) => void;
 	onDragEnd: () => void;
 };
@@ -128,7 +128,15 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 		[draggedIndex],
 	);
 
-	const onDragLeave = useCallback(() => setDragOverIndex(null), []);
+	const onDragLeave = useCallback((event: DragEvent<HTMLElement>) => {
+		// `dragleave` bubbles, so it also fires when the cursor crosses a boundary
+		// between two children of the same card. Only clear the indicator when the
+		// pointer has actually left the card.
+		if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+			return;
+		}
+		setDragOverIndex(null);
+	}, []);
 
 	const onDrop = useCallback(
 		(event: DragEvent<HTMLElement>, dropIndex: number) => {

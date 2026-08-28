@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
-import { ReceiptItemRow } from "~/components/receipt-item-row";
+import { ReceiptItemCard } from "~/components/receipt-item-card";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -174,40 +174,24 @@ export default function UploadReview({
 								Add item
 							</button>
 						</div>
-						<div className="overflow-x-auto md:overflow-x-visible">
-							<table className="table table-zebra w-full">
-								<thead>
-									<tr>
-										<th className="w-8" aria-label="Drag handle" />
-										<th>Product / raw name</th>
-										<th>Category</th>
-										<th>Subcategory</th>
-										<th>Product type</th>
-										<th>Qty</th>
-										<th>Unit (€)</th>
-										<th>Total (€)</th>
-										<th aria-label="Remove" />
-									</tr>
-								</thead>
-								<tbody>
-									{draft.items.map((entry, index) => (
-										<ReceiptItemRow
-											key={entry.id}
-											entry={entry}
-											index={index}
-											isDragging={draggedIndex === index}
-											isDropTarget={dragOverIndex === index}
-											canRemove={draft.items.length > 1}
-											onFieldChange={actions.setItemField}
-											onPriceChange={actions.setItemPriceInput}
-											onPriceBlur={actions.commitItemPriceInput}
-											onRemove={actions.removeItem}
-											drag={dragHandlers}
-										/>
-									))}
-								</tbody>
-							</table>
-						</div>
+						<ul className="space-y-3">
+							{draft.items.map((entry, index) => (
+								<ReceiptItemCard
+									key={entry.id}
+									entry={entry}
+									index={index}
+									isDragging={draggedIndex === index}
+									isDropTarget={dragOverIndex === index}
+									draggedIndex={draggedIndex}
+									canRemove={draft.items.length > 1}
+									onFieldChange={actions.setItemField}
+									onPriceChange={actions.setItemPriceInput}
+									onPriceBlur={actions.commitItemPriceInput}
+									onRemove={actions.removeItem}
+									drag={dragHandlers}
+								/>
+							))}
+						</ul>
 					</div>
 				</section>
 

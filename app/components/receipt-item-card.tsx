@@ -1,0 +1,238 @@
+import { useState } from "react";
+import type { ItemDragHandlers } from "~/hooks/use-receipt-draft";
+import type { ExtractedReceiptItem } from "~/lib/openai.server";
+import type {
+	EditableItemField,
+	PriceField,
+	ReceiptItemDraft,
+} from "~/lib/receipt-draft";
+import {
+	CATEGORY_IDS,
+	getSubcategoriesForCategory,
+	isValidCategoryId,
+} from "~/lib/receipt-taxonomy";
+
+interface ReceiptItemCardProps {
+	entry: ReceiptItemDraft;
+	/** Position in the list — drives the visible numbering and the drag order. */
+	index: number;
+	isDragging: boolean;
+	isDropTarget: boolean;
+	/** Index of the card being dragged, so the drop line can sit on the edge the
+	 * item would actually land against. `null` when no drag is in progress. */
+	draggedIndex: number | null;
+	/** The receipt must keep at least one item. */
+	canRemove: boolean;
+	onFieldChange: <Field extends EditableItemField>(
+		id: number,
+		field: Field,
+		value: ExtractedReceiptItem[Field],
+	) => void;
+	onPriceChange: (id: number, field: PriceField, value: string) => void;
+	onPriceBlur: (id: number, field: PriceField) => void;
+	onRemove: (id: number) => void;
+	drag: ItemDragHandlers;
+}
+
+export function ReceiptItemCard({
+	entry,
+	index,
+	isDragging,
+	isDropTarget,
+	draggedIndex,
+	canRemove,
+	onFieldChange,
+	onPriceChange,
+	onPriceBlur,
+	onRemove,
+	drag,
+}: ReceiptItemCardProps) {
+	const { id, item } = entry;
+	const label = `Item ${index + 1}`;
+	// Chrome/Safari kill text selection inside any draggable ancestor, so the
+	// card is only `draggable` while the handle itself is held (see #19).
+	const [isHandleHeld, setIsHandleHeld] = useState(false);
+
+	// The drop line sits on the trailing edge when dragging downward, the leading
+	// edge otherwise — so it always shows where the item comes to rest.
+	const dropEdge =
+		isDropTarget && draggedIndex !== null && draggedIndex < index
+			? "border-b-2 border-b-primary"
+			: isDropTarget
+				? "border-t-2 border-t-primary"
+				: "";
+
+	return (
+		<li
+			draggable={isHandleHeld}
+			onDragStart={(e) => {
+				drag.onDragStart(index);
+				e.dataTransfer.effectAllowed = "move";
+			}}
+			onDragOver={(e) => drag.onDragOver(e, index)}
+			onDragLeave={(e) => drag.onDragLeave(e)}
+			onDrop={(e) => drag.onDrop(e, index)}
+			onDragEnd={() => {
+				setIsHandleHeld(false);
+				drag.onDragEnd();
+			}}
+			className={`rounded-box border border-base-300 bg-base-100 p-4 ${
+				isDragging ? "opacity-50" : ""
+			} ${dropEdge}`}
+		>
+			<div className="mb-3 flex items-center gap-2">
+				{/* Mouse-only reorder affordance — `drag-handle` is a bare marker
+				    class with no CSS, kept as the historical hook (see #19). Hidden
+				    from keyboard and AT since there is no keyboard reordering. */}
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-hidden
+					className="drag-handle btn btn-ghost btn-xs btn-square cursor-move"
+					onMouseDown={() => setIsHandleHeld(true)}
+					onMouseUp={() => setIsHandleHeld(false)}
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						fill="none"
+						viewBox="0 0 24 24"
+						strokeWidth={1.5}
+						stroke="currentColor"
+						className="h-5 w-5 text-base-content/40"
+					>
+						<title>Drag to reorder</title>
+						<path
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+						/>
+					</svg>
+				</button>
+				<h3 className="font-medium text-sm">{label}</h3>
+				<button
+					id={`item-${index}-remove`}
+					type="button"
+					className="btn btn-ghost btn-sm btn-square ml-auto text-error"
+					onClick={() => onRemove(id)}
+					disabled={!canRemove}
+					aria-label={`Remove item ${index + 1}`}
+				>
+					×
+				</button>
+			</div>
+
+			<div className="grid gap-3 sm:grid-cols-2">
+				<label className="form-control sm:col-span-2">
+					<span className="label-text mb-1">Product / raw name</span>
+					<input
+						id={`item-${index}-rawName`}
+						type="text"
+						className="input input-bordered input-sm w-full"
+						value={item.rawName}
+						onChange={(e) => onFieldChange(id, "rawName", e.target.value)}
+					/>
+				</label>
+
+				<label className="form-control">
+					<span className="label-text mb-1">Category</span>
+					<select
+						id={`item-${index}-category`}
+						className="select select-bordered select-sm w-full"
+						value={item.category}
+						onChange={(e) => {
+							// Every option comes from CATEGORY_IDS, so this narrows rather
+							// than filters — but it keeps the taxonomy honest without a cast.
+							if (isValidCategoryId(e.target.value)) {
+								onFieldChange(id, "category", e.target.value);
+							}
+						}}
+					>
+						{CATEGORY_IDS.map((categoryId) => (
+							<option key={categoryId} value={categoryId}>
+								{categoryId}
+							</option>
+						))}
+					</select>
+				</label>
+
+				<label className="form-control">
+					<span className="label-text mb-1">Subcategory</span>
+					<input
+						id={`item-${index}-subcategory`}
+						type="text"
+						className="input input-bordered input-sm w-full"
+						list={`subcategory-${index}`}
+						value={item.subcategory}
+						onChange={(e) => onFieldChange(id, "subcategory", e.target.value)}
+					/>
+					<datalist id={`subcategory-${index}`}>
+						{getSubcategoriesForCategory(item.category).map((s) => (
+							<option key={s} value={s} />
+						))}
+					</datalist>
+				</label>
+
+				<label className="form-control sm:col-span-2">
+					<span className="label-text mb-1">Product type</span>
+					<input
+						id={`item-${index}-productType`}
+						type="text"
+						className="input input-bordered input-sm w-full"
+						value={item.productType}
+						onChange={(e) => onFieldChange(id, "productType", e.target.value)}
+					/>
+				</label>
+
+				<div className="grid grid-cols-3 gap-3 sm:col-span-2">
+					<label className="form-control">
+						<span className="label-text mb-1">Qty</span>
+						<input
+							id={`item-${index}-quantity`}
+							type="number"
+							min={0}
+							step={0.001}
+							className="input input-bordered input-sm w-full"
+							// A receipt that printed no quantity means one of the thing,
+							// which is what gets stored — so show that rather than a
+							// blank the user has to fill in.
+							value={item.quantity ?? 1}
+							onChange={(e) =>
+								onFieldChange(
+									id,
+									"quantity",
+									Number.parseFloat(e.target.value) || 0,
+								)
+							}
+						/>
+					</label>
+					<label className="form-control">
+						<span className="label-text mb-1">Unit (€)</span>
+						<input
+							id={`item-${index}-unitPrice`}
+							type="number"
+							min={0}
+							step={0.01}
+							className="input input-bordered input-sm w-full"
+							value={entry.unitInput}
+							onChange={(e) => onPriceChange(id, "unit", e.target.value)}
+							onBlur={() => onPriceBlur(id, "unit")}
+						/>
+					</label>
+					<label className="form-control">
+						<span className="label-text mb-1">Total (€)</span>
+						<input
+							id={`item-${index}-totalPrice`}
+							type="number"
+							min={0}
+							step={0.01}
+							className="input input-bordered input-sm w-full"
+							value={entry.totalInput}
+							onChange={(e) => onPriceChange(id, "total", e.target.value)}
+							onBlur={() => onPriceBlur(id, "total")}
+						/>
+					</label>
+				</div>
+			</div>
+		</li>
+	);
+}
