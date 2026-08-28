@@ -2,6 +2,7 @@ import { useState } from "react";
 import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
 import { ReceiptItemCard } from "~/components/receipt-item-card";
+import { ReceiptPreview } from "~/components/receipt-preview";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -41,6 +42,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 		token,
 		filename: pending.filename,
 		contentType: pending.contentType,
+		// The picture of the receipt, rendered beside the fields. Cloudinary
+		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
+		// component could not compose this URL even if it wanted to.
+		previewUrl: pending.previewUrl,
 		extracted: pending.extracted,
 	};
 }
@@ -114,7 +119,7 @@ export default function UploadReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { token, filename, extracted } = loaderData;
+	const { token, filename, previewUrl, extracted } = loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -137,90 +142,97 @@ export default function UploadReview({
 	}
 
 	return (
-		<main className="container mx-auto max-w-4xl">
+		<main className="container mx-auto max-w-6xl">
 			<h1 className="text-2xl font-bold mb-4">Review receipt</h1>
 			<p className="mb-6 text-base-content/70">
 				Receipt: <strong>{filename}</strong>
 			</p>
 
-			<form onSubmit={handleSubmit} className="space-y-8">
-				{errorMessage && (
-					<div className="alert alert-error">
-						<span>{errorMessage}</span>
-					</div>
-				)}
-
-				<ReceiptHeaderFields
-					store={draft.store}
-					transactionDate={draft.transactionDate}
-					currency={draft.currency}
-					totalPaidInput={draft.totalPaidInput}
-					onStoreChange={actions.setStoreField}
-					onTransactionDateChange={actions.setTransactionDate}
-					onTotalPaidChange={actions.setTotalPaidInput}
-					onTotalPaidBlur={actions.commitTotalPaidInput}
-				/>
-
-				<section className="card bg-base-200 shadow">
-					<div className="card-body">
-						<div className="flex items-center justify-between mb-4">
-							<h2 className="card-title text-lg">Items</h2>
-							<button
-								id="add-item"
-								type="button"
-								className="btn btn-sm btn-outline"
-								onClick={actions.addItem}
-							>
-								Add item
-							</button>
-						</div>
-						<ul className="space-y-3">
-							{draft.items.map((entry, index) => (
-								<ReceiptItemCard
-									key={entry.id}
-									entry={entry}
-									index={index}
-									isDragging={draggedIndex === index}
-									isDropTarget={dragOverIndex === index}
-									draggedIndex={draggedIndex}
-									canRemove={draft.items.length > 1}
-									onFieldChange={actions.setItemField}
-									onPriceChange={actions.setItemPriceInput}
-									onPriceBlur={actions.commitItemPriceInput}
-									onRemove={actions.removeItem}
-									drag={dragHandlers}
-								/>
-							))}
-						</ul>
-					</div>
-				</section>
-
-				<div className="flex flex-wrap gap-4">
-					<button
-						id="save-receipt"
-						type="submit"
-						className="btn btn-primary"
-						disabled={isSaving}
-					>
-						{isSaving ? (
-							<>
-								<span className="loading loading-spinner loading-sm" />
-								<span>Saving...</span>
-							</>
-						) : (
-							"Save receipt"
-						)}
-					</button>
-					<Link
-						to="/upload"
-						className="btn btn-ghost"
-						aria-disabled={isSaving}
-						onClick={(e) => isSaving && e.preventDefault()}
-					>
-						Back to upload
-					</Link>
+			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+				{/* Sticky so the paper stays in view while the fields scroll past it. */}
+				<div className="lg:sticky lg:top-4">
+					<ReceiptPreview previewUrl={previewUrl} filename={filename} />
 				</div>
-			</form>
+
+				<form onSubmit={handleSubmit} className="space-y-8">
+					{errorMessage && (
+						<div className="alert alert-error">
+							<span>{errorMessage}</span>
+						</div>
+					)}
+
+					<ReceiptHeaderFields
+						store={draft.store}
+						transactionDate={draft.transactionDate}
+						currency={draft.currency}
+						totalPaidInput={draft.totalPaidInput}
+						onStoreChange={actions.setStoreField}
+						onTransactionDateChange={actions.setTransactionDate}
+						onTotalPaidChange={actions.setTotalPaidInput}
+						onTotalPaidBlur={actions.commitTotalPaidInput}
+					/>
+
+					<section className="card bg-base-200 shadow">
+						<div className="card-body">
+							<div className="flex items-center justify-between mb-4">
+								<h2 className="card-title text-lg">Items</h2>
+								<button
+									id="add-item"
+									type="button"
+									className="btn btn-sm btn-outline"
+									onClick={actions.addItem}
+								>
+									Add item
+								</button>
+							</div>
+							<ul className="space-y-3">
+								{draft.items.map((entry, index) => (
+									<ReceiptItemCard
+										key={entry.id}
+										entry={entry}
+										index={index}
+										isDragging={draggedIndex === index}
+										isDropTarget={dragOverIndex === index}
+										draggedIndex={draggedIndex}
+										canRemove={draft.items.length > 1}
+										onFieldChange={actions.setItemField}
+										onPriceChange={actions.setItemPriceInput}
+										onPriceBlur={actions.commitItemPriceInput}
+										onRemove={actions.removeItem}
+										drag={dragHandlers}
+									/>
+								))}
+							</ul>
+						</div>
+					</section>
+
+					<div className="flex flex-wrap gap-4">
+						<button
+							id="save-receipt"
+							type="submit"
+							className="btn btn-primary"
+							disabled={isSaving}
+						>
+							{isSaving ? (
+								<>
+									<span className="loading loading-spinner loading-sm" />
+									<span>Saving...</span>
+								</>
+							) : (
+								"Save receipt"
+							)}
+						</button>
+						<Link
+							to="/upload"
+							className="btn btn-ghost"
+							aria-disabled={isSaving}
+							onClick={(e) => isSaving && e.preventDefault()}
+						>
+							Back to upload
+						</Link>
+					</div>
+				</form>
+			</div>
 		</main>
 	);
 }

@@ -117,6 +117,35 @@ describe("pending receipts", () => {
 		expect(entry?.expiresAt.getTime()).toBeGreaterThan(Date.now());
 	});
 
+	it("carries the review preview URL, and defaults it to null", async () => {
+		const withPreview = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: "receipts/user-1/withpreview.jpg",
+			contentType: "image/jpeg",
+			previewUrl: "https://res.cloudinary.com/demo/image/upload/w_1200/a.jpg",
+			extracted,
+		});
+		const withoutPreview = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/nopreview.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		await expect(
+			pendingReceipts.getPendingReceipt(withPreview, USER_ID),
+		).resolves.toMatchObject({
+			previewUrl: "https://res.cloudinary.com/demo/image/upload/w_1200/a.jpg",
+		});
+		// A Cloudinary transform that failed must not cost the user their
+		// extraction — the review still opens, just without a picture.
+		await expect(
+			pendingReceipts.getPendingReceipt(withoutPreview, USER_ID),
+		).resolves.toMatchObject({ previewUrl: null });
+	});
+
 	it("does not hand a pending receipt to another user", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
