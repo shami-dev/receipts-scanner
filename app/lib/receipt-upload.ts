@@ -23,6 +23,25 @@ import { DETECTABLE_FILE_TYPES, type DetectableFileType } from "./file-type";
  */
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
+/**
+ * How many receipts may be uploaded in one action.
+ *
+ * Five, because extraction runs concurrently: wall clock is the slowest file
+ * rather than the sum, and memory is ~30 MB per in-flight file against 2 GB,
+ * so neither the 300s function ceiling nor the lambda binds here. It is a
+ * natural handful out of a bag of receipts, and stays under the six concurrent
+ * OpenAI streams already proven during the dev shortlist — ten would exceed
+ * that and put untested rate-limit behaviour on the critical path.
+ *
+ * Enforced on both sides: the browser refuses the selection, and the action
+ * refuses the submission, since the browser's copy of this number is only a
+ * courtesy.
+ */
+export const MAX_BATCH_FILES = 5;
+
+/** Shown when more than {@link MAX_BATCH_FILES} files are offered at once. */
+export const TOO_MANY_FILES_MESSAGE = `You can upload up to ${MAX_BATCH_FILES} receipts at a time.`;
+
 /** Shown when a file exceeds {@link MAX_FILE_SIZE_BYTES}. */
 export const FILE_TOO_LARGE_MESSAGE =
 	"File is too large. Please keep it under 10 MB.";
@@ -95,6 +114,17 @@ export const PreflightResponseSchema = z.object({
 	 * "start over" re-extracts the stored copy rather than sending it again.
 	 */
 	upload: ReceiptUploadTicketSchema.optional(),
+	/**
+	 * A small square picture of the file, when one already exists in
+	 * Cloudinary — that is, for a file already scanned or already under
+	 * review. Absent for a first upload, whose bytes the server has never
+	 * seen; the browser renders those from the local `File` instead.
+	 *
+	 * It is what lets the list show a HEIC, which `URL.createObjectURL`
+	 * cannot render outside Safari, and a PDF's first page, which it cannot
+	 * render at all.
+	 */
+	thumbnailUrl: z.string().optional(),
 	error: z.string().optional(),
 });
 export type PreflightResponse = z.infer<typeof PreflightResponseSchema>;

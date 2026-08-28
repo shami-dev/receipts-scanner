@@ -88,7 +88,7 @@ describe("consumeDailyQuota", () => {
 			const result = await rateLimit.consumeDailyQuota(
 				USER_ID,
 				"receipt_upload",
-				MONDAY,
+				{ now: MONDAY },
 			);
 			expect(result).toEqual({ allowed: true, remaining: limit - used });
 		}
@@ -96,7 +96,7 @@ describe("consumeDailyQuota", () => {
 		const blocked = await rateLimit.consumeDailyQuota(
 			USER_ID,
 			"receipt_upload",
-			MONDAY,
+			{ now: MONDAY },
 		);
 		expect(blocked).toEqual({
 			allowed: false,
@@ -108,7 +108,9 @@ describe("consumeDailyQuota", () => {
 	it("does not keep counting once the cap is reached", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
 		for (let i = 0; i < limit + 5; i++) {
-			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY);
+			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+			});
 		}
 
 		const rows = await db.select().from(schema.dailyUsage);
@@ -119,25 +121,31 @@ describe("consumeDailyQuota", () => {
 	it("counts each user separately", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
 		for (let i = 0; i < limit; i++) {
-			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY);
+			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+			});
 		}
 
 		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY),
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", { now: MONDAY }),
 		).resolves.toMatchObject({ allowed: false });
 		await expect(
-			rateLimit.consumeDailyQuota(OTHER_USER_ID, "receipt_upload", MONDAY),
+			rateLimit.consumeDailyQuota(OTHER_USER_ID, "receipt_upload", {
+				now: MONDAY,
+			}),
 		).resolves.toMatchObject({ allowed: true, remaining: limit - 1 });
 	});
 
 	it("counts each kind against its own limit", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
 		for (let i = 0; i < limit; i++) {
-			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY);
+			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+			});
 		}
 
 		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "duplicate_check", MONDAY),
+			rateLimit.consumeDailyQuota(USER_ID, "duplicate_check", { now: MONDAY }),
 		).resolves.toMatchObject({
 			allowed: true,
 			remaining: rateLimit.DAILY_LIMITS.duplicate_check - 1,
@@ -147,14 +155,18 @@ describe("consumeDailyQuota", () => {
 	it("starts over on the next UTC day and sweeps the old row", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
 		for (let i = 0; i < limit; i++) {
-			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY_LATE);
+			await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY_LATE,
+			});
 		}
 		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY_LATE),
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY_LATE,
+			}),
 		).resolves.toMatchObject({ allowed: false });
 
 		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", TUESDAY),
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", { now: TUESDAY }),
 		).resolves.toMatchObject({ allowed: true, remaining: limit - 1 });
 
 		const rows = await db.select().from(schema.dailyUsage);
@@ -162,8 +174,12 @@ describe("consumeDailyQuota", () => {
 	});
 
 	it("does not sweep another user's rows", async () => {
-		await rateLimit.consumeDailyQuota(OTHER_USER_ID, "receipt_upload", MONDAY);
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", TUESDAY);
+		await rateLimit.consumeDailyQuota(OTHER_USER_ID, "receipt_upload", {
+			now: MONDAY,
+		});
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			now: TUESDAY,
+		});
 
 		const rows = await db.select().from(schema.dailyUsage);
 		expect(rows).toHaveLength(2);
@@ -173,11 +189,117 @@ describe("consumeDailyQuota", () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
 		const results = await Promise.all(
 			Array.from({ length: limit + 10 }, () =>
-				rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", MONDAY),
+				rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", { now: MONDAY }),
 			),
 		);
 
 		expect(results.filter((r) => r.allowed)).toHaveLength(limit);
+	});
+});
+
+/**
+ * A batch upload extracts N receipts in one action. Charging 1 would be an N x
+ * hole in the cap; charging them one at a time would let a batch of five run
+ * out after four, with the money already spent and nothing able to refund it.
+ */
+describe("claiming several slots at once", () => {
+	it("counts every slot in the batch", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+
+		await expect(
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				count: 5,
+				now: MONDAY,
+			}),
+		).resolves.toEqual({ allowed: true, remaining: limit - 5 });
+
+		const rows = await db.select().from(schema.dailyUsage);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].count).toBe(5);
+	});
+
+	it("refuses the whole batch when it does not fit, and charges nothing", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		// Two slots short of what the batch needs.
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			count: limit - 3,
+			now: MONDAY,
+		});
+
+		await expect(
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				count: 5,
+				now: MONDAY,
+			}),
+		).resolves.toEqual({
+			allowed: false,
+			limit,
+			resetAt: new Date("2026-08-18T00:00:00.000Z"),
+		});
+
+		// The refusal left the counter exactly where it was: a rejected batch
+		// must not quietly spend part of the day's allowance.
+		const rows = await db.select().from(schema.dailyUsage);
+		expect(rows[0].count).toBe(limit - 3);
+	});
+
+	it("allows a batch that exactly fills the remaining room", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			count: limit - 5,
+			now: MONDAY,
+		});
+
+		await expect(
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				count: 5,
+				now: MONDAY,
+			}),
+		).resolves.toEqual({ allowed: true, remaining: 0 });
+	});
+
+	// The insert path has no `setWhere` to stop it, so this one has to be
+	// refused before the statement runs or it would write straight past the cap.
+	it("refuses a batch larger than the whole day's limit, even on an empty counter", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+
+		await expect(
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+				count: limit + 1,
+				now: MONDAY,
+			}),
+		).resolves.toMatchObject({ allowed: false, limit });
+
+		const rows = await db.select().from(schema.dailyUsage);
+		expect(rows).toHaveLength(0);
+	});
+
+	it("holds the cap when whole batches overlap", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		const batches = Math.floor(limit / 5) + 4;
+
+		const results = await Promise.all(
+			Array.from({ length: batches }, () =>
+				rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+					count: 5,
+					now: MONDAY,
+				}),
+			),
+		);
+
+		expect(results.filter((r) => r.allowed)).toHaveLength(
+			Math.floor(limit / 5),
+		);
+		const rows = await db.select().from(schema.dailyUsage);
+		expect(rows[0].count).toBe(Math.floor(limit / 5) * 5);
+	});
+
+	it("still defaults to one slot for callers that pass no count", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+
+		await expect(
+			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload"),
+		).resolves.toEqual({ allowed: true, remaining: limit - 1 });
 	});
 });
 

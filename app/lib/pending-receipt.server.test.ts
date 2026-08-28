@@ -237,3 +237,83 @@ describe("pending receipts", () => {
 		).resolves.toBeDefined();
 	});
 });
+
+/**
+ * The queue a batch upload leaves behind. Five files become five independent
+ * rows, and until this existed nothing could reach the second one — a review
+ * was only ever addressable by the token its own upload redirected to.
+ */
+describe("listPendingReceipts", () => {
+	async function seed(
+		userId: string,
+		filename: string,
+		createdAt: Date,
+	): Promise<string> {
+		const id = `token-${filename}-${createdAt.getTime()}`;
+		await db.insert(schema.pendingReceipts).values({
+			id,
+			userId,
+			filename,
+			cloudinaryPublicId: `receipts/${userId}/${filename}`,
+			contentType: "image/jpeg",
+			extracted,
+			createdAt,
+			expiresAt: new Date(createdAt.getTime() + pendingReceipts.PENDING_TTL_MS),
+		});
+		return id;
+	}
+
+	it("returns the open reviews oldest first", async () => {
+		const base = Date.now();
+		// Inserted out of order, so passing cannot be an accident of insertion.
+		const second = await seed(USER_ID, "b.jpg", new Date(base + 1000));
+		const third = await seed(USER_ID, "c.jpg", new Date(base + 2000));
+		const first = await seed(USER_ID, "a.jpg", new Date(base));
+
+		const entries = await pendingReceipts.listPendingReceipts(USER_ID);
+
+		expect(entries.map((entry) => entry.id)).toEqual([first, second, third]);
+		expect(entries.map((entry) => entry.filename)).toEqual([
+			"a.jpg",
+			"b.jpg",
+			"c.jpg",
+		]);
+	});
+
+	it("lists only this user's reviews", async () => {
+		const mine = await seed(USER_ID, "mine.jpg", new Date());
+		await seed(OTHER_USER_ID, "theirs.jpg", new Date());
+
+		await expect(
+			pendingReceipts.listPendingReceipts(USER_ID),
+		).resolves.toMatchObject([{ id: mine }]);
+	});
+
+	it("leaves out a review that has expired", async () => {
+		const live = await seed(USER_ID, "live.jpg", new Date());
+		await db.insert(schema.pendingReceipts).values({
+			id: "stale",
+			userId: USER_ID,
+			filename: "stale.jpg",
+			cloudinaryPublicId: "receipts/user-1/stale.jpg",
+			contentType: "image/jpeg",
+			extracted,
+			createdAt: new Date(Date.now() - 2 * pendingReceipts.PENDING_TTL_MS),
+			expiresAt: new Date(Date.now() - pendingReceipts.PENDING_TTL_MS),
+		});
+
+		await expect(
+			pendingReceipts.listPendingReceipts(USER_ID),
+		).resolves.toMatchObject([{ id: live }]);
+
+		// Listing runs the same lazy sweep every other read does, so the stale
+		// row's Cloudinary blob is reclaimed rather than merely hidden.
+		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/stale.jpg");
+	});
+
+	it("is empty when nothing is open", async () => {
+		await expect(pendingReceipts.listPendingReceipts(USER_ID)).resolves.toEqual(
+			[],
+		);
+	});
+});

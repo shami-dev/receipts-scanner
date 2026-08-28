@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
@@ -328,7 +329,11 @@ describe("what the browser is not trusted about", () => {
 		expect(extractReceiptFromFile).not.toHaveBeenCalled();
 	});
 
-	it("charges no upload slot for a file it turned away", async () => {
+	// Ingestion does not touch the quota at all any more: several of these run
+	// at once and the cap is claimed for the whole batch, atomically, by the
+	// caller before the first extraction starts. Asserted here so a per-file
+	// charge cannot creep back in and quietly double-count a batch.
+	it("charges no upload slot — the batch caller claims them", async () => {
 		const { hash } = await upload(TEXT, "jpeg");
 
 		await ingestOf(hash, "jpeg");
@@ -479,15 +484,58 @@ describe("when extraction fails", () => {
 		expect(cloudinary.stored.has(publicId)).toBe(false);
 	});
 
-	// A failed extraction was still paid for. Refunding its slot would make
-	// "cause an error" the way around the daily cap.
-	it("still charges the upload slot it spent", async () => {
+	// A failed extraction was still paid for, and its slot is not refunded —
+	// that would make "cause an error" the way around the daily cap. The slot
+	// is claimed by the caller before ingestion starts, so what this asserts
+	// is that failing here does not reach back and undo it.
+	it("does not refund the slot the caller claimed", async () => {
 		const { hash, fileType } = await upload(JPEG, "jpeg");
 		extractReceiptFromFile.mockRejectedValue(new Error("Model unavailable."));
 
 		await ingestOf(hash, fileType);
 
-		await expect(uploadCount()).resolves.toBe(1);
+		await expect(uploadCount()).resolves.toBe(0);
+	});
+});
+
+/**
+ * Five of these run at once inside a single 300s function. Without a per-file
+ * ceiling, one hung OpenAI request would hold `Promise.all` open until Vercel
+ * killed the whole invocation — taking down the four extractions that had
+ * already succeeded and been paid for.
+ */
+describe("an extraction that never comes back", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("gives up on the file instead of holding the batch open", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		// Never settles — the shape of a request that hangs rather than fails.
+		extractReceiptFromFile.mockReturnValue(new Promise(() => {}));
+
+		const ingestion = ingestOf(hash, fileType);
+		await vi.advanceTimersByTimeAsync(120_000);
+
+		await expect(ingestion).resolves.toMatchObject({
+			ok: false,
+			status: 500,
+		});
+	});
+
+	it("is still running before its timeout is up", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockReturnValue(new Promise(() => {}));
+
+		const settled = vi.fn();
+		void ingestOf(hash, fileType).then(settled);
+		await vi.advanceTimersByTimeAsync(119_000);
+
+		expect(settled).not.toHaveBeenCalled();
 	});
 });
 

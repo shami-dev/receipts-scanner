@@ -9,6 +9,7 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
 	getPendingReceipt,
+	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
 import { toExtractedReceipt, validateDraft } from "~/lib/receipt-draft";
 import { persistExtractedReceipts } from "~/lib/receipts.server";
@@ -38,8 +39,16 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return redirect("/upload?expired=1");
 	}
 
+	// A batch upload leaves several reviews open at once, so this one says
+	// where in the queue it sits. Ordered by creation, which is the order the
+	// files were selected in.
+	const queue = await listPendingReceipts(user.id);
+	const position = queue.findIndex((entry) => entry.id === token) + 1;
+
 	return {
 		token,
+		position,
+		queueLength: queue.length,
 		filename: pending.filename,
 		contentType: pending.contentType,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
@@ -112,6 +121,14 @@ export async function action({ request }: Route.ActionArgs) {
 	// Ends the review only: the stored PDF stays, and is what makes a later
 	// upload of the same file a duplicate.
 	await deletePendingReceipt(token, userId);
+
+	// Straight on to the next receipt of the batch, if there is one — read
+	// after the delete, so the one just confirmed is already gone. Only the
+	// last review of a batch ends at the dashboard.
+	const [next] = await listPendingReceipts(userId);
+	if (next) {
+		return redirect(`/upload/review?token=${encodeURIComponent(next.id)}`);
+	}
 	return redirect("/dashboard");
 }
 
@@ -119,7 +136,8 @@ export default function UploadReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { token, filename, previewUrl, extracted } = loaderData;
+	const { token, position, queueLength, filename, previewUrl, extracted } =
+		loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -143,9 +161,17 @@ export default function UploadReview({
 
 	return (
 		<main className="container mx-auto max-w-6xl">
-			<h1 className="text-2xl font-bold mb-4">Review receipt</h1>
+			<div className="mb-4 flex flex-wrap items-baseline gap-3">
+				<h1 className="text-2xl font-bold">Review receipt</h1>
+				{queueLength > 1 && position > 0 && (
+					<span className="badge badge-neutral">
+						Receipt {position} of {queueLength}
+					</span>
+				)}
+			</div>
 			<p className="mb-6 text-base-content/70">
 				Receipt: <strong>{filename}</strong>
+				{queueLength > 1 && <> — saving this one takes you to the next.</>}
 			</p>
 
 			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">

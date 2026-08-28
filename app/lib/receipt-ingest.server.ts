@@ -20,7 +20,6 @@ import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
-import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import {
 	DUPLICATE_MESSAGE,
 	FILE_TOO_LARGE_MESSAGE,
@@ -95,6 +94,45 @@ function failed(message: string, status: number): IngestResult {
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 
 /**
+ * How long one file's extraction may take before it is abandoned.
+ *
+ * Five of these run at once inside a single 300s function. Without a per-file
+ * ceiling, one hung OpenAI request would hold `Promise.all` open until Vercel
+ * killed the whole invocation — losing the four extractions that had already
+ * succeeded and been paid for. Generous against a 67s p95, but well under the
+ * 300s that would take the batch down with it.
+ */
+const EXTRACTION_TIMEOUT_MS = 120_000;
+
+const TIMEOUT_MESSAGE =
+	"Reading this receipt took too long. Please try it on its own.";
+
+/**
+ * Rejects if `work` has not settled within `ms`.
+ *
+ * The underlying request is not cancelled — it is left to finish into nothing.
+ * That is deliberate: the point is to stop one slow file from deciding the
+ * fate of the batch, and an abandoned extraction costs only the credit it was
+ * always going to cost.
+ */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+	// `Promise.race` subscribes to `work` either way, so a rejection that
+	// arrives after the timeout has already won is still observed here and
+	// cannot surface as an unhandled rejection.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			work,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error(TIMEOUT_MESSAGE)), ms);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
  * Reads back the file the browser uploaded and turns it into a review.
  *
  * Takes `hash` and `fileType`, not a `public_id`: the id is derived here from
@@ -103,10 +141,26 @@ const HASH_PATTERN = /^[0-9a-f]{64}$/;
  * would not have stopped that). This is the same reason the pre-flight signs
  * an upload against a hash instead of an id.
  *
+ * The daily quota is *not* charged here. Several of these run at once and the
+ * cap is all-or-nothing per batch: the caller claims every slot in one atomic
+ * statement before the first extraction starts, so a batch either fits or is
+ * refused with nothing spent — rather than paying for four files and failing
+ * on the fifth with no way to refund the difference.
+ *
+ * The cost of claiming up front is that the two outcomes below which spend no
+ * OpenAI credit — a file already saved, and a review already open that the
+ * user did not ask to redo — are still charged a slot when they are only
+ * discovered here. The browser's pre-flight normally keeps both out of the
+ * submission entirely; what reaches this point is a race (the same file in two
+ * tabs) or a client that ignored the answer. Accepted deliberately: the
+ * alternative is a refund path, and "cause a refund" is exactly the shape of
+ * the way around a cap.
+ *
  * `discardPending` is the "start over" choice: the file has a review open on
  * it and the user asked for a fresh extraction rather than the old draft.
  * Without it, an existing review is returned as-is — re-extracting a file
- * whose review is still open would charge for an answer the user already has.
+ * whose review is still open would spend OpenAI credit on an answer the user
+ * already has.
  */
 export async function ingestReceiptFile({
 	hash,
@@ -190,23 +244,14 @@ export async function ingestReceiptFile({
 		);
 	}
 
-	// Counted here rather than at the top: everything above is free, resuming a
-	// review the user already paid for should not cost a second slot, and a
-	// file that lied about itself should not either. Everything below spends
-	// OpenAI credit.
-	//
-	// A failed extraction still consumes its slot. Refunding one would make
-	// "cause an error" the way around the cap.
-	const quota = await consumeDailyQuota(userId, "receipt_upload");
-	if (!quota.allowed) {
-		return failed(dailyLimitMessage(quota, "receipt_upload"), 429);
-	}
-
 	let extracted: Awaited<ReturnType<typeof extractReceiptFromFile>>;
 	try {
-		extracted = await extractReceiptFromFile(
-			[await modelReadableCopy(data, filename, fileType, publicId)],
-			userId,
+		extracted = await withTimeout(
+			extractReceiptFromFile(
+				[await modelReadableCopy(data, filename, fileType, publicId)],
+				userId,
+			),
+			EXTRACTION_TIMEOUT_MS,
 		);
 	} catch (err) {
 		// Nothing references this file, so leaving it behind would be an orphan

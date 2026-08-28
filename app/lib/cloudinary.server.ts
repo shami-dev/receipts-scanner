@@ -129,6 +129,51 @@ export function receiptPreviewUrl(
 	});
 }
 
+/**
+ * The tile the selected-files list shows next to a filename.
+ *
+ * Square and cropped rather than fitted: the list is a column of identical
+ * rows, and a fitted thumbnail would make every row a different height for no
+ * gain at 64 px.
+ */
+const THUMBNAIL_TRANSFORM = {
+	width: 160,
+	height: 160,
+	crop: "fill",
+	quality: "auto",
+	fetch_format: "auto",
+};
+
+/**
+ * Delivery URL of a small square thumbnail of a receipt already in Cloudinary.
+ *
+ * Composed on the server for the same reason every other delivery URL is:
+ * `CLOUDINARY_CLOUD_NAME` is server-only, so a component could not build this
+ * even if it wanted to.
+ *
+ * Only meaningful once the blob exists — the pre-flight returns it for a file
+ * that is already stored, never for one the browser has yet to upload. A PDF
+ * points at its image-type preview copy, since the raw resource it is stored
+ * as takes no transformations at all.
+ */
+export function receiptThumbnailUrl(
+	publicId: string,
+	fileType: DetectableFileType,
+): string {
+	cloudinary.config(getConfig());
+	return cloudinary.url(
+		fileType === "pdf" ? pdfPreviewPublicId(publicId) : publicId,
+		{
+			resource_type: "image",
+			type: "upload",
+			secure: true,
+			analytics: false,
+			...THUMBNAIL_TRANSFORM,
+			...(fileType === "pdf" ? { page: 1, density: 300, format: "jpg" } : {}),
+		},
+	);
+}
+
 async function resourceExists(
 	publicId: string,
 	resourceType: "raw" | "image",
