@@ -6,7 +6,11 @@ import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
 
-export const PENDING_TTL_MS = 60 * 60 * 1000; // 1 hour
+// Long enough that a review is never lost to a clock — a draft left for weeks is
+// still there. The TTL's real job is cleanup: `cleanupExpired` is the only thing
+// that reclaims a Cloudinary blob whose review was abandoned, and it runs lazily
+// on this user's next upload or review load (there is no cron).
+export const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type PendingReceiptEntry = {
 	id: string;
@@ -51,6 +55,20 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 }
 
 /**
+ * Deletes a Cloudinary blob, swallowing any failure. A surviving blob only
+ * costs storage plus a false duplicate on re-upload; failing the caller's
+ * request over it would be worse. The row that referenced it is always gone
+ * by the time this is called.
+ */
+async function deleteBlobBestEffort(publicId: string): Promise<void> {
+	try {
+		await deleteReceiptFile(publicId);
+	} catch {
+		// Intentionally ignored — see the doc comment.
+	}
+}
+
+/**
  * Drops this user's expired rows and the Cloudinary blobs they own.
  *
  * Scoped to one user like every other query here, which is enough for the
@@ -71,15 +89,7 @@ async function cleanupExpired(userId: string): Promise<void> {
 		.returning();
 
 	await Promise.all(
-		expired.map(async (row) => {
-			try {
-				await deleteReceiptFile(row.cloudinaryPublicId);
-			} catch {
-				// Best effort: the row is already gone, and a surviving blob only
-				// costs storage plus a false duplicate on re-upload. Failing the
-				// caller's upload over it would be worse.
-			}
-		}),
+		expired.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
 	);
 }
 
@@ -143,6 +153,26 @@ export async function findPendingReceiptByPublicId(
 	if (!row) return undefined;
 	if (row.expiresAt.getTime() <= Date.now()) return undefined;
 	return toEntry(row);
+}
+
+/**
+ * Discards a review *and* the Cloudinary blob it owns. Called when the user
+ * re-uploads a file with a live review and explicitly chooses to start over:
+ * the old draft (React-state-only, so its edits are already gone) and its
+ * stored file are dropped so the fresh upload is not a duplicate of itself.
+ */
+export async function discardPendingReceipt(
+	token: string,
+	userId: string,
+): Promise<void> {
+	const [row] = await db
+		.delete(pendingReceipts)
+		.where(
+			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
+		)
+		.returning();
+	if (!row) return;
+	await deleteBlobBestEffort(row.cloudinaryPublicId);
 }
 
 /**

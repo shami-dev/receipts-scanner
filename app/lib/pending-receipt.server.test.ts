@@ -192,6 +192,40 @@ describe("pending receipts", () => {
 		).resolves.toBeUndefined();
 	});
 
+	it("discards the stored PDF when a review is explicitly started over", async () => {
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		await pendingReceipts.discardPendingReceipt(token, USER_ID);
+
+		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/abc.pdf");
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toBeUndefined();
+	});
+
+	it("does not discard another user's review", async () => {
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/abc.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		await pendingReceipts.discardPendingReceipt(token, OTHER_USER_ID);
+
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toBeDefined();
+	});
+
 	it("leaves another user's review alone when deleting by token", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
