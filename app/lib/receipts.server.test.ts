@@ -1,0 +1,291 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+
+/**
+ * Entity resolution is a property of what ends up in the database after a
+ * confirm, so these run against a real (temporary, local) libSQL file, the
+ * same way `pending-receipt.server.test.ts` does. A fake would let the alias
+ * table's unique indexes — the thing keeping a global alias unique — go
+ * untested.
+ *
+ * Every product string below is invented rather than taken from the gold set,
+ * which is gitignored and holds real purchases.
+ */
+
+const directory = mkdtempSync(join(tmpdir(), "receipts-server-"));
+const databaseUrl = `file:${join(directory, "test.db")}`;
+
+// Set before anything imports db/config.ts, which resolves the target once at
+// module scope.
+process.env.DB_FILE_NAME = databaseUrl;
+process.env.DB_URL = "";
+process.env.USE_REMOTE_DB = "";
+
+type ReceiptsModule = typeof import("~/lib/receipts.server");
+type DbModule = typeof import("../../db");
+
+let receiptsServer: ReceiptsModule;
+let db: DbModule["db"];
+let schema: DbModule["schema"];
+
+const USER_ID = "user-1";
+
+const source = {
+	publicId: "receipts/user-1/abc.pdf",
+	filename: "receipt.pdf",
+	contentType: "application/pdf",
+};
+
+type Line = ExtractedReceipt["receipt"]["items"][number];
+
+function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
+	return {
+		category: "PROD",
+		subcategory: "Fruits",
+		productType: "Banana",
+		quantity: 1,
+		unit: "pieces",
+		unitPriceCents: 100,
+		grossPriceCents: 100,
+		discountCents: 0,
+		totalPriceCents: 100,
+		taxClass: "A",
+		taxRatePercent: 6,
+		...overrides,
+	};
+}
+
+function receipt(
+	storeName: string,
+	items: Line[],
+	totalPaidCents = items.reduce((sum, item) => sum + item.totalPriceCents, 0),
+): ExtractedReceipt {
+	return {
+		store: { name: storeName, address: null },
+		receipt: {
+			transactionDate: "2026-08-20",
+			totalPaidCents,
+			currency: "EUR",
+			items,
+		},
+	};
+}
+
+async function confirm(...receipts: ExtractedReceipt[]): Promise<void> {
+	await receiptsServer.persistExtractedReceipts(
+		receipts.map((data) => ({ data, source })),
+		USER_ID,
+	);
+}
+
+beforeAll(async () => {
+	const client = createClient({ url: databaseUrl });
+	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	client.close();
+
+	receiptsServer = await import("~/lib/receipts.server");
+	({ db, schema } = await import("../../db"));
+
+	await db
+		.insert(schema.user)
+		.values({ id: USER_ID, email: "one@example.com" });
+});
+
+afterAll(() => {
+	rmSync(directory, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+	await db.delete(schema.receiptItems);
+	await db.delete(schema.receipts);
+	await db.delete(schema.productAliases);
+	await db.delete(schema.products);
+	await db.delete(schema.productTypes);
+	await db.delete(schema.subcategories);
+	await db.delete(schema.categories);
+	await db.delete(schema.stores);
+});
+
+describe("product resolution", () => {
+	it("collapses two spellings of one product onto one product row", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "Pêssego Amarelo 500 g" })]),
+			receipt("Loja A", [line({ rawName: "PESSEGO-AMARELO 0,5KG" })]),
+		);
+
+		const products = await db.select().from(schema.products);
+		expect(products).toHaveLength(1);
+		// The first sighting's own wording is what is kept for display.
+		expect(products[0].rawName).toBe("Pêssego Amarelo 500 g");
+
+		const items = await db.select().from(schema.receiptItems);
+		expect(items).toHaveLength(2);
+		expect(new Set(items.map((item) => item.productId))).toEqual(
+			new Set([products[0].id]),
+		);
+	});
+
+	it("collapses across stores, since a learned alias is global", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "TOMATE CHUCHA 500 G" })]),
+			receipt("Loja B", [line({ rawName: "Tomate Chucha 0,5 kg" })]),
+		);
+
+		expect(await db.select().from(schema.products)).toHaveLength(1);
+		expect(await db.select().from(schema.stores)).toHaveLength(2);
+	});
+
+	it("keeps two pack sizes of one product apart", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "CAFE MARCA 250 G" }),
+				line({ rawName: "CAFE MARCA 1 KG" }),
+			]),
+		);
+
+		expect(await db.select().from(schema.products)).toHaveLength(2);
+	});
+
+	it("writes exactly one global alias per normalised name", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "MIRTILO 500 G" })]),
+			receipt("Loja A", [line({ rawName: "Mirtilo 0,5kg" })]),
+		);
+
+		const aliases = await db.select().from(schema.productAliases);
+		expect(aliases).toHaveLength(1);
+		expect(aliases[0]).toMatchObject({
+			normalizedName: "MIRTILO 500000MG",
+			storeId: null,
+		});
+	});
+
+	it("prefers a store-scoped alias over the global one", async () => {
+		// Nothing writes a store-scoped row yet — a correction or a merge
+		// will — so this builds the override by hand and checks the lookup
+		// honours it, which is the whole reason the column exists.
+		await confirm(
+			receipt("Loja A", [line({ rawName: "PERA ROCHA" })]),
+			receipt("Loja B", [line({ rawName: "MACA GALA" })]),
+		);
+
+		const products = await db.select().from(schema.products);
+		const pera = products.find((p) => p.rawName === "PERA ROCHA");
+		const maca = products.find((p) => p.rawName === "MACA GALA");
+		const [lojaB] = await db
+			.select()
+			.from(schema.stores)
+			.where(eq(schema.stores.name, "Loja B"));
+
+		await db.insert(schema.productAliases).values({
+			id: "alias-scoped",
+			normalizedName: "PERA ROCHA",
+			storeId: lojaB.id,
+			productId: maca?.id ?? "",
+		});
+
+		// At Loja B the override wins; at Loja A the global row still does.
+		await confirm(
+			receipt("Loja B", [line({ rawName: "Pera Rocha" })]),
+			receipt("Loja A", [line({ rawName: "Pera Rocha" })]),
+		);
+
+		const items = await db
+			.select({
+				productId: schema.receiptItems.productId,
+				storeId: schema.receipts.storeId,
+			})
+			.from(schema.receiptItems)
+			.innerJoin(
+				schema.receipts,
+				eq(schema.receiptItems.receiptId, schema.receipts.id),
+			);
+
+		const atLojaB = items.filter((item) => item.storeId === lojaB.id);
+		expect(atLojaB.every((item) => item.productId === maca?.id)).toBe(true);
+
+		const atLojaA = items.filter((item) => item.storeId !== lojaB.id);
+		expect(atLojaA.every((item) => item.productId === pera?.id)).toBe(true);
+
+		// No third product was created for either sighting.
+		expect(await db.select().from(schema.products)).toHaveLength(2);
+	});
+
+	it("keeps genuinely different names apart", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "MIRTILO 500 G" }),
+				line({ rawName: "MIRTILOS" }),
+				line({ rawName: "AMORA 250g" }),
+			]),
+		);
+
+		expect(await db.select().from(schema.products)).toHaveLength(3);
+	});
+
+	it("lets an alias override a later line's own classification", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "BANANA KG",
+					category: "PROD",
+					subcategory: "Fruits",
+					productType: "Banana",
+				}),
+			]),
+			receipt("Loja A", [
+				line({
+					rawName: "Banana",
+					category: "OTHER",
+					subcategory: "Misc",
+					productType: "Unknown",
+				}),
+			]),
+		);
+
+		const products = await db.select().from(schema.products);
+		expect(products).toHaveLength(1);
+
+		const [productType] = await db
+			.select()
+			.from(schema.productTypes)
+			.where(eq(schema.productTypes.id, products[0].productTypeId));
+		expect(productType.name).toBe("Banana");
+
+		// The discarded classification is not written as a stray taxonomy row.
+		const types = await db.select().from(schema.productTypes);
+		expect(types).toHaveLength(1);
+	});
+
+	it("does not collapse unnameable lines onto one product", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "---", productType: "Unknown" }),
+				line({ rawName: "***", productType: "Unknown" }),
+			]),
+		);
+
+		expect(await db.select().from(schema.products)).toHaveLength(2);
+		expect(await db.select().from(schema.productAliases)).toHaveLength(0);
+	});
+
+	it("stays correct when the same receipt is confirmed twice", async () => {
+		const only = receipt("Loja A", [line({ rawName: "PERA ROCHA 1KG" })]);
+
+		await confirm(only);
+		await confirm(only);
+
+		expect(await db.select().from(schema.products)).toHaveLength(1);
+		expect(await db.select().from(schema.productAliases)).toHaveLength(1);
+		// A repeated confirm is a duplicate receipt, not a merged one.
+		expect(await db.select().from(schema.receipts)).toHaveLength(2);
+		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
+	});
+});

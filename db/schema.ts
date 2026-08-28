@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+	index,
 	integer,
 	primaryKey,
 	real,
@@ -206,13 +207,27 @@ export const productTypesRelations = relations(
    Product
 ========================= */
 
-export const products = sqliteTable("products", {
-	id: text("id").primaryKey(),
-	rawName: text("raw_name").notNull(),
-	productTypeId: text("product_type_id")
-		.notNull()
-		.references(() => productTypes.id),
-});
+export const products = sqliteTable(
+	"products",
+	{
+		id: text("id").primaryKey(),
+		rawName: text("raw_name").notNull(),
+		productTypeId: text("product_type_id")
+			.notNull()
+			.references(() => productTypes.id),
+	},
+	(table) => [
+		// Ordered to match `findOrCreateProduct`'s `raw_name = ? AND
+		// product_type_id = ?`, so the whole predicate is answered from the
+		// index; nothing indexed this table before, so each lookup during a
+		// confirm scanned it end to end. Leading with `raw_name` also serves a
+		// lookup by name alone.
+		index("products_raw_name_product_type_id_idx").on(
+			table.rawName,
+			table.productTypeId,
+		),
+	],
+);
 
 export const productsRelations = relations(products, ({ one, many }) => ({
 	productType: one(productTypes, {
@@ -220,41 +235,128 @@ export const productsRelations = relations(products, ({ one, many }) => ({
 		references: [productTypes.id],
 	}),
 	receiptItems: many(receiptItems),
+	aliases: many(productAliases),
+}));
+
+/* =========================
+   Product Alias
+========================= */
+
+/**
+ * The learned map from a normalised receipt string to the product it names.
+ *
+ * Stores abbreviate the same product differently, and the same store prints it
+ * differently across visits — `BANANA`, `Banana kg` and `BANANA KG` are one
+ * product. `normalizeProductName` (layer 0) collapses the spellings that are
+ * certainly interchangeable; this table (layer 1) records every resolution
+ * that survived it, so the first sighting of a string costs a lookup and every
+ * later sighting is free and, more importantly, *consistent* — the same string
+ * cannot be classified two different ways on two different days.
+ *
+ * Global, with no `user_id`, matching `products` / `stores` / `categories`:
+ * a product's identity is a property of the retail world, not of a household.
+ *
+ * `storeId` is a scope, not a foreign fact about the alias. A row with
+ * `store_id` set applies only at that store — the escape hatch for a string
+ * that genuinely means different things in two chains — and a row with
+ * `store_id` NULL applies everywhere. Lookups try the store-scoped row first,
+ * because the store is the strongest prior available for free, then fall back
+ * to the global one. Resolutions learned here are written global; the
+ * store-scoped rows are what a later correction or merge writes to override
+ * one chain without touching the rest.
+ */
+export const productAliases = sqliteTable(
+	"product_aliases",
+	{
+		id: text("id").primaryKey(),
+
+		/** Output of `normalizeProductName` — a lookup key, never displayed. */
+		normalizedName: text("normalized_name").notNull(),
+
+		/** The store this alias is scoped to, or NULL for "every store". */
+		storeId: text("store_id").references(() => stores.id),
+
+		productId: text("product_id")
+			.notNull()
+			.references(() => products.id),
+
+		createdAt: integer("created_at", { mode: "timestamp" })
+			.notNull()
+			.default(sql`(unixepoch())`),
+	},
+	(table) => [
+		// Two indexes rather than one because SQLite treats NULLs as distinct
+		// in a unique index: a single `(normalized_name, store_id)` index would
+		// happily admit unlimited duplicate global rows for one name, which is
+		// exactly the row the fallback lookup depends on being unique.
+		uniqueIndex("product_aliases_name_store_idx")
+			.on(table.normalizedName, table.storeId)
+			.where(sql`store_id is not null`),
+		uniqueIndex("product_aliases_name_global_idx")
+			.on(table.normalizedName)
+			.where(sql`store_id is null`),
+	],
+);
+
+export const productAliasesRelations = relations(productAliases, ({ one }) => ({
+	product: one(products, {
+		fields: [productAliases.productId],
+		references: [products.id],
+	}),
+	store: one(stores, {
+		fields: [productAliases.storeId],
+		references: [stores.id],
+	}),
 }));
 
 /* =========================
    Receipt
 ========================= */
 
-export const receipts = sqliteTable("receipts", {
-	id: text("id").primaryKey(),
+export const receipts = sqliteTable(
+	"receipts",
+	{
+		id: text("id").primaryKey(),
 
-	userId: text("user_id")
-		.notNull()
-		.references(() => user.id),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id),
 
-	transactionDate: integer("transaction_date", { mode: "timestamp" }).notNull(),
+		transactionDate: integer("transaction_date", {
+			mode: "timestamp",
+		}).notNull(),
 
-	storeId: text("store_id")
-		.notNull()
-		.references(() => stores.id),
+		storeId: text("store_id")
+			.notNull()
+			.references(() => stores.id),
 
-	totalPaidCents: integer("total_paid_cents").notNull(),
-	currency: text("currency").notNull().default("EUR"),
+		totalPaidCents: integer("total_paid_cents").notNull(),
+		currency: text("currency").notNull().default("EUR"),
 
-	/**
-	 * Cloudinary `public_id` of the source file this receipt was extracted
-	 * from. Confirming a receipt used to drop this even though the blob
-	 * survives in Cloudinary — kept so a confirmed receipt can be traced back
-	 * to (and later re-extracted from) the file it came from.
-	 *
-	 * Nullable: receipts confirmed before this column existed have no known
-	 * source to backfill.
-	 */
-	sourcePublicId: text("source_public_id"),
-	sourceFilename: text("source_filename"),
-	sourceContentType: text("source_content_type"),
-});
+		/**
+		 * Cloudinary `public_id` of the source file this receipt was extracted
+		 * from. Confirming a receipt used to drop this even though the blob
+		 * survives in Cloudinary — kept so a confirmed receipt can be traced back
+		 * to (and later re-extracted from) the file it came from.
+		 *
+		 * Nullable: receipts confirmed before this column existed have no known
+		 * source to backfill.
+		 */
+		sourcePublicId: text("source_public_id"),
+		sourceFilename: text("source_filename"),
+		sourceContentType: text("source_content_type"),
+	},
+	(table) => [
+		// Every query in `receipts.server.ts` is scoped by user and most also
+		// range over the date, so the two together serve both the filter and
+		// the range scan. Nothing indexed this table before, which made each
+		// dashboard aggregate a full scan.
+		index("receipts_user_id_transaction_date_idx").on(
+			table.userId,
+			table.transactionDate,
+		),
+	],
+);
 
 export const receiptsRelations = relations(receipts, ({ one, many }) => ({
 	user: one(user, {
@@ -272,21 +374,31 @@ export const receiptsRelations = relations(receipts, ({ one, many }) => ({
    Receipt Item
 ========================= */
 
-export const receiptItems = sqliteTable("receipt_items", {
-	id: text("id").primaryKey(),
+export const receiptItems = sqliteTable(
+	"receipt_items",
+	{
+		id: text("id").primaryKey(),
 
-	receiptId: text("receipt_id")
-		.notNull()
-		.references(() => receipts.id),
+		receiptId: text("receipt_id")
+			.notNull()
+			.references(() => receipts.id),
 
-	productId: text("product_id")
-		.notNull()
-		.references(() => products.id),
+		productId: text("product_id")
+			.notNull()
+			.references(() => products.id),
 
-	quantity: real("quantity").notNull(),
-	unitPriceCents: integer("unit_price_cents").notNull(),
-	totalPriceCents: integer("total_price_cents").notNull(),
-});
+		quantity: real("quantity").notNull(),
+		unitPriceCents: integer("unit_price_cents").notNull(),
+		totalPriceCents: integer("total_price_cents").notNull(),
+	},
+	(table) => [
+		// The dashboard breakdowns join items to receipts and to products;
+		// neither foreign key was indexed, so both sides of every such join
+		// scanned the item table.
+		index("receipt_items_receipt_id_idx").on(table.receiptId),
+		index("receipt_items_product_id_idx").on(table.productId),
+	],
+);
 
 export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
 	receipt: one(receipts, {
