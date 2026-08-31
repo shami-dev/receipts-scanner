@@ -1,0 +1,57 @@
+# Design tokens
+
+All tokens live in [`app/app.css`](../app/app.css). Build UI by selecting from these
+only; add a token (and update this doc) when a genuine gap appears.
+
+## Color — daisyUI `nord`
+
+Light theme, pinned by value in `@plugin "daisyui/theme"`. Use the semantic
+utilities, never raw hex/oklch:
+
+| Role | Utilities |
+| --- | --- |
+| Surfaces | `bg-base-100` (page), `bg-base-200`, `bg-base-300` |
+| Body text | `text-base-content` (and `/70`, `/60` for muted) |
+| Brand | `primary`, `secondary`, `accent` (+ `-content` for text on them) |
+| Neutral | `neutral` (+ `-content`) |
+| Status | `info`, `success`, `warning`, `error` (+ `-content`) |
+
+## Typography — IBM Plex
+
+- Families: `font-sans` → IBM Plex Sans, `font-mono` → IBM Plex Mono. Base is 16px.
+- Fonts are **self-hosted** via `@fontsource/*` — per-weight `latin` / `latin-ext`
+  CSS imported in `app/root.tsx`; Vite bundles and fingerprints the woff2 files, so
+  there are no third-party font requests. Add a weight import there before using it.
+- Scale: **minor third (1.2)**, mapped onto Tailwind's names so `text-sm`,
+  `text-lg`, `text-2xl`, … already follow the scale. Line-heights are baked into
+  each step.
+
+| Utility | Size | | Utility | Size |
+| --- | --- | --- | --- | --- |
+| `text-2xs` | 11px | | `text-3xl` | 33px |
+| `text-xs` | 13px | | `text-4xl` | 40px |
+| `text-sm` | 13px | | `text-5xl` | 48px |
+| `text-base` | 16px | | `text-6xl` | 57px |
+| `text-lg` | 19px | | `text-7xl` | 69px |
+| `text-xl` | 23px | | `text-8xl` | 83px |
+| `text-2xl` | 28px | | | |
+
+Weights available: 400/500/600/700 (sans), 400/500/600 (mono).
+
+## Spacing — Tailwind 4-point scale
+
+Kept as Tailwind ships it: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =
+32px, … Use `p-*`, `m-*`, `gap-*`, `space-*`. The minor-third spacing ramp is
+deliberately **not** adopted.
+
+## Radius — 2 / 4 / 6 / 8px
+
+`rounded-sm` 2px · `rounded-md` 4px · `rounded-lg` 6px · `rounded-xl` 8px
+(`rounded-2xl` also 8px — the ceiling). daisyUI components use their own
+`--radius-field` (4px) / `--radius-box` (8px) / `--radius-selector` (pill).
+
+## Elevation — 3 steps
+
+`shadow-sm` / `shadow-md` / `shadow-lg`, offsetY == blur (4 / 8 / 16px), tinted
+with `base-content`. daisyUI's own `--depth` is 0 (flat), so reach for these
+explicitly when a surface needs to lift.
