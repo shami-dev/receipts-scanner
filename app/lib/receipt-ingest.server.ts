@@ -97,7 +97,7 @@ export async function classifyReceiptFile(
 export type IngestFix = "retry" | "replace";
 
 export type IngestResult =
-	| { ok: true; token: string }
+	| { ok: true; token: string; needsReviewCount: number }
 	| { ok: false; message: string; status: number; fix: IngestFix };
 
 function failed(
@@ -216,7 +216,10 @@ export async function ingestReceiptFile({
 	}
 	if (verdict.kind === "pending") {
 		if (!discardPending) {
-			return { ok: true, token: verdict.token };
+			// No fresh extraction ran, so this row's own reconciliation result
+			// (already stored, visible once "Unfinished reviews" is reached)
+			// isn't in hand here.
+			return { ok: true, token: verdict.token, needsReviewCount: 0 };
 		}
 		// The row goes, the file stays: it is content-addressed, so it is the
 		// same file this ingestion is about to read.
@@ -290,7 +293,12 @@ export async function ingestReceiptFile({
 			previewUrl: await storeReceiptPreview(data, publicId, fileType),
 			extracted: extracted[0],
 		});
-		return { ok: true, token };
+		return {
+			ok: true,
+			token,
+			needsReviewCount:
+				extracted[0].receipt.reconciliation?.failures.length ?? 0,
+		};
 	} catch {
 		// A duplicate-key failure here means another request ingested this
 		// exact file first — same content hash, so the same public id — while
@@ -299,7 +307,12 @@ export async function ingestReceiptFile({
 		// resume rather than a race that destroys the winner's file.
 		const wonByAnother = await findPendingReceiptByPublicId(userId, publicId);
 		if (wonByAnother) {
-			return { ok: true, token: wonByAnother.id };
+			return {
+				ok: true,
+				token: wonByAnother.id,
+				needsReviewCount:
+					wonByAnother.extracted.receipt.reconciliation?.failures.length ?? 0,
+			};
 		}
 		await deleteReceiptFile(publicId).catch(() => {});
 		return failed("Could not store your receipt. Please try again.", 500);

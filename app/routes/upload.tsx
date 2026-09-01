@@ -43,7 +43,12 @@ import { requireUser } from "~/lib/require-user.server";
 import type { Route } from "./+types/upload";
 
 /** A file that became a review, and the token that opens it. */
-type ScannedFile = { filename: string; token: string };
+type ScannedFile = {
+	filename: string;
+	token: string;
+	/** Items the receipt's own printed numbers don't reconcile against. */
+	needsReviewCount: number;
+};
 
 /** A file that did not, why, and what its row should offer next. */
 type FailedFile = { filename: string; message: string; fix: IngestFix };
@@ -86,6 +91,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 		currency: entry.extracted.receipt.currency,
 		itemCount: entry.extracted.receipt.items.length,
 		createdAt: entry.createdAt.toISOString(),
+		needsReviewCount:
+			entry.extracted.receipt.reconciliation?.failures.length ?? 0,
 	}));
 
 	const snapshot = await peekDailyQuota(user.id, "receipt_upload");
@@ -172,7 +179,11 @@ export async function action({ request }: Route.ActionArgs) {
 	const failed: FailedFile[] = [];
 	for (const { ref, result } of results) {
 		if (result.ok) {
-			ok.push({ filename: ref.filename, token: result.token });
+			ok.push({
+				filename: ref.filename,
+				token: result.token,
+				needsReviewCount: result.needsReviewCount,
+			});
 		} else {
 			failed.push({
 				filename: ref.filename,
@@ -704,6 +715,11 @@ export default function Upload({
 							thumb={<FileThumb size="md" label={fileLabel(entry.filename)} />}
 							title={entry.filename}
 							badges={<StatusBadge tone="success">Scanned</StatusBadge>}
+							detail={
+								entry.needsReviewCount > 0
+									? `${entry.needsReviewCount} ${entry.needsReviewCount === 1 ? "item" : "items"} need a look`
+									: undefined
+							}
 							action={
 								<Link
 									className="btn btn-sm btn-primary"
@@ -762,7 +778,7 @@ export default function Upload({
 							mono={false}
 							thumb={<FileThumb size="md" />}
 							title={`${entry.store} · ${formatCurrency(entry.totalCents, entry.currency)}`}
-							detail={`${entry.itemCount} ${entry.itemCount === 1 ? "item" : "items"} · left off ${leftOffAge(entry.createdAt)}`}
+							detail={`${entry.itemCount} ${entry.itemCount === 1 ? "item" : "items"} · left off ${leftOffAge(entry.createdAt)}${entry.needsReviewCount > 0 ? ` · ${entry.needsReviewCount} need a look` : ""}`}
 							action={
 								<Link
 									className="btn btn-sm btn-outline"

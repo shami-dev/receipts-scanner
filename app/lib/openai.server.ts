@@ -27,7 +27,7 @@ import {
 	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
 } from "./receipt-taxonomy";
-import { reconcileReceipt } from "./reconciliation";
+import { type ReconciliationResult, reconcileReceipt } from "./reconciliation";
 
 /**
  * How long one model call may take before the SDK gives up, and how many times
@@ -272,6 +272,13 @@ export type ExtractedReceipt = {
 		 */
 		pantryRelevant: boolean;
 		items: ExtractedReceiptItem[];
+		/**
+		 * The four-oracle arithmetic check over the receipt's own printed
+		 * numbers, from `reconcileReceipt`. Optional because rows persisted
+		 * before this field existed have no value here — always read with
+		 * `?? []` on `.failures`, never assume presence.
+		 */
+		reconciliation?: ReconciliationResult;
 	};
 };
 
@@ -325,7 +332,10 @@ async function extractOneReceipt(
 	filename: string,
 	data: Buffer,
 	mimeType: string,
-): Promise<CanonicalReceipt> {
+): Promise<{
+	receipt: CanonicalReceipt;
+	reconciliation: ReconciliationResult;
+}> {
 	const base64 = data.toString("base64");
 
 	// Images take the measured path. PDFs do not: the bench's `openai-vision`
@@ -405,8 +415,7 @@ async function extractOneReceipt(
 
 	// Restores — and widens — the items-versus-total check the previous
 	// extractor did by hand. These are the same four oracles the bench scores
-	// with, over the receipt's own printed numbers. Advisory for now: surfacing
-	// the failures on the review screen is the follow-up this makes possible.
+	// with, over the receipt's own printed numbers.
 	const check = reconcileReceipt(toReconciliationReceipt(receipt));
 	if (!check.ok) {
 		console.warn(
@@ -415,7 +424,7 @@ async function extractOneReceipt(
 		);
 	}
 
-	return receipt;
+	return { receipt, reconciliation: check };
 }
 
 async function classifyReceipt(
@@ -472,7 +481,7 @@ export async function extractReceiptFromFile(
 	const results: ExtractedReceipt[] = [];
 
 	for (const { filename, data, mimeType } of files) {
-		const extraction = await extractOneReceipt(
+		const { receipt: extraction, reconciliation } = await extractOneReceipt(
 			client,
 			filename,
 			data,
@@ -507,6 +516,7 @@ export async function extractReceiptFromFile(
 				receiptKind: classification.receiptKind,
 				pantryRelevant: classification.pantryRelevant,
 				items,
+				reconciliation,
 			},
 		});
 	}
