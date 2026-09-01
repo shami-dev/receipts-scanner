@@ -674,3 +674,43 @@ describe("relevance", () => {
 		expect(pantry).toEqual([]);
 	});
 });
+
+describe("finding the receipt a duplicate file matches", () => {
+	it("returns undefined when no receipt came from this file", async () => {
+		await expect(
+			receiptsServer.findReceiptBySourcePublicId(USER_ID, source.publicId),
+		).resolves.toBeUndefined();
+	});
+
+	it("returns enough to say which receipt it was", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({ rawName: "Banana", totalPriceCents: 150 }),
+			]),
+		);
+
+		await expect(
+			receiptsServer.findReceiptBySourcePublicId(USER_ID, source.publicId),
+		).resolves.toMatchObject({
+			transactionDate: new Date("2026-08-20"),
+			totalPaidCents: 150,
+			currency: "EUR",
+			store: { name: "Continente" },
+		});
+	});
+
+	it("stays scoped to the receipt's own user", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({ rawName: "Banana", totalPriceCents: 150 }),
+			]),
+		);
+
+		await expect(
+			receiptsServer.findReceiptBySourcePublicId(
+				"someone-else",
+				source.publicId,
+			),
+		).resolves.toBeUndefined();
+	});
+});

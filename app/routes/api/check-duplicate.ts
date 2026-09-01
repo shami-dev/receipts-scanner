@@ -85,6 +85,7 @@ export async function action({ request }: ActionFunctionArgs) {
 					publicId,
 					duplicate: true,
 					thumbnailUrl: receiptThumbnailUrl(publicId, fileType),
+					matchedReceipt: verdict.receipt,
 				},
 				200,
 			);
