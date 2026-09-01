@@ -82,12 +82,30 @@ export async function classifyReceiptFile(
 		: { kind: "new" };
 }
 
+/**
+ * What a failed file's row should offer as its next move.
+ *
+ * `"retry"` — the file was fine and something transient went wrong (a timeout, a
+ * model blip): the same bytes are worth sending again. `"replace"` — the file
+ * itself is the problem (unreadable, too large, already saved): a retry of the
+ * same bytes lands in the same place, so the row asks for a different file.
+ *
+ * The batch-results screen reads this to label the button, instead of printing
+ * a flat message and leaving the user to guess which failures are worth a
+ * second attempt.
+ */
+export type IngestFix = "retry" | "replace";
+
 export type IngestResult =
 	| { ok: true; token: string }
-	| { ok: false; message: string; status: number };
+	| { ok: false; message: string; status: number; fix: IngestFix };
 
-function failed(message: string, status: number): IngestResult {
-	return { ok: false, message, status };
+function failed(
+	message: string,
+	status: number,
+	fix: IngestFix = "retry",
+): IngestResult {
+	return { ok: false, message, status, fix };
 }
 
 /** A SHA-256 as `crypto.subtle.digest` renders it: 64 lowercase hex digits. */
@@ -189,7 +207,7 @@ export async function ingestReceiptFile({
 	}
 
 	if (verdict.kind === "saved") {
-		return failed(DUPLICATE_MESSAGE, 409);
+		return failed(DUPLICATE_MESSAGE, 409, "replace");
 	}
 	if (verdict.kind === "new") {
 		// The blob the client is pointing at does not exist. Either the upload
@@ -217,7 +235,7 @@ export async function ingestReceiptFile({
 		// read, not erase it out from under a retry.
 		if (message === FILE_TOO_LARGE_MESSAGE) {
 			await deleteReceiptFile(publicId).catch(() => {});
-			return failed(message, 400);
+			return failed(message, 400, "replace");
 		}
 		return failed(message, 502);
 	}
@@ -229,7 +247,7 @@ export async function ingestReceiptFile({
 	const fileType = detectFileType(data);
 	if (!fileType) {
 		await deleteReceiptFile(publicId).catch(() => {});
-		return failed(NOT_SUPPORTED_MESSAGE, 400);
+		return failed(NOT_SUPPORTED_MESSAGE, 400, "replace");
 	}
 
 	// The dedupe identity, checked rather than taken on trust: the id is the

@@ -1,6 +1,13 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { Panel } from "~/components/ui/panel";
+import { StatusBadge } from "~/components/ui/status-badge";
+import { BatchFooter } from "~/components/upload/batch-footer";
+import { Dropzone } from "~/components/upload/dropzone";
+import { FileRow } from "~/components/upload/file-row";
+import { FileThumb } from "~/components/upload/file-thumb";
+import { QuotaFacts, scansLeftLabel } from "~/components/upload/quota";
 import {
 	preflightReceipt,
 	readReceiptFile,
@@ -10,9 +17,15 @@ import {
 	type DETECTABLE_FILE_TYPES,
 	NOT_SUPPORTED_MESSAGE,
 } from "~/lib/file-type";
+import { formatCurrency } from "~/lib/format";
 import { listPendingReceipts } from "~/lib/pending-receipt.server";
-import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
-import { ingestReceiptFile } from "~/lib/receipt-ingest.server";
+import {
+	consumeDailyQuota,
+	dailyLimitMessage,
+	peekDailyQuota,
+	quotaResetLabel,
+} from "~/lib/rate-limit.server";
+import { type IngestFix, ingestReceiptFile } from "~/lib/receipt-ingest.server";
 import {
 	ACCEPTED_EXTENSIONS,
 	ACCEPTED_MIME_TYPES,
@@ -32,8 +45,8 @@ import type { Route } from "./+types/upload";
 /** A file that became a review, and the token that opens it. */
 type ScannedFile = { filename: string; token: string };
 
-/** A file that did not, and why. */
-type FailedFile = { filename: string; message: string };
+/** A file that did not, why, and what its row should offer next. */
+type FailedFile = { filename: string; message: string; fix: IngestFix };
 
 /**
  * The action's non-redirect outcomes, typed once so callers need no cast.
@@ -44,7 +57,13 @@ type FailedFile = { filename: string; message: string };
  * reported rather than thrown away.
  */
 function actionResult(
-	body: { error?: string; ok?: ScannedFile[]; failed?: FailedFile[] },
+	body: {
+		error?: string;
+		ok?: ScannedFile[];
+		failed?: FailedFile[];
+		/** The daily cap refused the batch — the quota panel, not an alert. */
+		quotaExhausted?: boolean;
+	},
 	status: number,
 ) {
 	return data(body, { status });
@@ -57,13 +76,27 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const expired = url.searchParams.get("expired") === "1";
 
 	// Five files become five independent reviews, and a user who confirms two
-	// and closes the tab has no other way back to the other three.
+	// and closes the tab has no other way back to the other three. The item
+	// count and age both come free off the row the draft already is.
 	const pending = (await listPendingReceipts(user.id)).map((entry) => ({
 		token: entry.id,
 		filename: entry.filename,
+		store: entry.extracted.store.name,
+		totalCents: entry.extracted.receipt.totalPaidCents,
+		currency: entry.extracted.receipt.currency,
+		itemCount: entry.extracted.receipt.items.length,
+		createdAt: entry.createdAt.toISOString(),
 	}));
 
-	return { expired, pending };
+	const snapshot = await peekDailyQuota(user.id, "receipt_upload");
+	const quota = {
+		used: snapshot.used,
+		remaining: snapshot.remaining,
+		limit: snapshot.limit,
+		resetLabel: quotaResetLabel(snapshot.resetAt),
+	};
+
+	return { expired, pending, quota };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -117,7 +150,10 @@ export async function action({ request }: Route.ActionArgs) {
 	});
 	if (!quota.allowed) {
 		return actionResult(
-			{ error: dailyLimitMessage(quota, "receipt_upload") },
+			{
+				error: dailyLimitMessage(quota, "receipt_upload"),
+				quotaExhausted: true,
+			},
 			429,
 		);
 	}
@@ -138,7 +174,11 @@ export async function action({ request }: Route.ActionArgs) {
 		if (result.ok) {
 			ok.push({ filename: ref.filename, token: result.token });
 		} else {
-			failed.push({ filename: ref.filename, message: result.message });
+			failed.push({
+				filename: ref.filename,
+				message: result.message,
+				fix: result.fix,
+			});
 		}
 	}
 
@@ -207,17 +247,66 @@ function formatFileSize(bytes: number) {
 }
 
 /** The short label on the tile that stands in for an unrenderable format. */
-function fileLabel(file: File): string {
-	const dot = file.name.lastIndexOf(".");
-	const ext = dot > 0 ? file.name.slice(dot + 1).toUpperCase() : "FILE";
+function fileLabel(name: string): string {
+	const dot = name.lastIndexOf(".");
+	const ext = dot > 0 ? name.slice(dot + 1).toUpperCase() : "FILE";
 	return ext.slice(0, 4);
+}
+
+/** "left off …" phrasing for an unfinished review, from its creation time. */
+function leftOffAge(iso: string): string {
+	const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+	if (days <= 0) return "earlier today";
+	if (days === 1) return "yesterday";
+	return `${days} days ago`;
+}
+
+/** The badge and copy a selected row shows for each pre-flight verdict. */
+function rowBadge(row: SelectedFile) {
+	switch (row.status) {
+		case "checking":
+			return <StatusBadge tone="checking">Checking</StatusBadge>;
+		case "ready":
+			return <StatusBadge tone="success">Ready</StatusBadge>;
+		case "duplicate":
+			return (
+				<>
+					<StatusBadge tone="neutral">Already scanned</StatusBadge>
+					<span className="text-2xs text-base-content/60">
+						excluded · no charge
+					</span>
+				</>
+			);
+		case "error":
+			return <StatusBadge tone="error">Can&apos;t scan</StatusBadge>;
+		case "resumable":
+			return row.startOver ? (
+				<StatusBadge tone="success">Will scan again</StatusBadge>
+			) : (
+				<StatusBadge tone="warning">Unfinished review</StatusBadge>
+			);
+	}
+}
+
+/** The secondary line under a selected row's name. */
+function rowDetail(row: SelectedFile): string | null {
+	switch (row.status) {
+		case "checking":
+			return "Checking against your library — free, no scan spent.";
+		case "ready":
+			return `${formatFileSize(row.file.size)} · new to your library`;
+		case "resumable":
+			return "You started reviewing this one earlier.";
+		default:
+			return row.message ?? null;
+	}
 }
 
 export default function Upload({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { expired, pending } = loaderData;
+	const { expired, pending, quota } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -237,6 +326,11 @@ export default function Upload({
 	const serverError = actionData?.error;
 	const okResults = actionData?.ok ?? [];
 	const failedResults = actionData?.failed ?? [];
+	// The loader revalidates after the action, so `quota.remaining` is already
+	// fresh here — the flag just distinguishes "you hit the cap on that submit"
+	// from a cap that was already spent when the page loaded.
+	const quotaExhausted =
+		quota.remaining <= 0 || actionData?.quotaExhausted === true;
 
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its
@@ -266,6 +360,16 @@ export default function Upload({
 			const row = rows.find((candidate) => candidate.key === key);
 			if (row?.objectUrl) URL.revokeObjectURL(row.objectUrl);
 			return rows.filter((candidate) => candidate.key !== key);
+		});
+		setClientError(null);
+	}
+
+	function clearAll() {
+		setSelected((rows) => {
+			for (const row of rows) {
+				if (row.objectUrl) URL.revokeObjectURL(row.objectUrl);
+			}
+			return [];
 		});
 		setClientError(null);
 	}
@@ -443,8 +547,8 @@ export default function Upload({
 		);
 	}
 
-	async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-		e.preventDefault();
+	async function handleSubmit(e?: React.FormEvent<HTMLFormElement>) {
+		e?.preventDefault();
 		setClientError(null);
 
 		const rows = submittableRows(selected);
@@ -495,26 +599,70 @@ export default function Upload({
 	const readyCount = submittableRows(selected).length;
 	const isBusy = phase !== "idle" || isSubmitting;
 	const isChecking = selected.some((row) => row.status === "checking");
+	const hasResults = okResults.length > 0 || failedResults.length > 0;
+	// Every selected row came back a duplicate: there is nothing to scan, and a
+	// disabled Scan button is a dead end — so the footer is replaced by a panel
+	// that states the outcome.
+	const allDuplicates =
+		selected.length > 0 && selected.every((row) => row.status === "duplicate");
+
+	const scanState: "idle" | "uploading" | "scanning" =
+		phase === "uploading"
+			? "uploading"
+			: isSubmitting || phase === "submitted"
+				? "scanning"
+				: "idle";
+
+	const excludedCount = selected.filter(
+		(row) => row.status === "duplicate",
+	).length;
+	const checkingCount = selected.filter(
+		(row) => row.status === "checking",
+	).length;
+	const waitingCount = selected.filter(
+		(row) => row.status === "resumable" && !row.startOver,
+	).length;
+	const footerParts: string[] = [];
+	if (excludedCount > 0) {
+		footerParts.push(`${excludedCount} already scanned, excluded`);
+	}
+	if (waitingCount > 0) {
+		footerParts.push(`${waitingCount} waiting on your choice`);
+	}
+	if (checkingCount > 0) {
+		footerParts.push(`${checkingCount} still checking`);
+	}
+
+	const dragProps = {
+		onDragOver: (e: React.DragEvent<HTMLLabelElement>) => {
+			e.preventDefault();
+			setIsDragging(true);
+		},
+		onDragLeave: () => setIsDragging(false),
+		onDrop: () => setIsDragging(false),
+	};
 
 	return (
-		<main className="container mx-auto">
-			<h1 className="text-2xl font-bold mb-4">Upload receipts</h1>
-			<p className="mb-6 text-base-content/70">
-				Upload up to {MAX_BATCH_FILES} receipts (PDF or photo) at once to have
-				their contents automatically extracted and categorized.
-			</p>
+		<main className="container mx-auto flex flex-col gap-6">
+			<header>
+				<h1 className="text-2xl font-bold">Upload receipts</h1>
+				<p className="mt-1 text-base-content/70">
+					Up to {MAX_BATCH_FILES} files at a time. Each one is checked against
+					your library before anything is scanned.
+				</p>
+			</header>
 
 			{expired && (
-				<div className="alert alert-warning mb-6">
-					<span>
+				<Panel tone="warning" className="px-5 py-4">
+					<p className="text-sm">
 						We couldn&apos;t find that review — it may have been completed or
 						replaced. Please upload your receipt again.
-					</span>
-				</div>
+					</p>
+				</Panel>
 			)}
 
 			<noscript>
-				<div className="alert alert-warning mb-6">
+				<div className="alert alert-warning">
 					<span>
 						Uploading a receipt needs JavaScript: your browser sends the file to
 						our image host directly, which is what lets a full-size photo
@@ -523,258 +671,343 @@ export default function Upload({
 				</div>
 			</noscript>
 
-			{pending.length > 0 && (
-				<section className="rounded-lg border border-base-300 bg-base-200 p-4 mb-6">
-					<h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-base-content/70">
-						Unfinished reviews ({pending.length})
-					</h2>
-					<ul className="space-y-2">
-						{pending.map((entry) => (
-							<li
-								key={entry.token}
-								className="flex items-center justify-between gap-3 text-sm"
-							>
-								<span className="truncate">{entry.filename}</span>
-								<Link
-									to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
-									className="btn btn-xs btn-primary shrink-0"
-								>
-									Review
-								</Link>
-							</li>
-						))}
-					</ul>
-				</section>
-			)}
-
-			{(okResults.length > 0 || failedResults.length > 0) && (
-				<section className="rounded-lg border border-base-300 bg-base-100 p-4 mb-6">
-					<h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-base-content/70">
-						Upload results
-					</h2>
-					<ul className="space-y-2">
-						{okResults.map((entry) => (
-							<li
-								key={entry.token}
-								className="flex items-center justify-between gap-3 text-sm"
-							>
-								<span className="truncate">
-									<span className="badge badge-success badge-sm mr-2">
-										Scanned
-									</span>
-									{entry.filename}
+			{hasResults && (
+				<Panel
+					tone="neutral"
+					title="This batch"
+					meta={`${okResults.length} scanned · ${failedResults.length} failed`}
+					divided
+					footer={
+						<div className="flex flex-wrap items-center justify-between gap-4">
+							<p className="text-xs text-base-content/70">
+								All {okResults.length + failedResults.length} scans counted ·{" "}
+								<span className="font-mono">
+									{scansLeftLabel(quota.remaining, quota.limit)}
 								</span>
+							</p>
+							{okResults.length > 0 && (
 								<Link
+									className="btn btn-sm btn-primary"
+									to={`/upload/review?token=${encodeURIComponent(okResults[0].token)}`}
+								>
+									Start reviewing · {okResults.length}{" "}
+									{okResults.length === 1 ? "receipt" : "receipts"}
+								</Link>
+							)}
+						</div>
+					}
+				>
+					{okResults.map((entry) => (
+						<FileRow
+							key={entry.token}
+							align="center"
+							thumb={<FileThumb size="md" label={fileLabel(entry.filename)} />}
+							title={entry.filename}
+							badges={<StatusBadge tone="success">Scanned</StatusBadge>}
+							action={
+								<Link
+									className="btn btn-sm btn-primary"
 									to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
-									className="btn btn-xs btn-primary shrink-0"
 								>
 									Review
 								</Link>
-							</li>
-						))}
-						{failedResults.map((entry) => (
-							<li
-								key={`${entry.filename}-${entry.message}`}
-								className="text-sm"
-							>
-								<span className="badge badge-error badge-sm mr-2">Failed</span>
-								<span className="font-medium">{entry.filename}</span>
-								<span className="text-base-content/70"> — {entry.message}</span>
-							</li>
-						))}
-					</ul>
-				</section>
+							}
+						/>
+					))}
+					{failedResults.map((entry) => (
+						<FileRow
+							key={`${entry.filename}-${entry.message}`}
+							align="center"
+							dimmed
+							thumb={
+								<FileThumb size="md" label={fileLabel(entry.filename)} dimmed />
+							}
+							title={entry.filename}
+							badges={
+								<StatusBadge tone="error">
+									{entry.fix === "replace"
+										? "Couldn't read it"
+										: "Didn't go through"}
+								</StatusBadge>
+							}
+							detail={
+								entry.fix === "retry"
+									? `${entry.message} That scan still counted, so trying again spends another.`
+									: entry.message
+							}
+							action={
+								<label
+									htmlFor="receipt-files"
+									className="btn btn-sm btn-outline"
+								>
+									{entry.fix === "replace" ? "Replace file" : "Try again"}
+								</label>
+							}
+						/>
+					))}
+				</Panel>
 			)}
 
-			<form className="space-y-6" onSubmit={handleSubmit}>
-				{(clientError || serverError) && (
-					<div className="alert alert-error">
-						<span>{clientError ?? serverError}</span>
-					</div>
-				)}
-
-				<label
-					htmlFor="receipt-files"
-					className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
-						isDragging
-							? "border-primary bg-base-200"
-							: "border-base-300 bg-base-200/60"
-					}`}
-					onDragOver={(e) => {
-						e.preventDefault();
-						setIsDragging(true);
-					}}
-					onDragLeave={() => setIsDragging(false)}
-					onDrop={() => {
-						setIsDragging(false);
-					}}
+			{pending.length > 0 && (
+				<Panel
+					tone="warning"
+					title={`Unfinished reviews · ${pending.length}`}
+					meta="Already extracted — free to pick up"
+					divided
 				>
-					<input
-						id="receipt-files"
-						ref={fileInputRef}
-						type="file"
-						multiple
-						accept={ACCEPTED_MIME_TYPES.join(",")}
-						className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-						onChange={handleFilesSelected}
-					/>
-
-					<div className="pointer-events-none flex flex-col items-center gap-3">
-						<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow">
-							<span className="text-2xl">📄</span>
-						</div>
-						<div>
-							<p className="text-lg font-semibold">
-								Drag and drop your receipts
-							</p>
-							<p className="text-sm text-base-content/70">
-								Or click to browse and select up to {MAX_BATCH_FILES} files
-							</p>
-						</div>
-						<p className="text-xs text-base-content/60">
-							PDF, JPEG, PNG, or HEIC photos are supported.
-						</p>
-					</div>
-				</label>
-
-				<div className="rounded-lg bg-base-200 p-4">
-					<h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-base-content/70">
-						Selected files ({selected.length}/{MAX_BATCH_FILES})
-					</h2>
-					{selected.length > 0 ? (
-						<ul className="space-y-2">
-							{selected.map((row) => (
-								<li
-									key={row.key}
-									className="flex items-center gap-3 rounded-lg bg-base-100 p-2"
+					{pending.map((entry) => (
+						<FileRow
+							key={entry.token}
+							align="center"
+							mono={false}
+							thumb={<FileThumb size="md" />}
+							title={`${entry.store} · ${formatCurrency(entry.totalCents, entry.currency)}`}
+							detail={`${entry.itemCount} ${entry.itemCount === 1 ? "item" : "items"} · left off ${leftOffAge(entry.createdAt)}`}
+							action={
+								<Link
+									className="btn btn-sm btn-outline"
+									to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
 								>
-									<div className="h-14 w-14 shrink-0 overflow-hidden rounded bg-base-200">
-										{row.thumbnailUrl || row.objectUrl ? (
-											<img
-												src={row.thumbnailUrl ?? row.objectUrl ?? ""}
-												alt=""
-												className="h-full w-full object-cover"
-											/>
-										) : (
-											<div className="flex h-full w-full items-center justify-center text-xs font-semibold text-base-content/60">
-												{fileLabel(row.file)}
-											</div>
-										)}
-									</div>
+									Resume
+								</Link>
+							}
+						/>
+					))}
+				</Panel>
+			)}
 
-									<div className="min-w-0 flex-1">
-										<p className="truncate text-sm font-medium">
-											{row.file.name}
-										</p>
-										<p className="text-xs text-base-content/70">
-											{formatFileSize(row.file.size)}
-										</p>
-										<div className="mt-1 flex flex-wrap items-center gap-2">
-											{row.status === "checking" && (
-												<span className="badge badge-ghost badge-sm gap-1">
-													<span className="loading loading-spinner loading-xs" />
-													Checking
-												</span>
-											)}
-											{row.status === "ready" && (
-												<span className="badge badge-success badge-sm">
-													Ready
-												</span>
-											)}
-											{row.status === "duplicate" && (
-												<span className="badge badge-warning badge-sm">
-													Already scanned
-												</span>
-											)}
-											{row.status === "error" && (
-												<span className="badge badge-error badge-sm">
-													Can&apos;t scan
-												</span>
-											)}
-											{row.status === "resumable" &&
-												(row.startOver ? (
-													<span className="badge badge-success badge-sm">
-														Will scan again
-													</span>
-												) : (
-													<>
-														<span className="badge badge-warning badge-sm">
-															Unfinished review
-														</span>
-														<Link
-															to={`/upload/review?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
-															className="btn btn-xs btn-primary"
-														>
-															Resume
-														</Link>
-														<button
-															type="button"
-															className="btn btn-xs btn-outline"
-															disabled={isBusy}
-															onClick={() =>
-																updateRow(row.key, { startOver: true })
-															}
-														>
-															Start over
-														</button>
-													</>
-												))}
-											{row.message && row.status !== "resumable" && (
-												<span className="text-xs text-base-content/70">
-													{row.message}
-												</span>
-											)}
-										</div>
-									</div>
+			{quotaExhausted ? (
+				<Panel tone="warning" className="px-6 py-6">
+					<div className="flex flex-col gap-5">
+						<div>
+							<h2 className="text-lg font-semibold tracking-tight">
+								Daily limit reached — nothing was spent
+							</h2>
+							<p className="mt-1.5 max-w-2xl text-sm text-base-content/80">
+								You&apos;ve used all {quota.limit} scans for today.{" "}
+								{actionData?.quotaExhausted
+									? "The batch was refused before any file was uploaded, so your files are untouched and no scan was charged."
+									: "New scans are available when the limit resets."}
+							</p>
+						</div>
 
+						<QuotaFacts
+							used={quota.used}
+							limit={quota.limit}
+							resetLabel={`resets ${quota.resetLabel}`}
+							resetSub={`That's ${quota.limit} fresh scans at midnight UTC.`}
+							chargedSub="Quota is claimed for a whole batch or not at all."
+						/>
+
+						{selected.length > 0 && (
+							<div className="flex flex-col gap-3">
+								<p className="text-xs text-base-content/70">
+									Your {selected.length} selected{" "}
+									{selected.length === 1 ? "file is" : "files are"} still here —
+									nothing left your computer.
+								</p>
+								<ul className="divide-y divide-base-200 rounded-box border border-base-300 opacity-70">
+									{selected.map((row) => (
+										<FileRow
+											key={row.key}
+											compact
+											thumb={
+												<FileThumb
+													size="sm"
+													thumbnailUrl={row.thumbnailUrl}
+													objectUrl={row.objectUrl}
+													label={fileLabel(row.file.name)}
+												/>
+											}
+											title={row.file.name}
+											action={<StatusBadge tone="warning">On hold</StatusBadge>}
+										/>
+									))}
+								</ul>
+								<div>
 									<button
 										type="button"
-										className="btn btn-ghost btn-sm btn-circle shrink-0"
-										aria-label={`Remove ${row.file.name}`}
-										disabled={isBusy}
-										onClick={() => removeRow(row.key)}
+										className="btn btn-sm btn-ghost"
+										onClick={clearAll}
 									>
-										✕
+										Clear selection
 									</button>
-								</li>
-							))}
-						</ul>
-					) : (
-						<p className="text-sm text-base-content/60">
-							No files selected yet.
-						</p>
-					)}
-				</div>
-
-				<div className="flex flex-col gap-2">
-					<button
-						id="scan-receipt"
-						type="submit"
-						className="btn btn-primary w-full sm:w-auto"
-						disabled={isBusy || isChecking || readyCount === 0}
-					>
-						{phase === "uploading" ? (
-							<>
-								<span className="loading loading-spinner loading-sm" />
-								<span>Uploading receipts...</span>
-							</>
-						) : isSubmitting || phase === "submitted" ? (
-							<>
-								<span className="loading loading-spinner loading-sm" />
-								<span>Scanning receipts...</span>
-							</>
-						) : readyCount > 1 ? (
-							`Scan ${readyCount} receipts`
-						) : (
-							"Scan receipt"
+								</div>
+							</div>
 						)}
-					</button>
-					<p className="text-xs text-base-content/60">
-						Your files go straight to our secure storage, and the server reads
-						them from there. This may take a moment.
-					</p>
-				</div>
-			</form>
+					</div>
+				</Panel>
+			) : (
+				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
+					{(clientError || (serverError && !hasResults)) && (
+						<div className="alert alert-error">
+							<span>{clientError ?? serverError}</span>
+						</div>
+					)}
+
+					<Dropzone
+						variant={selected.length > 0 ? "compact" : "hero"}
+						isDragging={isDragging}
+						accept={ACCEPTED_MIME_TYPES.join(",")}
+						maxFiles={MAX_BATCH_FILES}
+						inputRef={fileInputRef}
+						onFilesSelected={handleFilesSelected}
+						{...dragProps}
+					/>
+
+					{allDuplicates ? (
+						<Panel tone="muted" className="px-6 py-6">
+							<div className="flex flex-col gap-4">
+								<div>
+									<h2 className="text-lg font-semibold tracking-tight">
+										Nothing to scan here
+									</h2>
+									<p className="mt-1 max-w-2xl text-sm text-base-content/75">
+										All {selected.length} files are already in your library, so
+										there&apos;s nothing left to extract. No scans were used and
+										your daily limit is untouched.
+									</p>
+								</div>
+								<ul className="divide-y divide-base-200 rounded-box border border-base-300 bg-base-100">
+									{selected.map((row) => (
+										<FileRow
+											key={row.key}
+											compact
+											dimmed
+											thumb={
+												<FileThumb
+													size="sm"
+													thumbnailUrl={row.thumbnailUrl}
+													label={fileLabel(row.file.name)}
+													dimmed
+												/>
+											}
+											title={row.file.name}
+											action={
+												<button
+													type="button"
+													className="btn btn-xs btn-ghost"
+													onClick={() => removeRow(row.key)}
+												>
+													Remove
+												</button>
+											}
+										/>
+									))}
+								</ul>
+								<div className="flex flex-wrap gap-3">
+									<label
+										htmlFor="receipt-files"
+										className="btn btn-primary btn-sm"
+									>
+										Choose different files
+									</label>
+									<button
+										type="button"
+										className="btn btn-sm btn-ghost"
+										onClick={clearAll}
+									>
+										Clear selection
+									</button>
+								</div>
+							</div>
+						</Panel>
+					) : selected.length > 0 ? (
+						<>
+							<ul className="divide-y divide-base-200 rounded-box border border-base-300">
+								{selected.map((row) => (
+									<FileRow
+										key={row.key}
+										thumb={
+											<FileThumb
+												size="lg"
+												thumbnailUrl={row.thumbnailUrl}
+												objectUrl={row.objectUrl}
+												label={fileLabel(row.file.name)}
+												dimmed={row.status === "duplicate"}
+											/>
+										}
+										dimmed={row.status === "duplicate"}
+										title={row.file.name}
+										badges={rowBadge(row)}
+										detail={rowDetail(row)}
+										action={
+											<button
+												type="button"
+												className="btn btn-xs btn-ghost"
+												aria-label={`Remove ${row.file.name}`}
+												disabled={isBusy}
+												onClick={() => removeRow(row.key)}
+											>
+												Remove
+											</button>
+										}
+									>
+										{row.status === "resumable" &&
+											(row.startOver ? (
+												<>
+													<span className="text-2xs text-base-content/70">
+														Re-extracting — 1 scan.
+													</span>
+													<button
+														type="button"
+														className="btn btn-xs btn-ghost"
+														disabled={isBusy}
+														onClick={() =>
+															updateRow(row.key, { startOver: false })
+														}
+													>
+														Keep existing draft
+													</button>
+												</>
+											) : (
+												<>
+													<Link
+														className="btn btn-xs btn-outline"
+														to={`/upload/review?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
+													>
+														Resume review
+													</Link>
+													<button
+														type="button"
+														className="btn btn-xs btn-outline"
+														disabled={isBusy}
+														onClick={() =>
+															updateRow(row.key, { startOver: true })
+														}
+													>
+														Start over
+													</button>
+													<span className="text-2xs text-base-content/70">
+														Resume picks up where you left off — free. Start
+														over spends 1 scan.
+													</span>
+												</>
+											))}
+									</FileRow>
+								))}
+							</ul>
+
+							<BatchFooter
+								state={scanState}
+								readyCount={readyCount}
+								headline={`${readyCount} of ${selected.length} ${
+									selected.length === 1 ? "file" : "files"
+								} will be scanned`}
+								detail={
+									footerParts.length > 0
+										? footerParts.join(" · ")
+										: "Nothing has been scanned yet."
+								}
+								remaining={quota.remaining}
+								limit={quota.limit}
+								disabled={isChecking}
+								onScan={() => void handleSubmit()}
+							/>
+						</>
+					) : null}
+				</form>
+			)}
 		</main>
 	);
 }

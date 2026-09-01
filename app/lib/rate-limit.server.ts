@@ -104,6 +104,51 @@ export async function consumeDailyQuota(
 	return { allowed: true, remaining: Math.max(0, limit - row.count) };
 }
 
+export type QuotaSnapshot = {
+	used: number;
+	remaining: number;
+	limit: number;
+	resetAt: Date;
+};
+
+/**
+ * Today's usage for `kind`, without spending any of it.
+ *
+ * `consumeDailyQuota` is the gate on the write path; this is the read the UI
+ * needs. The navbar chip and the quota-exhausted panel both show how much is
+ * left, and until now nothing surfaced `remaining` at all — so an exhausted cap
+ * reached the user as a generic `alert alert-error`, indistinguishable from a
+ * network failure.
+ *
+ * No insert and no sweep: a row left over from an earlier day is simply ignored,
+ * exactly as `consumeDailyQuota` ignores it — `day` is part of the key, so
+ * today's count is a fresh row.
+ */
+export async function peekDailyQuota(
+	userId: string,
+	kind: UsageKind,
+	{ now = new Date() }: { now?: Date } = {},
+): Promise<QuotaSnapshot> {
+	const limit = DAILY_LIMITS[kind];
+	const day = utcDay(now);
+
+	const row = await db.query.dailyUsage.findFirst({
+		where: and(
+			eq(dailyUsage.userId, userId),
+			eq(dailyUsage.day, day),
+			eq(dailyUsage.kind, kind),
+		),
+	});
+
+	const used = row?.count ?? 0;
+	return {
+		used,
+		remaining: Math.max(0, limit - used),
+		limit,
+		resetAt: nextUtcMidnight(now),
+	};
+}
+
 /**
  * Drops this user's rows from earlier days.
  *
@@ -123,6 +168,11 @@ function timeUntil(resetAt: Date, now: Date): string {
 	const hours = Math.ceil((resetAt.getTime() - now.getTime()) / 3_600_000);
 	if (hours <= 1) return "in under an hour";
 	return `in about ${hours} hours`;
+}
+
+/** When the cap lifts, phrased for the quota panel: "in about 6 hours". */
+export function quotaResetLabel(resetAt: Date, now: Date = new Date()): string {
+	return timeUntil(resetAt, now);
 }
 
 /**
