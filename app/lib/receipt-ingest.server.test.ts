@@ -327,6 +327,9 @@ describe("what the browser is not trusted about", () => {
 		await expect(ingestOf(hash, "jpeg")).resolves.toMatchObject({
 			ok: false,
 			status: 400,
+			// The file itself is unreadable — a retry of the same bytes is
+			// pointless, so the results row asks for a different file.
+			fix: "replace",
 		});
 
 		expect(extractReceiptFromFile).not.toHaveBeenCalled();
@@ -482,6 +485,7 @@ describe("when extraction fails", () => {
 			ok: false,
 			message: "Model unavailable.",
 			status: 500,
+			fix: "retry",
 		});
 
 		expect(cloudinary.stored.has(publicId)).toBe(false);
@@ -555,6 +559,7 @@ describe("the size cap on the fetched copy", () => {
 		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
 			ok: false,
 			status: 400,
+			fix: "replace",
 		});
 
 		expect(cloudinary.stored.has(publicId)).toBe(false);

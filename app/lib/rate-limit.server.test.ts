@@ -303,6 +303,48 @@ describe("claiming several slots at once", () => {
 	});
 });
 
+describe("peekDailyQuota", () => {
+	it("reports zero used on an untouched counter", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: MONDAY }),
+		).resolves.toEqual({
+			used: 0,
+			remaining: limit,
+			limit,
+			resetAt: new Date("2026-08-18T00:00:00.000Z"),
+		});
+	});
+
+	it("reflects what was spent without spending any itself", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			count: 3,
+			now: MONDAY,
+		});
+
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: MONDAY }),
+		).resolves.toMatchObject({ used: 3, remaining: limit - 3 });
+
+		// The peek is a read: the counter is still at 3.
+		const rows = await db.select().from(schema.dailyUsage);
+		expect(rows[0].count).toBe(3);
+	});
+
+	it("ignores a row left over from an earlier day", async () => {
+		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			count: limit,
+			now: MONDAY_LATE,
+		});
+
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: TUESDAY }),
+		).resolves.toMatchObject({ used: 0, remaining: limit });
+	});
+});
+
 describe("dailyLimitMessage", () => {
 	it("names the limit and when it lifts", () => {
 		const message = rateLimit.dailyLimitMessage(
