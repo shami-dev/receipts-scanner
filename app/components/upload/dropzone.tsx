@@ -1,0 +1,101 @@
+import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
+
+/**
+ * The file picker. `hero` is the loudest thing on the landing screen; `compact`
+ * is the dashed "drop more" strip at the bottom of the later states.
+ *
+ * `isDragging` is a prop, not internal state, so a gallery can render both
+ * halves of the drag interaction. All behaviour is callbacks out.
+ */
+interface DropzoneProps {
+	variant?: "hero" | "compact";
+	isDragging?: boolean;
+	/** Comma-separated MIME list for the `<input accept>`. */
+	accept?: string;
+	maxFiles?: number;
+	inputId?: string;
+	inputRef?: Ref<HTMLInputElement>;
+	onFilesSelected?: (e: ChangeEvent<HTMLInputElement>) => void;
+	onDragOver?: (e: DragEvent<HTMLLabelElement>) => void;
+	onDragLeave?: (e: DragEvent<HTMLLabelElement>) => void;
+	onDrop?: (e: DragEvent<HTMLLabelElement>) => void;
+	/** Overrides the default icon in the hero variant. */
+	icon?: ReactNode;
+}
+
+const FORMATS = "JPG · PNG · HEIC · PDF";
+
+export function Dropzone({
+	variant = "hero",
+	isDragging,
+	accept,
+	maxFiles = 5,
+	inputId = "receipt-files",
+	inputRef,
+	onFilesSelected,
+	onDragOver,
+	onDragLeave,
+	onDrop,
+	icon,
+}: DropzoneProps) {
+	const dragged = isDragging ? "border-primary bg-base-200" : "border-base-300";
+
+	const input = (
+		<input
+			id={inputId}
+			ref={inputRef}
+			type="file"
+			multiple
+			accept={accept}
+			className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+			onChange={onFilesSelected}
+		/>
+	);
+
+	if (variant === "compact") {
+		return (
+			<label
+				htmlFor={inputId}
+				className={`relative block cursor-pointer rounded-box border border-dashed px-6 py-8 text-center ${dragged}`}
+				onDragOver={onDragOver}
+				onDragLeave={onDragLeave}
+				onDrop={onDrop}
+			>
+				{input}
+				<p className="text-sm text-base-content/70">Drop more receipts here</p>
+				<p className="mt-1 font-mono text-2xs text-base-content/50">
+					{FORMATS} — up to {maxFiles} files
+				</p>
+			</label>
+		);
+	}
+
+	return (
+		<label
+			htmlFor={inputId}
+			className={`relative flex cursor-pointer flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${dragged}`}
+			onDragOver={onDragOver}
+			onDragLeave={onDragLeave}
+			onDrop={onDrop}
+		>
+			{input}
+			<div className="pointer-events-none flex flex-col items-center gap-4">
+				{icon ?? (
+					<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow-sm">
+						<span className="text-2xl">📄</span>
+					</div>
+				)}
+				<div className="flex flex-col gap-1">
+					<p className="font-medium">Drop receipts here</p>
+					<p className="text-sm text-base-content/60">
+						or pick them from your computer
+					</p>
+				</div>
+				<span className="btn btn-primary btn-sm">Choose files</span>
+				<p className="font-mono text-2xs text-base-content/55">
+					{FORMATS} — up to {maxFiles} files, 10 MB each
+				</p>
+			</div>
+		</label>
+	);
+}

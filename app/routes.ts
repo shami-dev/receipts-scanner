@@ -8,6 +8,11 @@ import {
 export default [
 	route("/api/auth/*", "routes/api/auth.ts"),
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
+	// The Flow A component gallery. Its loader throws 404 unless
+	// `import.meta.env.DEV`, which the production build statically replaces with
+	// `false`, so the page is unreachable in prod. (A conditional entry here
+	// would drop the route from `react-router typegen` and break the build.)
+	route("dev/flow-a", "routes/dev.flow-a.tsx"),
 	index("routes/marketing.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
