@@ -1,5 +1,12 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
+import {
+	data,
+	Link,
+	redirect,
+	useFetcher,
+	useNavigation,
+	useSubmit,
+} from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { StatusBadge } from "~/components/ui/status-badge";
@@ -25,7 +32,7 @@ import {
 	peekDailyQuota,
 	quotaResetLabel,
 } from "~/lib/rate-limit.server";
-import { type IngestFix, ingestReceiptFile } from "~/lib/receipt-ingest.server";
+import { ingestReceiptFile } from "~/lib/receipt-ingest.server";
 import {
 	ACCEPTED_EXTENSIONS,
 	ACCEPTED_MIME_TYPES,
@@ -39,33 +46,27 @@ import {
 	UploadedFileRefSchema,
 } from "~/lib/receipt-upload";
 import { requireUser } from "~/lib/require-user.server";
+import {
+	type BatchFailedEntry,
+	type BatchOkEntry,
+	dismissLastUploadBatch,
+	getLastUploadBatch,
+	setLastUploadBatch,
+} from "~/lib/upload-batch.server";
 
 import type { Route } from "./+types/upload";
-
-/** A file that became a review, and the token that opens it. */
-type ScannedFile = {
-	filename: string;
-	token: string;
-	/** Items the receipt's own printed numbers don't reconcile against. */
-	needsReviewCount: number;
-};
-
-/** A file that did not, why, and what its row should offer next. */
-type FailedFile = { filename: string; message: string; fix: IngestFix };
 
 /**
  * The action's non-redirect outcomes, typed once so callers need no cast.
  *
- * `error` is a whole-request failure — nothing was uploaded. `results` is the
- * partial-success case a batch introduces: some files became reviews and some
- * did not, and the ones that did are extractions already paid for, so they are
- * reported rather than thrown away.
+ * `error` is a whole-request failure — nothing was uploaded. The batch's own
+ * results (`ok`/`failed`) are not part of this any more — they are persisted
+ * (`~/lib/upload-batch.server`) and read back through the loader, which React
+ * Router already revalidates after every action on this page.
  */
 function actionResult(
 	body: {
 		error?: string;
-		ok?: ScannedFile[];
-		failed?: FailedFile[];
 		/** The daily cap refused the batch — the quota panel, not an alert. */
 		quotaExhausted?: boolean;
 	},
@@ -80,10 +81,21 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const url = new URL(request.url);
 	const expired = url.searchParams.get("expired") === "1";
 
+	// Independent reads, run concurrently rather than three round trips in a
+	// row.
+	const [pendingEntries, snapshot, lastBatchRow] = await Promise.all([
+		listPendingReceipts(user.id),
+		peekDailyQuota(user.id, "receipt_upload"),
+		// Persisted so it survives a reload, and so a fully-successful batch —
+		// which redirects straight into the first review and never returns
+		// `actionData` — is still visible on a later visit to this page.
+		getLastUploadBatch(user.id),
+	]);
+
 	// Five files become five independent reviews, and a user who confirms two
 	// and closes the tab has no other way back to the other three. The item
 	// count and age both come free off the row the draft already is.
-	const pending = (await listPendingReceipts(user.id)).map((entry) => ({
+	const pending = pendingEntries.map((entry) => ({
 		token: entry.id,
 		filename: entry.filename,
 		store: entry.extracted.store.name,
@@ -95,7 +107,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 			entry.extracted.receipt.reconciliation?.failures.length ?? 0,
 	}));
 
-	const snapshot = await peekDailyQuota(user.id, "receipt_upload");
 	const quota = {
 		used: snapshot.used,
 		remaining: snapshot.remaining,
@@ -103,13 +114,31 @@ export async function loader({ request }: Route.LoaderArgs) {
 		resetLabel: quotaResetLabel(snapshot.resetAt),
 	};
 
-	return { expired, pending, quota };
+	const lastBatch = lastBatchRow
+		? {
+				createdAt: lastBatchRow.createdAt.toISOString(),
+				ok: lastBatchRow.ok,
+				failed: lastBatchRow.failed,
+				version: lastBatchRow.version,
+			}
+		: null;
+
+	return { expired, pending, quota, lastBatch };
 }
 
 export async function action({ request }: Route.ActionArgs) {
 	const user = await requireUser(request);
 
 	const formData = await request.formData();
+
+	if (formData.get("intent") === "dismiss-last-batch") {
+		const version = formData.get("version");
+		if (typeof version === "string") {
+			await dismissLastUploadBatch(user.id, version);
+		}
+		return actionResult({}, 200);
+	}
+
 	const entries = formData
 		.getAll("files")
 		.filter((entry): entry is string => typeof entry === "string");
@@ -175,8 +204,8 @@ export async function action({ request }: Route.ActionArgs) {
 		})),
 	);
 
-	const ok: ScannedFile[] = [];
-	const failed: FailedFile[] = [];
+	const ok: BatchOkEntry[] = [];
+	const failed: BatchFailedEntry[] = [];
 	for (const { ref, result } of results) {
 		if (result.ok) {
 			ok.push({
@@ -194,10 +223,13 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	// Nothing worked and there is only one thing to say: say it as an error,
-	// so a single failed upload reads exactly as it did before batching.
+	// so a single failed upload reads exactly as it did before batching. Not a
+	// "batch" this page ever showed a panel for, so nothing is persisted here.
 	if (ok.length === 0 && failed.length === 1) {
 		return actionResult({ error: failed[0].message }, 400);
 	}
+
+	await setLastUploadBatch(user.id, { ok, failed });
 
 	if (failed.length === 0) {
 		// Straight into the first review, exactly as a single upload has always
@@ -211,7 +243,7 @@ export async function action({ request }: Route.ActionArgs) {
 		return redirect(`/upload/review?token=${encodeURIComponent(ok[0].token)}`);
 	}
 
-	return actionResult({ ok, failed }, 200);
+	return actionResult({}, 200);
 }
 
 /** One file the user has picked, and what the pre-flight said about it. */
@@ -339,7 +371,7 @@ export default function Upload({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { expired, pending, quota } = loaderData;
+	const { expired, pending, quota, lastBatch } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -357,8 +389,9 @@ export default function Upload({
 	const isSubmitting = navigation.state === "submitting";
 
 	const serverError = actionData?.error;
-	const okResults = actionData?.ok ?? [];
-	const failedResults = actionData?.failed ?? [];
+	const okResults = lastBatch?.ok ?? [];
+	const failedResults = lastBatch?.failed ?? [];
+	const dismissLastBatch = useFetcher();
 	// The loader revalidates after the action, so `quota.remaining` is already
 	// fresh here — the flag just distinguishes "you hit the cap on that submit"
 	// from a cap that was already spent when the page loaded.
@@ -705,11 +738,41 @@ export default function Upload({
 				</div>
 			</noscript>
 
-			{hasResults && (
+			{hasResults && lastBatch && (
 				<Panel
 					tone="neutral"
-					title="This batch"
-					meta={`${okResults.length} scanned · ${failedResults.length} failed`}
+					title={
+						// Local time on purpose, unlike a receipt's own printed date
+						// (`rowDetail`'s "duplicate" case): this is "when the action
+						// ran," which should read in the viewer's own clock, not a
+						// fixed calendar fact that must survive a timezone change.
+						`This batch · ${formatDate(
+							new Date(lastBatch.createdAt),
+							undefined,
+							{
+								day: "numeric",
+								month: "short",
+								hour: "2-digit",
+								minute: "2-digit",
+							},
+						)}`
+					}
+					meta={
+						<span className="flex items-center gap-3">
+							{`${okResults.length} scanned · ${failedResults.length} failed`}
+							<dismissLastBatch.Form method="post">
+								<input type="hidden" name="intent" value="dismiss-last-batch" />
+								<input type="hidden" name="version" value={lastBatch.version} />
+								<button
+									type="submit"
+									disabled={dismissLastBatch.state !== "idle"}
+									className="link link-hover text-2xs text-base-content/60"
+								>
+									Dismiss
+								</button>
+							</dismissLastBatch.Form>
+						</span>
+					}
 					divided
 					footer={
 						<div className="flex flex-wrap items-center justify-between gap-4">

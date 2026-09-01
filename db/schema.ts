@@ -565,3 +565,51 @@ export const dailyUsageRelations = relations(dailyUsage, ({ one }) => ({
 		references: [user.id],
 	}),
 }));
+
+/**
+ * "The last batch" the user submitted on `/upload`, so its results survive a
+ * page reload instead of living only in the action's ephemeral response.
+ *
+ * `userId` is the primary key rather than a separate `id`: this is one row
+ * per user, upserted whenever a batch completes, not a history log. It lives
+ * outside `pending_receipts`' lifecycle on purpose — those rows are deleted
+ * on confirm, discard, and 30-day expiry, none of which should erase the
+ * record of what a batch scanned.
+ */
+export const lastUploadBatch = sqliteTable("last_upload_batch", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => user.id, { onDelete: "cascade" }),
+
+	createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+
+	/** `BatchOkEntry[]` — see `app/lib/upload-batch.server.ts`. */
+	ok: text("ok", { mode: "json" }).notNull(),
+
+	/** `BatchFailedEntry[]` — see `app/lib/upload-batch.server.ts`. */
+	failed: text("failed", { mode: "json" }).notNull(),
+
+	/** Set by an explicit dismiss; a fresh batch always clears it. */
+	dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
+
+	/**
+	 * A fresh random id on every upsert — purely a concurrency token, never
+	 * shown to the user. `createdAt` has only whole-second precision (this
+	 * schema's `timestamp` mode truncates it), so two batches completing in
+	 * the same second would be indistinguishable by timestamp alone; this
+	 * column is what lets a dismiss request name the exact batch it saw, so a
+	 * stale dismiss (an old tab, a race with a fresher batch) is a no-op
+	 * instead of clobbering a batch the user never actually viewed.
+	 */
+	version: text("version").notNull(),
+});
+
+export const lastUploadBatchRelations = relations(
+	lastUploadBatch,
+	({ one }) => ({
+		user: one(user, {
+			fields: [lastUploadBatch.userId],
+			references: [user.id],
+		}),
+	}),
+);
