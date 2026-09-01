@@ -64,6 +64,13 @@
 			"when": 1787947508340,
 			"tag": "0008_complete_doctor_spectrum",
 			"breakpoints": true
+		},
+		{
+			"idx": 9,
+			"version": "6",
+			"when": 1788300368668,
+			"tag": "0009_steep_speedball",
+			"breakpoints": true
 		}
 	]
 }
