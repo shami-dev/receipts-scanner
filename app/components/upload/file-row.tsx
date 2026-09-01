@@ -1,0 +1,86 @@
+import type { ReactNode } from "react";
+
+/**
+ * One row covers every file listed anywhere in Flow A — the selection list, the
+ * unfinished-reviews panel, the all-duplicates list, the on-hold list, and the
+ * batch-results panel.
+ *
+ * The trailing `action` slot takes whatever that state needs: Remove, Resume,
+ * Review, Try again, Replace file. `children` sit below the detail line for the
+ * inline Resume / Start over choice.
+ */
+interface FileRowProps {
+	/** A `<FileThumb>`. */
+	thumb: ReactNode;
+	/** The mono filename, or a plain-language summary when `mono` is false. */
+	title: ReactNode;
+	mono?: boolean;
+	/** `<StatusBadge>` elements, plus any inline note beside them. */
+	badges?: ReactNode;
+	/** The secondary line under the title. */
+	detail?: ReactNode;
+	/** Trailing control(s). */
+	action?: ReactNode;
+	/** Inline controls rendered below the detail line. */
+	children?: ReactNode;
+	align?: "start" | "center";
+	/** Excluded / on-hold styling: tinted row. */
+	dimmed?: boolean;
+	/** One-line variant for the all-duplicates and on-hold lists. */
+	compact?: boolean;
+}
+
+export function FileRow({
+	thumb,
+	title,
+	mono = true,
+	badges,
+	detail,
+	action,
+	children,
+	align = "start",
+	dimmed,
+	compact,
+}: FileRowProps) {
+	const tint = dimmed ? " bg-base-200/50" : "";
+
+	if (compact) {
+		return (
+			<li className={`flex items-center gap-4 px-5 py-3${tint}`}>
+				{thumb}
+				<span className="min-w-0 grow truncate font-mono text-xs text-base-content/70">
+					{title}
+				</span>
+				{badges}
+				{action}
+			</li>
+		);
+	}
+
+	return (
+		<li
+			className={`flex gap-4 px-5 py-4 ${align === "center" ? "items-center" : "items-start"}${tint}`}
+		>
+			{thumb}
+			<div className="min-w-0 grow">
+				<div className="flex flex-wrap items-center gap-3">
+					<span
+						className={`truncate text-sm ${mono ? "font-mono" : "font-medium"}`}
+					>
+						{title}
+					</span>
+					{badges}
+				</div>
+				{detail && (
+					<p className="mt-1 text-xs text-base-content/70">{detail}</p>
+				)}
+				{children && (
+					<div className="mt-3 flex flex-wrap items-center gap-2">
+						{children}
+					</div>
+				)}
+			</div>
+			{action}
+		</li>
+	);
+}

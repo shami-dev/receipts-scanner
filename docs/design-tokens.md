@@ -3,6 +3,12 @@
 All tokens live in [`app/app.css`](../app/app.css). Build UI by selecting from these
 only; add a token (and update this doc) when a genuine gap appears.
 
+The per-element class mapping for the redesign screens is decided in the Claude Design
+project `0e4d033e-2a90-464b-bd12-46825e56652e` (`Flow A - Capture & Extract`), not here —
+read the design file for a screen before implementing it. Flow A's shared pieces live in
+`app/components/ui/` (`panel`, `status-badge`) and `app/components/upload/`, with a dev-only
+gallery at `/dev/flow-a`.
+
 ## Color — daisyUI `nord`
 
 Light theme, pinned by value in `@plugin "daisyui/theme"`. Use the semantic
