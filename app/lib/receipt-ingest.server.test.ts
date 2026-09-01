@@ -558,6 +558,37 @@ describe("classifying a stored file", () => {
 			ingest.classifyReceiptFile(USER_ID, `receipts/${USER_ID}/nothing.jpg`),
 		).resolves.toEqual({ kind: "new" });
 	});
+
+	it("names the saved receipt a duplicate's bytes already produced", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: extracted,
+					source: {
+						publicId,
+						filename: "receipt.jpg",
+						contentType: "image/jpeg",
+					},
+				},
+			],
+			USER_ID,
+		);
+
+		await expect(
+			ingest.classifyReceiptFile(USER_ID, publicId),
+		).resolves.toEqual({
+			kind: "saved",
+			receipt: {
+				store: extracted.store.name,
+				transactionDate: new Date(
+					extracted.receipt.transactionDate,
+				).toISOString(),
+				totalPaidCents: extracted.receipt.totalPaidCents,
+				currency: extracted.receipt.currency,
+			},
+		});
+	});
 });
 
 describe("when extraction fails", () => {

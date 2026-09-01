@@ -17,7 +17,7 @@ import {
 	type DETECTABLE_FILE_TYPES,
 	NOT_SUPPORTED_MESSAGE,
 } from "~/lib/file-type";
-import { formatCurrency } from "~/lib/format";
+import { formatCurrency, formatDate } from "~/lib/format";
 import { listPendingReceipts } from "~/lib/pending-receipt.server";
 import {
 	consumeDailyQuota,
@@ -228,6 +228,13 @@ type SelectedFile = {
 	/** A picture of the stored copy, when the server had one to give. */
 	thumbnailUrl?: string;
 	resumable?: { token: string; filename: string };
+	/** Set on a duplicate: the saved receipt this file's bytes already produced. */
+	matchedReceipt?: {
+		store: string;
+		transactionDate: string;
+		totalPaidCents: number;
+		currency: string;
+	};
 	message?: string;
 	/** Set by "Start over": drop the open review and extract again. */
 	startOver?: boolean;
@@ -308,6 +315,21 @@ function rowDetail(row: SelectedFile): string | null {
 			return `${formatFileSize(row.file.size)} · new to your library`;
 		case "resumable":
 			return "You started reviewing this one earlier.";
+		case "duplicate":
+			// `timeZone: "UTC"` matches this app's other date-display convention
+			// (`toDateInputValue`, `app/lib/receipt-draft.ts`) of reading the
+			// stored date as printed rather than letting `Intl` reinterpret it in
+			// the viewer's own timezone, which can slide it a day either way.
+			return row.matchedReceipt
+				? `${row.matchedReceipt.store} · ${formatDate(
+						new Date(row.matchedReceipt.transactionDate),
+						undefined,
+						{ day: "numeric", month: "short", timeZone: "UTC" },
+					)} · ${formatCurrency(
+						row.matchedReceipt.totalPaidCents,
+						row.matchedReceipt.currency,
+					)}`
+				: (row.message ?? null);
 		default:
 			return row.message ?? null;
 	}
@@ -415,6 +437,7 @@ export default function Upload({
 					...common,
 					status: "duplicate",
 					message: DUPLICATE_MESSAGE,
+					matchedReceipt: preflight.matchedReceipt,
 				});
 				return;
 			}

@@ -56,7 +56,15 @@ export type ReceiptFileVerdict =
 	/** Stored, but nothing references it — a previous attempt was abandoned. */
 	| { kind: "orphan" }
 	/** Stored and already turned into a saved receipt. */
-	| { kind: "saved" }
+	| {
+			kind: "saved";
+			receipt: {
+				store: string;
+				transactionDate: string;
+				totalPaidCents: number;
+				currency: string;
+			};
+	  }
 	/** Stored, with a review still open on it. */
 	| { kind: "pending"; token: string; filename: string };
 
@@ -74,7 +82,15 @@ export async function classifyReceiptFile(
 
 	const saved = await findReceiptBySourcePublicId(userId, publicId);
 	if (saved) {
-		return { kind: "saved" };
+		return {
+			kind: "saved",
+			receipt: {
+				store: saved.store.name,
+				transactionDate: saved.transactionDate.toISOString(),
+				totalPaidCents: saved.totalPaidCents,
+				currency: saved.currency,
+			},
+		};
 	}
 
 	return (await receiptFileExists(publicId))

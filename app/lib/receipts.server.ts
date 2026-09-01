@@ -586,12 +586,37 @@ export async function listSubcategoryNamesByCategory(): Promise<
 	return byCategory;
 }
 
+/**
+ * Looks up the saved receipt a duplicate upload's bytes already produced, with
+ * enough to show the user which one it was — not just that one exists.
+ *
+ * `store` is typed non-optional because `receipts.storeId` is `NOT NULL`
+ * (`db/schema.ts`) and every store row is inserted before the receipt that
+ * references it — not something Drizzle's relational query API enforces at
+ * the type level for a `one()` relation, so a schema change here needs a
+ * second look at this assumption.
+ */
 export async function findReceiptBySourcePublicId(
 	userId: string,
 	publicId: string,
-): Promise<{ id: string } | undefined> {
+): Promise<
+	| {
+			id: string;
+			transactionDate: Date;
+			totalPaidCents: number;
+			currency: string;
+			store: { name: string };
+	  }
+	| undefined
+> {
 	return db.query.receipts.findFirst({
-		columns: { id: true },
+		columns: {
+			id: true,
+			transactionDate: true,
+			totalPaidCents: true,
+			currency: true,
+		},
+		with: { store: { columns: { name: true } } },
 		where: and(
 			eq(receipts.userId, userId),
 			eq(receipts.sourcePublicId, publicId),

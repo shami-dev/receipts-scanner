@@ -125,6 +125,15 @@ export const PreflightResponseSchema = z.object({
 	 * render at all.
 	 */
 	thumbnailUrl: z.string().optional(),
+	/** Present alongside `duplicate: true` — which saved receipt this file matched. */
+	matchedReceipt: z
+		.object({
+			store: z.string(),
+			transactionDate: z.string(),
+			totalPaidCents: z.number().int(),
+			currency: z.string(),
+		})
+		.optional(),
 	error: z.string().optional(),
 });
 export type PreflightResponse = z.infer<typeof PreflightResponseSchema>;
