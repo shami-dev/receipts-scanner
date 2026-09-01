@@ -221,7 +221,11 @@ describe("ingesting a file the browser uploaded", () => {
 
 		const result = await ingestOf(hash, fileType);
 
-		expect(result).toEqual({ ok: true, token: expect.any(String) });
+		expect(result).toEqual({
+			ok: true,
+			token: expect.any(String),
+			needsReviewCount: 0,
+		});
 		if (!result.ok) return;
 		await expect(
 			pending.getPendingReceipt(result.token, USER_ID),
@@ -230,6 +234,33 @@ describe("ingesting a file the browser uploaded", () => {
 			contentType: "image/jpeg",
 			previewUrl: PREVIEW_URL,
 			extracted,
+		});
+	});
+
+	it("reports how many items don't reconcile", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockResolvedValue([
+			{
+				...extracted,
+				receipt: {
+					...extracted.receipt,
+					reconciliation: {
+						ok: false,
+						failures: [
+							{ oracle: "total", message: "Banana totals don't add up." },
+							{ oracle: "ean", message: "Banana has an invalid EAN." },
+						],
+					},
+				},
+			},
+		]);
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result).toEqual({
+			ok: true,
+			token: expect.any(String),
+			needsReviewCount: 2,
 		});
 	});
 
@@ -389,6 +420,7 @@ describe("a file that is already known", () => {
 		await expect(ingestOf(hash, fileType)).resolves.toEqual({
 			ok: true,
 			token,
+			needsReviewCount: 0,
 		});
 
 		expect(extractReceiptFromFile).not.toHaveBeenCalled();
@@ -410,7 +442,11 @@ describe("a file that is already known", () => {
 
 		const result = await ingestOf(hash, fileType, true);
 
-		expect(result).toEqual({ ok: true, token: expect.any(String) });
+		expect(result).toEqual({
+			ok: true,
+			token: expect.any(String),
+			needsReviewCount: 0,
+		});
 		if (!result.ok) return;
 		expect(result.token).not.toBe(stale);
 		expect(extractReceiptFromFile).toHaveBeenCalledTimes(1);
@@ -452,8 +488,56 @@ describe("a file that is already known", () => {
 
 		const result = await ingestOf(hash, fileType);
 
-		expect(result).toEqual({ ok: true, token: winnerToken });
+		expect(result).toEqual({
+			ok: true,
+			token: winnerToken,
+			needsReviewCount: 0,
+		});
 		expect(cloudinary.stored.has(publicId)).toBe(true);
+
+		findSpy.mockRestore();
+		setSpy.mockRestore();
+	});
+
+	it("reports the winner's needsReviewCount, not the loser's", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const winnerToken = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted: {
+				...extracted,
+				receipt: {
+					...extracted.receipt,
+					reconciliation: {
+						ok: false,
+						failures: [
+							{ oracle: "total", message: "Banana totals don't add up." },
+						],
+					},
+				},
+			},
+		});
+
+		const findSpy = vi
+			.spyOn(pending, "findPendingReceiptByPublicId")
+			.mockResolvedValueOnce(undefined);
+		const setSpy = vi
+			.spyOn(pending, "setPendingReceipt")
+			.mockRejectedValueOnce(
+				new Error(
+					"UNIQUE constraint failed: pending_receipts.user_id, pending_receipts.cloudinary_public_id",
+				),
+			);
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result).toEqual({
+			ok: true,
+			token: winnerToken,
+			needsReviewCount: 1,
+		});
 
 		findSpy.mockRestore();
 		setSpy.mockRestore();
