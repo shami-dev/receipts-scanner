@@ -9,9 +9,6 @@ export interface BarListRow {
 	value: number;
 	/** Optional line under the bar. */
 	meta?: string;
-	/** Hover / keyboard-focus tooltip. The share lives here, not on the row —
-	 *  a bar, a figure and a percentage are three encodings of one fact. */
-	tip?: string;
 	tone?: MetricBarTone;
 	/** Dim + italicise the label — the grouped "Independent / other" tail. */
 	muted?: boolean;
@@ -55,21 +52,12 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 								{row.amount}
 							</span>
 						</div>
-						<div className="relative">
-							<MetricBar
-								fraction={fraction}
-								tone={row.tone ?? (row.muted ? "muted" : "primary")}
-							/>
-							{row.tip && (
-								<span className="pointer-events-none absolute -top-8 left-0 z-20 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-									{row.tip}
-								</span>
-							)}
-						</div>
+						<MetricBar
+							fraction={fraction}
+							tone={row.tone ?? (row.muted ? "muted" : "primary")}
+						/>
 						{row.meta && (
-							<span className="truncate text-xs text-base-content/55">
-								{row.meta}
-							</span>
+							<span className="text-xs text-base-content/55">{row.meta}</span>
 						)}
 					</>
 				);
@@ -80,20 +68,12 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 							<button
 								type="button"
 								onClick={() => onSelect(row.id)}
-								className="group -mx-2 flex w-full flex-col gap-1.5 rounded-field px-2 py-1.5 text-left transition-colors hover:bg-base-200"
+								className="-mx-2 flex w-full flex-col gap-1.5 rounded-field px-2 py-1.5 text-left transition-colors hover:bg-base-200"
 							>
 								{inner}
 							</button>
 						) : (
-							// Focusable only with a tooltip to reveal — keyboard parity
-							// with hover; the row's own label + amount text is the
-							// accessible name, and the panel footer carries the figures.
-							<div
-								className="group flex flex-col gap-1.5"
-								tabIndex={row.tip ? 0 : undefined}
-							>
-								{inner}
-							</div>
+							<div className="flex flex-col gap-1.5">{inner}</div>
 						)}
 					</li>
 				);
