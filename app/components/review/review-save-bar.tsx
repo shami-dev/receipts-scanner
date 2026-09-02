@@ -6,7 +6,6 @@ interface ReviewSaveBarProps {
 	/** Button label — "Save · next receipt" in a batch, "Save receipt" alone. */
 	saveLabel: string;
 	isSaving: boolean;
-	onSave: () => void;
 	onDiscard: () => void;
 }
 
@@ -14,14 +13,14 @@ interface ReviewSaveBarProps {
  * The bar under the item list: headline + detail on the left, Discard and Save
  * on the right. Mirrors `BatchFooter`'s layout (`app/components/upload/`). Both
  * buttons disable together while saving, so there is never a moment where one
- * looks live and the other is busy.
+ * looks live and the other is busy. Save is a plain `type="submit"` — the
+ * enclosing `<form>` owns the submit handler; there is no `onSave` prop.
  */
 export function ReviewSaveBar({
 	headline,
 	detail,
 	saveLabel,
 	isSaving,
-	onSave,
 	onDiscard,
 }: ReviewSaveBarProps) {
 	return (
@@ -43,7 +42,6 @@ export function ReviewSaveBar({
 					id="save-receipt"
 					type="submit"
 					className="btn btn-primary btn-sm"
-					onClick={onSave}
 					disabled={isSaving}
 				>
 					{isSaving && <span className="loading loading-spinner loading-xs" />}
