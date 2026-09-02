@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatDate } from "~/lib/format";
 
 interface ReviewSmallScreenNoteProps {
@@ -17,16 +17,17 @@ interface ReviewSmallScreenNoteProps {
 	className?: string;
 }
 
-// Dismissal is remembered for the session, not just the current receipt: the
-// review form is keyed on `?token=` so this component remounts on every batch
-// advance, and a small-screen user should not have to wave the same note away
-// once per receipt.
+// Dismissal is a device-local preference: once a small-screen user has waved this
+// away, they mean it — across batch advances (the form is keyed on `?token=`, so
+// this component remounts for every receipt) and across visits. `localStorage`
+// is the right store for it: origin-scoped, never sent to the server, nothing
+// security-sensitive to protect (it is "the user closed a hint").
 const DISMISSED_KEY = "review-small-screen-note-dismissed";
 
 function readDismissed(): boolean {
 	if (typeof window === "undefined") return false;
 	try {
-		return window.sessionStorage.getItem(DISMISSED_KEY) === "1";
+		return window.localStorage.getItem(DISMISSED_KEY) === "1";
 	} catch {
 		return false;
 	}
@@ -45,18 +46,26 @@ export function ReviewSmallScreenNote({
 	expiresAt,
 	className,
 }: ReviewSmallScreenNoteProps) {
-	const [dismissed, setDismissed] = useState(readDismissed);
+	// Starts `false` on both the server and the first client render so hydration
+	// matches; the stored preference is applied once, after mount. A previously
+	// dismissed note therefore flashes for a frame on a hard load before it
+	// unmounts — the price of keeping this state fully client-side.
+	const [dismissed, setDismissed] = useState(false);
 	const [copied, setCopied] = useState(false);
+
+	useEffect(() => {
+		if (readDismissed()) setDismissed(true);
+	}, []);
 
 	if (dismissed) return null;
 
 	function handleDismiss() {
 		setDismissed(true);
 		try {
-			window.sessionStorage.setItem(DISMISSED_KEY, "1");
+			window.localStorage.setItem(DISMISSED_KEY, "1");
 		} catch {
 			// Storage unavailable (private mode, disabled) — the note simply
-			// reappears on the next receipt, which is a tolerable degradation.
+			// reappears next time, which is a tolerable degradation.
 		}
 	}
 
