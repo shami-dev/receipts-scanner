@@ -1,5 +1,9 @@
 import { type ReactNode, useState } from "react";
-import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
+import { ReconciliationCue } from "~/components/review/reconciliation-cue";
+import {
+	type LinesSum,
+	ReviewDetailsPanel,
+} from "~/components/review/review-details-panel";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
@@ -7,19 +11,19 @@ import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { reconcileDraft } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/dev.flow-b";
 
 /**
- * A dev-only gallery of the Flow B (`/upload/review`) restyle, built from the new
- * `app/components/review/` set and a hard-coded extraction. There is no component
+ * A dev-only gallery of the Flow B (`/upload/review`) screen, built from the
+ * `app/components/review/` set and hard-coded extractions. There is no component
  * test harness in this repo, so this is the only way to review the visual work
  * without seeding a pending row and spending an OpenAI scan.
  *
- * `upload.review.tsx` is deliberately untouched in this PR — the live route
- * still renders the old `receipt-*.tsx` components. The new set is wired in the
- * follow-up. The reconciliation cue, batch strip, discard dialog and
- * small-screen note each land here as their own state in a later PR.
+ * The live route (`upload.review.tsx`) renders the same components with real
+ * data. The batch strip, discard dialog and small-screen note each land here as
+ * their own state in a later PR.
  */
 export async function loader(_: Route.LoaderArgs) {
 	if (!import.meta.env.DEV) {
@@ -31,7 +35,8 @@ export async function loader(_: Route.LoaderArgs) {
 const STATES = [
 	{ id: "review", label: "1 · Review a receipt" },
 	{ id: "non-grocery", label: "2 · Non-grocery" },
-	{ id: "saving", label: "3 · Saving" },
+	{ id: "reconcile", label: "3 · Lines don't add up" },
+	{ id: "saving", label: "4 · Saving" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -41,6 +46,8 @@ const NOTES: Record<StateId, string> = {
 		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item groceries flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
 	"non-grocery":
 		"Warning tint, not error styling — the receipt is fine, only its category is in question. The panel separates two things the user could confuse: the receipt is saved either way, and the checkbox only controls whether it counts towards grocery totals. The same panel is present in a quiet neutral tone for a grocery receipt, because the checkbox is the only way to set the flag in either direction. Discard sits here as a small outlier action, not a peer of Save.",
+	reconcile:
+		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
 		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt in the batch.",
 };
@@ -52,7 +59,8 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 	},
 	receipt: {
 		transactionDate: "2026-08-27T12:00:00",
-		totalPaidCents: 7124,
+		// 474 + 283 + 399 + 189 — the lines reconcile against the total.
+		totalPaidCents: 1345,
 		currency: "EUR",
 		receiptKind: "grocery",
 		pantryRelevant: true,
@@ -179,6 +187,87 @@ const NON_GROCERY_FIXTURE: ExtractedReceipt = {
 	},
 };
 
+/**
+ * The lines total 13,45 € but the receipt was for 16,55 € — the `total`
+ * reconciliation oracle fails and the cue appears. A missing line is the usual
+ * cause, which is why the cue's primary action adds one.
+ */
+const RECONCILE_FIXTURE: ExtractedReceipt = {
+	store: {
+		name: "Pingo Doce Saldanha",
+		address: "Av. da República 45, Lisboa",
+	},
+	receipt: {
+		transactionDate: "2026-08-27T12:00:00",
+		totalPaidCents: 1655,
+		currency: "EUR",
+		receiptKind: "grocery",
+		pantryRelevant: true,
+		items: [
+			{
+				rawName: "Leite Meio-Gordo 1L",
+				quantity: 6,
+				unit: "pieces",
+				unitPriceCents: 79,
+				grossPriceCents: 474,
+				discountCents: 0,
+				totalPriceCents: 474,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "DAIRY",
+				subcategory: "Milk",
+				productType: "Milk",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Maçã Royal Gala",
+				quantity: 1.42,
+				unit: "kg",
+				unitPriceCents: 199,
+				grossPriceCents: 283,
+				discountCents: 0,
+				totalPriceCents: 283,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "PROD",
+				subcategory: "Fruits",
+				productType: "Apples",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Chouriço de Carne Extra",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 399,
+				grossPriceCents: 399,
+				discountCents: 0,
+				totalPriceCents: 399,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "MEAT",
+				subcategory: "Cured sausage",
+				productType: "Chorizo",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Água 1,5L",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 189,
+				grossPriceCents: 189,
+				discountCents: 0,
+				totalPriceCents: 189,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "BEVERAGES",
+				subcategory: "Water",
+				productType: "Still water",
+				pantryRelevant: true,
+			},
+		],
+	},
+};
+
 function Frame({ children }: { children: ReactNode }) {
 	return (
 		<div className="overflow-hidden rounded-box border border-base-300 bg-base-100">
@@ -210,23 +299,55 @@ export default function DevFlowB() {
 	const [active, setActive] = useState<StateId>("review");
 	const groceryDraft = useReceiptDraft(GROCERY_FIXTURE);
 	const nonGroceryDraft = useReceiptDraft(NON_GROCERY_FIXTURE);
+	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
+	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
+		null,
+	);
 
 	const isSaving = active === "saving";
-	const isNonGrocery = active === "non-grocery";
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
-		isNonGrocery ? nonGroceryDraft : groceryDraft;
+		active === "non-grocery"
+			? nonGroceryDraft
+			: active === "reconcile"
+				? reconcileDraftState
+				: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
 
-	// A stand-in for the real `total` reconciliation oracle, which PR 3 wires in.
-	// A plain sum of the line totals, no discount or tolerance handling.
-	const linesTotalCents = draft.items.reduce(
-		(sum, entry) => sum + entry.item.totalPriceCents,
-		0,
+	// The real shared `total` oracle, re-run live over the active draft — the
+	// same call the route makes.
+	const reconciliation = reconcileDraft(draft);
+	const showCue =
+		active === "reconcile" &&
+		!reconciliation.matches &&
+		reconciliation.gapCents !== dismissedGapCents;
+
+	const gapLabel = formatCurrency(
+		Math.abs(reconciliation.gapCents),
+		draft.currency,
 	);
-	const linesMatch = linesTotalCents === draft.totalPaidCents;
+	const linesSum: LinesSum = {
+		text: formatCurrency(reconciliation.linesTotalCents, draft.currency),
+		badge: reconciliation.matches
+			? { label: "Matches", tone: "success" }
+			: showCue
+				? {
+						label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
+						tone: "warning",
+					}
+				: { label: `${gapLabel} difference`, tone: "neutral" },
+	};
+
+	function handleAddMissingLine() {
+		actions.addItem();
+		requestAnimationFrame(() => {
+			document
+				.getElementById("add-item")
+				?.scrollIntoView({ behavior: "smooth", block: "center" });
+		});
+	}
 
 	const noop = () => {};
 
@@ -325,18 +446,21 @@ export default function DevFlowB() {
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
 									itemCount={draft.items.length}
-									linesSum={{
-										text: formatCurrency(linesTotalCents, draft.currency),
-										badge: linesMatch
-											? { label: "Matches", tone: "success" }
-											: {
-													label: `${formatCurrency(
-														Math.abs(draft.totalPaidCents - linesTotalCents),
-														draft.currency,
-													)} short`,
-													tone: "warning",
-												},
-									}}
+									linesSum={linesSum}
+									totalPaidWarning={showCue}
+									cue={
+										showCue ? (
+											<ReconciliationCue
+												linesTotalCents={reconciliation.linesTotalCents}
+												totalPaidCents={draft.totalPaidCents}
+												currency={draft.currency}
+												onAddLine={handleAddMissingLine}
+												onLeaveAsIs={() =>
+													setDismissedGapCents(reconciliation.gapCents)
+												}
+											/>
+										) : undefined
+									}
 									onStoreChange={actions.setStoreField}
 									onTransactionDateChange={actions.setTransactionDate}
 									onTotalPaidChange={actions.setTotalPaidInput}
@@ -373,6 +497,7 @@ export default function DevFlowB() {
 									</ul>
 									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 px-5 py-4">
 										<button
+											id="add-item"
 											type="button"
 											className="btn btn-outline btn-sm"
 											onClick={actions.addItem}
@@ -386,7 +511,9 @@ export default function DevFlowB() {
 									headline={
 										isSaving
 											? "Saving…"
-											: "Ready to save · 1 suggestion to look at"
+											: showCue
+												? "Ready to save · the lines don't add up"
+												: "Ready to save · 1 suggestion to look at"
 									}
 									detail={
 										isSaving

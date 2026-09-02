@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { data, redirect, useNavigation, useSubmit } from "react-router";
-import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
+import { ReconciliationCue } from "~/components/review/reconciliation-cue";
+import {
+	type LinesSum,
+	ReviewDetailsPanel,
+} from "~/components/review/review-details-panel";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
@@ -8,6 +12,7 @@ import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -21,6 +26,7 @@ import {
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
+import { reconcileDraft } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/upload.review";
 
@@ -194,6 +200,50 @@ export default function UploadReview({
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
 
+	// The `total` reconciliation oracle, re-run live over the current draft on
+	// every edit — the stored snapshot goes stale the moment a price changes.
+	const reconciliation = useMemo(() => reconcileDraft(draft), [draft]);
+	// A blank total parses to 0 cents, which would flash a bogus gap while the
+	// field is being retyped — so hold the cue until a total is entered.
+	const totalEntered = draft.totalPaidInput.trim() !== "";
+	// "Leave it — this is right" dismisses the gap it was shown for. A later edit
+	// that moves the gap re-arms the cue; the same gap stays dismissed.
+	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
+		null,
+	);
+	const showReconciliationCue =
+		totalEntered &&
+		!reconciliation.matches &&
+		reconciliation.gapCents !== dismissedGapCents;
+
+	const gapLabel = `${formatCurrency(
+		Math.abs(reconciliation.gapCents),
+		draft.currency,
+	)}`;
+	const linesSum: LinesSum = {
+		text: formatCurrency(reconciliation.linesTotalCents, draft.currency),
+		badge: reconciliation.matches
+			? { label: "Matches", tone: "success" }
+			: !totalEntered
+				? { label: "Enter a total to check", tone: "neutral" }
+				: showReconciliationCue
+					? {
+							label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
+							tone: "warning",
+						}
+					: { label: `${gapLabel} difference`, tone: "neutral" },
+	};
+
+	/** "Add a missing line" from the cue: append a row and bring it into view. */
+	function handleAddMissingLine() {
+		actions.addItem();
+		requestAnimationFrame(() => {
+			document
+				.getElementById("add-item")
+				?.scrollIntoView({ behavior: "smooth", block: "center" });
+		});
+	}
+
 	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
 		e.preventDefault();
 		const problem = validateDraft(draft);
@@ -299,9 +349,21 @@ export default function UploadReview({
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
 							itemCount={draft.items.length}
-							// The lines-sum field and the reconciliation cue land in the
-							// follow-up PR; nothing here computes them yet.
-							linesSum={null}
+							linesSum={linesSum}
+							totalPaidWarning={showReconciliationCue}
+							cue={
+								showReconciliationCue ? (
+									<ReconciliationCue
+										linesTotalCents={reconciliation.linesTotalCents}
+										totalPaidCents={draft.totalPaidCents}
+										currency={draft.currency}
+										onAddLine={handleAddMissingLine}
+										onLeaveAsIs={() =>
+											setDismissedGapCents(reconciliation.gapCents)
+										}
+									/>
+								) : undefined
+							}
 							onStoreChange={actions.setStoreField}
 							onTransactionDateChange={actions.setTransactionDate}
 							onTotalPaidChange={actions.setTotalPaidInput}

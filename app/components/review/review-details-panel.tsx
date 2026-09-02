@@ -5,13 +5,16 @@ import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
 
 /**
  * The "Lines add up to" read-only field and its badge. Fed as a prop rather than
- * computed here: PR 3 wires the live `total` reconciliation oracle to it, and
- * until then the wiring PR can pass a plain sum. `null` hides the field.
+ * computed here: the route runs the live `total` reconciliation oracle
+ * (`reconcileDraft`) and passes the result. `null` hides the field.
+ *
+ * `warning` is the unresolved gap; `neutral` is a gap the reviewer has dismissed
+ * or one that cannot be judged yet (no total entered).
  */
 export interface LinesSum {
 	/** Pre-formatted, e.g. `68,14 €`. */
 	text: string;
-	badge: { label: string; tone: "success" | "warning" };
+	badge: { label: string; tone: "success" | "warning" | "neutral" };
 }
 
 interface ReviewDetailsPanelProps {
@@ -24,11 +27,11 @@ interface ReviewDetailsPanelProps {
 	/** How many item rows sit below — shown next to the lines sum. */
 	itemCount: number;
 	linesSum: LinesSum | null;
-	/** PR 3 sets this when the `total` oracle reports a gap. */
+	/** Rings the total field when the `total` oracle reports an unresolved gap. */
 	totalPaidWarning?: boolean;
 	/** Extra hint under the total field, e.g. when it disagrees with the lines. */
 	totalFieldHint?: string;
-	/** The reconciliation cue, rendered inside the panel below the fields. PR 3. */
+	/** The reconciliation cue, rendered inside the panel below the fields. */
 	cue?: ReactNode;
 	onStoreChange: (field: "name" | "address", value: string) => void;
 	onTransactionDateChange: (isoDate: string) => void;
@@ -130,6 +133,7 @@ export function ReviewDetailsPanel({
 						value={totalPaidInput}
 						onChange={(e) => onTotalPaidChange(e.target.value)}
 						onBlur={onTotalPaidBlur}
+						aria-invalid={totalPaidWarning}
 						required
 					/>
 					{totalFieldHint && (
@@ -154,9 +158,11 @@ export function ReviewDetailsPanel({
 							<span className="font-mono text-sm">{linesSum.text}</span>
 							<span
 								className={`badge badge-sm shrink-0 whitespace-nowrap ${
-									linesSum.badge.tone === "warning"
-										? "badge-warning"
-										: "badge-success"
+									{
+										success: "badge-success",
+										warning: "badge-warning",
+										neutral: "badge-ghost",
+									}[linesSum.badge.tone]
 								}`}
 							>
 								{linesSum.badge.label}
