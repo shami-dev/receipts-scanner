@@ -282,10 +282,10 @@ that needs its own justification.
 | --- | --- |
 | Design audit (this document) | shipped, #79 |
 | Canvas revision — dataviz pass, missing states | shipped |
-| Primitives + `/dev/flow-c` gallery | `feat/flow-c-primitives` |
-| Shell, period tabs, KPI row, nav | `feat/flow-c-shell` |
-| Drill-down breakdown | `feat/dashboard-drilldown` |
-| The Mirror | `feat/dashboard-mirror` |
+| Primitives + `/dev/flow-c` gallery | shipped, `feat/flow-c-primitives`, #82 |
+| Shell, period tabs, KPI row, nav | shipped, `feat/flow-c-shell`, #83 |
+| Drill-down breakdown | shipped, `feat/dashboard-drilldown`, #84 |
+| The Mirror | shipped, `feat/dashboard-mirror`, #85 |
 | Groceries vs the rest | `feat/dashboard-relevance-split` |
 | Monthly spend | `feat/dashboard-monthly-trend` |
 | One thing worth knowing | `feat/dashboard-opportunity-card` |
