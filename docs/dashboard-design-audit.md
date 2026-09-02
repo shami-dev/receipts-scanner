@@ -5,8 +5,12 @@ Written before any dashboard code changes, so the nine implementation branches
 review against one document instead of re-reading the canvas each time.
 
 - **Design:** `Flow C - Dashboard.dc.html`, Claude Design project
-  `0e4d033e-2a90-464b-bd12-46825e56652e`. A single desktop artboard; variants are
-  props (`thinCorpus`, `showDesignNotes`) rather than separate boards.
+  `0e4d033e-2a90-464b-bd12-46825e56652e`, mirrored in-repo at
+  [`docs/design/flow-c-dashboard.dc.html`](./design/flow-c-dashboard.dc.html). A single
+  desktop artboard; variants are props (`thinCorpus`, `zeroReceipts`, `smallScreen`,
+  `showDesignNotes`) rather than separate boards. The mirrored copy is excluded from
+  Biome (`docs/design` in `biome.json`) — its `{{ … }}` interpolation is canvas
+  syntax, not JavaScript, and Biome reports 54 parse errors on it otherwise.
 - **Code:** [`app/routes/dashboard.tsx`](../app/routes/dashboard.tsx),
   [`app/components/spending-breakdown.tsx`](../app/components/spending-breakdown.tsx),
   [`app/lib/insights.ts`](../app/lib/insights.ts),
@@ -86,7 +90,7 @@ Feature priority, which is what decides layout weight:
 | --- | --- | --- |
 | Page title | "Dashboard" | **"What you bought"** |
 | Subtitle | none | Period range + "every figure below is the sum of confirmed line items, not an estimate" |
-| Period options | current-month · month · custom · 6months · year (`date-range.ts:59`) | Current month · 3 · 6 · 12 months · All time — **plus Custom, which we keep** (decided; the design is amended, not the app) |
+| Period options | current-month · month · custom · 6months · year (`date-range.ts:59`) | Current month · 3 · 6 · 12 months · All time · Custom — the canvas was amended to carry Custom rather than dropping it from the app |
 | Avg-month stat | YTD total ÷ month ordinal (`dashboard.tsx:157`) | Selected period total ÷ that period's months — so it moves with the tabs like everything else |
 | Opportunity cost | a third `stat` tile | The page's one tinted, `border-primary/40` card |
 | Nav | wordmark + quota chip + email + sign-out (`app/routes/app/layout.tsx`) | Adds Upload / Dashboard links and a flat bottom border. **No Receipts link** — that route does not exist. |
@@ -112,31 +116,36 @@ Two more type notes:
   same value. Prefer `rounded-box`/`rounded-field` so the markup reads like the
   canvas.
 
-### 2.5 Data-honesty flags — where the canvas does not reconcile
+### 2.5 Data-honesty flags — where the canvas did not reconcile
 
 The design's own stated rule is that every figure derives from one seed table.
-It breaks that rule in a few places, each a trap for an implementer copying
-numbers straight off the canvas:
+The original canvas broke that rule in a few places. **All of these were fixed in
+the canvas revision of 2026-09-02**; they are kept here because the numbers still
+circulate in older screenshots and notes:
 
 1. **The opportunity card is entirely hardcoded** — €248/yr on Snacks, ≈11 months
    of Claude Pro, "43% of your €579 annual discretionary spend", 61 receipts,
    €22/month. The canvas's own seed table puts Snacks at **€212.40** over 12
    months, so €248 reconciles with nothing on the page, and the card does not
-   respond to the period tabs. Treat all of it as **layout, not data**.
+   respond to the period tabs. **Fixed:** the card is now derived from the same
+   seed as everything else and moves with the period tabs (€212/yr at 12 months,
+   matching Snacks' €212.40).
 2. **The reference price disagrees with the code.** Canvas says €22/month;
    `OPPORTUNITY_COST_REFERENCE` in [`insights.ts`](../app/lib/insights.ts) says
-   `1800` (€18). Pick one in `feat/dashboard-opportunity-card` and state the
-   source in the method line.
-3. **The coverage panel is hardcoded** to n = 128 receipts / 1,792 line items /
-   91.6% / €0.012 regardless of period. Deferred anyway (§1).
+   `1800` (€18). **Fixed:** the canvas now uses €18, the value the app actually
+   stores, and states it in the method line.
+3. **The coverage panel was hardcoded** to n = 128 receipts / 1,792 line items /
+   91.6% / €0.012 regardless of period. **Fixed:** replaced with an explicit
+   "Not built yet — blocked on instrumentation" placeholder, so there is nothing
+   left to copy by mistake.
 4. The canvas's "All time" total (€6,684.20) is a literal while its month chart
-   still shows the same 12 seeded months. The real footer must say "the last 12
-   of N months on record".
+   still shows the same 12 seeded months. Retained deliberately — the footer says
+   "the last 12 of 17 months on record", which is the honest reading.
 
-Also: `itemsFor` in the canvas logic is dead code, and bar widths differ by
-section — the breakdown and chain lists are **max-relative** (widest row = 100%)
-while the split is **total-relative**. That distinction is deliberate and must
-survive into the components.
+Also: `itemsFor` in the canvas logic was dead code, removed in the same revision.
+Bar widths still differ by section — the breakdown and chain lists are
+**max-relative** (widest row = 100%) while the split is **total-relative**. That
+distinction is deliberate and must survive into the components.
 
 ### 2.6 Missing states
 
@@ -151,7 +160,54 @@ box inside the breakdown, and a muted grouped-chain row. It does **not** have:
   `hint-placeholder-*` attributes are canvas scaffolding, not design);
 - an error state — though `RouteErrorBoundary` already covers the route.
 
-These are added to the canvas when it is revised, and built in `feat/dashboard-states`.
+**All four were added to the canvas on 2026-09-02** (zero receipts, page-wide thin
+corpus, small viewport, and an explicit "not built yet" panel), and are built in
+`feat/dashboard-states`. Loading is handled by holding the previous render at
+reduced opacity on a period change rather than flashing a skeleton.
+
+---
+
+### 2.7 The chart ramp — a token the theme does not have yet
+
+The colour pass was run with the `dataviz` validator rather than by eye, and it
+returned a hard result: **Nord cannot supply a categorical palette.** Every
+non-status hue is under the 0.10 chroma floor (0.035–0.077), and the closest pair
+sits at ΔE 8.5 where 15 is the normal-vision floor. No re-ordering fixes that —
+it is what a low-chroma theme is.
+
+So identity never rides on hue in this design. The one multi-series mark, the
+relevance split, takes an **ordinal ramp on primary's own hue** (254.027°),
+ordered by relevance rather than by value — swapping two buckets changes what the
+chart says, which is what makes it ordinal rather than a value-ramp on nominal
+categories. It passes all four ordinal checks (monotone L, adjacent ΔL ≥ 0.06,
+light end 2.46:1, hue spread 1°):
+
+| Slot | Bucket | OKLCH | Contrast on `base-100` |
+| --- | --- | --- | --- |
+| `--spend-1` | Groceries | `oklch(47.0% 0.072 254.027)` | 5.88:1 |
+| `--spend-2` | Food service | `oklch(54.1% 0.077 254.027)` | 4.37:1 |
+| `--spend-3` | Household | `oklch(61.2% 0.074 254.027)` | 3.26:1 |
+| `--spend-4` | Other | `oklch(68.3% 0.064 254.027)` | 2.46:1 |
+
+**`feat/flow-c-primitives` must add these four to `app/app.css` and document them
+in `docs/design-tokens.md`** — they are the one genuine token gap this design
+opens, and the alternative is four literals loose in a component.
+
+Three other marks failed their contrast floor and were re-stepped: the Mirror's
+grey `/45 → /55` (2.19:1 → 3.08:1), the muted chain row `/28 → /45` (1.55:1 →
+2.42:1), and the trend's "other months" tint, which was **removed entirely** — no
+alpha of primary reaches 3:1 on this surface (85% tops out at 2.79), so the trend
+is one series in one colour and the in-progress month is marked with a 45° hatch
+instead. Texture, not a weaker colour.
+
+Also from that pass, and binding on the implementation: breakdown rows lose their
+"% of level" line (a bar, a euro figure and a percentage state one fact three
+times — the share moves to the hover tooltip); the trend direct-labels only its
+highest and current columns; the KPI figures drop mono, because equal-width digits
+read loose at 33px; stacked segments are separated by a 2px surface gap, never a
+border; and every chart carries a hover **and keyboard-focus** tooltip, with the
+trend also offering a table view, so no value is reachable only by pointing at it.
+Nord is light-only by decision, so there is no dark variant to validate.
 
 ---
 
@@ -224,6 +280,8 @@ that needs its own justification.
 
 | Section | Branch |
 | --- | --- |
+| Design audit (this document) | shipped, #79 |
+| Canvas revision — dataviz pass, missing states | shipped |
 | Primitives + `/dev/flow-c` gallery | `feat/flow-c-primitives` |
 | Shell, period tabs, KPI row, nav | `feat/flow-c-shell` |
 | Drill-down breakdown | `feat/dashboard-drilldown` |
