@@ -269,6 +269,12 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	function goToCategory() {
 		const next = new URLSearchParams(searchParams);
 		next.delete("sub");
+		// A bookmarked `?sub=` URL carries no `cat` of its own — the loader
+		// still derives one (from the subcategory's own parent) to land on
+		// level 1 rather than level 2, so the URL has to catch up to it here
+		// or this button would drop straight to level 0 instead.
+		if (drilldown.categoryId) next.set("cat", drilldown.categoryId);
+		else next.delete("cat");
 		setSearchParams(next);
 	}
 
