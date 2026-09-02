@@ -47,11 +47,11 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 					<>
 						<div className="flex items-baseline justify-between gap-4">
 							<span
-								className={`truncate text-sm${row.muted ? " text-base-content/55 italic" : ""}`}
+								className={`min-w-0 truncate text-base${row.muted ? " text-base-content/55 italic" : ""}`}
 							>
 								{row.label}
 							</span>
-							<span className="shrink-0 font-mono text-base-content/70 text-xs">
+							<span className="shrink-0 font-mono text-base-content/70 text-sm">
 								{row.amount}
 							</span>
 						</div>
@@ -61,13 +61,13 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 								tone={row.tone ?? (row.muted ? "muted" : "primary")}
 							/>
 							{row.tip && (
-								<span className="pointer-events-none absolute -top-8 left-0 z-20 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-2xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+								<span className="pointer-events-none absolute -top-8 left-0 z-20 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
 									{row.tip}
 								</span>
 							)}
 						</div>
 						{row.meta && (
-							<span className="truncate text-2xs text-base-content/55">
+							<span className="truncate text-xs text-base-content/55">
 								{row.meta}
 							</span>
 						)}

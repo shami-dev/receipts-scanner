@@ -532,7 +532,7 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 			meta={
 				trend.show && (
 					<div className="flex items-center gap-3">
-						<span className="font-mono text-2xs text-base-content/60">
+						<span className="font-mono text-xs text-base-content/60">
 							{trend.rangeText}
 						</span>
 						<button
@@ -547,14 +547,14 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 			}
 			footer={
 				trend.show && (
-					<p className="text-2xs text-base-content/60">
+					<p className="text-xs text-base-content/60">
 						Grouped by the purchase date printed on the receipt. {trend.footer}
 					</p>
 				)
 			}
 		>
 			{!trend.show ? (
-				<p className="px-5 py-6 text-sm text-base-content/60">
+				<p className="px-5 py-6 text-base text-base-content/60">
 					No spend in this period to chart.
 				</p>
 			) : showTable ? (
@@ -607,7 +607,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 				tone="primary"
 				title="One thing worth knowing"
 				meta={
-					<span className="text-2xs text-base-content/60">
+					<span className="text-xs text-base-content/60">
 						Annualised · {view.subcategoryName} subcategory
 					</span>
 				}
@@ -620,19 +620,19 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 							{view.reference}
 						</span>
 					</p>
-					<p className="text-sm text-base-content/80">{view.body}</p>
+					<p className="text-base text-base-content/80">{view.body}</p>
 					<div className="flex flex-col gap-2">
 						<MetricBar fraction={view.meterFraction} />
 						<div className="flex items-baseline justify-between gap-4">
-							<span className="text-2xs text-base-content/60">
+							<span className="text-xs text-base-content/60">
 								{view.meterCaption}
 							</span>
-							<span className="font-mono text-2xs text-base-content/45">
+							<span className="font-mono text-xs text-base-content/45">
 								{view.meterValue}
 							</span>
 						</div>
 					</div>
-					<p className="font-mono text-2xs text-base-content/55">
+					<p className="font-mono text-xs text-base-content/55">
 						{view.method}
 					</p>
 				</div>
@@ -644,7 +644,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 		return (
 			<PanelCard tone="dashed" title="One thing worth knowing">
 				<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-					<p className="text-sm">
+					<p className="text-base">
 						{view.hasSpend
 							? "Your discretionary grocery spend is too small this period to state as a year."
 							: "No discretionary grocery spend to annualise this period."}
@@ -670,7 +670,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 			}
 		>
 			<div className="flex max-w-2xl flex-col gap-4 px-5 py-6">
-				<p className="text-sm">
+				<p className="text-base">
 					This one needs at least {view.monthsNeeded} months in view.
 				</p>
 				<p className="text-xs text-base-content/70">
@@ -798,7 +798,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					<h1 className="font-semibold text-2xl tracking-tight">
 						What you bought
 					</h1>
-					<p className="mt-1 text-base-content/70 text-sm">
+					<p className="mt-1 text-base-content/70 text-base">
 						{rangeLabel} · every figure below is the sum of confirmed line
 						items, not an estimate
 					</p>
@@ -825,7 +825,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 							className="flex flex-wrap items-end gap-2"
 						>
 							<label className="flex flex-col gap-1">
-								<span className="font-mono text-2xs text-base-content/55 uppercase tracking-wide">
+								<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
 									From
 								</span>
 								<input
@@ -836,7 +836,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 								/>
 							</label>
 							<label className="flex flex-col gap-1">
-								<span className="font-mono text-2xs text-base-content/55 uppercase tracking-wide">
+								<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
 									To
 								</span>
 								<input
@@ -879,17 +879,17 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Spend breakdown"
 				meta={
-					<span className="text-2xs text-base-content/60">
+					<span className="text-xs text-base-content/60">
 						{drilldown.drillHint}
 					</span>
 				}
 				footer={
 					<div className="flex flex-wrap items-center justify-between gap-4">
 						<div className="flex flex-col gap-0.5">
-							<span className="font-mono text-2xs text-base-content/70">
+							<span className="font-mono text-xs text-base-content/70">
 								{drilldown.reconcileLine}
 							</span>
-							<span className="text-2xs text-base-content/55">
+							<span className="text-xs text-base-content/55">
 								{drilldown.drillFooter}
 							</span>
 						</div>
@@ -945,7 +945,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						</>
 					)}
 					<span className="grow" />
-					<span className="font-mono text-2xs text-base-content/55">
+					<span className="font-mono text-xs text-base-content/55">
 						{formatCurrency(drilldown.levelTotalCents)} at this level
 					</span>
 				</div>
@@ -973,7 +973,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						/>
 					) : (
 						!drilldown.showThinProducts && (
-							<p className="text-sm text-base-content/60">
+							<p className="text-base text-base-content/60">
 								{drilldown.emptyMessage}
 							</p>
 						)
@@ -982,7 +982,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 
 				{drilldown.showThinProducts && (
 					<div className="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
-						<p className="text-sm">
+						<p className="text-base">
 							Not enough receipts here yet for product-level detail.
 						</p>
 						<p className="mt-1 text-xs text-base-content/70">
@@ -995,13 +995,13 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="The Mirror"
 				meta={
-					<span className="text-2xs text-base-content/60">
+					<span className="text-xs text-base-content/60">
 						How much of each subcategory is one product
 					</span>
 				}
 				footer={
 					!mirror.thin && (
-						<span className="text-2xs text-base-content/60">
+						<span className="text-xs text-base-content/60">
 							"Kinds by spend" is an effective count (inverse-Simpson) — 1.5 of
 							3 means three products exist, but spend behaves like about 1.5 of
 							them.
@@ -1011,7 +1011,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			>
 				{mirror.thin ? (
 					<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-						<p className="text-sm">
+						<p className="text-base">
 							Not enough repeat purchases yet to reflect anything back.
 						</p>
 						<p className="text-xs text-base-content/70">
@@ -1044,10 +1044,10 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Groceries vs the rest"
 				meta={
-					<span className="text-2xs text-base-content/60">{rangeLabel}</span>
+					<span className="text-xs text-base-content/60">{rangeLabel}</span>
 				}
 				footer={
-					<p className="max-w-3xl text-2xs text-base-content/60">
+					<p className="max-w-3xl text-xs text-base-content/60">
 						Relevance buckets, not categories: Household gathers the Cleaning
 						and Personal categories; Food service and Other are whole receipts
 						you marked non-grocery at review. Anything you kept counting sits in
@@ -1061,7 +1061,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						<StackedBarLegend segments={relevanceSplit.segments} />
 					</div>
 				) : (
-					<p className="px-5 py-6 text-sm text-base-content/60">
+					<p className="px-5 py-6 text-base text-base-content/60">
 						No spend in this period to split.
 					</p>
 				)}
@@ -1074,12 +1074,12 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Spend by chain"
 				meta={
-					<span className="text-2xs text-base-content/60">
+					<span className="text-xs text-base-content/60">
 						{spendByChain.countText}
 					</span>
 				}
 				footer={
-					<p className="max-w-3xl text-2xs text-base-content/60">
+					<p className="max-w-3xl text-xs text-base-content/60">
 						Chains come from the store name you confirmed at review, so branches
 						of one chain fold together. Independent shops and market stalls are
 						grouped and muted — they're one row by necessity, not by size.
@@ -1091,7 +1091,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						<BarList rows={spendByChain.rows} />
 					</div>
 				) : (
-					<p className="px-5 py-6 text-sm text-base-content/60">
+					<p className="px-5 py-6 text-base text-base-content/60">
 						No receipts in this period to group.
 					</p>
 				)}

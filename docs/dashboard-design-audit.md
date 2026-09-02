@@ -112,6 +112,14 @@ Two more type notes:
 
 - The canvas uses `text-[10px]`. The scale's floor is `text-2xs` = 11px. **Collapse
   10px onto `text-2xs`** rather than adding a token for a 1px difference.
+  _Update:_ shipping the canvas 1:1 left the whole page sitting at 11–13px with
+  nothing at `text-base`. A legibility pass raised the floor one rung — meta
+  `text-2xs` → `text-xs`, primary text (panel titles, bar-row labels, insight and
+  empty-state body) `text-sm`/`text-xs` → `text-base` — so `text-2xs` no longer
+  appears in the shipped dashboard. The edits are in `app/routes/dashboard.tsx` and
+  the shared `app/components/dashboard/` primitives, so `/dev/flow-c` moves with
+  them. The global scale is unchanged; `--text-xs` and `--text-sm` are still both
+  13px.
 - Radius: daisyUI's `rounded-box` (8px) and the repo's `rounded-xl` (8px) are the
   same value. Prefer `rounded-box`/`rounded-field` so the markup reads like the
   canvas.
