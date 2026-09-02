@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { monthKeyOf } from "~/lib/date-range";
+import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
@@ -79,6 +81,51 @@ export async function getFirstReceiptDateForUser(
 		.limit(1);
 
 	return row?.transactionDate ?? null;
+}
+
+/**
+ * Receipt spend bucketed by calendar month — the monthly-trend chart. Bucketing
+ * happens in JS off the raw rows (not `strftime` in SQL) so the month frame is
+ * the same local-time frame `monthKeysInRange` uses and the buckets reconcile
+ * exactly with `getTotalsForUserInRange` over the same window. One user's
+ * receipts in a bounded range is a small result set.
+ *
+ * Grouped by `transactionDate` — the purchase date printed on the receipt —
+ * at month granularity only; roughly one receipt in seven carries the wrong
+ * day, but the month is reliable.
+ */
+export async function getMonthlySpendForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<MonthlySpendRow[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+		})
+		.from(receipts)
+		.where(and(...conditions));
+
+	const byMonth = new Map<
+		string,
+		{ totalCents: number; receiptCount: number }
+	>();
+	for (const row of rows) {
+		const key = monthKeyOf(row.transactionDate);
+		const bucket = byMonth.get(key) ?? { totalCents: 0, receiptCount: 0 };
+		bucket.totalCents += row.totalPaidCents;
+		bucket.receiptCount += 1;
+		byMonth.set(key, bucket);
+	}
+
+	return [...byMonth.entries()]
+		.map(([monthKey, v]) => ({ monthKey, ...v }))
+		.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
 }
 
 export type SpendingByCategoryRow = {

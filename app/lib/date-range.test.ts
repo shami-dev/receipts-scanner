@@ -5,6 +5,8 @@ import {
 	getCurrentMonthRange,
 	getTrailingMonthsRange,
 	getYearToDateRange,
+	monthKeyOf,
+	monthKeysInRange,
 	monthsInRange,
 	resolveDateRange,
 	startOfDay,
@@ -136,5 +138,33 @@ describe("resolveDateRange", () => {
 	it("falls back to current-month for an unknown range param", () => {
 		const range = resolveDateRange("bogus", "", "", now);
 		expect(range).toEqual(getCurrentMonthRange(now));
+	});
+});
+
+describe("monthKeyOf", () => {
+	it("formats a date as a zero-padded YYYY-MM local-time key", () => {
+		expect(monthKeyOf(new Date(2026, 0, 5, 23, 30))).toBe("2026-01");
+		expect(monthKeyOf(new Date(2025, 11, 31))).toBe("2025-12");
+	});
+});
+
+describe("monthKeysInRange", () => {
+	it("returns one key for a same-month range", () => {
+		expect(
+			monthKeysInRange(new Date(2026, 7, 1), new Date(2026, 7, 21, 23, 59)),
+		).toEqual(["2026-08"]);
+	});
+
+	it("lists every month a range touches, inclusive and across a year boundary", () => {
+		expect(
+			monthKeysInRange(new Date(2025, 10, 15), new Date(2026, 1, 2)),
+		).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
+	});
+
+	it("covers a full trailing-12-month window", () => {
+		const keys = monthKeysInRange(new Date(2025, 8, 1), new Date(2026, 7, 31));
+		expect(keys).toHaveLength(12);
+		expect(keys[0]).toBe("2025-09");
+		expect(keys[11]).toBe("2026-08");
 	});
 });

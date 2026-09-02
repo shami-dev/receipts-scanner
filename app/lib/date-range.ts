@@ -88,6 +88,32 @@ export function getAllTimeRange(
 	return { from, to, label };
 }
 
+/**
+ * A single date's calendar month as a `YYYY-MM` key, in local time — the same
+ * frame every other helper here works in. This is the bucket key the monthly
+ * trend groups receipts by.
+ */
+export function monthKeyOf(date: Date): string {
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Every calendar month a range touches, as ascending `YYYY-MM` keys, both ends
+ * inclusive — the monthly trend's x-axis. Months with no receipts are still
+ * listed so the chart has no invisible gaps. Aug 2026 to Aug 2026 is
+ * `["2026-08"]`; Nov 2025 to Feb 2026 is four keys.
+ */
+export function monthKeysInRange(from: Date, to: Date): string[] {
+	const keys: string[] = [];
+	const cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+	const end = new Date(to.getFullYear(), to.getMonth(), 1);
+	while (cursor <= end) {
+		keys.push(monthKeyOf(cursor));
+		cursor.setMonth(cursor.getMonth() + 1);
+	}
+	return keys;
+}
+
 export function resolveDateRange(
 	rangeParam: string,
 	fromParam: string,

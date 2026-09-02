@@ -1,6 +1,8 @@
 import type React from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
+import { ColumnChart } from "~/components/dashboard/column-chart";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import {
 	StackedBar,
@@ -21,6 +23,7 @@ import {
 	formatConcentrationSharePercent,
 	subcategoryDiversity,
 } from "~/lib/insights";
+import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
@@ -28,6 +31,7 @@ import {
 } from "~/lib/receipt-taxonomy";
 import {
 	getFirstReceiptDateForUser,
+	getMonthlySpendForUserInRange,
 	getProductSpendWithinSubcategoryForUserInRange,
 	getReceiptCountForSubcategoryInRange,
 	getRelevanceSplitInputsForUserInRange,
@@ -321,6 +325,13 @@ export async function loader({ request }: Route.LoaderArgs) {
 		await getRelevanceSplitInputsForUserInRange(user.id, from, to),
 		totals.totalSpentCents,
 	);
+	const monthlyTrend = buildMonthlyTrend(
+		await getMonthlySpendForUserInRange(user.id, from, to),
+		from,
+		to,
+		rangeParam === "all-time",
+		now,
+	);
 
 	// The period's own span, not a fixed year-to-date divisor — so the average
 	// moves with the tabs like everything else on the page.
@@ -336,11 +347,89 @@ export async function loader({ request }: Route.LoaderArgs) {
 		drilldown,
 		mirror,
 		relevanceSplit,
+		monthlyTrend,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
+}
+
+function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
+	const [showTable, setShowTable] = useState(false);
+
+	return (
+		<PanelCard
+			title="Monthly spend"
+			meta={
+				trend.show && (
+					<div className="flex items-center gap-3">
+						<span className="font-mono text-2xs text-base-content/60">
+							{trend.rangeText}
+						</span>
+						<button
+							type="button"
+							className="btn btn-ghost btn-xs"
+							onClick={() => setShowTable((v) => !v)}
+						>
+							{showTable ? "View as chart" : "View as table"}
+						</button>
+					</div>
+				)
+			}
+			footer={
+				trend.show && (
+					<p className="text-2xs text-base-content/60">
+						Grouped by the purchase date printed on the receipt. {trend.footer}
+					</p>
+				)
+			}
+		>
+			{!trend.show ? (
+				<p className="px-5 py-6 text-sm text-base-content/60">
+					No spend in this period to chart.
+				</p>
+			) : showTable ? (
+				<div className="px-5 py-4">
+					<table className="w-full text-xs">
+						<thead>
+							<tr className="border-base-300 border-b">
+								<th className="py-1.5 text-left font-medium text-base-content/70">
+									Month
+								</th>
+								<th className="py-1.5 text-right font-medium text-base-content/70">
+									Spend
+								</th>
+								<th className="py-1.5 text-right font-medium text-base-content/70">
+									Receipts
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							{trend.tableRows.map((row) => (
+								<tr key={row.key} className="border-base-300/50 border-b">
+									<td className="py-1.5">
+										{row.label}
+										<span className="text-base-content/55">{row.note}</span>
+									</td>
+									<td className="py-1.5 text-right font-mono tabular-nums">
+										{row.amount}
+									</td>
+									<td className="py-1.5 text-right font-mono text-base-content/70 tabular-nums">
+										{row.receiptCount}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			) : (
+				<div className="px-5 py-5">
+					<ColumnChart columns={trend.columns} />
+				</div>
+			)}
+		</PanelCard>
+	);
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
@@ -352,6 +441,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		drilldown,
 		mirror,
 		relevanceSplit,
+		monthlyTrend,
 	} = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
@@ -689,6 +779,8 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					</p>
 				)}
 			</PanelCard>
+
+			<MonthlyTrendPanel trend={monthlyTrend} />
 		</main>
 	);
 }
