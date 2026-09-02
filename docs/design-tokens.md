@@ -4,10 +4,15 @@ All tokens live in [`app/app.css`](../app/app.css). Build UI by selecting from t
 only; add a token (and update this doc) when a genuine gap appears.
 
 The per-element class mapping for the redesign screens is decided in the Claude Design
-project `0e4d033e-2a90-464b-bd12-46825e56652e` (`Flow A - Capture & Extract`), not here —
-read the design file for a screen before implementing it. Flow A's shared pieces live in
-`app/components/ui/` (`panel`, `status-badge`) and `app/components/upload/`, with a dev-only
-gallery at `/dev/flow-a`.
+project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
+screen before implementing it. That one project holds all three flows
+(`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
+Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) and
+`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`.
+
+For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
+up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
+before touching `app/routes/dashboard.tsx`.
 
 ## Color — daisyUI `nord`
 
