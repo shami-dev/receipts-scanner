@@ -40,6 +40,7 @@ import {
 	getProductSpendWithinSubcategoryForUserInRange,
 	getReceiptCountForSubcategoryInRange,
 	getRelevanceSplitInputsForUserInRange,
+	getSpendingByStoreForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
@@ -53,6 +54,13 @@ import {
 	splitByRelevance,
 } from "~/lib/relevance-buckets";
 import { requireUser } from "~/lib/require-user.server";
+import {
+	buildChainBreakdown,
+	type ChainBarRow,
+	chainBreakdownToBarRows,
+	describeChainCount,
+	type StoreSpendInput,
+} from "~/lib/store-chain";
 
 import type { Route } from "./+types/dashboard";
 
@@ -289,6 +297,29 @@ function loadRelevanceSplit(
 	return { segments, totalCents };
 }
 
+interface SpendByChain {
+	rows: ChainBarRow[];
+	countText: string;
+	hasData: boolean;
+}
+
+/**
+ * "Spend by chain" — the period's store rows folded onto chains
+ * (`app/lib/store-chain.ts`) and rendered through the shared `BarList`.
+ * `getSpendingByStoreForUserInRange` sums the same column as the KPI and
+ * `buildChainBreakdown` drops no cents, so the rows sum back to "Total spent".
+ * Widths are max-relative — a ranking, with the tail collapsed, not a claim
+ * about the whole.
+ */
+function loadSpendByChain(storeRows: StoreSpendInput[]): SpendByChain {
+	const breakdown = buildChainBreakdown(storeRows);
+	return {
+		rows: chainBreakdownToBarRows(breakdown, formatCurrency),
+		countText: describeChainCount(breakdown.rows),
+		hasData: breakdown.rows.length > 0,
+	};
+}
+
 type OpportunityView =
 	| { state: "locked"; monthsObserved: number; monthsNeeded: number }
 	| { state: "empty"; hasSpend: boolean }
@@ -432,6 +463,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		rangeParam === "all-time",
 		now,
 	);
+	const spendByChain = loadSpendByChain(
+		await getSpendingByStoreForUserInRange(user.id, from, to),
+	);
 
 	// The period's own span, not a fixed year-to-date divisor — so the average
 	// moves with the tabs like everything else on the page.
@@ -450,6 +484,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		mirror,
 		relevanceSplit,
 		monthlyTrend,
+		spendByChain,
 		opportunity,
 		rangeLabel,
 		rangeParam,
@@ -638,6 +673,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		mirror,
 		relevanceSplit,
 		monthlyTrend,
+		spendByChain,
 		opportunity,
 	} = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -980,6 +1016,32 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 			<OpportunityPanel view={opportunity} />
 
 			<MonthlyTrendPanel trend={monthlyTrend} />
+
+			<PanelCard
+				title="Spend by chain"
+				meta={
+					<span className="text-2xs text-base-content/60">
+						{spendByChain.countText}
+					</span>
+				}
+				footer={
+					<p className="max-w-3xl text-2xs text-base-content/60">
+						Chains come from the store name you confirmed at review, so branches
+						of one chain fold together. Independent shops and market stalls are
+						grouped and muted — they're one row by necessity, not by size.
+					</p>
+				}
+			>
+				{spendByChain.hasData ? (
+					<div className="px-5 py-5">
+						<BarList rows={spendByChain.rows} />
+					</div>
+				) : (
+					<p className="px-5 py-6 text-sm text-base-content/60">
+						No receipts in this period to group.
+					</p>
+				)}
+			</PanelCard>
 		</main>
 	);
 }

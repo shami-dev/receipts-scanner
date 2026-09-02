@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Panel } from "~/components/ui/panel";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
+import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
 
 /**
  * The "Lines add up to" read-only field and its badge. Fed as a prop rather than
@@ -59,6 +60,12 @@ export function ReviewDetailsPanel({
 	onTotalPaidChange,
 	onTotalPaidBlur,
 }: ReviewDetailsPanelProps) {
+	// A `<datalist>` of chain names the "Spend by chain" map already folds —
+	// nudges the next receipt toward an existing spelling without locking the
+	// field (it stays free text; markets and corner shops are not listed).
+	// `useId` keeps two panels on one page (the Flow B gallery) from colliding.
+	const storeNameListId = useId();
+
 	return (
 		<Panel title="Receipt details" meta="All fields editable">
 			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
@@ -70,11 +77,17 @@ export function ReviewDetailsPanel({
 						id="store-name"
 						type="text"
 						className="input input-bordered input-sm w-full"
+						list={storeNameListId}
 						value={store.name}
 						onChange={(e) => onStoreChange("name", e.target.value)}
 						required
 						aria-required
 					/>
+					<datalist id={storeNameListId}>
+						{KNOWN_CHAIN_NAMES.map((name) => (
+							<option key={name} value={name} />
+						))}
+					</datalist>
 				</label>
 
 				<label className="form-control flex flex-col gap-1.5 sm:col-span-2">

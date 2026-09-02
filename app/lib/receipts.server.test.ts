@@ -955,6 +955,76 @@ describe("getTotalsForUserInRange", () => {
 	});
 });
 
+describe("getSpendingByStoreForUserInRange", () => {
+	it("groups paid totals by store name and folds two addresses of one name", async () => {
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: {
+						store: { name: "Lidl", address: "Rua A" },
+						receipt: {
+							transactionDate: "2026-08-20",
+							totalPaidCents: 1200,
+							currency: "EUR",
+							receiptKind: "grocery",
+							pantryRelevant: true,
+							items: [line({ rawName: "Banana", totalPriceCents: 1200 })],
+						},
+					},
+					source,
+				},
+				{
+					data: {
+						store: { name: "Lidl", address: "Rua B" },
+						receipt: {
+							transactionDate: "2026-08-21",
+							totalPaidCents: 800,
+							currency: "EUR",
+							receiptKind: "grocery",
+							pantryRelevant: true,
+							items: [line({ rawName: "Apple", totalPriceCents: 800 })],
+						},
+					},
+					source,
+				},
+				{
+					data: receipt("Continente", [
+						line({ rawName: "Milk", totalPriceCents: 500 }),
+					]),
+					source,
+				},
+			],
+			USER_ID,
+		);
+
+		const rows = await receiptsServer.getSpendingByStoreForUserInRange(USER_ID);
+		expect(
+			[...rows].sort((a, b) => a.storeName.localeCompare(b.storeName)),
+		).toEqual([
+			{ storeName: "Continente", totalCents: 500, receiptCount: 1 },
+			{ storeName: "Lidl", totalCents: 2000, receiptCount: 2 },
+		]);
+		// Sums the same column as the totals stat, so the two reconcile.
+		const totals = await receiptsServer.getTotalsForUserInRange(USER_ID);
+		expect(rows.reduce((sum, r) => sum + r.totalCents, 0)).toBe(
+			totals.totalSpentCents,
+		);
+	});
+
+	it("returns nothing for a user with no receipts in range", async () => {
+		await confirm(
+			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
+		);
+		await expect(
+			receiptsServer.getSpendingByStoreForUserInRange(
+				USER_ID,
+				new Date("2020-01-01"),
+				new Date("2020-12-31"),
+			),
+		).resolves.toEqual([]);
+	});
+});
+
 describe("getFirstReceiptDateForUser", () => {
 	it("returns the earliest transaction date on record", async () => {
 		await confirm(

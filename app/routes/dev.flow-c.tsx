@@ -13,6 +13,11 @@ import {
 } from "~/components/dashboard/stacked-bar";
 import { StatTile } from "~/components/dashboard/stat-tile";
 import { formatCurrency } from "~/lib/format";
+import {
+	buildChainBreakdown,
+	chainBreakdownToBarRows,
+	type StoreSpendInput,
+} from "~/lib/store-chain";
 
 import type { Route } from "./+types/dev.flow-c";
 
@@ -128,24 +133,35 @@ const monthColumns: ColumnChartColumn[] = MONTH_VALUES.map((value, i) => {
 	};
 });
 
-// Seed only — a chain fraction × period total. The real
-// `feat/dashboard-spend-by-chain` must sum stored cents per chain to hold the
-// reconciliation contract in `docs/dashboard-design-audit.md` §4.
-const CHAINS: BarListRow[] = [
-	["Continente", 0.412, 52, false],
-	["Pingo Doce", 0.268, 34, false],
-	["Lidl", 0.174, 22, false],
-	["Auchan", 0.093, 13, false],
-	["Independent / other", 0.053, 7, true],
-].map(([name, frac, receipts, muted]) => ({
-	id: name as string,
-	label: name as string,
-	value: frac as number,
-	amount: eur(Math.round(PERIOD_TOTAL * (frac as number))),
-	meta: muted ? `${receipts} receipts · 5 shops` : `${receipts} receipts`,
-	tip: `${name} · ${Math.round((frac as number) * 100)}% of spend`,
-	muted: muted as boolean,
-}));
+// Store-level cents run through the real folder and the real row formatter, so
+// the gallery cannot drift from the route: the branch strings collapse onto
+// chains and the five independents below the share threshold group into one
+// muted tail row.
+const STORE_SPEND: StoreSpendInput[] = [
+	{ storeName: "Continente Colombo", totalCents: 121_140, receiptCount: 31 },
+	{
+		storeName: "CONTINENTE BOM DIA BENFICA",
+		totalCents: 80_756,
+		receiptCount: 21,
+	},
+	{
+		storeName: "PINGO DOCE - LOJA 0421",
+		totalCents: 131_331,
+		receiptCount: 34,
+	},
+	{ storeName: "Lidl Alvalade", totalCents: 85_267, receiptCount: 22 },
+	{ storeName: "Auchan de Alfragide", totalCents: 45_574, receiptCount: 13 },
+	{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
+	{ storeName: "Talho do Bairro", totalCents: 6_910, receiptCount: 2 },
+	{ storeName: "Mercearia São Bento", totalCents: 5_240, receiptCount: 1 },
+	{
+		storeName: "Padaria Portuguesa Saldanha",
+		totalCents: 3_180,
+		receiptCount: 1,
+	},
+	{ storeName: "Feira de Carcavelos", totalCents: 2_222, receiptCount: 1 },
+];
+const CHAINS = chainBreakdownToBarRows(buildChainBreakdown(STORE_SPEND), eur);
 
 // ---- gallery --------------------------------------------------------------
 
