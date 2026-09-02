@@ -453,7 +453,33 @@ export async function loader({ request }: Route.LoaderArgs) {
 		} = resolveDateRange(rangeParam, fromParam, toParam, now));
 	}
 
-	const totals = await getTotalsForUserInRange(user.id, from, to);
+	// The period's own span, not a fixed year-to-date divisor — so the average
+	// moves with the tabs like everything else on the page. Pure, so
+	// `loadOpportunity` (its only consumer) can join the parallel batch below.
+	const periodMonths = monthsInRange(from, to);
+
+	// None of these six depend on each other: the KPI totals, the Mirror, the
+	// relevance-split inputs, the monthly trend, the store rows and the
+	// opportunity card each hit the DB independently. Run them concurrently
+	// rather than one `await` at a time. The breakdown stays sequential only
+	// because its reconcile-line strings need the resolved period total — its
+	// own queries don't, so there is more to overlap here if it ever matters.
+	const [
+		totals,
+		mirror,
+		relevanceInputs,
+		monthlySpendRows,
+		storeRows,
+		opportunity,
+	] = await Promise.all([
+		getTotalsForUserInRange(user.id, from, to),
+		loadMirror(user.id, from, to),
+		getRelevanceSplitInputsForUserInRange(user.id, from, to),
+		getMonthlySpendForUserInRange(user.id, from, to),
+		getSpendingByStoreForUserInRange(user.id, from, to),
+		loadOpportunity(user.id, from, to, periodMonths),
+	]);
+
 	const drilldown = await loadDrilldown(
 		user.id,
 		from,
@@ -462,28 +488,20 @@ export async function loader({ request }: Route.LoaderArgs) {
 		categoryId,
 		subcategoryId,
 	);
-	const mirror = await loadMirror(user.id, from, to);
 	const relevanceSplit = loadRelevanceSplit(
-		await getRelevanceSplitInputsForUserInRange(user.id, from, to),
+		relevanceInputs,
 		totals.totalSpentCents,
 	);
 	const monthlyTrend = buildMonthlyTrend(
-		await getMonthlySpendForUserInRange(user.id, from, to),
+		monthlySpendRows,
 		from,
 		to,
 		rangeParam === "all-time",
 		now,
 	);
-	const spendByChain = loadSpendByChain(
-		await getSpendingByStoreForUserInRange(user.id, from, to),
-	);
+	const spendByChain = loadSpendByChain(storeRows);
 
-	// The period's own span, not a fixed year-to-date divisor — so the average
-	// moves with the tabs like everything else on the page.
-	const periodMonths = monthsInRange(from, to);
 	const avgMonthlySpentCents = totals.totalSpentCents / periodMonths;
-
-	const opportunity = await loadOpportunity(user.id, from, to, periodMonths);
 
 	return {
 		ready: true as const,
