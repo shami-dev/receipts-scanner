@@ -6,6 +6,7 @@ import {
 	describeConcentrationKinds,
 	describeConcentrationShare,
 	describeOpportunityCost,
+	formatConcentrationSharePercent,
 	opportunityCost,
 	type SubcategoryProductSpend,
 	subcategoryDiversity,
@@ -165,6 +166,30 @@ describe("subcategoryDiversity", () => {
 
 	it("returns nothing for no rows", () => {
 		expect(subcategoryDiversity([])).toEqual([]);
+	});
+});
+
+describe("formatConcentrationSharePercent", () => {
+	it("rounds an ordinary share to a whole percent", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "BANANA KG", totalCents: 900 },
+			{ id: "b", name: "MACA GALA", totalCents: 100 },
+		]);
+		expect(formatConcentrationSharePercent(c)).toBe("90");
+	});
+
+	it("says <1 rather than 0 when the top product is a sliver", () => {
+		const members = [
+			{ id: "big", name: "SPREAD", totalCents: 30 },
+			...Array.from({ length: 400 }, (_, i) => ({
+				id: String(i),
+				name: `P${i}`,
+				totalCents: 100,
+			})),
+		];
+		expect(formatConcentrationSharePercent(computeConcentration(members))).toBe(
+			"<1",
+		);
 	});
 });
 

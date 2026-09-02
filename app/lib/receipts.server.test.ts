@@ -866,7 +866,7 @@ describe("dashboard drill-down", () => {
 				}),
 				line({
 					rawName: "Toalhas",
-					category: "HOUSE",
+					category: "CLEANING",
 					subcategory: "Paper goods",
 					productType: "Paper towels",
 					pantryRelevant: false,

@@ -302,6 +302,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	const { rangeLabel, rangeParam, customFrom, customTo, drilldown, mirror } =
 		loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
+	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
 
 	function drillInto(id: string) {
 		const next = new URLSearchParams(searchParams);
@@ -604,14 +605,8 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							</p>
 						</div>
 						<div className="grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-2">
-							<BarList
-								rows={mirror.rows.slice(0, Math.ceil(mirror.rows.length / 2))}
-								scale="ratio"
-							/>
-							<BarList
-								rows={mirror.rows.slice(Math.ceil(mirror.rows.length / 2))}
-								scale="ratio"
-							/>
+							<BarList rows={mirror.rows.slice(0, mirrorSplit)} scale="ratio" />
+							<BarList rows={mirror.rows.slice(mirrorSplit)} scale="ratio" />
 						</div>
 					</>
 				)}
