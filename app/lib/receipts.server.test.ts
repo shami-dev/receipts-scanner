@@ -850,6 +850,45 @@ describe("dashboard drill-down", () => {
 			receiptsServer.getSubcategoryLabel("does-not-exist"),
 		).resolves.toBeUndefined();
 	});
+
+	it("groups per-product spend by its parent subcategory for the Mirror", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 900,
+				}),
+				line({
+					rawName: "Maçã",
+					subcategory: "Fruits",
+					totalPriceCents: 100,
+				}),
+				line({
+					rawName: "Toalhas",
+					category: "HOUSE",
+					subcategory: "Paper goods",
+					productType: "Paper towels",
+					pantryRelevant: false,
+					totalPriceCents: 300,
+				}),
+			]),
+		);
+
+		const rows =
+			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
+				USER_ID,
+			);
+
+		// Non-grocery lines are left out — the Mirror is a groceries-only reading.
+		expect(rows.map((r) => r.productName).sort()).toEqual(["Banana", "Maçã"]);
+
+		const bananaRow = rows.find((r) => r.productName === "Banana");
+		expect(bananaRow).toMatchObject({
+			subcategoryName: "Fruits",
+			totalCents: 900,
+		});
+	});
 });
 
 describe("finding the receipt a duplicate file matches", () => {

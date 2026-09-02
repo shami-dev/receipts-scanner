@@ -11,12 +11,19 @@ import {
 } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
+	describeConcentrationKinds,
+	describeConcentrationShare,
+	formatConcentrationSharePercent,
+	subcategoryDiversity,
+} from "~/lib/insights";
+import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
 	isValidCategoryId,
 } from "~/lib/receipt-taxonomy";
 import {
 	getFirstReceiptDateForUser,
+	getProductSpendWithinSubcategoryForUserInRange,
 	getReceiptCountForSubcategoryInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
@@ -191,6 +198,48 @@ async function loadDrilldown(
 	};
 }
 
+interface Mirror {
+	rows: BarListRow[];
+	thin: boolean;
+}
+
+/**
+ * One row per subcategory with more than one product bought, ranked by how
+ * concentrated it is (most one-sided first) rather than by spend — the
+ * question the Mirror answers is "how much of this is one thing", not "how
+ * much did this cost". A subcategory with only one product ever bought has
+ * nothing to compare it against, so it never reaches the list.
+ */
+async function loadMirror(
+	userId: string,
+	from: Date | undefined,
+	to: Date | undefined,
+): Promise<Mirror> {
+	const productRows = await getProductSpendWithinSubcategoryForUserInRange(
+		userId,
+		from,
+		to,
+	);
+	const groups = subcategoryDiversity(productRows).filter(
+		(g) => g.concentration.memberCount >= 2,
+	);
+	groups.sort((a, b) => b.concentration.topShare - a.concentration.topShare);
+
+	const rows = groups.map(
+		(g): BarListRow => ({
+			id: g.id,
+			label: g.name,
+			value: g.concentration.topShare,
+			amount: `${formatConcentrationSharePercent(g.concentration)}%`,
+			meta: describeConcentrationShare(g.concentration),
+			tip: `${g.name} · ${describeConcentrationKinds(g.concentration)}`,
+			tone: "neutral",
+		}),
+	);
+
+	return { rows, thin: rows.length === 0 };
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
@@ -227,6 +276,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		categoryId,
 		subcategoryId,
 	);
+	const mirror = await loadMirror(user.id, from, to);
 
 	// The period's own span, not a fixed year-to-date divisor — so the average
 	// moves with the tabs like everything else on the page.
@@ -240,6 +290,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		avgMonthlySpentCents,
 		periodMonths,
 		drilldown,
+		mirror,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -248,7 +299,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { rangeLabel, rangeParam, customFrom, customTo, drilldown } =
+	const { rangeLabel, rangeParam, customFrom, customTo, drilldown, mirror } =
 		loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 
@@ -508,6 +559,61 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							{drilldown.thinProductsDetail}
 						</p>
 					</div>
+				)}
+			</PanelCard>
+
+			<PanelCard
+				title="The Mirror"
+				meta={
+					<span className="text-2xs text-base-content/60">
+						How much of each subcategory is one product
+					</span>
+				}
+				footer={
+					!mirror.thin && (
+						<span className="text-2xs text-base-content/60">
+							"Kinds by spend" is an effective count (inverse-Simpson) — 1.5 of
+							3 means three products exist, but spend behaves like about 1.5 of
+							them.
+						</span>
+					)
+				}
+			>
+				{mirror.thin ? (
+					<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
+						<p className="text-sm">
+							Not enough repeat purchases yet to reflect anything back.
+						</p>
+						<p className="text-xs text-base-content/70">
+							The Mirror asks how much of a subcategory goes to one product —
+							which needs a subcategory you've bought from more than once or
+							twice. Scanning more receipts will fill it in.
+						</p>
+					</div>
+				) : (
+					<>
+						<div className="flex flex-col gap-1.5 px-5 pt-3.5">
+							<p className="max-w-3xl text-xs text-base-content/70">
+								One row per subcategory, ranked by how concentrated it is. A
+								high share isn't better or worse than a low one — it just says
+								you buy the same thing.
+							</p>
+							<p className="max-w-3xl text-xs text-base-content/70">
+								Groceries only — receipts and items marked non-grocery during
+								review are left out here.
+							</p>
+						</div>
+						<div className="grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-2">
+							<BarList
+								rows={mirror.rows.slice(0, Math.ceil(mirror.rows.length / 2))}
+								scale="ratio"
+							/>
+							<BarList
+								rows={mirror.rows.slice(Math.ceil(mirror.rows.length / 2))}
+								scale="ratio"
+							/>
+						</div>
+					</>
 				)}
 			</PanelCard>
 		</main>
