@@ -1,8 +1,12 @@
 import type React from "react";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
+import {
+	DashboardEmptyState,
+	DashboardSmallScreenNote,
+} from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import {
@@ -428,11 +432,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const now = new Date();
 
+	// The whole page is drawn from confirmed receipts; with none on record there
+	// is nothing to chart and every query below would just return zeros, so the
+	// route short-circuits to the empty state (see the audit doc §2.6).
+	const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
+	if (firstReceiptDate === null) {
+		return { ready: false as const };
+	}
+
 	let from: Date;
 	let to: Date;
 	let rangeLabel: string;
 	if (rangeParam === "all-time") {
-		const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
 		({ from, to, label: rangeLabel } = getAllTimeRange(firstReceiptDate, now));
 	} else {
 		({
@@ -475,6 +486,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const opportunity = await loadOpportunity(user.id, from, to, periodMonths);
 
 	return {
+		ready: true as const,
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
 		itemCount: totals.itemCount,
@@ -663,7 +675,16 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 	);
 }
 
+type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
+
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
+	if (!loaderData.ready) {
+		return <DashboardEmptyState />;
+	}
+	return <DashboardReady data={loaderData} />;
+}
+
+function DashboardReady({ data }: { data: ReadyData }) {
 	const {
 		rangeLabel,
 		rangeParam,
@@ -675,8 +696,16 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		monthlyTrend,
 		spendByChain,
 		opportunity,
-	} = loaderData;
+	} = data;
 	const [searchParams, setSearchParams] = useSearchParams();
+	const navigation = useNavigation();
+	const location = useLocation();
+	// A period switch or a drill is a same-route reload: hold the current
+	// render at reduced opacity while the next loader runs rather than flashing
+	// a skeleton (audit doc §2.6). Same-path check so navigating away doesn't dim.
+	const isReloading =
+		navigation.state === "loading" &&
+		navigation.location?.pathname === location.pathname;
 	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
 
 	function drillInto(id: string) {
@@ -738,7 +767,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	}
 
 	return (
-		<main className="mx-auto flex max-w-7xl flex-col gap-7">
+		<main
+			aria-busy={isReloading}
+			className={`mx-auto flex max-w-7xl flex-col gap-7 transition-opacity${
+				isReloading ? " opacity-60" : ""
+			}`}
+		>
+			<DashboardSmallScreenNote />
+
 			<div className="flex flex-wrap items-end justify-between gap-6">
 				<div>
 					<h1 className="font-semibold text-2xl tracking-tight">
@@ -803,21 +839,21 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 			<section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
 				<StatTile
 					label="Total spent"
-					value={formatCurrency(loaderData.totalSpentCents)}
-					sub={`Across ${loaderData.receiptCount} receipt${loaderData.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
+					value={formatCurrency(data.totalSpentCents)}
+					sub={`Across ${data.receiptCount} receipt${data.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
 				/>
 				<StatTile
 					label="Receipts"
-					value={loaderData.receiptCount}
-					sub={`${loaderData.itemCount.toLocaleString("en-IE")} line item${loaderData.itemCount === 1 ? "" : "s"}, all confirmed by you`}
+					value={data.receiptCount}
+					sub={`${data.itemCount.toLocaleString("en-IE")} line item${data.itemCount === 1 ? "" : "s"}, all confirmed by you`}
 				/>
 				<StatTile
 					label="Average month"
-					value={formatCurrency(loaderData.avgMonthlySpentCents)}
+					value={formatCurrency(data.avgMonthlySpentCents)}
 					sub={
-						loaderData.periodMonths === 1
+						data.periodMonths === 1
 							? "This month so far"
-							: `Over ${loaderData.periodMonths} months`
+							: `Over ${data.periodMonths} months`
 					}
 				/>
 			</section>
