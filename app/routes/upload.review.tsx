@@ -17,6 +17,7 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
@@ -113,6 +114,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// When the scan happened — shown in the discard dialog so the user can
 		// be sure which receipt they are throwing away.
 		createdAt: pending.createdAt,
+		// When this pending row expires — shown in the small-screen note so the
+		// user knows how long the link stays good if they switch to a laptop.
+		expiresAt: pending.expiresAt,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
 		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 		// component could not compose this URL even if it wanted to.
@@ -236,6 +240,7 @@ function UploadReviewForm({
 		extracted,
 		knownSubcategories,
 		createdAt,
+		expiresAt,
 	} = loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
@@ -356,6 +361,12 @@ function UploadReviewForm({
 	return (
 		<main className="container mx-auto max-w-6xl">
 			<form onSubmit={handleSubmit} className="flex flex-col gap-6">
+				<ReviewSmallScreenNote
+					className="sm:hidden"
+					itemCount={draft.items.length}
+					expiresAt={expiresAt}
+				/>
+
 				{batch && (
 					<ReviewBatchStrip
 						position={batch.position}
