@@ -42,7 +42,7 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 					className="group relative flex h-full min-w-0 flex-1 flex-col items-center gap-2"
 				>
 					<span
-						className={`text-2xs text-base-content/70${column.topLabel ? " font-medium" : ""}`}
+						className={`whitespace-nowrap text-xs text-base-content/70${column.topLabel ? " font-medium" : ""}`}
 					>
 						{column.topLabel ?? " "}
 					</span>
@@ -55,11 +55,11 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 							}}
 						/>
 					</div>
-					<span className="font-mono text-2xs text-base-content/55">
+					<span className="whitespace-nowrap font-mono text-xs text-base-content/55">
 						{column.label}
 					</span>
 					{column.tip && (
-						<span className="pointer-events-none absolute -top-1 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-2xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+						<span className="pointer-events-none absolute -top-1 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
 							{column.tip}
 						</span>
 					)}

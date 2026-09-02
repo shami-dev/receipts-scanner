@@ -63,11 +63,11 @@ export function StackedBarLegend({ segments }: { segments: StackedSegment[] }) {
 						className="h-2.5 w-2.5 shrink-0 rounded-full"
 						style={{ background: SPEND_VARS[i] }}
 					/>
-					<span className="grow text-sm">{segment.label}</span>
-					<span className="font-mono text-base-content/70 text-xs">
+					<span className="grow text-base">{segment.label}</span>
+					<span className="font-mono text-base-content/70 text-sm">
 						{segment.amount}
 					</span>
-					<span className="w-12 text-right font-mono text-base-content/45 text-xs">
+					<span className="w-12 text-right font-mono text-base-content/45 text-sm">
 						{segment.percent}
 					</span>
 				</li>

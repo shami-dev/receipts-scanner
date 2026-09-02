@@ -29,7 +29,7 @@ export function DashboardEmptyState() {
 				<h1 className="font-semibold text-2xl tracking-tight">
 					Nothing to show you yet
 				</h1>
-				<p className="text-base-content/75 text-sm">
+				<p className="text-base-content/75 text-base">
 					This page is built entirely out of receipts you've reviewed and saved
 					— so until there's a first one, there is genuinely nothing here to
 					draw. No sample data, no placeholder numbers.
@@ -39,10 +39,10 @@ export function DashboardEmptyState() {
 				Scan your first receipt
 			</Link>
 			<div className="flex w-full flex-col gap-2.5 rounded-box border border-base-300 bg-base-200/40 px-5 py-4 text-left">
-				<span className="font-mono text-2xs text-base-content/55 uppercase tracking-wide">
+				<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
 					What shows up, and when
 				</span>
-				<ul className="flex flex-col gap-1.5 text-base-content/75 text-xs">
+				<ul className="flex flex-col gap-1.5 text-base-content/75 text-sm">
 					<li>
 						· <span className="font-medium">One receipt</span> — totals, the
 						category breakdown and the grocery split.
@@ -71,8 +71,8 @@ export function DashboardEmptyState() {
 export function DashboardSmallScreenNote() {
 	return (
 		<section className="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5 sm:hidden">
-			<p className="font-medium text-sm">Works best on a larger screen</p>
-			<p className="text-base-content/70 text-xs">
+			<p className="font-medium text-base">Works best on a larger screen</p>
+			<p className="text-base-content/70 text-sm">
 				The dashboard puts a breakdown, a trend and a set of comparisons side by
 				side — on a phone they stack into a column you'll scroll for a while.
 				Everything still works here; it's just easier on a laptop.

@@ -58,7 +58,11 @@ export function PanelCard({
 				<header
 					className={`flex flex-wrap items-baseline justify-between gap-4 border-b px-5 py-3.5 ${t.edge}`}
 				>
-					{title ? <h3 className="font-medium text-sm">{title}</h3> : <span />}
+					{title ? (
+						<h3 className="font-medium text-base">{title}</h3>
+					) : (
+						<span />
+					)}
 					{meta}
 				</header>
 			)}
