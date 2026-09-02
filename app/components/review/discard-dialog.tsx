@@ -89,18 +89,20 @@ export function DiscardDialog({
 		onCancel();
 	}
 
+	// Sync the native `<dialog>` to the `open` prop — the pattern the React docs
+	// give for this exact case (`showModal()` throws if called twice, so the
+	// cleanup must `close()`). No React Router idiom applies: a discard
+	// confirmation is ephemeral client UI, not a URL-addressable location.
 	useEffect(() => {
+		if (!open) return;
 		const dialog = ref.current;
 		if (!dialog) return;
-		if (open && !dialog.open) {
-			setAck(false);
-			dialog.showModal();
-			// Land focus on the safe default rather than the ack checkbox that
-			// `showModal()` would otherwise pick as the first focusable child.
-			keepButtonRef.current?.focus();
-		} else if (!open && dialog.open) {
-			dialog.close();
-		}
+		setAck(false);
+		dialog.showModal();
+		// Land focus on the safe default rather than the ack checkbox that
+		// `showModal()` would otherwise pick as the first focusable child.
+		keepButtonRef.current?.focus();
+		return () => dialog.close();
 	}, [open]);
 
 	const summary = `${storeName} · ${formatReceiptDate(transactionDate)} · ${formatCurrency(
