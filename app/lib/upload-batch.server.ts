@@ -82,6 +82,58 @@ export async function getLastUploadBatch(
 	};
 }
 
+export type BatchProgress = {
+	/**
+	 * 1-based position of the current review among the batch's reviews, in the
+	 * order the files were selected. Everything the strip shows is framed off
+	 * this and `total` so the ordinal, the segmented bar and the "done / to go"
+	 * counts can never contradict each other.
+	 */
+	position: number;
+	/** How many reviews the batch produced. */
+	total: number;
+	/** When the batch was uploaded. */
+	uploadedAt: Date;
+	/**
+	 * The next still-pending review to jump to on "Skip for now", or `null`
+	 * when this is the only one left open.
+	 */
+	skipToToken: string | null;
+};
+
+/**
+ * Where the current review sits within the batch it came from, or `undefined`
+ * when there is no batch on record or this review is not one of its files — the
+ * common single-file-upload case. `pendingIds` is used only to pick the Skip
+ * target: the next batch token that is still unfinished.
+ */
+export function batchProgress(
+	batch: LastUploadBatch | undefined,
+	currentToken: string,
+	pendingIds: ReadonlySet<string>,
+): BatchProgress | undefined {
+	if (!batch) return undefined;
+
+	const tokens = batch.ok.map((entry) => entry.token);
+	const index = tokens.indexOf(currentToken);
+	if (index === -1) return undefined;
+
+	// Prefer the next unfinished review after this one; fall back to the
+	// earliest one before it, so Skip keeps moving even once the queue has
+	// been worked out of order.
+	const skipToToken =
+		tokens.slice(index + 1).find((token) => pendingIds.has(token)) ??
+		tokens.slice(0, index).find((token) => pendingIds.has(token)) ??
+		null;
+
+	return {
+		position: index + 1,
+		total: tokens.length,
+		uploadedAt: batch.createdAt,
+		skipToToken,
+	};
+}
+
 /**
  * Hides the panel until the next batch replaces it.
  *

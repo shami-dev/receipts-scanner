@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { formatCurrency, formatDate } from "~/lib/format";
+import { formatCurrency, formatDate, formatDayTime } from "~/lib/format";
 import { toDateInputValue } from "~/lib/receipt-draft";
 
 interface DiscardDialogProps {
@@ -33,16 +33,6 @@ function formatReceiptDate(iso: string): string {
 		month: "short",
 		year: "numeric",
 	});
-}
-
-/** "27. Aug., 20:14" — the day and time the scan was taken. */
-function formatScannedAt(date: Date): string {
-	const day = formatDate(date, "de-DE", { day: "numeric", month: "short" });
-	const time = formatDate(date, "de-DE", {
-		hour: "2-digit",
-		minute: "2-digit",
-	});
-	return `${day}, ${time}`;
 }
 
 /**
@@ -147,7 +137,7 @@ export function DiscardDialog({
 							<p className="truncate text-sm font-medium">{summary}</p>
 							<p className="mt-0.5 text-xs text-base-content/70">
 								{itemCount} {itemCount === 1 ? "item" : "items"} · scanned{" "}
-								{formatScannedAt(createdAt)}
+								{formatDayTime(createdAt)}
 							</p>
 						</div>
 					</div>
