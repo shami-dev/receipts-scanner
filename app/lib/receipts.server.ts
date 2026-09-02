@@ -85,6 +85,9 @@ export type SpendingByCategoryRow = {
 	categoryId: string;
 	categoryName: string;
 	totalCents: number;
+	/** Distinct subcategories with spend under this category — the drill-down
+	 *  row's child count, so "N subcategories" needs no second query. */
+	subcategoryCount: number;
 };
 
 export async function getSpendingsByCategoryForUserInRange(
@@ -101,6 +104,7 @@ export async function getSpendingsByCategoryForUserInRange(
 			categoryId: categories.id,
 			categoryName: categories.name,
 			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+			subcategoryCount: sql<number>`count(distinct ${subcategories.id})`,
 		})
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
@@ -115,6 +119,7 @@ export async function getSpendingsByCategoryForUserInRange(
 		categoryId: row.categoryId,
 		categoryName: row.categoryName,
 		totalCents: Number(row.totalCents ?? 0),
+		subcategoryCount: Number(row.subcategoryCount ?? 0),
 	}));
 }
 
@@ -145,6 +150,9 @@ export type SpendingBySubcategoryRow = {
 	subcategoryId: string;
 	subcategoryName: string;
 	totalCents: number;
+	/** Distinct products with spend under this subcategory — the drill-down
+	 *  row's child count. */
+	productCount: number;
 };
 
 /**
@@ -152,16 +160,22 @@ export type SpendingBySubcategoryRow = {
  * serves two readings with different questions. The Subcategories tab is a
  * spend breakdown and shows everything; the opportunity-cost stat asks what a
  * household spends on grocery treats, and a restaurant bill is not that.
+ *
+ * `categoryId` is the drill-down's parent filter — omitted, every subcategory
+ * across every category comes back, which is what the opportunity-cost stat
+ * and the (now unfiltered) Subcategories tab both still want.
  */
 export async function getSpendingsBySubcategoryForUserInRange(
 	userId: string,
 	from?: Date,
 	to?: Date,
-	options: { pantryOnly?: boolean } = {},
+	options: { categoryId?: string; pantryOnly?: boolean } = {},
 ): Promise<SpendingBySubcategoryRow[]> {
 	const conditions = [eq(receipts.userId, userId)];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+	if (options.categoryId !== undefined)
+		conditions.push(eq(subcategories.categoryId, options.categoryId));
 	if (options.pantryOnly) conditions.push(...pantryOnlyConditions());
 
 	const rows = await db
@@ -171,6 +185,7 @@ export async function getSpendingsBySubcategoryForUserInRange(
 			subcategoryId: subcategories.id,
 			subcategoryName: subcategories.name,
 			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+			productCount: sql<number>`count(distinct ${products.id})`,
 		})
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
@@ -192,7 +207,68 @@ export async function getSpendingsBySubcategoryForUserInRange(
 		subcategoryId: row.subcategoryId,
 		subcategoryName: row.subcategoryName,
 		totalCents: Number(row.totalCents ?? 0),
+		productCount: Number(row.productCount ?? 0),
 	}));
+}
+
+/**
+ * Distinct receipts contributing to a subcategory — the drill-down's gate on
+ * product-level detail. A subcategory backed by one or two receipts breaks
+ * into products that are really just "everything on that one trip", so the
+ * UI shows a "not enough receipts yet" box below this threshold instead.
+ */
+export const PRODUCT_DETAIL_MIN_RECEIPTS = 5;
+
+export async function getReceiptCountForSubcategoryInRange(
+	userId: string,
+	subcategoryId: string,
+	from?: Date,
+	to?: Date,
+): Promise<number> {
+	const conditions = [
+		eq(receipts.userId, userId),
+		eq(productTypes.subcategoryId, subcategoryId),
+	];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const [row] = await db
+		.select({ receiptCount: sql<number>`count(distinct ${receipts.id})` })
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.where(and(...conditions));
+
+	return Number(row?.receiptCount ?? 0);
+}
+
+export type SubcategoryLabel = {
+	id: string;
+	name: string;
+	categoryId: string;
+};
+
+/**
+ * The display name and parent category for a subcategory, independent of any
+ * spend in the current period — the drill-down breadcrumb's second segment
+ * needs a label even when a period change has left that level's own query
+ * empty.
+ */
+export async function getSubcategoryLabel(
+	subcategoryId: string,
+): Promise<SubcategoryLabel | undefined> {
+	const [row] = await db
+		.select({
+			id: subcategories.id,
+			name: subcategories.name,
+			categoryId: subcategories.categoryId,
+		})
+		.from(subcategories)
+		.where(eq(subcategories.id, subcategoryId))
+		.limit(1);
+
+	return row;
 }
 
 export type SpendingByProductRow = {
@@ -206,10 +282,13 @@ export async function getSpendingsByProductForUserInRange(
 	userId: string,
 	from?: Date,
 	to?: Date,
+	options: { subcategoryId?: string } = {},
 ): Promise<SpendingByProductRow[]> {
 	const conditions = [eq(receipts.userId, userId)];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+	if (options.subcategoryId !== undefined)
+		conditions.push(eq(productTypes.subcategoryId, options.subcategoryId));
 
 	const rows = await db
 		.select({
@@ -221,6 +300,7 @@ export async function getSpendingsByProductForUserInRange(
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
 		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
 		.where(and(...conditions))
 		.groupBy(products.id, products.rawName);
 
