@@ -8,6 +8,7 @@ import {
 } from "react-router";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
+import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
 import {
 	type LinesSum,
 	ReviewDetailsPanel,
@@ -19,7 +20,7 @@ import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency } from "~/lib/format";
+import { formatCurrency, formatDayTime } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -34,6 +35,7 @@ import {
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 import { reconcileDraft } from "~/lib/review-reconciliation";
+import { batchProgress, getLastUploadBatch } from "~/lib/upload-batch.server";
 
 import type { Route } from "./+types/upload.review";
 
@@ -77,8 +79,21 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// A batch upload leaves several reviews open at once, so this one says
 	// where in the queue it sits. Ordered by creation, which is the order the
 	// files were selected in.
-	const queue = await listPendingReceipts(user.id);
+	const [queue, lastBatch] = await Promise.all([
+		listPendingReceipts(user.id),
+		getLastUploadBatch(user.id),
+	]);
 	const position = queue.findIndex((entry) => entry.id === token) + 1;
+
+	// Progress across the batch this review came from, when it came from one.
+	// Derived from the persisted last-batch tokens against the live queue, so
+	// its "N of M" counts only this upload — unlike `position`/`queueLength`,
+	// which fold in stale reviews from earlier sittings.
+	const batch = batchProgress(
+		lastBatch,
+		token,
+		new Set(queue.map((entry) => entry.id)),
+	);
 
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
@@ -89,6 +104,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 		token,
 		position,
 		queueLength: queue.length,
+		// Formatted here so the SSR and client renders agree — see `formatDayTime`.
+		batch: batch
+			? { ...batch, uploadedAtLabel: formatDayTime(batch.uploadedAt) }
+			: null,
 		knownSubcategories,
 		filename: pending.filename,
 		// When the scan happened — shown in the discard dialog so the user can
@@ -211,6 +230,7 @@ function UploadReviewForm({
 		token,
 		position,
 		queueLength,
+		batch,
 		filename,
 		previewUrl,
 		extracted,
@@ -300,6 +320,30 @@ function UploadReviewForm({
 		setDiscardOpen(true);
 	}
 
+	/**
+	 * "Skip for now" on the batch strip: move to the next unfinished review
+	 * without saving this one. `pending_receipts.extracted` still holds the
+	 * original extraction, so this review re-opens unchanged later — but any
+	 * edits made in this sitting are dropped, so confirm first when the draft
+	 * has diverged. An untouched skip stays frictionless. This is not the
+	 * destructive-discard path (no paid file is deleted), so a `confirm()` is
+	 * proportionate here.
+	 */
+	function handleSkip() {
+		if (!batch?.skipToToken) return;
+		const edited =
+			JSON.stringify(toExtractedReceipt(draft)) !== JSON.stringify(extracted);
+		if (
+			edited &&
+			!window.confirm(
+				"Skip to the next receipt? Your unsaved changes to this one will be lost.",
+			)
+		) {
+			return;
+		}
+		navigate(`/upload/review?token=${encodeURIComponent(batch.skipToToken)}`);
+	}
+
 	function handleConfirmDiscard() {
 		const fd = new FormData();
 		fd.set("token", token);
@@ -312,13 +356,22 @@ function UploadReviewForm({
 	return (
 		<main className="container mx-auto max-w-6xl">
 			<form onSubmit={handleSubmit} className="flex flex-col gap-6">
+				{batch && (
+					<ReviewBatchStrip
+						position={batch.position}
+						total={batch.total}
+						uploadedAtLabel={batch.uploadedAtLabel}
+						onSkip={batch.skipToToken ? handleSkip : undefined}
+					/>
+				)}
+
 				<div className="flex flex-wrap items-start justify-between gap-6">
 					<div className="flex flex-col gap-2">
 						<div className="flex flex-wrap items-baseline gap-3">
 							<h1 className="text-2xl font-semibold tracking-tight">
 								Check this receipt
 							</h1>
-							{inBatch && (
+							{inBatch && !batch && (
 								<span className="badge badge-neutral">
 									Receipt {position} of {queueLength}
 								</span>

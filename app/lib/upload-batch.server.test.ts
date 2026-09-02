@@ -194,3 +194,75 @@ describe("the last upload batch", () => {
 		).resolves.toBeUndefined();
 	});
 });
+
+describe("batchProgress", () => {
+	const uploadedAt = new Date("2026-08-27T18:14:00Z");
+
+	/** A `LastUploadBatch` whose `ok` entries carry the given tokens, in order. */
+	function batch(tokens: string[]) {
+		return {
+			createdAt: uploadedAt,
+			ok: tokens.map((token) => ({
+				filename: `${token}.jpg`,
+				token,
+				needsReviewCount: 1,
+			})),
+			failed: [],
+			version: "v1",
+		};
+	}
+
+	it("is undefined when there is no batch on record", () => {
+		expect(
+			uploadBatch.batchProgress(undefined, "a", new Set(["a"])),
+		).toBeUndefined();
+	});
+
+	it("is undefined when this review is not one of the batch's files", () => {
+		expect(
+			uploadBatch.batchProgress(batch(["a", "b"]), "x", new Set(["x"])),
+		).toBeUndefined();
+	});
+
+	it("reports position and total from the file-selection order", () => {
+		expect(
+			uploadBatch.batchProgress(
+				batch(["a", "b", "c", "d", "e"]),
+				"b",
+				new Set(["b", "c", "d", "e"]),
+			),
+		).toEqual({
+			position: 2,
+			total: 5,
+			uploadedAt,
+			skipToToken: "c",
+		});
+	});
+
+	it("skips to the next unfinished review after this one", () => {
+		// "c" is already done, so Skip jumps past it to "d".
+		expect(
+			uploadBatch.batchProgress(
+				batch(["a", "b", "c", "d"]),
+				"b",
+				new Set(["b", "d"]),
+			),
+		).toMatchObject({ skipToToken: "d" });
+	});
+
+	it("falls back to an earlier unfinished review when none follow", () => {
+		expect(
+			uploadBatch.batchProgress(
+				batch(["a", "b", "c"]),
+				"c",
+				new Set(["a", "c"]),
+			),
+		).toMatchObject({ skipToToken: "a" });
+	});
+
+	it("has no skip target when this is the only one left open", () => {
+		expect(
+			uploadBatch.batchProgress(batch(["a", "b", "c"]), "c", new Set(["c"])),
+		).toMatchObject({ position: 3, total: 3, skipToToken: null });
+	});
+});

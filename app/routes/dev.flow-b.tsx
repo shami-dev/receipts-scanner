@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
+import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
 import {
 	type LinesSum,
 	ReviewDetailsPanel,
@@ -39,6 +40,7 @@ const STATES = [
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
+	{ id: "batch", label: "6 · Batch progress" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -52,6 +54,8 @@ const NOTES: Record<StateId, string> = {
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
 		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt in the batch.",
+	batch:
+		'The batch strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. Every number is derived — batch membership comes from the persisted last-batch tokens cross-referenced against the pending queue, so "2 of 5" counts this upload and not a stale review from an earlier sitting. The ordinal, the segmented bar and the done / open / to-go counts are all framed off the same position, so they can never contradict each other, and the copy says outright that the rest wait in Unfinished reviews, so Skip for now is a safe move. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards. The header badge is hidden while the strip is showing.',
 	discard:
 		'The one destructive action in the flow, and the only place the product deliberately slows down. It names what disappears, shows the receipt so you can be sure it\'s the right one, and is honest that the scan isn\'t refunded — which matches the standing no-refunds decision. The acknowledgement checkbox keeps "Discard permanently" disabled until it\'s ticked, and "Keep it for later" is a full third option, because the most common intent behind a Discard click is uncertainty, not deletion.',
 };
@@ -393,6 +397,15 @@ export default function DevFlowB() {
 			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8">
 				<Frame>
 					<div className="flex flex-col gap-6">
+						{active === "batch" && (
+							<ReviewBatchStrip
+								position={2}
+								total={5}
+								uploadedAtLabel="27. Aug., 20:14"
+								onSkip={noop}
+							/>
+						)}
+
 						<div className="flex flex-wrap items-start justify-between gap-6">
 							<div className="flex flex-col gap-2">
 								<h1 className="text-2xl font-semibold tracking-tight">
