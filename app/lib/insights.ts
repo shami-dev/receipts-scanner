@@ -266,25 +266,41 @@ export function describeOpportunityCost(o: OpportunityCost): string {
 }
 
 /**
- * The one-line reflection shown under a subcategory's bar. Descriptive, never a
- * verdict — "90% bananas", not "too many bananas".
+ * The bare top-share number, e.g. "72" or "<1" — shared between the bar's
+ * `amount` label and the fuller line below it, so the two readings of the
+ * same figure can't drift apart. A subcategory with hundreds of products can
+ * round the top share to 0; "<1%" reads as a measurement, "0%" reads as a bug.
  */
-export function describeConcentration(c: Concentration): string {
+export function formatConcentrationSharePercent(c: Concentration): string {
+	return c.topShare < 0.005 ? "<1" : String(Math.round(c.topShare * 100));
+}
+
+/**
+ * The line under the Mirror's bar. Descriptive, never a verdict — "90%
+ * bananas", not "too many bananas".
+ */
+export function describeConcentrationShare(c: Concentration): string {
 	if (c.memberCount === 0) return "No spend to reflect on";
 
 	const top = c.topName ?? "one product";
 
 	if (c.memberCount === 1) return `100% ${top} — the only kind bought`;
 
-	// A subcategory with hundreds of products can round the top share to 0;
-	// "<1%" reads as a measurement, "0%" reads as a bug.
-	const topShare =
-		c.topShare < 0.005 ? "<1" : String(Math.round(c.topShare * 100));
+	return `${formatConcentrationSharePercent(c)}% ${top}`;
+}
+
+/**
+ * The tooltip's other half — "1.5 of 3 kinds by spend". An effective count
+ * (inverse-Simpson), not a raw product count; empty for a group with nothing
+ * or exactly one kind to compare, where the number would be trivial.
+ */
+export function describeConcentrationKinds(c: Concentration): string {
+	if (c.memberCount <= 1) return "";
 
 	const effective =
 		c.effectiveCount < 10
 			? c.effectiveCount.toFixed(1)
 			: String(Math.round(c.effectiveCount));
 
-	return `${topShare}% ${top} · ${effective} of ${c.memberCount} kinds by spend`;
+	return `${effective} of ${c.memberCount} kinds by spend`;
 }

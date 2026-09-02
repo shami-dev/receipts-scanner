@@ -3,8 +3,10 @@ import {
 	annualizeCents,
 	computeConcentration,
 	DISCRETIONARY_SUBCATEGORIES,
-	describeConcentration,
+	describeConcentrationKinds,
+	describeConcentrationShare,
 	describeOpportunityCost,
+	formatConcentrationSharePercent,
 	opportunityCost,
 	type SubcategoryProductSpend,
 	subcategoryDiversity,
@@ -167,46 +169,46 @@ describe("subcategoryDiversity", () => {
 	});
 });
 
-describe("describeConcentration", () => {
-	it("names the single kind when a subcategory has only one", () => {
-		const c = computeConcentration([
-			{ id: "a", name: "QUEIJO FLAMENGO", totalCents: 300 },
-		]);
-		expect(describeConcentration(c)).toBe(
-			"100% QUEIJO FLAMENGO — the only kind bought",
-		);
-	});
-
-	it("gives the top share and effective count for a mixed subcategory", () => {
+describe("formatConcentrationSharePercent", () => {
+	it("rounds an ordinary share to a whole percent", () => {
 		const c = computeConcentration([
 			{ id: "a", name: "BANANA KG", totalCents: 900 },
 			{ id: "b", name: "MACA GALA", totalCents: 100 },
 		]);
-		expect(describeConcentration(c)).toBe(
-			"90% BANANA KG · 1.2 of 2 kinds by spend",
+		expect(formatConcentrationSharePercent(c)).toBe("90");
+	});
+
+	it("says <1 rather than 0 when the top product is a sliver", () => {
+		const members = [
+			{ id: "big", name: "SPREAD", totalCents: 30 },
+			...Array.from({ length: 400 }, (_, i) => ({
+				id: String(i),
+				name: `P${i}`,
+				totalCents: 100,
+			})),
+		];
+		expect(formatConcentrationSharePercent(computeConcentration(members))).toBe(
+			"<1",
+		);
+	});
+});
+
+describe("describeConcentrationShare", () => {
+	it("names the single kind when a subcategory has only one", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "QUEIJO FLAMENGO", totalCents: 300 },
+		]);
+		expect(describeConcentrationShare(c)).toBe(
+			"100% QUEIJO FLAMENGO — the only kind bought",
 		);
 	});
 
-	it("shows one decimal of effective count just below ten kinds", () => {
-		const members = Array.from({ length: 9 }, (_, i) => ({
-			id: String(i),
-			name: `P${i}`,
-			totalCents: 100,
-		}));
-		expect(describeConcentration(computeConcentration(members))).toBe(
-			"11% P0 · 9.0 of 9 kinds by spend",
-		);
-	});
-
-	it("rounds the effective count once it clears ten kinds", () => {
-		const members = Array.from({ length: 20 }, (_, i) => ({
-			id: String(i),
-			name: `P${i}`,
-			totalCents: 100,
-		}));
-		expect(describeConcentration(computeConcentration(members))).toBe(
-			"5% P0 · 20 of 20 kinds by spend",
-		);
+	it("gives the top share for a mixed subcategory", () => {
+		const c = computeConcentration([
+			{ id: "a", name: "BANANA KG", totalCents: 900 },
+			{ id: "b", name: "MACA GALA", totalCents: 100 },
+		]);
+		expect(describeConcentrationShare(c)).toBe("90% BANANA KG");
 	});
 
 	it("says <1% rather than 0% when the top product is a sliver", () => {
@@ -218,15 +220,47 @@ describe("describeConcentration", () => {
 				totalCents: 100,
 			})),
 		];
-		expect(describeConcentration(computeConcentration(members))).toContain(
-			"<1% P0 ·",
+		expect(describeConcentrationShare(computeConcentration(members))).toBe(
+			"<1% P0",
 		);
 	});
 
 	it("has something to say about an empty group", () => {
-		expect(describeConcentration(computeConcentration([]))).toBe(
+		expect(describeConcentrationShare(computeConcentration([]))).toBe(
 			"No spend to reflect on",
 		);
+	});
+});
+
+describe("describeConcentrationKinds", () => {
+	it("shows one decimal of effective count just below ten kinds", () => {
+		const members = Array.from({ length: 9 }, (_, i) => ({
+			id: String(i),
+			name: `P${i}`,
+			totalCents: 100,
+		}));
+		expect(describeConcentrationKinds(computeConcentration(members))).toBe(
+			"9.0 of 9 kinds by spend",
+		);
+	});
+
+	it("rounds the effective count once it clears ten kinds", () => {
+		const members = Array.from({ length: 20 }, (_, i) => ({
+			id: String(i),
+			name: `P${i}`,
+			totalCents: 100,
+		}));
+		expect(describeConcentrationKinds(computeConcentration(members))).toBe(
+			"20 of 20 kinds by spend",
+		);
+	});
+
+	it("is silent for a single kind or an empty group", () => {
+		const single = computeConcentration([
+			{ id: "a", name: "QUEIJO FLAMENGO", totalCents: 300 },
+		]);
+		expect(describeConcentrationKinds(single)).toBe("");
+		expect(describeConcentrationKinds(computeConcentration([]))).toBe("");
 	});
 });
 
