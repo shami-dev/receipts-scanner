@@ -10,6 +10,7 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -41,6 +42,7 @@ const STATES = [
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
 	{ id: "batch", label: "6 · Batch progress" },
+	{ id: "small-screen", label: "7 · Small screen" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -56,6 +58,8 @@ const NOTES: Record<StateId, string> = {
 		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt in the batch.",
 	batch:
 		'The batch strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. Every number is derived — batch membership comes from the persisted last-batch tokens cross-referenced against the pending queue, so "2 of 5" counts this upload and not a stale review from an earlier sitting. The ordinal, the segmented bar and the done / open / to-go counts are all framed off the same position, so they can never contradict each other, and the copy says outright that the rest wait in Unfinished reviews, so Skip for now is a safe move. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards. The header badge is hidden while the strip is showing.',
+	"small-screen":
+		"An advisory, not a stop. The review form was deliberately made to work at 375px — the items table was removed for exactly this reason — so refusing to render it would throw away shipped, verified work. Instead the note states the constraint, offers the link, and gets out of the way; it is dismissible and CSS-gated (sm:hidden at the call site) rather than driven by a JS viewport check, so it costs nothing on the server. Shown here unconditionally so the state is reviewable at desktop width.",
 	discard:
 		'The one destructive action in the flow, and the only place the product deliberately slows down. It names what disappears, shows the receipt so you can be sure it\'s the right one, and is honest that the scan isn\'t refunded — which matches the standing no-refunds decision. The acknowledgement checkbox keeps "Discard permanently" disabled until it\'s ticked, and "Keep it for later" is a full third option, because the most common intent behind a Discard click is uncertainty, not deletion.',
 };
@@ -397,6 +401,13 @@ export default function DevFlowB() {
 			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8">
 				<Frame>
 					<div className="flex flex-col gap-6">
+						{active === "small-screen" && (
+							<ReviewSmallScreenNote
+								itemCount={draft.items.length}
+								expiresAt={new Date("2026-09-26T12:00:00")}
+							/>
+						)}
+
 						{active === "batch" && (
 							<ReviewBatchStrip
 								position={2}
