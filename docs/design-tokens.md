@@ -12,7 +12,9 @@ Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) an
 
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
-before touching `app/routes/dashboard.tsx`.
+before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
+`app/components/dashboard/` (`PanelCard`, `StatTile`, `MetricBar`, `BarList`,
+`StackedBar`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
 
 ## Color — daisyUI `nord`
 
@@ -26,6 +28,28 @@ utilities, never raw hex/oklch:
 | Brand | `primary`, `secondary`, `accent` (+ `-content` for text on them) |
 | Neutral | `neutral` (+ `-content`) |
 | Status | `info`, `success`, `warning`, `error` (+ `-content`) |
+
+## Chart ramp — `--spend-1..4`
+
+Nord cannot supply a categorical chart palette — every non-status hue is below the
+0.10 chroma floor, and its closest pair sits at ΔE 8.5 where 15 is the
+normal-vision floor. So identity never rides on hue in a chart: a single series is
+`bg-primary`, and identity otherwise comes from the row label.
+
+The one exception is the dashboard's "Groceries vs the rest" split, an **ordinal**
+ramp on `primary`'s own hue (254.027°), ordered by relevance rather than value:
+
+| Token | Bucket | Contrast on `base-100` |
+| --- | --- | --- |
+| `--spend-1` | Groceries | 5.88:1 |
+| `--spend-2` | Food service | 4.37:1 |
+| `--spend-3` | Household | 3.26:1 |
+| `--spend-4` | Other | 2.46:1 |
+
+Validated with the `dataviz` skill's `validate_palette.js --ordinal` (monotone L,
+adjacent ΔL ≥ 0.06, light end ≥ 2.46:1, 1° hue spread). Applied only as
+`style={{ background: "var(--spend-1)" }}` in the stacked-bar component (bar and
+legend) — these are not general surface/text colours and have no `bg-*` utility.
 
 ## Typography — IBM Plex
 
