@@ -395,7 +395,6 @@ export default function DevFlowB() {
 									}
 									saveLabel="Save · next receipt"
 									isSaving={isSaving}
-									onSave={noop}
 									onDiscard={noop}
 								/>
 							</div>

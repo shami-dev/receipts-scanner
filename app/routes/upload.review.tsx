@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { data, Link, redirect, useNavigation, useSubmit } from "react-router";
-import { ReceiptHeaderFields } from "~/components/receipt-header-fields";
-import { ReceiptItemCard } from "~/components/receipt-item-card";
-import { ReceiptPreview } from "~/components/receipt-preview";
-import { ReceiptRelevanceBanner } from "~/components/receipt-relevance-banner";
+import { data, redirect, useNavigation, useSubmit } from "react-router";
+import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
+import { ReviewItemRow } from "~/components/review/review-item-row";
+import { ReviewPreview } from "~/components/review/review-preview";
+import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
+import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { Panel } from "~/components/ui/panel";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
@@ -76,7 +78,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		queueLength: queue.length,
 		knownSubcategories,
 		filename: pending.filename,
-		contentType: pending.contentType,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
 		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 		// component could not compose this URL even if it wanted to.
@@ -187,6 +188,8 @@ export default function UploadReview({
 	const isSaving = navigation.state === "submitting";
 	const errorMessage = clientError ?? actionData?.error;
 
+	const inBatch = queueLength > 1 && position > 0;
+
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
@@ -222,117 +225,141 @@ export default function UploadReview({
 		submit(fd, { method: "post" });
 	}
 
+	const saveLabel = inBatch ? "Save · next receipt" : "Save receipt";
+
 	return (
 		<main className="container mx-auto max-w-6xl">
-			<div className="mb-4 flex flex-wrap items-baseline gap-3">
-				<h1 className="text-2xl font-bold">Review receipt</h1>
-				{queueLength > 1 && position > 0 && (
-					<span className="badge badge-neutral">
-						Receipt {position} of {queueLength}
-					</span>
-				)}
-			</div>
-			<p className="mb-6 text-base-content/70">
-				Receipt: <strong>{filename}</strong>
-				{queueLength > 1 && <> — saving this one takes you to the next.</>}
-			</p>
-
-			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-				{/* Sticky so the paper stays in view while the fields scroll past it. */}
-				<div className="lg:sticky lg:top-4">
-					<ReceiptPreview previewUrl={previewUrl} filename={filename} />
+			<form onSubmit={handleSubmit} className="flex flex-col gap-6">
+				<div className="flex flex-wrap items-start justify-between gap-6">
+					<div className="flex flex-col gap-2">
+						<div className="flex flex-wrap items-baseline gap-3">
+							<h1 className="text-2xl font-semibold tracking-tight">
+								Check this receipt
+							</h1>
+							{inBatch && (
+								<span className="badge badge-neutral">
+									Receipt {position} of {queueLength}
+								</span>
+							)}
+						</div>
+						<p className="max-w-2xl text-sm text-base-content/70">
+							Everything below is what we read from the photo. Change anything
+							that doesn't match
+							{inBatch ? " — saving moves you to the next receipt." : "."}
+						</p>
+					</div>
+					<div className="flex items-center gap-2">
+						<button
+							type="button"
+							className="btn btn-ghost btn-sm"
+							onClick={handleDiscard}
+							disabled={isSaving}
+						>
+							Discard
+						</button>
+						<button
+							type="submit"
+							className="btn btn-primary btn-sm"
+							disabled={isSaving}
+						>
+							{isSaving && (
+								<span className="loading loading-spinner loading-xs" />
+							)}
+							{isSaving ? "Saving…" : saveLabel}
+						</button>
+					</div>
 				</div>
 
-				<form onSubmit={handleSubmit} className="space-y-8">
-					{errorMessage && (
-						<div className="alert alert-error">
-							<span>{errorMessage}</span>
-						</div>
-					)}
+				{errorMessage && (
+					<Panel tone="warning">
+						<p className="px-5 py-4 text-sm">{errorMessage}</p>
+					</Panel>
+				)}
 
-					<ReceiptRelevanceBanner
-						receiptKind={draft.receiptKind}
-						pantryRelevant={draft.pantryRelevant}
-						flaggedItemCount={flaggedItemCount}
-						itemCount={draft.items.length}
-						onPantryRelevantChange={actions.setPantryRelevant}
-						onDiscard={handleDiscard}
-						disabled={isSaving}
-					/>
+				<ReviewRelevancePanel
+					receiptKind={draft.receiptKind}
+					pantryRelevant={draft.pantryRelevant}
+					flaggedItemCount={flaggedItemCount}
+					itemCount={draft.items.length}
+					onPantryRelevantChange={actions.setPantryRelevant}
+					onDiscard={handleDiscard}
+					disabled={isSaving}
+				/>
 
-					<ReceiptHeaderFields
-						store={draft.store}
-						transactionDate={draft.transactionDate}
-						currency={draft.currency}
-						totalPaidInput={draft.totalPaidInput}
-						onStoreChange={actions.setStoreField}
-						onTransactionDateChange={actions.setTransactionDate}
-						onTotalPaidChange={actions.setTotalPaidInput}
-						onTotalPaidBlur={actions.commitTotalPaidInput}
-					/>
+				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+					{/* Sticky so the paper stays in view while the fields scroll past it. */}
+					<div className="lg:sticky lg:top-4">
+						<ReviewPreview previewUrl={previewUrl} filename={filename} />
+					</div>
 
-					<section className="card bg-base-200 shadow">
-						<div className="card-body">
-							<div className="flex items-center justify-between mb-4">
-								<h2 className="card-title text-lg">Items</h2>
+					<div className="flex min-w-0 flex-col gap-6">
+						<ReviewDetailsPanel
+							store={draft.store}
+							transactionDate={draft.transactionDate}
+							currency={draft.currency}
+							totalPaidInput={draft.totalPaidInput}
+							itemCount={draft.items.length}
+							// The lines-sum field and the reconciliation cue land in the
+							// follow-up PR; nothing here computes them yet.
+							linesSum={null}
+							onStoreChange={actions.setStoreField}
+							onTransactionDateChange={actions.setTransactionDate}
+							onTotalPaidChange={actions.setTotalPaidInput}
+							onTotalPaidBlur={actions.commitTotalPaidInput}
+						/>
+
+						<Panel
+							title={`Items · ${draft.items.length}`}
+							meta="Drag to reorder · anything you change sticks"
+							divided
+							footer={
 								<button
 									id="add-item"
 									type="button"
-									className="btn btn-sm btn-outline"
+									className="btn btn-outline btn-sm"
 									onClick={actions.addItem}
 								>
-									Add item
+									Add an item
 								</button>
-							</div>
-							<ul className="space-y-3">
-								{draft.items.map((entry, index) => (
-									<ReceiptItemCard
-										key={entry.id}
-										entry={entry}
-										index={index}
-										isDragging={draggedIndex === index}
-										isDropTarget={dragOverIndex === index}
-										draggedIndex={draggedIndex}
-										canRemove={draft.items.length > 1}
-										knownSubcategories={knownSubcategories}
-										onFieldChange={actions.setItemField}
-										onPriceChange={actions.setItemPriceInput}
-										onPriceBlur={actions.commitItemPriceInput}
-										onRemove={actions.removeItem}
-										drag={dragHandlers}
-									/>
-								))}
-							</ul>
-						</div>
-					</section>
+							}
+						>
+							{draft.items.map((entry, index) => (
+								<ReviewItemRow
+									key={entry.id}
+									entry={entry}
+									index={index}
+									isDragging={draggedIndex === index}
+									isDropTarget={dragOverIndex === index}
+									draggedIndex={draggedIndex}
+									canRemove={draft.items.length > 1}
+									knownSubcategories={knownSubcategories}
+									onFieldChange={actions.setItemField}
+									onPriceChange={actions.setItemPriceInput}
+									onPriceBlur={actions.commitItemPriceInput}
+									onRemove={actions.removeItem}
+									drag={dragHandlers}
+								/>
+							))}
+						</Panel>
 
-					<div className="flex flex-wrap gap-4">
-						<button
-							id="save-receipt"
-							type="submit"
-							className="btn btn-primary"
-							disabled={isSaving}
-						>
-							{isSaving ? (
-								<>
-									<span className="loading loading-spinner loading-sm" />
-									<span>Saving...</span>
-								</>
-							) : (
-								"Save receipt"
-							)}
-						</button>
-						<Link
-							to="/upload"
-							className="btn btn-ghost"
-							aria-disabled={isSaving}
-							onClick={(e) => isSaving && e.preventDefault()}
-						>
-							Back to upload
-						</Link>
+						<ReviewSaveBar
+							headline={isSaving ? "Saving…" : "Ready to save"}
+							detail={
+								isSaving
+									? inBatch
+										? "Writing the receipt and opening the next one."
+										: "Writing the receipt."
+									: inBatch
+										? "Saving stores this receipt and opens the next one."
+										: "Saving stores this receipt."
+							}
+							saveLabel={saveLabel}
+							isSaving={isSaving}
+							onDiscard={handleDiscard}
+						/>
 					</div>
-				</form>
-			</div>
+				</div>
+			</form>
 		</main>
 	);
 }
