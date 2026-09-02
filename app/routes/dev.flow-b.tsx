@@ -1,0 +1,417 @@
+import { type ReactNode, useState } from "react";
+import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
+import { ReviewItemRow } from "~/components/review/review-item-row";
+import { ReviewPreview } from "~/components/review/review-preview";
+import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
+import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { formatCurrency } from "~/lib/format";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+
+import type { Route } from "./+types/dev.flow-b";
+
+/**
+ * A dev-only gallery of the Flow B (`/upload/review`) restyle, built from the new
+ * `app/components/review/` set and a hard-coded extraction. There is no component
+ * test harness in this repo, so this is the only way to review the visual work
+ * without seeding a pending row and spending an OpenAI scan.
+ *
+ * `upload.review.tsx` is deliberately untouched in this PR — the live route
+ * still renders the old `receipt-*.tsx` components. The new set is wired in the
+ * follow-up. The reconciliation cue, batch strip, discard dialog and
+ * small-screen note each land here as their own state in a later PR.
+ */
+export async function loader(_: Route.LoaderArgs) {
+	if (!import.meta.env.DEV) {
+		throw new Response("Not Found", { status: 404 });
+	}
+	return null;
+}
+
+const STATES = [
+	{ id: "review", label: "1 · Review a receipt" },
+	{ id: "non-grocery", label: "2 · Non-grocery" },
+	{ id: "saving", label: "3 · Saving" },
+] as const;
+
+type StateId = (typeof STATES)[number]["id"];
+
+const NOTES: Record<StateId, string> = {
+	review:
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item groceries flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
+	"non-grocery":
+		"Warning tint, not error styling — the receipt is fine, only its category is in question. The panel separates two things the user could confuse: the receipt is saved either way, and the checkbox only controls whether it counts towards grocery totals. The same panel is present in a quiet neutral tone for a grocery receipt, because the checkbox is the only way to set the flag in either direction. Discard sits here as a small outlier action, not a peer of Save.",
+	saving:
+		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt in the batch.",
+};
+
+const GROCERY_FIXTURE: ExtractedReceipt = {
+	store: {
+		name: "Continente Bom Dia",
+		address: "R. de Santa Catarina 108, Porto",
+	},
+	receipt: {
+		transactionDate: "2026-08-27T12:00:00",
+		totalPaidCents: 7124,
+		currency: "EUR",
+		receiptKind: "grocery",
+		pantryRelevant: true,
+		items: [
+			{
+				rawName: "Leite Meio-Gordo 1L",
+				quantity: 6,
+				unit: "pieces",
+				unitPriceCents: 79,
+				grossPriceCents: 474,
+				discountCents: 0,
+				totalPriceCents: 474,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "DAIRY",
+				subcategory: "Milk",
+				productType: "Milk",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Maçã Royal Gala",
+				quantity: 1.42,
+				unit: "kg",
+				unitPriceCents: 199,
+				grossPriceCents: 283,
+				discountCents: 0,
+				totalPriceCents: 283,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "PROD",
+				subcategory: "Fruits",
+				productType: "Apples",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Chouriço de Carne Extra",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 399,
+				grossPriceCents: 399,
+				discountCents: 0,
+				totalPriceCents: 399,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "MEAT",
+				subcategory: "Cured sausage",
+				productType: "Chorizo",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "T-shirt Algodão",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 189,
+				grossPriceCents: 189,
+				discountCents: 0,
+				totalPriceCents: 189,
+				taxClass: "A",
+				taxRatePercent: 23,
+				category: "OTHER",
+				subcategory: "Miscellaneous",
+				productType: "T-shirt",
+				pantryRelevant: false,
+			},
+		],
+	},
+};
+
+const NON_GROCERY_FIXTURE: ExtractedReceipt = {
+	store: { name: "Cervejaria Ramiro", address: "Av. Almirante Reis 1, Lisboa" },
+	receipt: {
+		transactionDate: "2026-08-27T12:00:00",
+		totalPaidCents: 4260,
+		currency: "EUR",
+		receiptKind: "food-service",
+		pantryRelevant: false,
+		items: [
+			{
+				rawName: "Gambas ao Alhinho",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 1650,
+				grossPriceCents: 1650,
+				discountCents: 0,
+				totalPriceCents: 1650,
+				taxClass: "C",
+				taxRatePercent: 13,
+				category: "OTHER",
+				subcategory: "Miscellaneous",
+				productType: "Prepared seafood",
+				pantryRelevant: false,
+			},
+			{
+				rawName: "Prego no Pão",
+				quantity: 2,
+				unit: "pieces",
+				unitPriceCents: 850,
+				grossPriceCents: 1700,
+				discountCents: 0,
+				totalPriceCents: 1700,
+				taxClass: "C",
+				taxRatePercent: 13,
+				category: "OTHER",
+				subcategory: "Miscellaneous",
+				productType: "Sandwich",
+				pantryRelevant: false,
+			},
+			{
+				rawName: "Água 0,5L",
+				quantity: 2,
+				unit: "pieces",
+				unitPriceCents: 455,
+				grossPriceCents: 910,
+				discountCents: 0,
+				totalPriceCents: 910,
+				taxClass: "C",
+				taxRatePercent: 13,
+				category: "BEVERAGES",
+				subcategory: "Water",
+				productType: "Still water",
+				pantryRelevant: true,
+			},
+		],
+	},
+};
+
+function Frame({ children }: { children: ReactNode }) {
+	return (
+		<div className="overflow-hidden rounded-box border border-base-300 bg-base-100">
+			<div className="flex items-center gap-3 border-b border-base-300 bg-base-200 px-4 py-2.5">
+				<div className="flex gap-1.5">
+					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
+					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
+					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
+				</div>
+				<div className="truncate rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-2xs text-base-content/70">
+					receipts.local/upload/review?token=a3e91d
+				</div>
+			</div>
+			<div className="flex items-center justify-between border-b border-base-300 px-8 py-4">
+				<span className="font-semibold tracking-tight">Receipts Scanner</span>
+				<div className="flex items-center gap-4">
+					<span className="font-mono text-2xs text-base-content/60">
+						43 of 50 scans left today
+					</span>
+					<div className="h-8 w-8 rounded-full bg-base-300" />
+				</div>
+			</div>
+			<div className="px-8 py-8">{children}</div>
+		</div>
+	);
+}
+
+export default function DevFlowB() {
+	const [active, setActive] = useState<StateId>("review");
+	const groceryDraft = useReceiptDraft(GROCERY_FIXTURE);
+	const nonGroceryDraft = useReceiptDraft(NON_GROCERY_FIXTURE);
+
+	const isSaving = active === "saving";
+	const isNonGrocery = active === "non-grocery";
+	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
+		isNonGrocery ? nonGroceryDraft : groceryDraft;
+
+	const flaggedItemCount = draft.items.filter(
+		(entry) => entry.item.pantryRelevant === false,
+	).length;
+
+	// A stand-in for the real `total` reconciliation oracle, which PR 3 wires in.
+	// A plain sum of the line totals, no discount or tolerance handling.
+	const linesTotalCents = draft.items.reduce(
+		(sum, entry) => sum + entry.item.totalPriceCents,
+		0,
+	);
+	const linesMatch = linesTotalCents === draft.totalPaidCents;
+
+	const noop = () => {};
+
+	return (
+		<div
+			data-theme="nord"
+			className="min-h-screen bg-base-200 text-base-content"
+		>
+			<div className="sticky top-0 z-30 border-b border-base-300 bg-base-100">
+				<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3">
+					<div className="flex flex-col leading-tight">
+						<span className="text-sm font-semibold">
+							Flow B — Review &amp; Confirm
+						</span>
+						<span className="font-mono text-2xs text-base-content/60">
+							dev gallery · not shipped
+						</span>
+					</div>
+					<div
+						role="tablist"
+						className="tabs tabs-box tabs-sm grow bg-base-200"
+					>
+						{STATES.map((s) => (
+							<button
+								type="button"
+								key={s.id}
+								role="tab"
+								aria-selected={active === s.id}
+								className={`tab${active === s.id ? " tab-active font-medium" : ""}`}
+								onClick={() => setActive(s.id)}
+							>
+								{s.label}
+							</button>
+						))}
+					</div>
+				</div>
+			</div>
+
+			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8">
+				<Frame>
+					<div className="flex flex-col gap-6">
+						<div className="flex flex-wrap items-start justify-between gap-6">
+							<div className="flex flex-col gap-2">
+								<h1 className="text-2xl font-semibold tracking-tight">
+									Check this receipt
+								</h1>
+								<p className="max-w-2xl text-sm text-base-content/70">
+									Everything below is what we read from the photo. Change
+									anything that doesn't match — saving moves you to the next
+									receipt.
+								</p>
+							</div>
+							<div className="flex items-center gap-2">
+								<button
+									type="button"
+									className="btn btn-ghost btn-sm"
+									disabled={isSaving}
+								>
+									Discard
+								</button>
+								<button
+									type="button"
+									className="btn btn-primary btn-sm"
+									disabled={isSaving}
+								>
+									{isSaving && (
+										<span className="loading loading-spinner loading-xs" />
+									)}
+									{isSaving ? "Saving…" : "Save · next receipt"}
+								</button>
+							</div>
+						</div>
+
+						<ReviewRelevancePanel
+							receiptKind={draft.receiptKind}
+							pantryRelevant={draft.pantryRelevant}
+							flaggedItemCount={flaggedItemCount}
+							itemCount={draft.items.length}
+							onPantryRelevantChange={actions.setPantryRelevant}
+							onDiscard={noop}
+							disabled={isSaving}
+						/>
+
+						<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+							<div className="lg:sticky lg:top-4">
+								<ReviewPreview
+									previewUrl={null}
+									filename="continente-2026-08-27.jpg"
+								/>
+							</div>
+
+							<div className="flex min-w-0 flex-col gap-6">
+								<ReviewDetailsPanel
+									store={draft.store}
+									transactionDate={draft.transactionDate}
+									currency={draft.currency}
+									totalPaidInput={draft.totalPaidInput}
+									itemCount={draft.items.length}
+									linesSum={{
+										text: formatCurrency(linesTotalCents, draft.currency),
+										badge: linesMatch
+											? { label: "Matches", tone: "success" }
+											: {
+													label: `${formatCurrency(
+														Math.abs(draft.totalPaidCents - linesTotalCents),
+														draft.currency,
+													)} short`,
+													tone: "warning",
+												},
+									}}
+									onStoreChange={actions.setStoreField}
+									onTransactionDateChange={actions.setTransactionDate}
+									onTotalPaidChange={actions.setTotalPaidInput}
+									onTotalPaidBlur={actions.commitTotalPaidInput}
+								/>
+
+								<section className="rounded-box border border-base-300">
+									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-base-300 px-5 py-3.5">
+										<h3 className="text-sm font-medium">
+											Items · {draft.items.length}
+										</h3>
+										<span className="text-2xs text-base-content/60">
+											Drag to reorder · anything you change sticks
+										</span>
+									</header>
+									<ul className="divide-y divide-base-200">
+										{draft.items.map((entry, index) => (
+											<ReviewItemRow
+												key={entry.id}
+												entry={entry}
+												index={index}
+												isDragging={draggedIndex === index}
+												isDropTarget={dragOverIndex === index}
+												draggedIndex={draggedIndex}
+												canRemove={draft.items.length > 1}
+												knownSubcategories={{}}
+												onFieldChange={actions.setItemField}
+												onPriceChange={actions.setItemPriceInput}
+												onPriceBlur={actions.commitItemPriceInput}
+												onRemove={actions.removeItem}
+												drag={dragHandlers}
+											/>
+										))}
+									</ul>
+									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 px-5 py-4">
+										<button
+											type="button"
+											className="btn btn-outline btn-sm"
+											onClick={actions.addItem}
+										>
+											Add an item
+										</button>
+									</div>
+								</section>
+
+								<ReviewSaveBar
+									headline={
+										isSaving
+											? "Saving…"
+											: "Ready to save · 1 suggestion to look at"
+									}
+									detail={
+										isSaving
+											? "Writing the receipt and opening the next one."
+											: "Saving stores this receipt and opens the next one."
+									}
+									saveLabel="Save · next receipt"
+									isSaving={isSaving}
+									onSave={noop}
+									onDiscard={noop}
+								/>
+							</div>
+						</div>
+					</div>
+				</Frame>
+
+				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
+					<span className="shrink-0 pt-0.5 font-mono text-2xs uppercase tracking-widest text-base-content/50">
+						Design note
+					</span>
+					<p className="max-w-4xl text-sm text-base-content/80">
+						{NOTES[active]}
+					</p>
+				</aside>
+			</div>
+		</div>
+	);
+}

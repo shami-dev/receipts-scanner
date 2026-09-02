@@ -13,6 +13,7 @@ export default [
 	// `false`, so the page is unreachable in prod. (A conditional entry here
 	// would drop the route from `react-router typegen` and break the build.)
 	route("dev/flow-a", "routes/dev.flow-a.tsx"),
+	route("dev/flow-b", "routes/dev.flow-b.tsx"),
 	index("routes/marketing.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
