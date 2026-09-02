@@ -6,6 +6,7 @@ import {
 	describeConcentrationKinds,
 	describeConcentrationShare,
 	describeOpportunityCost,
+	discretionaryAnnualCents,
 	formatConcentrationSharePercent,
 	opportunityCost,
 	type SubcategoryProductSpend,
@@ -334,6 +335,46 @@ describe("opportunityCost", () => {
 		expect(
 			opportunityCost([{ subcategoryName: "Alcohol", totalCents: -500 }], 6),
 		).toBeNull();
+	});
+});
+
+describe("discretionaryAnnualCents", () => {
+	const spend = [
+		{ subcategoryName: "Vegetables", totalCents: 50000 },
+		{ subcategoryName: "Snacks", totalCents: 8000 },
+		{ subcategoryName: "Cookies", totalCents: 12000 },
+		{ subcategoryName: "Alcohol", totalCents: -500 },
+	];
+
+	it("annualises every discretionary subcategory and ignores staples", () => {
+		// (8000 + 12000) / 6 * 12 = 40000
+		expect(discretionaryAnnualCents(spend, 6)).toBe(40000);
+	});
+
+	it("is at least the top subcategory's own annual figure", () => {
+		const o = opportunityCost(spend, 6);
+		expect(discretionaryAnnualCents(spend, 6)).toBeGreaterThanOrEqual(
+			o?.annualCents ?? 0,
+		);
+	});
+
+	it("equals the top subcategory's figure when it's the only discretionary one", () => {
+		const oneOnly = [
+			{ subcategoryName: "Vegetables", totalCents: 50000 },
+			{ subcategoryName: "Snacks", totalCents: 9000 },
+		];
+		const o = opportunityCost(oneOnly, 6);
+		expect(discretionaryAnnualCents(oneOnly, 6)).toBe(o?.annualCents);
+	});
+
+	it("is zero for a non-positive span or no discretionary spend", () => {
+		expect(discretionaryAnnualCents(spend, 0)).toBe(0);
+		expect(
+			discretionaryAnnualCents(
+				[{ subcategoryName: "Milk", totalCents: 9000 }],
+				6,
+			),
+		).toBe(0);
 	});
 });
 

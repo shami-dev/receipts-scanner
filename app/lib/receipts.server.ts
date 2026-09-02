@@ -271,6 +271,7 @@ export async function getReceiptCountForSubcategoryInRange(
 	subcategoryId: string,
 	from?: Date,
 	to?: Date,
+	options: { pantryOnly?: boolean } = {},
 ): Promise<number> {
 	const conditions = [
 		eq(receipts.userId, userId),
@@ -278,6 +279,10 @@ export async function getReceiptCountForSubcategoryInRange(
 	];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+	// The opportunity card's spend figure is `pantryOnly`; its receipt count
+	// has to match, or a restaurant Alcohol receipt inflates the count next to
+	// a figure it contributed nothing to.
+	if (options.pantryOnly) conditions.push(...pantryOnlyConditions());
 
 	const [row] = await db
 		.select({ receiptCount: sql<number>`count(distinct ${receipts.id})` })
