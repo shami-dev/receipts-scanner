@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
@@ -25,30 +25,60 @@ export async function getTotalsForUserInRange(
 	userId: string,
 	from?: Date,
 	to?: Date,
-): Promise<{ totalSpentCents: number; receiptCount: number }> {
+): Promise<{
+	totalSpentCents: number;
+	receiptCount: number;
+	itemCount: number;
+}> {
 	const conditions = [eq(receipts.userId, userId)];
 	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
 
-	const [row] = await db
-		.select({
-			totalSpentCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
-			receiptCount: sql<number>`count(*)`,
-		})
-		.from(receipts)
-		.where(and(...conditions));
+	const [[totalsRow], [itemsRow]] = await Promise.all([
+		db
+			.select({
+				totalSpentCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
+				receiptCount: sql<number>`count(*)`,
+			})
+			.from(receipts)
+			.where(and(...conditions)),
+		db
+			.select({ itemCount: sql<number>`count(*)` })
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.where(and(...conditions)),
+	]);
 
 	return {
-		totalSpentCents: Number(row?.totalSpentCents ?? 0),
-		receiptCount: Number(row?.receiptCount ?? 0),
+		totalSpentCents: Number(totalsRow?.totalSpentCents ?? 0),
+		receiptCount: Number(totalsRow?.receiptCount ?? 0),
+		itemCount: Number(itemsRow?.itemCount ?? 0),
 	};
 }
 
 export async function getTotalsForUser(userId: string): Promise<{
 	totalSpentCents: number;
 	receiptCount: number;
+	itemCount: number;
 }> {
 	return getTotalsForUserInRange(userId);
+}
+
+/**
+ * The earliest receipt on record for a user — the "All time" period tab's
+ * lower bound, and the "First receipt {date} — N months" it reports.
+ */
+export async function getFirstReceiptDateForUser(
+	userId: string,
+): Promise<Date | null> {
+	const [row] = await db
+		.select({ transactionDate: receipts.transactionDate })
+		.from(receipts)
+		.where(eq(receipts.userId, userId))
+		.orderBy(asc(receipts.transactionDate))
+		.limit(1);
+
+	return row?.transactionDate ?? null;
 }
 
 export type SpendingByCategoryRow = {

@@ -714,3 +714,66 @@ describe("finding the receipt a duplicate file matches", () => {
 		).resolves.toBeUndefined();
 	});
 });
+
+describe("getTotalsForUserInRange", () => {
+	it("counts line items across receipts, not just receipts", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({ rawName: "Banana", totalPriceCents: 150 }),
+				line({ rawName: "Apple", totalPriceCents: 200 }),
+			]),
+		);
+
+		const totals = await receiptsServer.getTotalsForUserInRange(USER_ID);
+		expect(totals).toEqual({
+			totalSpentCents: 350,
+			receiptCount: 1,
+			itemCount: 2,
+		});
+	});
+
+	it("returns zeroes for a user with no receipts", async () => {
+		await expect(
+			receiptsServer.getTotalsForUserInRange("someone-else"),
+		).resolves.toEqual({ totalSpentCents: 0, receiptCount: 0, itemCount: 0 });
+	});
+});
+
+describe("getFirstReceiptDateForUser", () => {
+	it("returns the earliest transaction date on record", async () => {
+		await confirm(
+			{
+				store: { name: "Continente", address: null },
+				receipt: {
+					transactionDate: "2026-08-20",
+					totalPaidCents: 150,
+					currency: "EUR",
+					receiptKind: "grocery",
+					pantryRelevant: true,
+					items: [line({ rawName: "Banana", totalPriceCents: 150 })],
+				},
+			},
+			{
+				store: { name: "Lidl", address: null },
+				receipt: {
+					transactionDate: "2026-03-01",
+					totalPaidCents: 200,
+					currency: "EUR",
+					receiptKind: "grocery",
+					pantryRelevant: true,
+					items: [line({ rawName: "Apple", totalPriceCents: 200 })],
+				},
+			},
+		);
+
+		await expect(
+			receiptsServer.getFirstReceiptDateForUser(USER_ID),
+		).resolves.toEqual(new Date("2026-03-01"));
+	});
+
+	it("returns null when the user has no receipts", async () => {
+		await expect(
+			receiptsServer.getFirstReceiptDateForUser(USER_ID),
+		).resolves.toBeNull();
+	});
+});

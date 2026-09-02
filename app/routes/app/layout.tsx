@@ -1,4 +1,4 @@
-import { Link, Outlet } from "react-router";
+import { NavLink, Outlet } from "react-router";
 import { QuotaChip } from "~/components/upload/quota";
 import { authClient } from "~/lib/auth-client";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
@@ -32,12 +32,34 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 	}
 
 	return (
-		<div className="min-h-screen p-4">
-			<nav className="navbar bg-base-200 rounded-lg mb-6">
-				<div className="flex-1">
-					<Link to="/" className="btn btn-ghost text-xl">
+		<div className="min-h-screen">
+			<nav className="flex items-center justify-between gap-4 border-base-300 border-b bg-base-100 px-4 py-3">
+				<div className="flex items-center gap-4 sm:gap-8">
+					<NavLink to="/dashboard" className="font-semibold tracking-tight">
 						Receipts Scanner
-					</Link>
+					</NavLink>
+					<div className="flex items-center gap-6 text-sm">
+						<NavLink
+							to="/upload"
+							className={({ isActive }) =>
+								isActive
+									? "font-medium border-primary border-b-2 pb-0.5"
+									: "text-base-content/70"
+							}
+						>
+							Upload
+						</NavLink>
+						<NavLink
+							to="/dashboard"
+							className={({ isActive }) =>
+								isActive
+									? "font-medium border-primary border-b-2 pb-0.5"
+									: "text-base-content/70"
+							}
+						>
+							Dashboard
+						</NavLink>
+					</div>
 				</div>
 				<div className="flex flex-none items-center gap-3">
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
@@ -55,7 +77,9 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 				</div>
 			</nav>
 
-			<Outlet />
+			<div className="p-4">
+				<Outlet />
+			</div>
 		</div>
 	);
 }

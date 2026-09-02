@@ -1,18 +1,21 @@
 import type React from "react";
 import { useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
+import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
 	SpendingBreakdown,
 	type SpendingRow,
 } from "~/components/spending-breakdown";
-import { getYearToDateRange, resolveDateRange } from "~/lib/date-range";
+import {
+	getAllTimeRange,
+	monthsInRange,
+	resolveDateRange,
+} from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
 	type Concentration,
 	describeConcentration,
-	describeOpportunityCost,
-	opportunityCost,
 	subcategoryDiversity,
 } from "~/lib/insights";
 import {
@@ -20,6 +23,7 @@ import {
 	type CategoryId,
 } from "~/lib/receipt-taxonomy";
 import {
+	getFirstReceiptDateForUser,
 	getProductSpendWithinSubcategoryForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
@@ -30,6 +34,15 @@ import {
 import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/dashboard";
+
+const PERIOD_TABS = [
+	{ id: "current-month", label: "Current month" },
+	{ id: "3months", label: "3 months" },
+	{ id: "6months", label: "6 months" },
+	{ id: "12months", label: "12 months" },
+	{ id: "all-time", label: "All time" },
+	{ id: "custom", label: "Custom" },
+] as const;
 
 const TABS = [
 	{ id: "categories", label: "Categories" },
@@ -131,40 +144,37 @@ export async function loader({ request }: Route.LoaderArgs) {
 		: "categories";
 
 	const now = new Date();
-	const {
-		from,
-		to,
-		label: rangeLabel,
-	} = resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	const { from: ytdFrom, to: ytdTo } = getYearToDateRange(now);
+	let from: Date;
+	let to: Date;
+	let rangeLabel: string;
+	if (rangeParam === "all-time") {
+		const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
+		({ from, to, label: rangeLabel } = getAllTimeRange(firstReceiptDate, now));
+	} else {
+		({
+			from,
+			to,
+			label: rangeLabel,
+		} = resolveDateRange(rangeParam, fromParam, toParam, now));
+	}
 
-	const [totals, breakdown, ytdTotals, ytdSubcategories] = await Promise.all([
+	const [totals, breakdown] = await Promise.all([
 		getTotalsForUserInRange(user.id, from, to),
 		loadBreakdown(tab, user.id, from, to),
-		getTotalsForUserInRange(user.id, ytdFrom, ytdTo),
-		// Pantry-only: the opportunity cost annualises what a household spends
-		// on grocery treats, so a restaurant bill or a non-food line is not
-		// part of the question. The Subcategories tab above deliberately reads
-		// the same query unfiltered — it is a spend breakdown, not an insight.
-		getSpendingsBySubcategoryForUserInRange(user.id, ytdFrom, ytdTo, {
-			pantryOnly: true,
-		}),
 	]);
 
-	const currentMonthIndex = now.getMonth();
-	const monthCount = currentMonthIndex + 1;
-	const avgMonthlySpentCents = ytdTotals.totalSpentCents / monthCount;
-	// `monthCount` is the month ordinal (Aug -> 8), so it slightly over-projects
-	// mid-month. Deliberately the same divisor `avgMonthlySpentCents` uses, to
-	// keep the two stats telling one consistent story.
-	const opportunity = opportunityCost(ytdSubcategories, monthCount);
+	// The period's own span, not a fixed year-to-date divisor — so the average
+	// moves with the tabs like everything else on the page.
+	const periodMonths = monthsInRange(from, to);
+	const avgMonthlySpentCents = totals.totalSpentCents / periodMonths;
 
 	return {
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
+		itemCount: totals.itemCount,
 		avgMonthlySpentCents,
-		opportunity,
+		periodMonths,
 		breakdown,
 		rangeLabel,
 		rangeParam,
@@ -202,15 +212,11 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		}
 	}
 
-	function setRange(range: string, from?: string, to?: string) {
+	function setRange(range: string) {
 		const next = new URLSearchParams(searchParams);
 		next.set("range", range);
 		next.delete("from");
 		next.delete("to");
-		if (range === "custom" && from && to) {
-			next.set("from", from);
-			next.set("to", to);
-		}
 		setSearchParams(next, { replace: true });
 	}
 
@@ -234,132 +240,89 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	}
 
 	return (
-		<main className="container mx-auto">
-			<div className="flex justify-between items-center mb-4">
-				<h1 className="text-2xl font-bold">Dashboard</h1>
-				<Link to="/upload" className="btn btn-primary">
-					Upload receipts
-				</Link>
-			</div>
-
-			<div className="mb-6">
-				<p className="text-sm font-medium text-base-content/70 mb-2">
-					Spending period
-				</p>
-				<div
-					role="tablist"
-					className="tabs tabs-boxed bg-base-200 p-1 rounded-lg inline-flex flex-wrap gap-1"
-				>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${rangeParam === "current-month" ? "tab-active" : ""}`}
-						onClick={() => setRange("current-month")}
-					>
-						Current month
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${rangeParam === "month" ? "tab-active" : ""}`}
-						onClick={() => setRange("month")}
-					>
-						Last month
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${rangeParam === "custom" ? "tab-active" : ""}`}
-						onClick={() => setRange("custom")}
-					>
-						Custom
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${rangeParam === "6months" ? "tab-active" : ""}`}
-						onClick={() => setRange("6months")}
-					>
-						Last 6 months
-					</button>
-					<button
-						type="button"
-						role="tab"
-						className={`tab ${rangeParam === "year" ? "tab-active" : ""}`}
-						onClick={() => setRange("year")}
-					>
-						Last year
-					</button>
+		<main className="mx-auto flex max-w-7xl flex-col gap-7">
+			<div className="flex flex-wrap items-end justify-between gap-6">
+				<div>
+					<h1 className="font-semibold text-2xl tracking-tight">
+						What you bought
+					</h1>
+					<p className="mt-1 text-base-content/70 text-sm">
+						{rangeLabel} · every figure below is the sum of confirmed line
+						items, not an estimate
+					</p>
 				</div>
 
-				{rangeParam === "custom" && (
-					<form
-						onSubmit={handleCustomApply}
-						className="mt-3 flex flex-wrap items-end gap-3"
-					>
-						<label className="form-control">
-							<span className="label-text">From</span>
-							<input
-								type="date"
-								name="customFrom"
-								className="input input-bordered input-sm w-40"
-								defaultValue={customFrom}
-							/>
-						</label>
-						<label className="form-control">
-							<span className="label-text">To</span>
-							<input
-								type="date"
-								name="customTo"
-								className="input input-bordered input-sm w-40"
-								defaultValue={customTo}
-							/>
-						</label>
-						<button type="submit" className="btn btn-primary btn-sm">
-							Apply
-						</button>
-					</form>
-				)}
+				<div className="flex flex-col items-end gap-2">
+					<div role="tablist" className="tabs tabs-box tabs-sm bg-base-200">
+						{PERIOD_TABS.map((t) => (
+							<button
+								key={t.id}
+								type="button"
+								role="tab"
+								className={`tab ${rangeParam === t.id ? "tab-active" : ""}`}
+								onClick={() => setRange(t.id)}
+							>
+								{t.label}
+							</button>
+						))}
+					</div>
+
+					{rangeParam === "custom" && (
+						<form
+							onSubmit={handleCustomApply}
+							className="flex flex-wrap items-end gap-2"
+						>
+							<label className="flex flex-col gap-1">
+								<span className="font-mono text-2xs text-base-content/55 uppercase tracking-wide">
+									From
+								</span>
+								<input
+									type="date"
+									name="customFrom"
+									className="input input-xs input-bordered w-32"
+									defaultValue={customFrom}
+								/>
+							</label>
+							<label className="flex flex-col gap-1">
+								<span className="font-mono text-2xs text-base-content/55 uppercase tracking-wide">
+									To
+								</span>
+								<input
+									type="date"
+									name="customTo"
+									className="input input-xs input-bordered w-32"
+									defaultValue={customTo}
+								/>
+							</label>
+							<button type="submit" className="btn btn-primary btn-xs">
+								Apply
+							</button>
+						</form>
+					)}
+				</div>
 			</div>
 
-			<div className="stats stats-vertical lg:stats-horizontal shadow bg-base-200 mb-6 w-full lg:w-auto">
-				<div className="stat">
-					<div className="stat-title">Total spent</div>
-					<div className="stat-value text-primary">
-						{formatCurrency(loaderData.totalSpentCents)}
-					</div>
-					<div className="stat-desc">
-						{loaderData.receiptCount} receipt
-						{loaderData.receiptCount === 1 ? "" : "s"} processed
-					</div>
-					<div className="stat-desc text-base-content/60">{rangeLabel}</div>
-				</div>
-
-				<div className="stat">
-					<div className="stat-title">Avg. monthly spendings</div>
-					<div className="stat-value text-secondary">
-						{formatCurrency(loaderData.avgMonthlySpentCents)}
-					</div>
-					<div className="stat-desc">
-						Since Jan 1, {new Date().getFullYear()}
-					</div>
-				</div>
-
-				{loaderData.opportunity && (
-					<div className="stat">
-						<div className="stat-title">Opportunity cost</div>
-						<div className="stat-value text-accent">
-							{formatCurrency(loaderData.opportunity.annualCents)}
-						</div>
-						<div className="stat-desc">
-							{loaderData.opportunity.subcategoryName}, projected over a year
-						</div>
-						<div className="stat-desc text-base-content/60">
-							{describeOpportunityCost(loaderData.opportunity)}
-						</div>
-					</div>
-				)}
-			</div>
+			<section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+				<StatTile
+					label="Total spent"
+					value={formatCurrency(loaderData.totalSpentCents)}
+					sub={`Across ${loaderData.receiptCount} receipt${loaderData.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
+				/>
+				<StatTile
+					label="Receipts"
+					value={loaderData.receiptCount}
+					sub={`${loaderData.itemCount.toLocaleString("en-IE")} line item${loaderData.itemCount === 1 ? "" : "s"}, all confirmed by you`}
+				/>
+				<StatTile
+					label="Average month"
+					value={formatCurrency(loaderData.avgMonthlySpentCents)}
+					sub={
+						loaderData.periodMonths === 1
+							? "This month so far"
+							: `Over ${loaderData.periodMonths} months`
+					}
+				/>
+			</section>
 
 			<div
 				role="tablist"
@@ -436,7 +399,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 						    disagrees with the Subcategories tab reads as a bug. */}
 						<p className="text-sm text-base-content/60 mb-3">
 							Groceries only — receipts and lines marked as non-grocery during
-							review are left out, here and in the opportunity cost.
+							review are left out here.
 						</p>
 						<SpendingBreakdown
 							title="Subcategories"
