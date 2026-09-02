@@ -372,6 +372,91 @@ export async function getProductSpendWithinSubcategoryForUserInRange(
 	}));
 }
 
+/**
+ * The raw material for "Groceries vs the rest" (`app/lib/relevance-buckets.ts`):
+ * every receipt in the range with the two facts that decide its bucket
+ * (`pantryRelevant`, `receiptKind`) and its paid total, plus line-item spend
+ * grouped by the facts that split a *kept* receipt (`pantryRelevant`, category).
+ *
+ * Two queries rather than one join: the receipt list has to include receipts
+ * with no stored line items — those still carry a total that must land in a
+ * bucket — and an inner join would drop them. Bucketing itself is pure and
+ * lives in `relevance-buckets.ts` so it can be tested without a database.
+ *
+ * Deliberately unfiltered: unlike the Mirror this reading is *about* the
+ * non-grocery spend, so `pantryOnlyConditions()` would remove its whole point.
+ */
+export async function getRelevanceSplitInputsForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<{
+	receipts: Array<{
+		id: string;
+		pantryRelevant: boolean;
+		receiptKind: string | null;
+		totalPaidCents: number;
+	}>;
+	lines: Array<{
+		receiptId: string;
+		pantryRelevant: boolean;
+		categoryId: string;
+		totalCents: number;
+	}>;
+}> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const [receiptRows, lineRows] = await Promise.all([
+		db
+			.select({
+				id: receipts.id,
+				pantryRelevant: receipts.pantryRelevant,
+				receiptKind: receipts.receiptKind,
+				totalPaidCents: receipts.totalPaidCents,
+			})
+			.from(receipts)
+			.where(and(...conditions)),
+		db
+			.select({
+				receiptId: receiptItems.receiptId,
+				pantryRelevant: receiptItems.pantryRelevant,
+				categoryId: subcategories.categoryId,
+				totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+			})
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.innerJoin(products, eq(receiptItems.productId, products.id))
+			.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+			.innerJoin(
+				subcategories,
+				eq(productTypes.subcategoryId, subcategories.id),
+			)
+			.where(and(...conditions))
+			.groupBy(
+				receiptItems.receiptId,
+				receiptItems.pantryRelevant,
+				subcategories.categoryId,
+			),
+	]);
+
+	return {
+		receipts: receiptRows.map((row) => ({
+			id: row.id,
+			pantryRelevant: row.pantryRelevant,
+			receiptKind: row.receiptKind,
+			totalPaidCents: Number(row.totalPaidCents ?? 0),
+		})),
+		lines: lineRows.map((row) => ({
+			receiptId: row.receiptId,
+			pantryRelevant: row.pantryRelevant,
+			categoryId: row.categoryId,
+			totalCents: Number(row.totalCents ?? 0),
+		})),
+	};
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function findOrCreateStore(
