@@ -1,5 +1,12 @@
 import { useMemo, useState } from "react";
-import { data, redirect, useNavigation, useSubmit } from "react-router";
+import {
+	data,
+	redirect,
+	useNavigate,
+	useNavigation,
+	useSubmit,
+} from "react-router";
+import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
 	type LinesSum,
@@ -84,6 +91,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		queueLength: queue.length,
 		knownSubcategories,
 		filename: pending.filename,
+		// When the scan happened — shown in the discard dialog so the user can
+		// be sure which receipt they are throwing away.
+		createdAt: pending.createdAt,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
 		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 		// component could not compose this URL even if it wanted to.
@@ -205,11 +215,14 @@ function UploadReviewForm({
 		previewUrl,
 		extracted,
 		knownSubcategories,
+		createdAt,
 	} = loaderData;
 	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
 		useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
+	const [discardOpen, setDiscardOpen] = useState(false);
 	const navigation = useNavigation();
+	const navigate = useNavigate();
 	const submit = useSubmit();
 
 	const isSaving = navigation.state === "submitting";
@@ -280,16 +293,14 @@ function UploadReviewForm({
 	/**
 	 * Discarding throws away an extraction that has already been paid for and
 	 * a file that cannot be recovered, and it is one click away from Save — so
-	 * it asks first. The draft is not sent: there is nothing to persist.
+	 * it opens a confirmation dialog first. The draft is never sent: there is
+	 * nothing to persist.
 	 */
 	function handleDiscard() {
-		if (
-			!window.confirm(
-				"Discard this receipt? The uploaded file is deleted and nothing is saved.",
-			)
-		) {
-			return;
-		}
+		setDiscardOpen(true);
+	}
+
+	function handleConfirmDiscard() {
 		const fd = new FormData();
 		fd.set("token", token);
 		fd.set("intent", "discard");
@@ -443,6 +454,21 @@ function UploadReviewForm({
 					</div>
 				</div>
 			</form>
+
+			<DiscardDialog
+				open={discardOpen}
+				storeName={draft.store.name}
+				transactionDate={draft.transactionDate}
+				totalPaidCents={draft.totalPaidCents}
+				currency={draft.currency}
+				itemCount={draft.items.length}
+				createdAt={createdAt}
+				previewUrl={previewUrl}
+				onCancel={() => setDiscardOpen(false)}
+				onKeepForLater={() => navigate("/upload")}
+				onConfirm={handleConfirmDiscard}
+				isSaving={isSaving}
+			/>
 		</main>
 	);
 }
