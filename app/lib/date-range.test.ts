@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	endOfDay,
+	getAllTimeRange,
 	getCurrentMonthRange,
-	getPreviousCalendarMonthRange,
+	getTrailingMonthsRange,
 	getYearToDateRange,
+	monthsInRange,
 	resolveDateRange,
 	startOfDay,
 } from "~/lib/date-range";
@@ -26,21 +28,19 @@ describe("getCurrentMonthRange", () => {
 	});
 });
 
-describe("getPreviousCalendarMonthRange", () => {
-	it("spans the full previous calendar month", () => {
-		const now = new Date(2026, 7, 21);
-		const { from, to, label } = getPreviousCalendarMonthRange(now);
-		expect(from).toEqual(new Date(2026, 6, 1, 0, 0, 0, 0));
-		expect(to).toEqual(new Date(2026, 6, 31, 23, 59, 59, 999));
-		expect(label).toBe("July 2026");
+describe("getTrailingMonthsRange", () => {
+	const now = new Date(2026, 7, 21, 10, 0, 0);
+
+	it("spans the trailing N calendar months, ending today", () => {
+		const { from, to, label } = getTrailingMonthsRange(now, 3, "Last 3 months");
+		expect(from).toEqual(new Date(2026, 5, 1, 0, 0, 0, 0));
+		expect(to).toEqual(endOfDay(now));
+		expect(label).toBe("Last 3 months");
 	});
 
-	it("rolls over the year boundary in January", () => {
-		const now = new Date(2026, 0, 15);
-		const { from, to, label } = getPreviousCalendarMonthRange(now);
-		expect(from).toEqual(new Date(2025, 11, 1, 0, 0, 0, 0));
-		expect(to).toEqual(new Date(2025, 11, 31, 23, 59, 59, 999));
-		expect(label).toBe("December 2025");
+	it("rolls over the year boundary", () => {
+		const { from } = getTrailingMonthsRange(now, 12, "Last 12 months");
+		expect(from).toEqual(new Date(2025, 8, 1, 0, 0, 0, 0));
 	});
 });
 
@@ -53,6 +53,44 @@ describe("getYearToDateRange", () => {
 	});
 });
 
+describe("monthsInRange", () => {
+	it("counts a same-month range as 1", () => {
+		expect(monthsInRange(new Date(2026, 7, 1), new Date(2026, 7, 21))).toBe(1);
+	});
+
+	it("counts inclusive calendar months across a year boundary", () => {
+		expect(monthsInRange(new Date(2025, 8, 1), new Date(2026, 7, 21))).toBe(12);
+	});
+
+	it("floors at 1 even for a reversed range", () => {
+		expect(monthsInRange(new Date(2026, 7, 21), new Date(2026, 0, 1))).toBe(1);
+	});
+});
+
+describe("getAllTimeRange", () => {
+	const now = new Date(2026, 7, 21, 10, 0, 0);
+
+	it("spans from the first receipt to now with a descriptive label", () => {
+		const firstReceiptDate = new Date(2025, 3, 12);
+		const { from, to, label } = getAllTimeRange(firstReceiptDate, now);
+		expect(from).toEqual(new Date(2025, 3, 12, 0, 0, 0, 0));
+		expect(to).toEqual(endOfDay(now));
+		expect(label).toBe("First receipt Apr 12, 2025 — 17 months");
+	});
+
+	it("uses singular 'month' for a first receipt this month", () => {
+		const { label } = getAllTimeRange(new Date(2026, 7, 3), now);
+		expect(label).toBe("First receipt Aug 3, 2026 — 1 month");
+	});
+
+	it("falls back to an empty today when there is no first receipt", () => {
+		const { from, to, label } = getAllTimeRange(null, now);
+		expect(from).toEqual(startOfDay(now));
+		expect(to).toEqual(endOfDay(now));
+		expect(label).toBe("All time");
+	});
+});
+
 describe("resolveDateRange", () => {
 	const now = new Date(2026, 7, 21, 10, 0, 0);
 
@@ -61,9 +99,16 @@ describe("resolveDateRange", () => {
 		expect(range).toEqual(getCurrentMonthRange(now));
 	});
 
-	it("resolves month (previous calendar month)", () => {
-		const range = resolveDateRange("month", "", "", now);
-		expect(range).toEqual(getPreviousCalendarMonthRange(now));
+	it("resolves 3months, 6months and 12months as trailing calendar months", () => {
+		expect(resolveDateRange("3months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 3, "Last 3 months"),
+		);
+		expect(resolveDateRange("6months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 6, "Last 6 months"),
+		);
+		expect(resolveDateRange("12months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 12, "Last 12 months"),
+		);
 	});
 
 	it("resolves a valid custom range", () => {
@@ -86,24 +131,6 @@ describe("resolveDateRange", () => {
 	it("falls back to current-month when custom dates are invalid", () => {
 		const range = resolveDateRange("custom", "not-a-date", "2026-01-05", now);
 		expect(range).toEqual(getCurrentMonthRange(now));
-	});
-
-	it("resolves 6months as the trailing 180 days", () => {
-		const range = resolveDateRange("6months", "", "", now);
-		const expectedFrom = new Date(now);
-		expectedFrom.setDate(expectedFrom.getDate() - 180);
-		expect(range.from).toEqual(startOfDay(expectedFrom));
-		expect(range.to).toEqual(endOfDay(now));
-		expect(range.label).toBe("Last 6 months");
-	});
-
-	it("resolves year as the trailing 365 days", () => {
-		const range = resolveDateRange("year", "", "", now);
-		const expectedFrom = new Date(now);
-		expectedFrom.setDate(expectedFrom.getDate() - 365);
-		expect(range.from).toEqual(startOfDay(expectedFrom));
-		expect(range.to).toEqual(endOfDay(now));
-		expect(range.label).toBe("Last year");
 	});
 
 	it("falls back to current-month for an unknown range param", () => {

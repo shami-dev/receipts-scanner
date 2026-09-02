@@ -23,20 +23,23 @@ export function getCurrentMonthRange(now: Date): DateRange {
 	return { from, to, label };
 }
 
-export function getPreviousCalendarMonthRange(now: Date): DateRange {
-	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-	const lastOfPrevMonth = new Date(firstOfThisMonth.getTime() - 1);
-	const firstOfPrevMonth = new Date(
-		lastOfPrevMonth.getFullYear(),
-		lastOfPrevMonth.getMonth(),
+/**
+ * The trailing window of `months` calendar months, ending today — 3/6/12
+ * months on the dashboard's period tabs. `months = 1` is the same window as
+ * `getCurrentMonthRange`.
+ */
+export function getTrailingMonthsRange(
+	now: Date,
+	months: number,
+	label: string,
+): DateRange {
+	const firstOfWindow = new Date(
+		now.getFullYear(),
+		now.getMonth() - (months - 1),
 		1,
 	);
-	const from = startOfDay(firstOfPrevMonth);
-	const to = endOfDay(lastOfPrevMonth);
-	const label = firstOfPrevMonth.toLocaleDateString("en-US", {
-		month: "long",
-		year: "numeric",
-	});
+	const from = startOfDay(firstOfWindow);
+	const to = endOfDay(now);
 	return { from, to, label };
 }
 
@@ -47,19 +50,59 @@ export function getYearToDateRange(now: Date): { from: Date; to: Date } {
 	return { from, to };
 }
 
+/**
+ * Whole calendar months a range touches, inclusive of both ends — Aug 21 to
+ * Aug 21 is 1, Jun 1 to Aug 21 is 3. Floored at 1 so an empty or same-month
+ * range never divides a total by zero.
+ */
+export function monthsInRange(from: Date, to: Date): number {
+	const months =
+		(to.getFullYear() - from.getFullYear()) * 12 +
+		(to.getMonth() - from.getMonth()) +
+		1;
+	return Math.max(1, months);
+}
+
+/**
+ * The "All time" period tab. `firstReceiptDate` comes from the database (the
+ * earliest receipt on record) — `null` when the user has none yet, in which
+ * case this falls back to a window with nothing in it rather than the whole
+ * Unix epoch.
+ */
+export function getAllTimeRange(
+	firstReceiptDate: Date | null,
+	now: Date,
+): DateRange {
+	if (firstReceiptDate === null) {
+		return { from: startOfDay(now), to: endOfDay(now), label: "All time" };
+	}
+	const from = startOfDay(firstReceiptDate);
+	const to = endOfDay(now);
+	const months = monthsInRange(from, to);
+	const fromLabel = from.toLocaleDateString("en-US", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+	const label = `First receipt ${fromLabel} — ${months} month${months === 1 ? "" : "s"}`;
+	return { from, to, label };
+}
+
 export function resolveDateRange(
 	rangeParam: string,
 	fromParam: string,
 	toParam: string,
 	now: Date,
 ): DateRange {
-	const todayEnd = endOfDay(now);
-
 	switch (rangeParam) {
 		case "current-month":
 			return getCurrentMonthRange(now);
-		case "month":
-			return getPreviousCalendarMonthRange(now);
+		case "3months":
+			return getTrailingMonthsRange(now, 3, "Last 3 months");
+		case "6months":
+			return getTrailingMonthsRange(now, 6, "Last 6 months");
+		case "12months":
+			return getTrailingMonthsRange(now, 12, "Last 12 months");
 		case "custom": {
 			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
 			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
@@ -74,16 +117,6 @@ export function resolveDateRange(
 			const to = endOfDay(new Date(toParsed));
 			const label = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 			return { from, to, label };
-		}
-		case "6months": {
-			const d = new Date(now);
-			d.setDate(d.getDate() - 180);
-			return { from: startOfDay(d), to: todayEnd, label: "Last 6 months" };
-		}
-		case "year": {
-			const d = new Date(now);
-			d.setDate(d.getDate() - 365);
-			return { from: startOfDay(d), to: todayEnd, label: "Last year" };
 		}
 		default:
 			return getCurrentMonthRange(now);
