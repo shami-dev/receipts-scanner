@@ -4,6 +4,10 @@ import {
 	ColumnChart,
 	type ColumnChartColumn,
 } from "~/components/dashboard/column-chart";
+import {
+	DashboardEmptyState,
+	DashboardSmallScreenNote,
+} from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import {
@@ -349,6 +353,23 @@ export default function DevFlowC() {
 							<BarList rows={CHAINS} />
 						</div>
 					</PanelCard>
+				</Block>
+
+				<Block
+					title="Page states"
+					note="The empty state replaces the whole dashboard when the user has never saved a receipt. The small-screen note is an advisory sm:hidden banner — narrow the window below 640px to see it appear above the dashboard."
+				>
+					<div className="flex flex-col gap-6">
+						<div className="rounded-box border border-base-300 bg-base-100 p-4">
+							<DashboardSmallScreenNote />
+							<p className="text-2xs text-base-content/50 sm:hidden">
+								↑ the banner, shown because this window is under 640px
+							</p>
+						</div>
+						<div className="rounded-box border border-base-300 bg-base-100">
+							<DashboardEmptyState />
+						</div>
+					</div>
 				</Block>
 
 				<Block

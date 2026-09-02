@@ -286,9 +286,15 @@ that needs its own justification.
 | Shell, period tabs, KPI row, nav | shipped, `feat/flow-c-shell`, #83 |
 | Drill-down breakdown | shipped, `feat/dashboard-drilldown`, #84 |
 | The Mirror | shipped, `feat/dashboard-mirror`, #85 |
-| Groceries vs the rest | `feat/dashboard-relevance-split` |
-| Monthly spend | `feat/dashboard-monthly-trend` |
-| One thing worth knowing | `feat/dashboard-opportunity-card` |
-| Spend by chain | `feat/dashboard-spend-by-chain` |
-| Empty / thin / small-screen states | `feat/dashboard-states` |
+| Groceries vs the rest | shipped, `feat/dashboard-relevance-split`, #87 |
+| Monthly spend | shipped, `feat/dashboard-monthly-trend`, #88 |
+| One thing worth knowing | shipped, `feat/dashboard-opportunity-card`, #89 |
+| Spend by chain | shipped, `feat/dashboard-spend-by-chain`, #90 |
+| Empty + small-screen states, navigation dim | shipped, `feat/dashboard-states` |
 | Under the hood — resolution coverage | **deferred**, needs `resolution_events` |
+
+The thin-corpus treatment the canvas sketches (the opportunity card locked, the
+Mirror's "not enough repeat purchases yet") shipped with those two sections
+themselves (#85, #89); `feat/dashboard-states` adds the zero-receipt page, the
+`sm:hidden` advisory banner, and the reduced-opacity hold on a period switch.
+The error state stays covered by `RouteErrorBoundary` (wired in #83).
