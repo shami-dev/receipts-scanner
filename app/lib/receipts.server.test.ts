@@ -675,6 +675,183 @@ describe("relevance", () => {
 	});
 });
 
+describe("dashboard drill-down", () => {
+	it("counts distinct subcategories and products per category", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Maçã",
+					subcategory: "Fruits",
+					totalPriceCents: 120,
+				}),
+				line({
+					rawName: "Alface",
+					subcategory: "Salad",
+					totalPriceCents: 90,
+				}),
+			]),
+		);
+
+		const [produce] =
+			await receiptsServer.getSpendingsByCategoryForUserInRange(USER_ID);
+		expect(produce).toMatchObject({
+			categoryId: "PROD",
+			totalCents: 360,
+			subcategoryCount: 2,
+		});
+
+		const [fruits, salad] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PROD" },
+			);
+		expect(fruits).toMatchObject({
+			subcategoryName: "Fruits",
+			totalCents: 270,
+			productCount: 2,
+		});
+		expect(salad).toMatchObject({
+			subcategoryName: "Salad",
+			totalCents: 90,
+			productCount: 1,
+		});
+	});
+
+	it("scopes the subcategory breakdown to its parent category", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Milk",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "Milk",
+					totalPriceCents: 200,
+				}),
+			]),
+		);
+
+		const produceSubs =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PROD" },
+			);
+		expect(produceSubs.map((r) => r.subcategoryName)).toEqual(["Fruits"]);
+
+		const dairySubs =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "DAIRY" },
+			);
+		expect(dairySubs.map((r) => r.subcategoryName)).toEqual(["Milk"]);
+	});
+
+	it("scopes the product breakdown to its parent subcategory", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Alface",
+					subcategory: "Salad",
+					totalPriceCents: 90,
+				}),
+			]),
+		);
+
+		const [fruits] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PROD" },
+			);
+
+		const products = await receiptsServer.getSpendingsByProductForUserInRange(
+			USER_ID,
+			undefined,
+			undefined,
+			{ subcategoryId: fruits.subcategoryId },
+		);
+		expect(products.map((p) => p.name)).toEqual(["Banana"]);
+	});
+
+	it("counts the distinct receipts a subcategory appears on", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 150,
+				}),
+			]),
+			receipt("Lidl", [
+				line({ rawName: "Maçã", subcategory: "Fruits", totalPriceCents: 120 }),
+			]),
+		);
+
+		const [fruits] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PROD" },
+			);
+
+		await expect(
+			receiptsServer.getReceiptCountForSubcategoryInRange(
+				USER_ID,
+				fruits.subcategoryId,
+			),
+		).resolves.toBe(2);
+	});
+
+	it("labels a subcategory by id, independent of any spend", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fruits",
+					totalPriceCents: 150,
+				}),
+			]),
+		);
+		const [fruits] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PROD" },
+			);
+
+		await expect(
+			receiptsServer.getSubcategoryLabel(fruits.subcategoryId),
+		).resolves.toMatchObject({ name: "Fruits", categoryId: "PROD" });
+
+		await expect(
+			receiptsServer.getSubcategoryLabel("does-not-exist"),
+		).resolves.toBeUndefined();
+	});
+});
+
 describe("finding the receipt a duplicate file matches", () => {
 	it("returns undefined when no receipt came from this file", async () => {
 		await expect(

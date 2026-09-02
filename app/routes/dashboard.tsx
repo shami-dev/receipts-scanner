@@ -1,12 +1,9 @@
 import type React from "react";
-import { useRef } from "react";
 import { useSearchParams } from "react-router";
+import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
+import { PanelCard } from "~/components/dashboard/panel-card";
 import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import {
-	SpendingBreakdown,
-	type SpendingRow,
-} from "~/components/spending-breakdown";
 import {
 	getAllTimeRange,
 	monthsInRange,
@@ -14,22 +11,19 @@ import {
 } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
-	type Concentration,
-	describeConcentration,
-	subcategoryDiversity,
-} from "~/lib/insights";
-import {
 	CATEGORY_DISPLAY_NAMES,
 	type CategoryId,
+	isValidCategoryId,
 } from "~/lib/receipt-taxonomy";
 import {
 	getFirstReceiptDateForUser,
-	getProductSpendWithinSubcategoryForUserInRange,
+	getReceiptCountForSubcategoryInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
+	getSubcategoryLabel,
 	getTotalsForUserInRange,
-	type SpendingByProductRow,
+	PRODUCT_DETAIL_MIN_RECEIPTS,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 
@@ -44,91 +38,157 @@ const PERIOD_TABS = [
 	{ id: "custom", label: "Custom" },
 ] as const;
 
-const TABS = [
-	{ id: "categories", label: "Categories" },
-	{ id: "subcategories", label: "Subcategories" },
-	{ id: "products", label: "Products" },
-	{ id: "diversity", label: "Diversity" },
-] as const;
+interface DrilldownRow {
+	id: string;
+	label: string;
+	totalCents: number;
+	meta: string;
+}
 
-type TabId = (typeof TABS)[number]["id"];
+interface Drilldown {
+	level: 0 | 1 | 2;
+	categoryId: string | null;
+	categoryLabel: string;
+	subcategoryId: string | null;
+	subcategoryLabel: string;
+	rows: DrilldownRow[];
+	levelTotalCents: number;
+	drillHint: string;
+	drillFooter: string;
+	reconcileLine: string;
+	showThinProducts: boolean;
+	thinProductsDetail: string;
+	emptyMessage: string;
+}
 
-type DiversityRow = SpendingRow & { concentration: Concentration };
-
-type BreakdownResult =
-	| { tab: "categories"; rows: SpendingRow[] }
-	| { tab: "subcategories"; rows: SpendingRow[] }
-	| { tab: "products"; rows: SpendingByProductRow[] }
-	| { tab: "diversity"; rows: DiversityRow[] };
-
-async function loadBreakdown(
-	tab: TabId,
+async function loadDrilldown(
 	userId: string,
 	from: Date | undefined,
 	to: Date | undefined,
-): Promise<BreakdownResult> {
-	switch (tab) {
-		case "subcategories": {
-			const rows = await getSpendingsBySubcategoryForUserInRange(
+	periodTotalCents: number,
+	categoryIdParam: string | null,
+	subcategoryIdParam: string | null,
+): Promise<Drilldown> {
+	if (subcategoryIdParam !== null) {
+		const label = await getSubcategoryLabel(subcategoryIdParam);
+		const categoryId = label?.categoryId ?? categoryIdParam;
+		const categoryLabel = categoryId
+			? (CATEGORY_DISPLAY_NAMES[categoryId as CategoryId] ?? categoryId)
+			: "";
+		const subcategoryLabel = label?.name ?? subcategoryIdParam;
+
+		const [productRows, receiptCount] = await Promise.all([
+			getSpendingsByProductForUserInRange(userId, from, to, {
+				subcategoryId: subcategoryIdParam,
+			}),
+			getReceiptCountForSubcategoryInRange(
 				userId,
+				subcategoryIdParam,
 				from,
 				to,
-			);
-			return {
-				tab,
-				rows: rows
-					.map((s) => ({
-						id: s.subcategoryId,
-						name: s.subcategoryName ?? s.subcategoryId,
-						totalCents: s.totalCents,
-					}))
-					.sort((a, b) => b.totalCents - a.totalCents),
-			};
-		}
-		case "products": {
-			const rows = await getSpendingsByProductForUserInRange(userId, from, to);
-			return {
-				tab,
-				rows: [...rows].sort((a, b) => b.totalCents - a.totalCents),
-			};
-		}
-		case "diversity": {
-			const rows = await getProductSpendWithinSubcategoryForUserInRange(
-				userId,
-				from,
-				to,
-			);
-			// `totalCents` here is the concentration total, which drops any
-			// product that nets to zero or below — so a subcategory's figure can
-			// sit a few cents under the same subcategory on the Subcategories tab
-			// when a line was fully refunded. Deliberate: the Mirror is a
-			// spend-diversity view, and a zero-spend product is not a "kind".
-			return {
-				tab,
-				rows: subcategoryDiversity(rows).map((group) => ({
-					id: group.id,
-					name: group.name,
-					totalCents: group.totalCents,
-					concentration: group.concentration,
-				})),
-			};
-		}
-		default: {
-			const rows = await getSpendingsByCategoryForUserInRange(userId, from, to);
-			return {
-				tab: "categories",
-				rows: rows
-					.map((c) => ({
-						id: c.categoryId,
-						name:
-							CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ??
-							c.categoryName,
-						totalCents: c.totalCents,
-					}))
-					.sort((a, b) => b.totalCents - a.totalCents),
-			};
-		}
+			),
+		]);
+		const showThinProducts = receiptCount < PRODUCT_DETAIL_MIN_RECEIPTS;
+
+		const rows = showThinProducts
+			? []
+			: [...productRows]
+					.sort((a, b) => b.totalCents - a.totalCents)
+					.map((p) => ({
+						id: p.id,
+						label: p.name,
+						totalCents: p.totalCents,
+						meta: `${p.purchaseCount} ${p.purchaseCount === 1 ? "purchase" : "purchases"}`,
+					}));
+		const levelTotalCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
+
+		return {
+			level: 2,
+			categoryId,
+			categoryLabel,
+			subcategoryId: subcategoryIdParam,
+			subcategoryLabel,
+			rows,
+			levelTotalCents,
+			drillHint: "Deepest level",
+			drillFooter: `Products inside ${subcategoryLabel}, sorted by spend.`,
+			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
+			showThinProducts,
+			thinProductsDetail: showThinProducts
+				? `${subcategoryLabel} appears on too few receipts to break into products — it needs about ${PRODUCT_DETAIL_MIN_RECEIPTS}. Scanning more will fill it in.`
+				: "",
+			emptyMessage: "No product purchases here in this period.",
+		};
 	}
+
+	if (categoryIdParam !== null) {
+		const subcategoryRows = await getSpendingsBySubcategoryForUserInRange(
+			userId,
+			from,
+			to,
+			{ categoryId: categoryIdParam },
+		);
+		const rows = [...subcategoryRows]
+			.sort((a, b) => b.totalCents - a.totalCents)
+			.map((s) => ({
+				id: s.subcategoryId,
+				label: s.subcategoryName,
+				totalCents: s.totalCents,
+				meta: `${s.productCount} product${s.productCount === 1 ? "" : "s"}`,
+			}));
+		const levelTotalCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
+		const categoryLabel =
+			CATEGORY_DISPLAY_NAMES[categoryIdParam as CategoryId] ?? categoryIdParam;
+
+		return {
+			level: 1,
+			categoryId: categoryIdParam,
+			categoryLabel,
+			subcategoryId: null,
+			subcategoryLabel: "",
+			rows,
+			levelTotalCents,
+			drillHint: "Click a bar again for products",
+			drillFooter: `Subcategories inside ${categoryLabel}, sorted by spend.`,
+			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
+			showThinProducts: false,
+			thinProductsDetail: "",
+			emptyMessage: "No subcategory spending here in this period.",
+		};
+	}
+
+	const categoryRows = await getSpendingsByCategoryForUserInRange(
+		userId,
+		from,
+		to,
+	);
+	const rows = [...categoryRows]
+		.sort((a, b) => b.totalCents - a.totalCents)
+		.map((c) => ({
+			id: c.categoryId,
+			label:
+				CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ?? c.categoryName,
+			totalCents: c.totalCents,
+			meta: `${c.subcategoryCount} subcategor${c.subcategoryCount === 1 ? "y" : "ies"}`,
+		}));
+	const coveredCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
+	const uncategorisedCents = Math.max(0, periodTotalCents - coveredCents);
+
+	return {
+		level: 0,
+		categoryId: null,
+		categoryLabel: "",
+		subcategoryId: null,
+		subcategoryLabel: "",
+		rows,
+		levelTotalCents: coveredCents,
+		drillHint: "Click a bar to see its subcategories",
+		drillFooter: "Ten fixed categories, sorted by spend.",
+		reconcileLine: `Covers ${formatCurrency(coveredCents)} of ${formatCurrency(periodTotalCents)} · ${formatCurrency(uncategorisedCents)} uncategorised`,
+		showThinProducts: false,
+		thinProductsDetail: "",
+		emptyMessage: "No categorized spending in this period.",
+	};
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -138,10 +198,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const rangeParam = url.searchParams.get("range") ?? "current-month";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
-	const tabParam = url.searchParams.get("tab") ?? "";
-	const tab: TabId = TABS.some((t) => t.id === tabParam)
-		? (tabParam as TabId)
-		: "categories";
+	const catParam = url.searchParams.get("cat");
+	const categoryId = catParam && isValidCategoryId(catParam) ? catParam : null;
+	const subcategoryId = url.searchParams.get("sub");
 
 	const now = new Date();
 
@@ -159,10 +218,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 		} = resolveDateRange(rangeParam, fromParam, toParam, now));
 	}
 
-	const [totals, breakdown] = await Promise.all([
-		getTotalsForUserInRange(user.id, from, to),
-		loadBreakdown(tab, user.id, from, to),
-	]);
+	const totals = await getTotalsForUserInRange(user.id, from, to);
+	const drilldown = await loadDrilldown(
+		user.id,
+		from,
+		to,
+		totals.totalSpentCents,
+		categoryId,
+		subcategoryId,
+	);
 
 	// The period's own span, not a fixed year-to-date divisor — so the average
 	// moves with the tabs like everything else on the page.
@@ -175,7 +239,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		itemCount: totals.itemCount,
 		avgMonthlySpentCents,
 		periodMonths,
-		breakdown,
+		drilldown,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -184,32 +248,33 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { rangeLabel, rangeParam, customFrom, customTo, breakdown } =
+	const { rangeLabel, rangeParam, customFrom, customTo, drilldown } =
 		loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
-	const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-	function setTab(tab: TabId) {
+	function drillInto(id: string) {
 		const next = new URLSearchParams(searchParams);
-		next.set("tab", tab);
+		if (drilldown.level === 0) next.set("cat", id);
+		else if (drilldown.level === 1) next.set("sub", id);
 		setSearchParams(next);
 	}
 
-	function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-		const currentIndex = TABS.findIndex((t) => t.id === breakdown.tab);
-		let nextIndex: number | null = null;
-		if (e.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
-		else if (e.key === "ArrowLeft")
-			nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
-		else if (e.key === "Home") nextIndex = 0;
-		else if (e.key === "End") nextIndex = TABS.length - 1;
+	function goToRoot() {
+		const next = new URLSearchParams(searchParams);
+		next.delete("cat");
+		next.delete("sub");
+		setSearchParams(next);
+	}
 
-		if (nextIndex !== null) {
-			e.preventDefault();
-			const nextTab = TABS[nextIndex].id;
-			setTab(nextTab);
-			tabRefs.current[nextIndex]?.focus();
-		}
+	function goToCategory() {
+		const next = new URLSearchParams(searchParams);
+		next.delete("sub");
+		setSearchParams(next);
+	}
+
+	function goUp() {
+		if (drilldown.level === 2) goToCategory();
+		else if (drilldown.level === 1) goToRoot();
 	}
 
 	function setRange(range: string) {
@@ -324,92 +389,121 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 				/>
 			</section>
 
-			<div
-				role="tablist"
-				className="tabs tabs-bordered mb-6"
-				onKeyDown={handleTabKeyDown}
+			<PanelCard
+				title="Spend breakdown"
+				meta={
+					<span className="text-2xs text-base-content/60">
+						{drilldown.drillHint}
+					</span>
+				}
+				footer={
+					<div className="flex flex-wrap items-center justify-between gap-4">
+						<div className="flex flex-col gap-0.5">
+							<span className="font-mono text-2xs text-base-content/70">
+								{drilldown.reconcileLine}
+							</span>
+							<span className="text-2xs text-base-content/55">
+								{drilldown.drillFooter}
+							</span>
+						</div>
+						{drilldown.level > 0 && (
+							<button
+								type="button"
+								className="btn btn-outline btn-xs"
+								onClick={goUp}
+							>
+								Back up one level
+							</button>
+						)}
+					</div>
+				}
 			>
-				{TABS.map((t, i) => (
+				<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
 					<button
-						key={t.id}
-						ref={(el) => {
-							tabRefs.current[i] = el;
-						}}
 						type="button"
-						role="tab"
-						id={`tab-${t.id}`}
-						aria-selected={breakdown.tab === t.id}
-						aria-controls={`panel-${t.id}`}
-						tabIndex={breakdown.tab === t.id ? 0 : -1}
-						className={`tab ${breakdown.tab === t.id ? "tab-active" : ""}`}
-						onClick={() => setTab(t.id)}
+						className={`btn btn-xs ${
+							drilldown.level === 0
+								? "btn-ghost no-animation pointer-events-none font-medium"
+								: "btn-outline"
+						}`}
+						onClick={goToRoot}
 					>
-						{t.label}
+						All categories
 					</button>
-				))}
-			</div>
+					{drilldown.categoryId && (
+						<>
+							<span className="text-base-content/35">/</span>
+							<button
+								type="button"
+								className={`btn btn-xs ${
+									drilldown.level === 1
+										? "btn-ghost no-animation pointer-events-none font-medium"
+										: "btn-outline"
+								}`}
+								onClick={goToCategory}
+							>
+								{drilldown.categoryLabel}
+							</button>
+						</>
+					)}
+					{drilldown.subcategoryId && (
+						<>
+							<span className="text-base-content/35">/</span>
+							<button
+								type="button"
+								className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
+							>
+								{drilldown.subcategoryLabel}
+							</button>
+						</>
+					)}
+					<span className="grow" />
+					<span className="font-mono text-2xs text-base-content/55">
+						{formatCurrency(drilldown.levelTotalCents)} at this level
+					</span>
+				</div>
 
-			<div
-				role="tabpanel"
-				id={`panel-${breakdown.tab}`}
-				aria-labelledby={`tab-${breakdown.tab}`}
-				className="mb-6"
-			>
-				{breakdown.tab === "categories" && (
-					<SpendingBreakdown
-						title="Categories"
-						items={breakdown.rows}
-						emptyMessage="No categorized spending in this period."
-					/>
-				)}
-
-				{breakdown.tab === "subcategories" && (
-					<SpendingBreakdown
-						title="Subcategories"
-						items={breakdown.rows}
-						emptyMessage="No subcategory spending in this period."
-					/>
-				)}
-
-				{breakdown.tab === "products" && (
-					<>
-						<h2 className="text-lg font-semibold mb-3">Spending by product</h2>
-						<p className="text-sm text-base-content/60 mb-3">{rangeLabel}</p>
-						<SpendingBreakdown
-							title="Products"
-							items={breakdown.rows}
-							emptyMessage="No product purchases in this period."
-							renderMeta={(row) =>
-								`Purchased ${row.purchaseCount} ${
-									row.purchaseCount === 1 ? "time" : "times"
-								}`
-							}
+				<div className="px-5 py-4">
+					{drilldown.rows.length > 0 ? (
+						<BarList
+							rows={drilldown.rows.map(
+								(row): BarListRow => ({
+									id: row.id,
+									label: row.label,
+									amount: formatCurrency(row.totalCents),
+									value: row.totalCents,
+									meta: row.meta,
+									tip: `${row.label} · ${formatCurrency(row.totalCents)} · ${
+										drilldown.levelTotalCents > 0
+											? Math.round(
+													(row.totalCents / drilldown.levelTotalCents) * 100,
+												)
+											: 0
+									}% of this level`,
+								}),
+							)}
+							onSelect={drilldown.level < 2 ? drillInto : undefined}
 						/>
-					</>
-				)}
+					) : (
+						!drilldown.showThinProducts && (
+							<p className="text-sm text-base-content/60">
+								{drilldown.emptyMessage}
+							</p>
+						)
+					)}
+				</div>
 
-				{breakdown.tab === "diversity" && (
-					<>
-						<h2 className="text-lg font-semibold mb-3">Spending diversity</h2>
-						<p className="text-sm text-base-content/60 mb-3">
-							How much of each subcategory's spend goes to one product.{" "}
-							{rangeLabel}
+				{drilldown.showThinProducts && (
+					<div className="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
+						<p className="text-sm">
+							Not enough receipts here yet for product-level detail.
 						</p>
-						{/* The filtering has to be visible, or a total that quietly
-						    disagrees with the Subcategories tab reads as a bug. */}
-						<p className="text-sm text-base-content/60 mb-3">
-							Groceries only — receipts and lines marked as non-grocery during
-							review are left out here.
+						<p className="mt-1 text-xs text-base-content/70">
+							{drilldown.thinProductsDetail}
 						</p>
-						<SpendingBreakdown
-							title="Subcategories"
-							items={breakdown.rows}
-							emptyMessage="No categorized spending to reflect on in this period."
-							renderMeta={(row) => describeConcentration(row.concentration)}
-						/>
-					</>
+					</div>
 				)}
-			</div>
+			</PanelCard>
 		</main>
 	);
 }
