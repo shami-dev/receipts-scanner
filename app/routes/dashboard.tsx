@@ -2,6 +2,11 @@ import type React from "react";
 import { useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { PanelCard } from "~/components/dashboard/panel-card";
+import {
+	StackedBar,
+	StackedBarLegend,
+	type StackedSegment,
+} from "~/components/dashboard/stacked-bar";
 import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import {
@@ -25,6 +30,7 @@ import {
 	getFirstReceiptDateForUser,
 	getProductSpendWithinSubcategoryForUserInRange,
 	getReceiptCountForSubcategoryInRange,
+	getRelevanceSplitInputsForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
 	getSpendingsBySubcategoryForUserInRange,
@@ -32,6 +38,11 @@ import {
 	getTotalsForUserInRange,
 	PRODUCT_DETAIL_MIN_RECEIPTS,
 } from "~/lib/receipts.server";
+import {
+	RELEVANCE_BUCKET_LABELS,
+	RELEVANCE_BUCKETS,
+	splitByRelevance,
+} from "~/lib/relevance-buckets";
 import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/dashboard";
@@ -240,6 +251,35 @@ async function loadMirror(
 	return { rows, thin: rows.length === 0 };
 }
 
+/**
+ * "Groceries vs the rest" — the four relevance buckets as `StackedBar`
+ * segments, in the ramp's relevance order. Each percentage is a share of the
+ * period total (which the buckets reconcile to, bar the breakdown's known
+ * overshoot) rather than of the bucket sum, so any gap from 100% stays visible.
+ */
+function loadRelevanceSplit(
+	inputs: Awaited<ReturnType<typeof getRelevanceSplitInputsForUserInRange>>,
+	periodTotalCents: number,
+): { segments: StackedSegment[]; totalCents: number } {
+	const totals = splitByRelevance(inputs.receipts, inputs.lines);
+	const totalCents = RELEVANCE_BUCKETS.reduce((sum, b) => sum + totals[b], 0);
+
+	const segments = RELEVANCE_BUCKETS.map(
+		(bucket): StackedSegment => ({
+			id: bucket,
+			label: RELEVANCE_BUCKET_LABELS[bucket],
+			value: totals[bucket],
+			amount: formatCurrency(totals[bucket]),
+			percent:
+				periodTotalCents > 0
+					? `${((totals[bucket] / periodTotalCents) * 100).toFixed(1)}%`
+					: "0%",
+		}),
+	);
+
+	return { segments, totalCents };
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
@@ -277,6 +317,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 		subcategoryId,
 	);
 	const mirror = await loadMirror(user.id, from, to);
+	const relevanceSplit = loadRelevanceSplit(
+		await getRelevanceSplitInputsForUserInRange(user.id, from, to),
+		totals.totalSpentCents,
+	);
 
 	// The period's own span, not a fixed year-to-date divisor — so the average
 	// moves with the tabs like everything else on the page.
@@ -291,6 +335,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		periodMonths,
 		drilldown,
 		mirror,
+		relevanceSplit,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -299,8 +344,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const { rangeLabel, rangeParam, customFrom, customTo, drilldown, mirror } =
-		loaderData;
+	const {
+		rangeLabel,
+		rangeParam,
+		customFrom,
+		customTo,
+		drilldown,
+		mirror,
+		relevanceSplit,
+	} = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
 
@@ -609,6 +661,32 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 							<BarList rows={mirror.rows.slice(mirrorSplit)} scale="ratio" />
 						</div>
 					</>
+				)}
+			</PanelCard>
+
+			<PanelCard
+				title="Groceries vs the rest"
+				meta={
+					<span className="text-2xs text-base-content/60">{rangeLabel}</span>
+				}
+				footer={
+					<p className="max-w-3xl text-2xs text-base-content/60">
+						Relevance buckets, not categories: Household gathers the Cleaning
+						and Personal categories; Food service and Other are whole receipts
+						you marked non-grocery at review. Anything you kept counting sits in
+						Groceries.
+					</p>
+				}
+			>
+				{relevanceSplit.totalCents > 0 ? (
+					<div className="flex flex-col gap-4 px-5 py-5">
+						<StackedBar segments={relevanceSplit.segments} />
+						<StackedBarLegend segments={relevanceSplit.segments} />
+					</div>
+				) : (
+					<p className="px-5 py-6 text-sm text-base-content/60">
+						No spend in this period to split.
+					</p>
 				)}
 			</PanelCard>
 		</main>
