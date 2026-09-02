@@ -1,0 +1,236 @@
+# Flow C — Dashboard: design audit
+
+What the design says, what the app does today, and what closing the gap costs.
+Written before any dashboard code changes, so the nine implementation branches
+review against one document instead of re-reading the canvas each time.
+
+- **Design:** `Flow C - Dashboard.dc.html`, Claude Design project
+  `0e4d033e-2a90-464b-bd12-46825e56652e`. A single desktop artboard; variants are
+  props (`thinCorpus`, `showDesignNotes`) rather than separate boards.
+- **Code:** [`app/routes/dashboard.tsx`](../app/routes/dashboard.tsx),
+  [`app/components/spending-breakdown.tsx`](../app/components/spending-breakdown.tsx),
+  [`app/lib/insights.ts`](../app/lib/insights.ts),
+  [`app/lib/date-range.ts`](../app/lib/date-range.ts),
+  [`app/lib/receipts.server.ts`](../app/lib/receipts.server.ts).
+- **Tokens:** [`docs/design-tokens.md`](./design-tokens.md) → [`app/app.css`](../app/app.css).
+
+> This document supersedes the never-committed `docs/dashboard-vision.md`. That
+> brief was drafted in a chat and never landed in the repo (`git log --all` has
+> no record of it); its conclusions that still hold are folded in below.
+
+---
+
+## 1. The shape of the change
+
+The shipped dashboard is **four tabs over one bar list**. Categories,
+Subcategories, Products and Diversity all render through `SpendingBreakdown`, and
+Diversity even reuses the title `"Subcategories"`
+([`dashboard.tsx:442`](../app/routes/dashboard.tsx:442)). Above them sits a
+daisyUI `stats` row carrying three unrelated figures, one of which — opportunity
+cost — is the most interesting thing on the page and is styled exactly like the
+other two.
+
+The design replaces this with **one page, no tabs**:
+
+| # | Section | Status |
+| --- | --- | --- |
+| 1 | Header + period tabs | change |
+| 2 | KPI row (3 tiles) | change |
+| 3 | Spend breakdown — drill-down | replaces 3 tabs |
+| 4 | One thing worth knowing (opportunity cost) | promoted from a stat tile |
+| 5 | Groceries vs the rest | new |
+| 6 | The Mirror | replaces the Diversity tab |
+| 7 | Monthly spend | new |
+| 8 | Spend by chain | new |
+| 9 | Under the hood — resolution coverage | **not built yet** |
+
+Feature priority, which is what decides layout weight:
+
+- **Hero** — drill-down breakdown, The Mirror, opportunity cost.
+- **Core** — relevance split, monthly trend, spend by chain, KPI row.
+- **Deferred** — the coverage panel. It needs alias-hit and per-receipt-cost
+  instrumentation (a `resolution_events` log) that does not exist. Nothing else
+  on the page depends on it.
+
+---
+
+## 2. Discrepancy matrix
+
+### 2.1 Removed
+
+| Thing | Where it lives now | Why it goes |
+| --- | --- | --- |
+| The 4 tabs + roving-tabindex keyboard handler | `dashboard.tsx:34`, `:188` | Three of them are one hierarchy; the fourth is a different question entirely. Drill-down and the Mirror replace them. |
+| The 9-colour bar cycle | `spending-breakdown.tsx:8` (`bg-primary/40 … bg-accent/20`) | Colour carries no meaning here — the rows are one series ranked by magnitude. Cycling hue implies a categorical encoding that does not exist. |
+| daisyUI `stats` + `shadow` | `dashboard.tsx:325` | The theme sets `--depth: 0`; the whole design is flat 1px borders with **zero** `shadow-*` classes. |
+| `rounded-2xl`, `max-w-[520px]` | `spending-breakdown.tsx:48` | Radius ceiling is 8px (`rounded-box`); the breakdown is a two-column band, not a fixed-width card. |
+| `h-8` bars with an inline `%` label | `spending-breakdown.tsx:69` | One bar style page-wide: `h-2.5`, fully rounded, `bg-base-300/70` track. |
+
+### 2.2 Added
+
+| Thing | What it needs |
+| --- | --- |
+| Drill-down: category → subcategory → product, with an `All categories / {cat} / {sub}` breadcrumb, a per-level total, and "Back up one level" | Parent-filtered queries + child counts |
+| Coverage line — `Covers €X of €Y · €Z uncategorised` | A second aggregate per level |
+| "Not enough receipts here yet for product-level detail" box | A row-count threshold (~5 receipts) |
+| "Groceries vs the rest" stacked bar + 4-row legend | New pure bucketing module + query |
+| Monthly column chart, current month highlighted | Month-bucket query |
+| Spend by chain, muted "Independent / other" tail | `chainOf()` normalizer + query (no migration — see §5) |
+| Opportunity cost as a card: meter, method line, locked/thin variant | Two more fields off `opportunityCost()` |
+| Mirror as a 2-column grid with "N of M kinds by spend" | Copy split only — the maths already exists |
+| KPI sub-line "N line items, all confirmed by you" | A count on the totals query |
+
+### 2.3 Changed
+
+| | Now | Design |
+| --- | --- | --- |
+| Page title | "Dashboard" | **"What you bought"** |
+| Subtitle | none | Period range + "every figure below is the sum of confirmed line items, not an estimate" |
+| Period options | current-month · month · custom · 6months · year (`date-range.ts:59`) | Current month · 3 · 6 · 12 months · All time — **plus Custom, which we keep** (decided; the design is amended, not the app) |
+| Avg-month stat | YTD total ÷ month ordinal (`dashboard.tsx:157`) | Selected period total ÷ that period's months — so it moves with the tabs like everything else |
+| Opportunity cost | a third `stat` tile | The page's one tinted, `border-primary/40` card |
+| Nav | wordmark + quota chip + email + sign-out (`app/routes/app/layout.tsx`) | Adds Upload / Dashboard links and a flat bottom border. **No Receipts link** — that route does not exist. |
+
+### 2.4 Token drift — the canvas inlines colour
+
+The canvas hardcodes four colour literals. Every one of them is already a token
+in `app/app.css`, so **no hex, `rgba()` or `oklch()` literal reaches the app**:
+
+| Canvas literal | Is | Use instead |
+| --- | --- | --- |
+| `oklch(59.435% 0.077 254.027)` | `--color-primary`, byte-identical | `bg-primary` / `text-primary`, and `stroke-primary` on SVG |
+| `rgba(94,129,172,0.58)` | `#5E81AC` = primary at 58% | `bg-primary/60` |
+| `rgba(94,129,172,0.09)` | primary at 9% | `bg-primary/10` |
+| `rgba(46,52,64,0.45 / .34 / .28 / .17)` | `#2E3440` = `--color-base-content` | `bg-base-content/45` · `/35` · `/30` · `/15` |
+| `oklch(49% 0.085 254.027)` (link hover) | hand-darkened, **no token behind it** | Use `hover:text-primary` + opacity, or add a token deliberately |
+
+Two more type notes:
+
+- The canvas uses `text-[10px]`. The scale's floor is `text-2xs` = 11px. **Collapse
+  10px onto `text-2xs`** rather than adding a token for a 1px difference.
+- Radius: daisyUI's `rounded-box` (8px) and the repo's `rounded-xl` (8px) are the
+  same value. Prefer `rounded-box`/`rounded-field` so the markup reads like the
+  canvas.
+
+### 2.5 Data-honesty flags — where the canvas does not reconcile
+
+The design's own stated rule is that every figure derives from one seed table.
+It breaks that rule in a few places, each a trap for an implementer copying
+numbers straight off the canvas:
+
+1. **The opportunity card is entirely hardcoded** — €248/yr on Snacks, ≈11 months
+   of Claude Pro, "43% of your €579 annual discretionary spend", 61 receipts,
+   €22/month. The canvas's own seed table puts Snacks at **€212.40** over 12
+   months, so €248 reconciles with nothing on the page, and the card does not
+   respond to the period tabs. Treat all of it as **layout, not data**.
+2. **The reference price disagrees with the code.** Canvas says €22/month;
+   `OPPORTUNITY_COST_REFERENCE` in [`insights.ts`](../app/lib/insights.ts) says
+   `1800` (€18). Pick one in `feat/dashboard-opportunity-card` and state the
+   source in the method line.
+3. **The coverage panel is hardcoded** to n = 128 receipts / 1,792 line items /
+   91.6% / €0.012 regardless of period. Deferred anyway (§1).
+4. The canvas's "All time" total (€6,684.20) is a literal while its month chart
+   still shows the same 12 seeded months. The real footer must say "the last 12
+   of N months on record".
+
+Also: `itemsFor` in the canvas logic is dead code, and bar widths differ by
+section — the breakdown and chain lists are **max-relative** (widest row = 100%)
+while the split is **total-relative**. That distinction is deliberate and must
+survive into the components.
+
+### 2.6 Missing states
+
+The canvas has a thin-corpus prop that swaps one card, a "not enough receipts"
+box inside the breakdown, and a muted grouped-chain row. It does **not** have:
+
+- a zero-receipt dashboard (every tile and chart assumes data);
+- a small-viewport variant — even though the design context doc calls for a
+  "works best on a larger screen" banner, which Flow B already ships as
+  `ReviewSmallScreenNote`;
+- a loading state (the skeleton bars in the locked card are a *locked* state; the
+  `hint-placeholder-*` attributes are canvas scaffolding, not design);
+- an error state — though `RouteErrorBoundary` already covers the route.
+
+These are added to the canvas when it is revised, and built in `feat/dashboard-states`.
+
+---
+
+## 3. Data readiness per section
+
+| Section | Exists today | Needed |
+| --- | --- | --- |
+| KPI row | `getTotalsForUserInRange` → `totalSpentCents`, `receiptCount` (`receipts.server.ts:24`) | + line-item count; avg-month arithmetic moves to the selected period |
+| Period tabs | `resolveDateRange` (5 options) | + `3months`, `12months`, `all-time`; keep `custom` |
+| Drill-down | `getSpendingsBy{Category,Subcategory,Product}ForUserInRange` — **all unfiltered by parent** | Parent filters, child counts, per-level covered/uncategorised totals |
+| The Mirror | `subcategoryDiversity` + `computeConcentration` already return `topName`, `topShare`, `effectiveCount`, `memberCount` | Copy only: split `describeConcentration` into the design's two strings |
+| Opportunity cost | `opportunityCost`, `MIN_MONTHS_FOR_PROJECTION`, `annualizeCents` | + discretionary annual total (the meter's denominator) + the receipt count behind the figure |
+| Groceries vs the rest | `receipts.receiptKind`, `receipts.pantryRelevant`, `receiptItems.pantryRelevant`, `RECEIPT_KINDS` | New pure `relevance-buckets.ts` + one query |
+| Monthly trend | — | Month-bucket query (month granularity only — roughly 1 in 7 receipts carries the wrong day) |
+| Spend by chain | `stores.name` is user-confirmed at review | `chainOf()` + one query. **No migration** — see §5 |
+| Coverage panel | — | `resolution_events` instrumentation. Deferred. |
+
+**No section in the built scope requires a schema change.** Migrations `0008` and
+`0009` are still owed on production Turso; this work adds nothing to that debt.
+
+---
+
+## 4. The reconciliation contract
+
+The design's strongest idea is that the page cannot contradict itself. This is
+the correctness test for the whole track, and it is worth asserting on real data
+rather than on seed values:
+
+```
+KPI total spent
+  == monthly-trend footer sum
+  == breakdown level-0 (covered + uncategorised)
+  == sum of the four relevance buckets
+```
+
+Two figures are deliberately **outside** it, and each says so in its own copy:
+the Mirror and the opportunity cost are groceries-only, so they are smaller than
+the KPI total by design.
+
+---
+
+## 5. Spend by chain — why there is no migration
+
+The earlier plan of record called for a `stores.chain` column, a deterministic
+chain map, a backfill, and a re-score of `storeName` on the extraction bench
+before the view could be trusted. That reasoning was premised on the *model*
+supplying the store name. It does not survive contact with the review step:
+
+- `/upload/review` exposes editable **store name** and **store address** inputs
+  ([`review-details-panel.tsx:70`](../app/components/review/review-details-panel.tsx:70));
+- a name is required to save ([`receipt-draft.ts:410`](../app/lib/receipt-draft.ts:410));
+- `findOrCreateStore` ([`receipts.server.ts:267`](../app/lib/receipts.server.ts:267))
+  dedupes on `(name, address)`.
+
+So five Lidl branches are five `stores` rows carrying **one confirmed name**, and
+grouping by `stores.name` is already a chain grouping. Extraction accuracy stops
+being the gate the moment a human confirms the field — which means **no bench
+re-score is required before shipping this view**.
+
+What remains is legacy noise (`PINGO DOCE - LOJA 0421`), handled by a pure,
+tested `chainOf()` normalizer applied at read time — reversible, and cheap to
+change when a chain is missing. An unmatched name keeps itself rather than being
+thrown into "other"; only the small tail collapses into the design's muted
+"Independent / other" row. Persisting the mapping as a column is a later decision
+that needs its own justification.
+
+---
+
+## 6. Status
+
+| Section | Branch |
+| --- | --- |
+| Primitives + `/dev/flow-c` gallery | `feat/flow-c-primitives` |
+| Shell, period tabs, KPI row, nav | `feat/flow-c-shell` |
+| Drill-down breakdown | `feat/dashboard-drilldown` |
+| The Mirror | `feat/dashboard-mirror` |
+| Groceries vs the rest | `feat/dashboard-relevance-split` |
+| Monthly spend | `feat/dashboard-monthly-trend` |
+| One thing worth knowing | `feat/dashboard-opportunity-card` |
+| Spend by chain | `feat/dashboard-spend-by-chain` |
+| Empty / thin / small-screen states | `feat/dashboard-states` |
+| Under the hood — resolution coverage | **deferred**, needs `resolution_events` |
