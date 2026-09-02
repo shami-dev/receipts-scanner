@@ -39,6 +39,13 @@ export type ReceiptDraft = {
 	 * the last word: the model is guessing from a store name and a product
 	 * list, and a corner shop that sells both is a genuine judgement call. */
 	pantryRelevant: boolean;
+	/**
+	 * A basket-level discount with no line to attribute it to. Carried through
+	 * untouched — there is no editor for it — so the live reconciliation check
+	 * can net it out of the lines-versus-total comparison the same way the
+	 * `total` oracle does. Usually absent.
+	 */
+	basketDiscountCents?: number;
 	items: ReceiptItemDraft[];
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
 	nextItemId: number;
@@ -204,6 +211,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		totalPaidInput: centsToInput(extracted.receipt.totalPaidCents),
 		receiptKind: toReceiptKind(extracted.receipt.receiptKind),
 		pantryRelevant: extracted.receipt.pantryRelevant !== false,
+		basketDiscountCents: extracted.receipt.basketDiscountCents,
 		items: extracted.receipt.items.map((item, index) => ({
 			id: index,
 			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
@@ -223,6 +231,7 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
 			currency: draft.currency,
 			receiptKind: draft.receiptKind,
 			pantryRelevant: draft.pantryRelevant,
+			basketDiscountCents: draft.basketDiscountCents,
 			items: draft.items.map((entry) => entry.item),
 		},
 	};

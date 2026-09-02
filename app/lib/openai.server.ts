@@ -273,10 +273,20 @@ export type ExtractedReceipt = {
 		pantryRelevant: boolean;
 		items: ExtractedReceiptItem[];
 		/**
+		 * An unattributable basket-level discount the receipt printed with no
+		 * line to hang it on. The `total` oracle subtracts it before comparing
+		 * the lines to what was paid, so the review screen's live cue needs it
+		 * carried through — `CanonicalReceipt` has it, and it would otherwise be
+		 * dropped here. Nothing at persistence time reads it. Optional: absent
+		 * on the common receipt, and on rows persisted before this field existed.
+		 */
+		basketDiscountCents?: number;
+		/**
 		 * The four-oracle arithmetic check over the receipt's own printed
 		 * numbers, from `reconcileReceipt`. Optional because rows persisted
 		 * before this field existed have no value here — always read with
-		 * `?? []` on `.failures`, never assume presence.
+		 * `?? []` on `.failures`, never assume presence. A snapshot from
+		 * extraction time: the review screen re-runs the check live instead.
 		 */
 		reconciliation?: ReconciliationResult;
 	};
@@ -515,6 +525,7 @@ export async function extractReceiptFromFile(
 				// happened to print. Pass 2 is asked the question properly.
 				receiptKind: classification.receiptKind,
 				pantryRelevant: classification.pantryRelevant,
+				basketDiscountCents: extraction.basketDiscountCents,
 				items,
 				reconciliation,
 			},
