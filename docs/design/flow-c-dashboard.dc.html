@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5/themes.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" />
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  a:not(.btn) { color: var(--color-primary); }
+  a:not(.btn):hover { color: var(--color-primary); opacity: 0.78; }
+
+  /* --- Chart ramp -------------------------------------------------------
+     Nord cannot supply a categorical palette: every one of its non-status
+     hues is under the 0.10 chroma floor (0.035–0.077), and its closest pair
+     sits at ΔE 8.5 against a required 15. So the one multi-series mark on
+     this page — the relevance split — takes an ORDINAL ramp on primary's own
+     hue (254.027°) instead. Ordering is relevance, not value: groceries are
+     the subject, everything else is progressively further from it, and
+     swapping two buckets changes what the chart says. Validated with
+     `validate_palette.js --ordinal`: monotone L, adjacent ΔL ≥ 0.06, light
+     end 2.46:1 on base-100, hue spread 1°. All four checks pass.
+     These belong in app.css as tokens, not as literals in components. */
+  :root {
+    --spend-1: oklch(47.0% 0.072 254.027); /* Groceries    5.88:1 */
+    --spend-2: oklch(54.1% 0.077 254.027); /* Food service 4.37:1 */
+    --spend-3: oklch(61.2% 0.074 254.027); /* Household    3.26:1 */
+    --spend-4: oklch(68.3% 0.064 254.027); /* Other        2.46:1 */
+  }
+
+  /* In-progress month. Texture, not a weaker colour: no alpha of primary
+     clears 3:1 on this surface (85% tops out at 2.79), so a "muted" fill
+     would have made the trend unreadable to encode one bit. */
+  .hatch {
+    background-image: repeating-linear-gradient(45deg,
+      transparent 0 3px, color-mix(in oklch, var(--color-base-100) 70%, transparent) 3px 5px);
+  }
+
+  /* Hover/focus layer. Keyboard focus shows exactly what hover shows. */
+  .tip { pointer-events: none; opacity: 0; transition: opacity .12s ease; }
+  .tipwrap:hover .tip, .tipwrap:focus-visible .tip { opacity: 1; }
+</style>
+</helmet>
+
+<div data-theme="nord" class="min-h-screen bg-base-200 text-base-content">
+
+  <div class="sticky top-0 z-40 bg-base-100 border-b border-base-300">
+    <div class="max-w-7xl mx-auto px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div class="flex flex-col leading-tight">
+        <span class="text-sm font-semibold">Flow C — Dashboard</span>
+        <span class="mono text-[11px] opacity-60">Receipts Scanner · DaisyUI Nord · one page, no tabs</span>
+      </div>
+      <div class="grow"></div>
+      <span class="text-xs opacity-60">{{ chromeSummary }}</span>
+    </div>
+  </div>
+
+  <div class="max-w-7xl mx-auto px-6 py-8">
+    <div class="bg-base-100 rounded-box border border-base-300 overflow-hidden">
+
+      <div class="flex items-center gap-3 px-4 py-2.5 bg-base-200 border-b border-base-300">
+        <div class="flex gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-base-300"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-base-300"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-base-300"></span>
+        </div>
+        <div class="mono text-[11px] px-3 py-1 rounded-field bg-base-100 border border-base-300 opacity-70">receipts.local/dashboard</div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-8 py-4 border-b border-base-300">
+        <div class="flex items-center gap-8">
+          <span class="font-semibold tracking-tight">Receipts Scanner</span>
+          <nav class="flex items-center gap-6 text-sm">
+            <a class="opacity-70 no-underline" href="#">Upload</a>
+            <span class="font-medium border-b-2 border-primary pb-0.5">Dashboard</span>
+          </nav>
+        </div>
+        <div class="flex items-center gap-4">
+          <span class="mono text-[11px] opacity-60">43 of 50 scans left today</span>
+          <div class="w-8 h-8 rounded-full bg-base-300"></div>
+        </div>
+      </div>
+
+      <!-- ============ STATE: small viewport ============ -->
+      <sc-if value="{{ isSmall }}" hint-placeholder-val="{{ false }}">
+        <div class="px-8 py-14 flex flex-col items-center text-center gap-4">
+          <div class="w-12 h-12 rounded-box border border-base-300 flex items-center justify-center">
+            <div class="w-5 h-7 rounded-field border-2 border-base-content/40"></div>
+          </div>
+          <div class="flex flex-col gap-1.5 max-w-md">
+            <h1 class="text-lg font-semibold tracking-tight">Works best on a larger screen</h1>
+            <p class="text-sm opacity-70">The dashboard puts a breakdown, a trend and a set of comparisons side by side — on a phone they'd stack into a column you'd scroll for a minute. Open this on a laptop and it'll all be here.</p>
+          </div>
+          <div class="rounded-box border border-base-300 bg-base-200/50 px-4 py-3 flex flex-col gap-1 w-full max-w-md">
+            <span class="mono text-[11px] uppercase tracking-wide opacity-55">Meanwhile</span>
+            <span class="text-sm">{{ smallScreenTotal }}</span>
+          </div>
+          <a class="btn btn-sm btn-outline no-underline" href="#">Upload receipts instead</a>
+        </div>
+      </sc-if>
+
+      <!-- ============ STATE: zero receipts ============ -->
+      <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div class="px-8 py-16 flex flex-col items-center text-center gap-5">
+          <div class="flex items-end gap-1.5 h-12 opacity-25">
+            <div class="w-3 rounded-field bg-base-content" style="height: 38%"></div>
+            <div class="w-3 rounded-field bg-base-content" style="height: 62%"></div>
+            <div class="w-3 rounded-field bg-base-content" style="height: 48%"></div>
+            <div class="w-3 rounded-field bg-base-content" style="height: 100%"></div>
+            <div class="w-3 rounded-field bg-base-content" style="height: 71%"></div>
+          </div>
+          <div class="flex flex-col gap-2 max-w-lg">
+            <h1 class="text-2xl font-semibold tracking-tight">Nothing to show you yet</h1>
+            <p class="text-sm opacity-75">This page is built entirely out of receipts you've reviewed and saved — so until there's a first one, there is genuinely nothing here to draw. No sample data, no placeholder numbers.</p>
+          </div>
+          <a class="btn btn-primary btn-sm no-underline" href="#">Scan your first receipt</a>
+          <div class="rounded-box border border-base-300 bg-base-200/40 px-5 py-4 text-left max-w-lg w-full flex flex-col gap-2.5">
+            <span class="mono text-[11px] uppercase tracking-wide opacity-55">What shows up, and when</span>
+            <ul class="flex flex-col gap-1.5 text-xs opacity-75">
+              <li>· <span class="font-medium">One receipt</span> — totals, the category breakdown and the grocery split.</li>
+              <li>· <span class="font-medium">About five per subcategory</span> — product-level detail and the Mirror.</li>
+              <li>· <span class="font-medium">Three months</span> — the monthly trend and the annualised figure.</li>
+            </ul>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ============ STATE: the dashboard ============ -->
+      <sc-if value="{{ isNormal }}" hint-placeholder-val="{{ true }}">
+      <div class="px-8 py-7 flex flex-col gap-7">
+
+        <div class="flex items-end justify-between gap-6 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight">What you bought</h1>
+            <p class="text-sm opacity-70 mt-1">{{ periodSubtitle }}</p>
+          </div>
+          <div class="flex flex-col items-end gap-2">
+            <div role="tablist" class="tabs tabs-box tabs-sm bg-base-200">
+              <button role="tab" class="{{ p0 }}" onClick="{{ setP0 }}">Current month</button>
+              <button role="tab" class="{{ p1 }}" onClick="{{ setP1 }}">3 months</button>
+              <button role="tab" class="{{ p2 }}" onClick="{{ setP2 }}">6 months</button>
+              <button role="tab" class="{{ p3 }}" onClick="{{ setP3 }}">12 months</button>
+              <button role="tab" class="{{ p4 }}" onClick="{{ setP4 }}">All time</button>
+              <button role="tab" class="{{ p5 }}" onClick="{{ setP5 }}">Custom</button>
+            </div>
+            <sc-if value="{{ isCustom }}" hint-placeholder-val="{{ false }}">
+              <div class="flex items-end gap-2">
+                <label class="flex flex-col gap-1">
+                  <span class="mono text-[10px] uppercase tracking-wide opacity-55">From</span>
+                  <input type="date" class="input input-xs input-bordered w-32" defaultValue="2026-03-01" />
+                </label>
+                <label class="flex flex-col gap-1">
+                  <span class="mono text-[10px] uppercase tracking-wide opacity-55">To</span>
+                  <input type="date" class="input input-xs input-bordered w-32" defaultValue="2026-08-31" />
+                </label>
+                <button class="btn btn-xs btn-primary">Apply</button>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+
+        <!-- KPI row. Values in sans, not mono: a display-size figure with
+             equal-width digits reads loose. Mono stays on the small aligned
+             numbers, where tabular figures actually help. -->
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="rounded-box border border-base-300 px-5 py-4 flex flex-col gap-1">
+            <span class="mono text-[11px] uppercase tracking-wide opacity-55">Total spent</span>
+            <span class="text-3xl font-semibold tracking-tight">{{ kpiTotal }}</span>
+            <span class="text-xs opacity-65">{{ kpiTotalSub }}</span>
+          </div>
+          <div class="rounded-box border border-base-300 px-5 py-4 flex flex-col gap-1">
+            <span class="mono text-[11px] uppercase tracking-wide opacity-55">Receipts</span>
+            <span class="text-3xl font-semibold tracking-tight">{{ kpiReceipts }}</span>
+            <span class="text-xs opacity-65">{{ kpiReceiptsSub }}</span>
+          </div>
+          <div class="rounded-box border border-base-300 px-5 py-4 flex flex-col gap-1">
+            <span class="mono text-[11px] uppercase tracking-wide opacity-55">Average month</span>
+            <span class="text-3xl font-semibold tracking-tight">{{ kpiAvg }}</span>
+            <span class="text-xs opacity-65">{{ kpiAvgSub }}</span>
+          </div>
+        </section>
+
+        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-6 items-start">
+
+          <section class="rounded-box border border-base-300">
+            <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+              <h3 class="font-medium text-sm">Spend breakdown</h3>
+              <span class="text-[11px] opacity-60">{{ drillHint }}</span>
+            </header>
+
+            <div class="px-5 pt-4 flex items-center gap-2 flex-wrap text-xs">
+              <button class="{{ crumbRootClass }}" onClick="{{ crumbRoot }}">All categories</button>
+              <sc-if value="{{ hasCrumb1 }}" hint-placeholder-val="{{ false }}">
+                <span class="opacity-35">/</span>
+                <button class="{{ crumb1Class }}" onClick="{{ crumb1Click }}">{{ crumb1 }}</button>
+              </sc-if>
+              <sc-if value="{{ hasCrumb2 }}" hint-placeholder-val="{{ false }}">
+                <span class="opacity-35">/</span>
+                <button class="btn btn-xs btn-ghost no-animation pointer-events-none font-medium">{{ crumb2 }}</button>
+              </sc-if>
+              <span class="grow"></span>
+              <span class="mono text-[11px] opacity-55">{{ drillTotalText }}</span>
+            </div>
+
+            <!-- One series, one colour. The amount is the row's direct label;
+                 the share moved to the hover/focus tooltip, because a bar,
+                 a euro figure and a percentage on every row is three
+                 encodings of one fact. Bars are scaled to the widest row —
+                 the footer states coverage, so the bar is a ranking, not a
+                 claim about the whole. -->
+            <ul class="px-5 py-4 flex flex-col gap-3">
+              <sc-for list="{{ bars }}" as="row" hint-placeholder-count="10">
+                <li>
+                  <button class="{{ row.btnClass }}" onClick="{{ row.click }}">
+                    <div class="flex items-baseline justify-between gap-4">
+                      <span class="text-sm truncate">{{ row.label }}</span>
+                      <span class="mono text-xs opacity-70 shrink-0">{{ row.amount }}</span>
+                    </div>
+                    <div class="relative h-2.5 rounded-full bg-base-300/70 overflow-visible">
+                      <div class="h-2.5 rounded-full bg-primary" style="{{ row.fillStyle }}"></div>
+                      <span class="tip absolute -top-8 left-0 z-20 mono text-[10px] whitespace-nowrap rounded-field bg-base-content text-base-100 px-2 py-1">{{ row.tip }}</span>
+                    </div>
+                    <div class="flex items-baseline justify-between gap-4">
+                      <span class="text-[11px] opacity-55 truncate">{{ row.meta }}</span>
+                    </div>
+                  </button>
+                </li>
+              </sc-for>
+            </ul>
+
+            <sc-if value="{{ showThinProducts }}" hint-placeholder-val="{{ false }}">
+              <div class="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
+                <p class="text-sm">Not enough receipts here yet for product-level detail.</p>
+                <p class="text-xs opacity-70 mt-1">{{ thinProductsDetail }}</p>
+              </div>
+            </sc-if>
+
+            <div class="px-5 py-3.5 border-t border-base-300 flex items-center justify-between gap-4 flex-wrap">
+              <div class="flex flex-col gap-0.5">
+                <span class="mono text-[11px] opacity-70">{{ reconcileLine }}</span>
+                <span class="text-[11px] opacity-55">{{ drillFooter }}</span>
+              </div>
+              <sc-if value="{{ canGoUp }}" hint-placeholder-val="{{ false }}">
+                <button class="btn btn-xs btn-outline" onClick="{{ goUp }}">Back up one level</button>
+              </sc-if>
+            </div>
+          </section>
+
+          <div class="flex flex-col gap-6">
+
+            <section class="rounded-box border border-base-300">
+              <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+                <h3 class="font-medium text-sm">Groceries vs the rest</h3>
+                <span class="text-[11px] opacity-60">{{ splitPeriodText }}</span>
+              </header>
+              <div class="px-5 py-5 flex flex-col gap-4">
+                <!-- 2px surface gaps between segments, never a border. -->
+                <div class="flex h-2.5 rounded-full overflow-hidden bg-base-300/70 gap-[2px]">
+                  <div class="h-2.5" style="{{ splitStyle0 }}"></div>
+                  <div class="h-2.5" style="{{ splitStyle1 }}"></div>
+                  <div class="h-2.5" style="{{ splitStyle2 }}"></div>
+                  <div class="h-2.5" style="{{ splitStyle3 }}"></div>
+                </div>
+                <ul class="flex flex-col gap-2.5">
+                  <li class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--spend-1)"></span>
+                    <span class="text-sm grow">Groceries</span>
+                    <span class="mono text-xs opacity-70">{{ splitAmt0 }}</span>
+                    <span class="mono text-xs opacity-45 w-12 text-right">{{ split0 }}</span>
+                  </li>
+                  <li class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--spend-2)"></span>
+                    <span class="text-sm grow">Food service</span>
+                    <span class="mono text-xs opacity-70">{{ splitAmt1 }}</span>
+                    <span class="mono text-xs opacity-45 w-12 text-right">{{ split1 }}</span>
+                  </li>
+                  <li class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--spend-3)"></span>
+                    <span class="text-sm grow">Household</span>
+                    <span class="mono text-xs opacity-70">{{ splitAmt2 }}</span>
+                    <span class="mono text-xs opacity-45 w-12 text-right">{{ split2 }}</span>
+                  </li>
+                  <li class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--spend-4)"></span>
+                    <span class="text-sm grow">Other</span>
+                    <span class="mono text-xs opacity-70">{{ splitAmt3 }}</span>
+                    <span class="mono text-xs opacity-45 w-12 text-right">{{ split3 }}</span>
+                  </li>
+                </ul>
+                <p class="text-xs opacity-65">Relevance buckets, not categories: Household gathers the Cleaning and Personal categories, Food service and Other come out of the Other category. Anything you marked “count it anyway” during review sits in Groceries.</p>
+              </div>
+            </section>
+
+            <sc-if value="{{ oppUnlocked }}" hint-placeholder-val="{{ true }}">
+              <section class="rounded-box border border-primary/40 bg-primary/10">
+                <header class="px-5 py-3.5 border-b border-primary/25 flex items-baseline justify-between gap-4 flex-wrap">
+                  <h3 class="font-medium text-sm">One thing worth knowing</h3>
+                  <span class="text-[11px] opacity-60">Annualised · Snacks subcategory</span>
+                </header>
+                <div class="px-5 py-5 flex flex-col gap-4">
+                  <p class="text-2xl font-semibold tracking-tight leading-snug">{{ oppHeadline }}<br /><span class="opacity-70 text-xl font-medium">{{ oppReference }}</span></p>
+                  <p class="text-sm opacity-80">{{ oppBody }}</p>
+                  <div class="flex flex-col gap-2">
+                    <div class="h-2.5 rounded-full bg-base-300/70 overflow-hidden">
+                      <div class="h-2.5 rounded-full bg-primary" style="{{ oppMeterStyle }}"></div>
+                    </div>
+                    <div class="flex items-baseline justify-between gap-4">
+                      <span class="text-[11px] opacity-60">{{ oppMeterCaption }}</span>
+                      <span class="mono text-[11px] opacity-45">{{ oppMeterValue }}</span>
+                    </div>
+                  </div>
+                  <p class="mono text-[11px] opacity-55">{{ oppMethod }}</p>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button class="btn btn-xs btn-ghost">Compare with something else</button>
+                  </div>
+                </div>
+              </section>
+            </sc-if>
+
+            <sc-if value="{{ oppLocked }}" hint-placeholder-val="{{ false }}">
+              <section class="rounded-box border border-base-300 border-dashed bg-base-200/40">
+                <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+                  <h3 class="font-medium text-sm">One thing worth knowing</h3>
+                  <span class="badge badge-neutral badge-soft badge-sm">Needs 3 months</span>
+                </header>
+                <div class="px-5 py-5 flex flex-col gap-4">
+                  <div class="flex flex-col gap-2.5 opacity-45">
+                    <div class="h-6 w-3/5 rounded-field bg-base-300"></div>
+                    <div class="h-4 w-2/5 rounded-field bg-base-300"></div>
+                    <div class="h-2.5 rounded-full bg-base-300/70 overflow-hidden mt-1">
+                      <div class="h-2.5 rounded-full bg-base-300" style="width: 43%"></div>
+                    </div>
+                  </div>
+                  <div>
+                    <p class="text-sm">This one needs a bit more history — about 3 months.</p>
+                    <p class="text-sm opacity-75 mt-1.5">It states your largest discretionary subcategory as a yearly figure, next to a price you'd recognise. Annualising six weeks of shopping would mostly measure the weeks you happened to scan, so it waits until the number means something.</p>
+                  </div>
+                  <div class="rounded-box bg-base-100 border border-base-300 px-4 py-3.5 flex flex-col gap-2.5">
+                    <div class="flex items-baseline justify-between gap-4">
+                      <span class="text-xs font-medium">6 weeks of history so far</span>
+                      <span class="mono text-[11px] opacity-60">6 of 13 weeks</span>
+                    </div>
+                    <div class="h-2.5 rounded-full bg-base-300/70 overflow-hidden">
+                      <div class="h-2.5 rounded-full bg-primary" style="width: 46%"></div>
+                    </div>
+                    <p class="text-[11px] opacity-65">At your current pace this unlocks around mid-October. Everything else on this page works now.</p>
+                  </div>
+                  <button class="btn btn-xs btn-outline self-start">Scan more receipts</button>
+                </div>
+              </section>
+            </sc-if>
+
+          </div>
+        </div>
+
+        <!-- The Mirror. Neutral grey at /55, not /45: the old value sat at
+             2.19:1 on this surface. Concentration is descriptive, so it
+             deliberately does not wear the money colour. -->
+        <section class="rounded-box border border-base-300">
+          <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+            <h3 class="font-medium text-sm">The Mirror</h3>
+            <span class="text-[11px] opacity-60">How much of each subcategory is one product</span>
+          </header>
+          <sc-if value="{{ mirrorReady }}" hint-placeholder-val="{{ true }}">
+            <div class="px-5 pt-3.5 flex flex-col gap-1.5">
+              <p class="text-xs opacity-70 max-w-3xl">One row per subcategory, ranked by how concentrated it is. A high share isn't better or worse than a low one — it just says you buy the same thing.</p>
+              <p class="text-xs opacity-70 max-w-3xl">Groceries only — receipts and items marked non-grocery during review are left out here.</p>
+            </div>
+            <ul class="px-5 py-4 grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3.5">
+              <sc-for list="{{ mirror }}" as="row" hint-placeholder-count="7">
+                <li class="flex flex-col gap-1.5">
+                  <div class="flex items-baseline justify-between gap-4">
+                    <span class="text-sm truncate">{{ row.sub }}</span>
+                    <span class="mono text-xs opacity-70 shrink-0">{{ row.share }}</span>
+                  </div>
+                  <div class="h-2.5 rounded-full bg-base-300/70 overflow-hidden">
+                    <div class="h-2.5 rounded-full bg-base-content/55" style="{{ row.fillStyle }}"></div>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-4">
+                    <span class="text-[11px] opacity-60 truncate">{{ row.line }}</span>
+                    <span class="mono text-[11px] opacity-45 shrink-0">{{ row.kinds }}</span>
+                  </div>
+                </li>
+              </sc-for>
+            </ul>
+            <div class="px-5 py-3.5 border-t border-base-300">
+              <span class="text-[11px] opacity-60">“Kinds by spend” is an effective count (inverse-Simpson) — 1.5 of 3 means three products exist, but spend behaves like about 1.5 of them.</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ mirrorThin }}" hint-placeholder-val="{{ false }}">
+            <div class="px-5 py-6 flex flex-col gap-2 max-w-2xl">
+              <p class="text-sm">Not enough repeat purchases yet to reflect anything back.</p>
+              <p class="text-xs opacity-70">The Mirror asks how much of a subcategory goes to one product — which needs a subcategory you've bought from more than once or twice. Two of yours are close: <span class="mono">Milk</span> and <span class="mono">Bread</span>.</p>
+            </div>
+          </sc-if>
+        </section>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+
+          <section class="rounded-box border border-base-300">
+            <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+              <h3 class="font-medium text-sm">Monthly spend</h3>
+              <div class="flex items-center gap-3">
+                <span class="mono text-[11px] opacity-60">{{ monthlyRangeText }}</span>
+                <button class="btn btn-xs btn-ghost" onClick="{{ toggleTable }}">{{ tableToggleLabel }}</button>
+              </div>
+            </header>
+
+            <!-- One series, one colour: every column is primary at 3.50:1.
+                 The in-progress month is hatched rather than tinted, and only
+                 the highest and the current column are labelled — the rest
+                 answer on hover and in the table view. -->
+            <sc-if value="{{ showChart }}" hint-placeholder-val="{{ true }}">
+              <div class="px-5 py-5 flex flex-col gap-3">
+                <div class="flex items-end gap-2 h-48">
+                  <sc-for list="{{ months }}" as="m" hint-placeholder-count="12">
+                    <div class="tipwrap relative flex-1 flex flex-col items-center gap-2 h-full min-w-0" tabIndex="0">
+                      <span class="{{ m.labelClass }}">{{ m.amount }}</span>
+                      <div class="flex-1 w-full flex items-end">
+                        <div class="{{ m.barClass }}" style="{{ m.barStyle }}"></div>
+                      </div>
+                      <span class="mono text-[11px] opacity-55">{{ m.label }}</span>
+                      <span class="tip absolute -top-1 left-1/2 -translate-x-1/2 z-20 mono text-[10px] whitespace-nowrap rounded-field bg-base-content text-base-100 px-2 py-1">{{ m.tip }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <p class="text-[11px] opacity-60">Grouped by the purchase date printed on the receipt. {{ monthlyFooter }}</p>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{ showTable }}" hint-placeholder-val="{{ false }}">
+              <div class="px-5 py-4">
+                <table class="w-full text-xs">
+                  <thead>
+                    <tr class="border-b border-base-300">
+                      <th class="text-left font-medium py-1.5 opacity-70">Month</th>
+                      <th class="text-right font-medium py-1.5 opacity-70">Spend</th>
+                      <th class="text-right font-medium py-1.5 opacity-70">Receipts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <sc-for list="{{ months }}" as="m" hint-placeholder-count="12">
+                      <tr class="border-b border-base-300/50">
+                        <td class="py-1.5">{{ m.label }}<span class="opacity-55">{{ m.note }}</span></td>
+                        <td class="py-1.5 text-right mono tabular-nums">{{ m.exact }}</td>
+                        <td class="py-1.5 text-right mono tabular-nums opacity-70">{{ m.receipts }}</td>
+                      </tr>
+                    </sc-for>
+                  </tbody>
+                </table>
+              </div>
+            </sc-if>
+          </section>
+
+          <section class="rounded-box border border-base-300">
+            <header class="px-5 py-3.5 border-b border-base-300 flex items-baseline justify-between gap-4 flex-wrap">
+              <h3 class="font-medium text-sm">Spend by chain</h3>
+              <span class="text-[11px] opacity-60">{{ chainCountText }}</span>
+            </header>
+            <ul class="px-5 py-5 flex flex-col gap-3.5">
+              <sc-for list="{{ chains }}" as="row" hint-placeholder-count="5">
+                <li class="tipwrap relative flex flex-col gap-1.5" tabIndex="0">
+                  <div class="flex items-baseline justify-between gap-4">
+                    <span class="{{ row.labelClass }}">{{ row.name }}</span>
+                    <span class="mono text-xs opacity-70 shrink-0">{{ row.amount }}</span>
+                  </div>
+                  <div class="h-2.5 rounded-full bg-base-300/70 overflow-hidden">
+                    <div class="{{ row.fillClass }}" style="{{ row.fillStyle }}"></div>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-4">
+                    <span class="text-[11px] opacity-55">{{ row.meta }}</span>
+                  </div>
+                  <span class="tip absolute -top-3 left-0 z-20 mono text-[10px] whitespace-nowrap rounded-field bg-base-content text-base-100 px-2 py-1">{{ row.tip }}</span>
+                </li>
+              </sc-for>
+            </ul>
+            <div class="px-5 py-3.5 border-t border-base-300">
+              <span class="text-[11px] opacity-60">Chains come from the store name you confirmed at review, so branches of one chain fold together. Independent shops and market stalls are grouped and muted — they're one row by necessity, not by size.</span>
+            </div>
+          </section>
+        </div>
+
+        <!-- Not built yet: this panel needs an alias-hit and per-receipt-cost
+             log that does not exist. Shown as a specified placeholder so the
+             page's rhythm is designed around it, not so it can be copied. -->
+        <section class="rounded-box border border-base-content/25 bg-base-200/70">
+          <header class="px-5 py-3.5 border-b border-base-content/15 flex items-baseline justify-between gap-4 flex-wrap">
+            <div class="flex items-baseline gap-3 flex-wrap">
+              <h3 class="mono font-medium text-sm">Under the hood · resolution coverage</h3>
+              <span class="badge badge-neutral badge-soft badge-sm">For the curious</span>
+            </div>
+            <span class="badge badge-warning badge-soft badge-sm">Not built yet</span>
+          </header>
+          <div class="px-5 py-5 flex flex-col gap-4">
+            <p class="text-xs opacity-70 max-w-3xl">Every product string is matched against a growing alias table before an LLM is asked — “Iogurte Nat. 4x125G”, “IOG NATURAL 4X125”, “Iogurte Natural 4x125g” all land on one product. As the table fills, fewer items need a model call, so the marginal cost of a receipt falls.</p>
+            <div class="rounded-box border border-base-300 border-dashed bg-base-100/60 px-4 py-4 flex flex-col gap-2 max-w-3xl">
+              <span class="mono text-[11px] uppercase tracking-wide opacity-55">Blocked on instrumentation</span>
+              <p class="text-xs opacity-75">Two cumulative-over-receipts lines — share resolved without a model call, and cost per receipt. Both need a resolution event log that the app does not write yet, so there is no honest version of this panel to draw. It is specified here only so the page is laid out around it.</p>
+            </div>
+          </div>
+        </section>
+
+      </div>
+      </sc-if>
+
+    </div>
+
+    <sc-if value="{{ showNotes }}" hint-placeholder-val="{{ true }}">
+      <aside class="mt-4 rounded-box border border-base-300 bg-base-100 px-5 py-4 flex gap-4">
+        <span class="mono text-[10px] uppercase tracking-widest opacity-50 pt-0.5 shrink-0">Design note</span>
+        <div class="text-sm opacity-80 max-w-4xl flex flex-col gap-2">
+          <p><span class="font-medium">Colour is computed, not chosen.</span> Nord cannot supply a categorical palette — every non-status hue is under the 0.10 chroma floor, and its closest pair sits at ΔE 8.5 where 15 is required. So identity never rides on hue here. The single multi-series mark, the relevance split, takes a validated ordinal ramp on primary's own hue, ordered by relevance rather than by value; everything else is one series in one colour, and the legend or the row label carries identity.</p>
+          <p><span class="font-medium">Every mark clears its contrast floor.</span> The Mirror's grey moved from /45 to /55 (2.19:1 → 3.08:1) and the muted chain row from /28 to /45. The trend's "other months" tint is gone entirely: no alpha of primary reaches 3:1 on this surface, so the in-progress month is marked with a 45° hatch instead — texture, not a weaker colour.</p>
+          <p><span class="font-medium">One fact, one encoding.</span> Breakdown rows lost their "% of level" line — a bar, a euro figure and a percentage were three statements of the same thing; the share moved to hover. The trend labels only its highest and current columns. KPI figures dropped mono, because equal-width digits read loose at 33px.</p>
+          <p><span class="font-medium">One bar style</span> — 10px, fully rounded, base-300 track — carries the breakdown, the Mirror, the chain list and the split, with a 2px surface gap between stacked segments rather than a border. Hover and keyboard focus show the same tooltip, and the trend has a table view, so no value is reachable only by pointing at it. Nord is light-only by decision, so there is no dark variant to validate.</p>
+        </div>
+      </aside>
+    </sc-if>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;thinCorpus&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;States&quot;},&quot;zeroReceipts&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;States&quot;},&quot;smallScreen&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;States&quot;},&quot;showDesignNotes&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;States&quot;}}">
+class Component extends DCLogic {
+  state = { period: 3, path: [], table: false };
+
+  renderVals() {
+    const period = this.state.period;
+    const path = this.state.path;
+    const locked = this.props.thinCorpus ?? false;
+    const empty = this.props.zeroReceipts ?? false;
+    const small = this.props.smallScreen ?? false;
+    const notes = this.props.showDesignNotes ?? true;
+
+    const eur = (n) => "€" + n.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const eur0 = (n) => "€" + Math.round(n).toLocaleString("en-IE");
+
+    // ---- seed: 12 calendar months, 128 receipts, ~14 items each -------------
+    const monthLabels = ["Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
+    const monthVals = [372.40, 398.15, 421.80, 512.60, 349.25, 361.90, 402.35, 418.70, 395.40, 380.55, 431.20, 456.10];
+    const monthReceipts = [10, 10, 11, 13, 9, 10, 11, 11, 10, 10, 11, 12];
+    const YEAR_TOTAL = monthVals.reduce((a, b) => a + b, 0); // 4900.40
+
+    const cats = [
+      ["Produce", 986.20], ["Dairy", 742.55], ["Meat", 698.40], ["Pantry", 651.30],
+      ["Bakery", 412.85], ["Beverages", 358.60], ["Cleaning", 268.40], ["Frozen", 246.15],
+      ["Other", 302.00], ["Personal", 172.10]
+    ];
+    const CAT_SUM = cats.reduce((a, c) => a + c[1], 0);        // 4838.55
+    const UNCAT = YEAR_TOTAL - CAT_SUM;                         // 61.85
+
+    const subs = {
+      Produce: [["Fruits", 542.30], ["Vegetables", 331.60], ["Herbs & salads", 112.30]],
+      Dairy: [["Milk", 268.40], ["Cheese", 196.15], ["Yogurt", 148.60], ["Eggs", 89.40], ["Butter & cream", 40.00]],
+      Meat: [["Chicken", 241.60], ["Fish", 198.40], ["Pork", 148.20], ["Beef", 110.20]],
+      Pantry: [["Snacks", 212.40], ["Rice & pasta", 148.60], ["Canned", 121.30], ["Coffee & tea", 96.20], ["Oils & sauces", 72.80]],
+      Bakery: [["Bread", 286.45], ["Pastries", 82.40], ["Rolls & wraps", 44.00]],
+      Beverages: [["Water", 118.40], ["Juice", 96.20], ["Beer & wine", 92.60], ["Soft drinks", 51.40]],
+      Cleaning: [["Surface & dish", 118.60], ["Paper goods", 84.20], ["Laundry", 65.60]],
+      Frozen: [["Frozen fish", 102.40], ["Frozen vegetables", 86.35], ["Ice cream", 57.40]],
+      Other: [["Food service", 214.60], ["Non-food retail", 87.40]],
+      Personal: [["Hair & body", 84.60], ["Oral care", 52.10], ["Skin", 35.40]]
+    };
+
+    const products = {
+      Fruits: [["Banana", 186.40, 44], ["Maçã Royal Gala", 138.20, 33], ["Laranja", 92.60, 24], ["Pêra Rocha", 68.40, 16], ["Melão", 34.20, 8], ["Uvas sem grainha", 22.50, 5]],
+      Milk: [["Leite Meio-Gordo 1L", 192.40, 41], ["Leite Magro 1L", 52.60, 12], ["Leite s/ Lactose 1L", 23.40, 6]],
+      Yogurt: [["Iogurte Natural 4x125g", 118.60, 27], ["Iogurte Grego Mel", 18.40, 5], ["Iogurte Líquido Morango", 11.60, 3]],
+      Bread: [["Pão de Forma Integral", 198.65, 46], ["Pão de Forma s/ Côdea", 62.40, 15], ["Pão de Forma Cereais", 25.40, 6]],
+      Chicken: [["Peito de Frango", 148.60, 26], ["Frango Inteiro", 58.40, 9], ["Coxas de Frango", 34.60, 6]],
+      Snacks: [["Batata Frita Lisa 150g", 98.40, 24], ["Chocolate de Leite", 62.30, 18], ["Bolachas Maria", 32.20, 11], ["Tortilhas de Milho", 19.50, 6]],
+      Canned: [["Atum em Óleo", 48.60, 18], ["Feijão Encarnado", 32.40, 12], ["Tomate Pelado", 24.30, 9], ["Milho Doce", 16.00, 6]],
+      "Food service": [["Café & pastelaria", 118.40, 22], ["Restaurante", 74.20, 9], ["Take-away", 22.00, 4]]
+    };
+
+    // ---- period scaling ------------------------------------------------------
+    const periods = [
+      { label: "Current month", visible: 1, receipts: 12, months: 1, sub: "1 – 31 Aug 2026" },
+      { label: "3 months", visible: 3, receipts: 33, months: 3, sub: "1 Jun – 31 Aug 2026" },
+      { label: "6 months", visible: 6, receipts: 64, months: 6, sub: "1 Mar – 31 Aug 2026" },
+      { label: "12 months", visible: 12, receipts: 128, months: 12, sub: "1 Sep 2025 – 31 Aug 2026" },
+      { label: "All time", visible: 12, receipts: 174, months: 17, sub: "First receipt 12 Apr 2025 — 17 months", allTime: true },
+      { label: "Custom", visible: 6, receipts: 64, months: 6, sub: "1 Mar – 31 Aug 2026 · custom range", custom: true }
+    ];
+    const P = periods[period];
+    const shownMonths = monthVals.slice(12 - P.visible);
+    const shownReceipts = monthReceipts.slice(12 - P.visible);
+    const periodTotal = P.allTime ? 6684.20 : shownMonths.reduce((a, b) => a + b, 0);
+    const k = periodTotal / YEAR_TOTAL;
+
+    // ---- drill-down ---------------------------------------------------------
+    const level = path.length;
+    let rows, drillHint, drillFooter, showThin = false, thinDetail = "";
+
+    if (level === 0) {
+      rows = cats.map(([label, v]) => {
+        const n = (subs[label] || []).length;
+        return [label, v * k, `${n} subcategories`];
+      });
+      drillHint = "Click a bar to see its subcategories";
+      drillFooter = "Ten fixed categories. Food service and non-food retail sit inside Other.";
+    } else if (level === 1) {
+      rows = (subs[path[0]] || []).map(([label, v]) => [label, v * k, products[label] ? `${products[label].length} products` : "product detail pending"]);
+      drillHint = "Click a bar again for products";
+      drillFooter = `Subcategories inside ${path[0]}, sorted by spend.`;
+    } else {
+      const list = products[path[1]];
+      if (list) {
+        rows = list.map(([label, v, buys]) => {
+          const n = Math.max(1, Math.round(buys * P.receipts / 128));
+          return [label, v * k, `${n} ${n === 1 ? "purchase" : "purchases"}`];
+        });
+        drillFooter = `Products inside ${path[1]}, sorted by spend.`;
+      } else {
+        rows = [];
+        showThin = true;
+        thinDetail = `${path[1]} appears on too few receipts to break into products — it needs about five. Scanning more will fill it in.`;
+        drillFooter = `Products inside ${path[1]}.`;
+      }
+      drillHint = "Deepest level";
+    }
+
+    rows.sort((a, b) => b[1] - a[1]);
+    const levelTotal = rows.reduce((a, r) => a + r[1], 0);
+    const max = Math.max(...rows.map(r => r[1]), 1);
+    const bars = rows.map(([label, v, meta]) => ({
+      label, meta,
+      amount: eur(v),
+      tip: `${label} · ${eur(v)} · ${(v / (levelTotal || 1) * 100).toFixed(0)}% of this level`,
+      fillStyle: `width: ${(v / max * 100).toFixed(1)}%`,
+      btnClass: "tipwrap w-full text-left flex flex-col gap-1.5 rounded-field px-2 py-1.5 -mx-2 transition-colors" +
+        (level < 2 ? " hover:bg-base-200 cursor-pointer" : " cursor-default"),
+      click: level < 2 ? () => this.setState({ path: [...path, label] }) : () => {}
+    }));
+
+    const reconcileLine = level === 0
+      ? `Covers ${eur(CAT_SUM * k)} of ${eur(periodTotal)} · ${eur(UNCAT * k)} uncategorised`
+      : `Covers ${eur(levelTotal)} of ${eur(periodTotal)} at this level`;
+
+    // ---- relevance buckets --------------------------------------------------
+    const groceriesV = (986.20 + 742.55 + 698.40 + 651.30 + 412.85 + 358.60 + 246.15) * k;
+    const foodServiceV = 214.60 * k;
+    const householdV = (268.40 + 172.10) * k;
+    const otherV = (87.40 + UNCAT) * k;
+    const pc = (v) => (v / periodTotal * 100).toFixed(1) + "%";
+
+    // ---- Mirror (groceries only), ranked by concentration -------------------
+    const mirror = [
+      ["Yogurt", "Iogurte Natural 4x125g", 80, 1.5, 3],
+      ["Milk", "Leite Meio-Gordo 1L", 72, 1.8, 3],
+      ["Bread", "Pão de Forma Integral", 69, 1.9, 3],
+      ["Chicken", "Peito de Frango", 62, 2.2, 3],
+      ["Snacks", "Batata Frita Lisa 150g", 46, 3.0, 4],
+      ["Canned", "Atum em Óleo", 40, 3.5, 4],
+      ["Fruits", "Banana", 34, 4.3, 6]
+    ].map(([sub, prod, share, eff, kinds]) => ({
+      sub,
+      share: share + "%",
+      line: `${share}% ${prod}`,
+      kinds: `${eff.toFixed(1)} of ${kinds} kinds by spend`,
+      fillStyle: `width: ${share}%`
+    }));
+
+    // ---- monthly trend ------------------------------------------------------
+    const mMax = Math.max(...shownMonths);
+    const months = shownMonths.map((v, i) => {
+      const isCurrent = i === shownMonths.length - 1;
+      const isMax = v === mMax;
+      const label = monthLabels[12 - P.visible + i];
+      return {
+        label,
+        note: isCurrent ? " · so far" : "",
+        amount: (isCurrent || isMax) ? eur0(v) : "",
+        exact: eur(v),
+        receipts: String(shownReceipts[i]),
+        labelClass: "text-[11px] opacity-70" + ((isCurrent || isMax) ? " font-medium" : ""),
+        barClass: "w-full rounded-field bg-primary" + (isCurrent ? " hatch" : ""),
+        barStyle: `height: ${(v / mMax * 100).toFixed(1)}%`,
+        tip: `${label} · ${eur(v)} · ${shownReceipts[i]} receipts${isCurrent ? " · month still in progress" : ""}`
+      };
+    });
+
+    // ---- chains -------------------------------------------------------------
+    const chainsBase = [
+      ["Continente", 0.412, 52, false],
+      ["Pingo Doce", 0.268, 34, false],
+      ["Lidl", 0.174, 22, false],
+      ["Auchan", 0.093, 13, false],
+      ["Independent / other", 0.053, 7, true]
+    ];
+    const chains = chainsBase.map(([name, frac, n, muted]) => {
+      const receipts = Math.max(1, Math.round(n * P.receipts / 128));
+      return {
+        name,
+        meta: muted ? `${receipts} receipts · 5 shops` : `${receipts} receipts`,
+        amount: eur(periodTotal * frac),
+        tip: `${name} · ${eur(periodTotal * frac)} · ${(frac * 100).toFixed(0)}% of spend · ${receipts} receipts`,
+        labelClass: "text-sm truncate" + (muted ? " opacity-55 italic" : ""),
+        fillClass: "h-2.5 rounded-full " + (muted ? "bg-base-content/45" : "bg-primary"),
+        fillStyle: `width: ${(frac / 0.412 * 100).toFixed(1)}%`
+      };
+    });
+
+    // ---- opportunity cost ---------------------------------------------------
+    // Derived from the same seed as everything else, so it reconciles: Snacks
+    // over the visible window, annualised, priced in the reference the app
+    // actually stores (EUR 18/month).
+    const snacksPeriod = 212.40 * k;
+    const snacksAnnual = Math.round(snacksPeriod / P.months * 12);
+    const discretionaryAnnual = Math.round((212.40 + 82.40 + 57.40 + 51.40 + 92.60) * k / P.months * 12);
+    const refMonthly = 18;
+    const refMonths = Math.floor(snacksAnnual / refMonthly);
+    const snackReceipts = Math.max(1, Math.round(61 * P.receipts / 128));
+    const meterPct = Math.round(snacksAnnual / discretionaryAnnual * 100);
+
+    return {
+      showNotes: notes,
+      isSmall: small,
+      isEmpty: !small && empty,
+      isNormal: !small && !empty,
+      chromeSummary: small ? "small viewport · works best on a larger screen"
+        : empty ? "zero receipts · nothing to draw"
+        : locked ? "thin corpus · annualised figure locked"
+        : "KPIs · breakdown · Mirror · opportunity cost · split · trend · chains",
+      smallScreenTotal: `You've saved ${P.receipts} receipts totalling ${eur(periodTotal)}.`,
+
+      p0: "tab" + (period === 0 ? " tab-active font-medium" : ""),
+      p1: "tab" + (period === 1 ? " tab-active font-medium" : ""),
+      p2: "tab" + (period === 2 ? " tab-active font-medium" : ""),
+      p3: "tab" + (period === 3 ? " tab-active font-medium" : ""),
+      p4: "tab" + (period === 4 ? " tab-active font-medium" : ""),
+      p5: "tab" + (period === 5 ? " tab-active font-medium" : ""),
+      setP0: () => this.setState({ period: 0 }),
+      setP1: () => this.setState({ period: 1 }),
+      setP2: () => this.setState({ period: 2 }),
+      setP3: () => this.setState({ period: 3 }),
+      setP4: () => this.setState({ period: 4 }),
+      setP5: () => this.setState({ period: 5 }),
+      isCustom: !!P.custom,
+      periodSubtitle: `${P.sub} · every figure below is the sum of confirmed line items, not an estimate`,
+
+      kpiTotal: eur(periodTotal),
+      kpiTotalSub: `Across ${P.receipts} receipts you reviewed and saved`,
+      kpiReceipts: String(P.receipts),
+      kpiReceiptsSub: `${(P.receipts * 14).toLocaleString("en-IE")} line items, all confirmed by you`,
+      kpiAvg: eur(periodTotal / P.months),
+      kpiAvgSub: P.months === 1 ? "This month so far" : `Over ${P.months} months`,
+
+      bars,
+      drillHint,
+      drillFooter,
+      reconcileLine,
+      drillTotalText: eur(levelTotal) + " at this level",
+      showThinProducts: showThin,
+      thinProductsDetail: thinDetail,
+      hasCrumb1: level >= 1,
+      hasCrumb2: level >= 2,
+      crumb1: path[0] || "",
+      crumb2: path[1] || "",
+      crumbRootClass: "btn btn-xs " + (level === 0 ? "btn-ghost no-animation pointer-events-none font-medium" : "btn-outline"),
+      crumb1Class: "btn btn-xs " + (level === 1 ? "btn-ghost no-animation pointer-events-none font-medium" : "btn-outline"),
+      crumbRoot: () => this.setState({ path: [] }),
+      crumb1Click: () => this.setState({ path: path.slice(0, 1) }),
+      canGoUp: level > 0,
+      goUp: () => this.setState({ path: path.slice(0, -1) }),
+
+      splitPeriodText: P.label,
+      split0: pc(groceriesV), split1: pc(foodServiceV), split2: pc(householdV), split3: pc(otherV),
+      splitAmt0: eur(groceriesV), splitAmt1: eur(foodServiceV), splitAmt2: eur(householdV), splitAmt3: eur(otherV),
+      splitStyle0: `width: ${pc(groceriesV)}; background: var(--spend-1)`,
+      splitStyle1: `width: ${pc(foodServiceV)}; background: var(--spend-2)`,
+      splitStyle2: `width: ${pc(householdV)}; background: var(--spend-3)`,
+      splitStyle3: `width: ${pc(otherV)}; background: var(--spend-4)`,
+
+      oppUnlocked: !locked,
+      oppLocked: locked,
+      oppHeadline: `${eur0(snacksAnnual)} a year on Snacks`,
+      oppReference: `≈ ${refMonths} months of Claude Pro`,
+      oppBody: `Snacks is your largest discretionary subcategory — crisps, chocolate and biscuits under Pantry, across ${snackReceipts} receipts. Nothing wrong with it; this is just the figure stated as a year.`,
+      oppMeterStyle: `width: ${meterPct}%`,
+      oppMeterCaption: `${meterPct}% of your ${eur0(discretionaryAnnual)} annual discretionary spend`,
+      oppMeterValue: `${eur0(snacksAnnual)} / ${eur0(discretionaryAnnual)}`,
+      oppMethod: `Claude Pro €${refMonthly}/month · floor(${snacksAnnual} / ${refMonthly}) = ${refMonths}`,
+
+      mirrorReady: !locked,
+      mirrorThin: locked,
+      mirror,
+
+      months,
+      showChart: !this.state.table,
+      showTable: this.state.table,
+      toggleTable: () => this.setState({ table: !this.state.table }),
+      tableToggleLabel: this.state.table ? "View as chart" : "View as table",
+      monthlyRangeText: months.length > 1 ? `${months[0].label} – ${months[months.length - 1].label}` : months[0].label,
+      monthlyFooter: `These ${months.length === 1 ? "figures" : months.length + " months"} sum to ${eur(shownMonths.reduce((a, b) => a + b, 0))}${P.allTime ? ", the last 12 of 17 months on record." : ", the total above."}`,
+
+      chains,
+      chainCountText: `${chainsBase.length - 1} chains + independents`
+    };
+  }
+}
+</script>
+</body>
+</html>
