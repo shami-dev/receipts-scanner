@@ -79,16 +79,18 @@
         <div class="mono text-[11px] px-3 py-1 rounded-field bg-base-100 border border-base-300 opacity-70">receipts.local/dashboard</div>
       </div>
 
-      <div class="flex items-center justify-between gap-4 px-8 py-4 border-b border-base-300">
-        <div class="flex items-center gap-8">
-          <span class="font-semibold tracking-tight">Receipts Scanner</span>
+      <div class="flex items-center justify-between gap-4 px-5 sm:px-8 py-4 border-b border-base-300">
+        <div class="flex items-center gap-4 sm:gap-8 min-w-0">
+          <span class="font-semibold tracking-tight whitespace-nowrap">Receipts Scanner</span>
           <nav class="flex items-center gap-6 text-sm">
             <a class="opacity-70 no-underline" href="#">Upload</a>
             <span class="font-medium border-b-2 border-primary pb-0.5">Dashboard</span>
           </nav>
         </div>
-        <div class="flex items-center gap-4">
-          <span class="mono text-[11px] opacity-60">43 of 50 scans left today</span>
+        <!-- Hidden below `sm`: the quota and avatar are the first things to
+             overflow at 375px, and they push the avatar off the edge. -->
+        <div class="hidden sm:flex items-center gap-4 shrink-0">
+          <span class="mono text-[11px] opacity-60 whitespace-nowrap">43 of 50 scans left today</span>
           <div class="w-8 h-8 rounded-full bg-base-300"></div>
         </div>
       </div>
