@@ -10,6 +10,7 @@ import {
 	FALLBACK_SUBCATEGORY,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
+import type { StoreSpendInput } from "~/lib/store-chain";
 import { db, schema } from "../../db";
 
 const {
@@ -126,6 +127,48 @@ export async function getMonthlySpendForUserInRange(
 	return [...byMonth.entries()]
 		.map(([monthKey, v]) => ({ monthKey, ...v }))
 		.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+}
+
+/**
+ * Receipt spend grouped by the store name the user confirmed at review — the
+ * raw material for "Spend by chain" (`app/lib/store-chain.ts` folds the branch
+ * strings onto chains). Sums `receipts.totalPaidCents`, the same column
+ * `getTotalsForUserInRange` sums, so the chain rows reconcile exactly with
+ * "Total spent".
+ *
+ * A `leftJoin` with a `coalesce`d name, not an inner join: the `storeId`
+ * foreign key means every receipt has a store today, but the reconciliation is
+ * load-bearing, so this keeps a receipt in the aggregate even if that ever
+ * stops being true rather than letting it vanish silently. Grouped by
+ * `stores.name`, not `stores.id`: two rows for one chain that differ only by
+ * address (`findOrCreateStore` dedupes on the pair) fold here already.
+ */
+export async function getSpendingByStoreForUserInRange(
+	userId: string,
+	from?: Date,
+	to?: Date,
+): Promise<StoreSpendInput[]> {
+	const conditions = [eq(receipts.userId, userId)];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const storeName = sql<string>`coalesce(${stores.name}, '(unknown store)')`;
+	const rows = await db
+		.select({
+			storeName,
+			totalCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
+			receiptCount: sql<number>`count(*)`,
+		})
+		.from(receipts)
+		.leftJoin(stores, eq(receipts.storeId, stores.id))
+		.where(and(...conditions))
+		.groupBy(storeName);
+
+	return rows.map((row) => ({
+		storeName: row.storeName,
+		totalCents: Number(row.totalCents ?? 0),
+		receiptCount: Number(row.receiptCount ?? 0),
+	}));
 }
 
 export type SpendingByCategoryRow = {
