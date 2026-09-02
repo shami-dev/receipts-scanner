@@ -257,6 +257,31 @@ export function opportunityCost(
 }
 
 /**
+ * Annualised spend across *every* discretionary subcategory — the denominator
+ * for the opportunity card's meter, whose numerator is the top subcategory's
+ * own annual figure from `opportunityCost`. Both sides are projected the same
+ * way, so the meter fill is a real ratio rather than two differently-scaled
+ * numbers. Returns `0` for a non-positive span or no discretionary spend.
+ */
+export function discretionaryAnnualCents(
+	subcategorySpend: { subcategoryName: string; totalCents: number }[],
+	monthsObserved: number,
+): number {
+	const discretionary = new Set(
+		DISCRETIONARY_SUBCATEGORIES.map(subcategoryKey),
+	);
+	const observed = subcategorySpend.reduce(
+		(sum, row) =>
+			row.totalCents > 0 &&
+			discretionary.has(subcategoryKey(row.subcategoryName))
+				? sum + row.totalCents
+				: sum,
+		0,
+	);
+	return annualizeCents(observed, monthsObserved);
+}
+
+/**
  * The one-liner shown under the stat — "≈ 13 months of Claude Pro". Descriptive,
  * not a nudge.
  */

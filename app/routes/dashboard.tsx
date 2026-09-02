@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
+import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import {
 	StackedBar,
@@ -20,7 +21,11 @@ import { formatCurrency } from "~/lib/format";
 import {
 	describeConcentrationKinds,
 	describeConcentrationShare,
+	describeOpportunityCost,
+	discretionaryAnnualCents,
 	formatConcentrationSharePercent,
+	MIN_MONTHS_FOR_PROJECTION,
+	opportunityCost,
 	subcategoryDiversity,
 } from "~/lib/insights";
 import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
@@ -284,6 +289,101 @@ function loadRelevanceSplit(
 	return { segments, totalCents };
 }
 
+type OpportunityView =
+	| { state: "locked"; monthsObserved: number; monthsNeeded: number }
+	| { state: "empty"; hasSpend: boolean }
+	| {
+			state: "ready";
+			subcategoryName: string;
+			headline: string;
+			reference: string;
+			body: string;
+			meterFraction: number;
+			meterCaption: string;
+			meterValue: string;
+			method: string;
+	  };
+
+/**
+ * "One thing worth knowing" — the page's single emphasised card. It states the
+ * largest discretionary grocery subcategory as an annualised figure priced in
+ * Claude Pro. Groceries-only and deliberately outside the reconciliation
+ * contract (see `docs/dashboard-design-audit.md` §4); the maths is all in
+ * `insights.ts`. Locked until the selected window spans enough months for an
+ * annualised projection to mean anything.
+ */
+async function loadOpportunity(
+	userId: string,
+	from: Date | undefined,
+	to: Date | undefined,
+	monthsObserved: number,
+): Promise<OpportunityView> {
+	if (monthsObserved < MIN_MONTHS_FOR_PROJECTION) {
+		return {
+			state: "locked",
+			monthsObserved,
+			monthsNeeded: MIN_MONTHS_FOR_PROJECTION,
+		};
+	}
+
+	const subcategorySpend = await getSpendingsBySubcategoryForUserInRange(
+		userId,
+		from,
+		to,
+		{ pantryOnly: true },
+	);
+	const denominatorCents = discretionaryAnnualCents(
+		subcategorySpend,
+		monthsObserved,
+	);
+	const opportunity = opportunityCost(subcategorySpend, monthsObserved);
+	// `opportunityCost` returns null both when nothing discretionary was bought
+	// and when a year of it is too small to price — different messages.
+	if (opportunity === null) {
+		return { state: "empty", hasSpend: denominatorCents > 0 };
+	}
+
+	// No two categories share a discretionary subcategory name (see
+	// `DISCRETIONARY_SUBCATEGORIES` in insights.ts), so matching by name lands
+	// on the one row `opportunityCost` picked.
+	const topRow = subcategorySpend.find(
+		(r) => r.subcategoryName === opportunity.subcategoryName,
+	);
+	const receiptCount = topRow
+		? await getReceiptCountForSubcategoryInRange(
+				userId,
+				topRow.subcategoryId,
+				from,
+				to,
+				{ pantryOnly: true },
+			)
+		: 0;
+
+	const meterFraction =
+		denominatorCents > 0 ? opportunity.annualCents / denominatorCents : 0;
+	const refMonthly = opportunity.reference.monthlyCents;
+
+	return {
+		state: "ready",
+		subcategoryName: opportunity.subcategoryName,
+		headline: `${formatCurrency(opportunity.annualCents)} a year on ${opportunity.subcategoryName}`,
+		reference: describeOpportunityCost(opportunity),
+		body: `${opportunity.subcategoryName} is your largest discretionary subcategory across ${receiptCount} receipt${
+			receiptCount === 1 ? "" : "s"
+		} in this period. Nothing wrong with it — this is just that spend stated as a year.`,
+		meterFraction,
+		meterCaption: `${Math.round(meterFraction * 100)}% of your ${formatCurrency(
+			denominatorCents,
+		)} annual discretionary spend`,
+		meterValue: `${formatCurrency(opportunity.annualCents)} / ${formatCurrency(denominatorCents)}`,
+		method: `${opportunity.reference.label} ${formatCurrency(refMonthly)}/month · ${formatCurrency(
+			opportunity.annualCents,
+		)} ÷ ${formatCurrency(refMonthly)} ≈ ${opportunity.referenceMonths} month${
+			opportunity.referenceMonths === 1 ? "" : "s"
+		}`,
+	};
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
@@ -338,6 +438,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const periodMonths = monthsInRange(from, to);
 	const avgMonthlySpentCents = totals.totalSpentCents / periodMonths;
 
+	const opportunity = await loadOpportunity(user.id, from, to, periodMonths);
+
 	return {
 		totalSpentCents: totals.totalSpentCents,
 		receiptCount: totals.receiptCount,
@@ -348,6 +450,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		mirror,
 		relevanceSplit,
 		monthlyTrend,
+		opportunity,
 		rangeLabel,
 		rangeParam,
 		customFrom: rangeParam === "custom" ? fromParam : "",
@@ -432,6 +535,99 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 	);
 }
 
+function OpportunityPanel({ view }: { view: OpportunityView }) {
+	if (view.state === "ready") {
+		return (
+			<PanelCard
+				tone="primary"
+				title="One thing worth knowing"
+				meta={
+					<span className="text-2xs text-base-content/60">
+						Annualised · {view.subcategoryName} subcategory
+					</span>
+				}
+			>
+				<div className="flex flex-col gap-4 px-5 py-5">
+					<p className="font-semibold text-2xl leading-snug tracking-tight">
+						{view.headline}
+						<br />
+						<span className="font-medium text-base-content/70 text-xl">
+							{view.reference}
+						</span>
+					</p>
+					<p className="text-sm text-base-content/80">{view.body}</p>
+					<div className="flex flex-col gap-2">
+						<MetricBar fraction={view.meterFraction} />
+						<div className="flex items-baseline justify-between gap-4">
+							<span className="text-2xs text-base-content/60">
+								{view.meterCaption}
+							</span>
+							<span className="font-mono text-2xs text-base-content/45">
+								{view.meterValue}
+							</span>
+						</div>
+					</div>
+					<p className="font-mono text-2xs text-base-content/55">
+						{view.method}
+					</p>
+				</div>
+			</PanelCard>
+		);
+	}
+
+	if (view.state === "empty") {
+		return (
+			<PanelCard tone="dashed" title="One thing worth knowing">
+				<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
+					<p className="text-sm">
+						{view.hasSpend
+							? "Your discretionary grocery spend is too small this period to state as a year."
+							: "No discretionary grocery spend to annualise this period."}
+					</p>
+					<p className="text-xs text-base-content/70">
+						This card states your largest treat subcategory — Snacks, Cookies,
+						Soft Drinks and the like — as a yearly figure, once a year of it
+						adds up to something worth naming.
+					</p>
+				</div>
+			</PanelCard>
+		);
+	}
+
+	return (
+		<PanelCard
+			tone="dashed"
+			title="One thing worth knowing"
+			meta={
+				<span className="badge badge-neutral badge-soft badge-sm">
+					Needs {view.monthsNeeded} months
+				</span>
+			}
+		>
+			<div className="flex max-w-2xl flex-col gap-4 px-5 py-6">
+				<p className="text-sm">
+					This one needs at least {view.monthsNeeded} months in view.
+				</p>
+				<p className="text-xs text-base-content/70">
+					It states your largest discretionary subcategory as a yearly figure
+					next to a price you'd recognise. Annualising a few weeks of shopping
+					would mostly measure the weeks you happened to scan, so it waits for a
+					wider window. Pick a longer period above — everything else on this
+					page works now.
+				</p>
+				<div className="flex flex-col gap-2">
+					<div className="flex items-baseline justify-between gap-4">
+						<span className="font-medium text-xs">
+							{view.monthsObserved} of {view.monthsNeeded} months in view
+						</span>
+					</div>
+					<MetricBar fraction={view.monthsObserved / view.monthsNeeded} />
+				</div>
+			</div>
+		</PanelCard>
+	);
+}
+
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	const {
 		rangeLabel,
@@ -442,6 +638,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		mirror,
 		relevanceSplit,
 		monthlyTrend,
+		opportunity,
 	} = loaderData;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
@@ -779,6 +976,8 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 					</p>
 				)}
 			</PanelCard>
+
+			<OpportunityPanel view={opportunity} />
 
 			<MonthlyTrendPanel trend={monthlyTrend} />
 		</main>
