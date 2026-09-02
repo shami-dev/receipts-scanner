@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
 	type LinesSum,
@@ -37,6 +38,7 @@ const STATES = [
 	{ id: "non-grocery", label: "2 · Non-grocery" },
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
+	{ id: "discard", label: "5 · Discard dialog" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -50,6 +52,8 @@ const NOTES: Record<StateId, string> = {
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
 		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt in the batch.",
+	discard:
+		'The one destructive action in the flow, and the only place the product deliberately slows down. It names what disappears, shows the receipt so you can be sure it\'s the right one, and is honest that the scan isn\'t refunded — which matches the standing no-refunds decision. The acknowledgement checkbox keeps "Discard permanently" disabled until it\'s ticked, and "Keep it for later" is a full third option, because the most common intent behind a Discard click is uncertainty, not deletion.',
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -528,6 +532,21 @@ export default function DevFlowB() {
 						</div>
 					</div>
 				</Frame>
+
+				<DiscardDialog
+					open={active === "discard"}
+					storeName={groceryDraft.draft.store.name}
+					transactionDate={groceryDraft.draft.transactionDate}
+					totalPaidCents={groceryDraft.draft.totalPaidCents}
+					currency={groceryDraft.draft.currency}
+					itemCount={groceryDraft.draft.items.length}
+					createdAt={new Date("2026-08-27T20:14:00")}
+					previewUrl={null}
+					onCancel={() => setActive("review")}
+					onKeepForLater={() => setActive("review")}
+					onConfirm={() => setActive("review")}
+					isSaving={false}
+				/>
 
 				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
 					<span className="shrink-0 pt-0.5 font-mono text-2xs uppercase tracking-widest text-base-content/50">
