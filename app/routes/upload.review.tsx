@@ -172,10 +172,31 @@ export async function action({ request }: Route.ActionArgs) {
 	return nextReview(userId);
 }
 
+/**
+ * A batch upload advances by redirecting to `/upload/review?token=<next>`, which
+ * changes a search param without unmounting the route — so React keeps the same
+ * component instance and `useReceiptDraft`'s `useState` initializer, seeded once,
+ * never re-runs. Keying the form on the token forces a fresh mount per receipt,
+ * so the draft, the client-side error and the in-flight drag all reset. Same
+ * token (e.g. `actionData` arriving after a failed save) keeps the instance.
+ */
 export default function UploadReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
+	return (
+		<UploadReviewForm
+			key={loaderData.token}
+			loaderData={loaderData}
+			actionData={actionData}
+		/>
+	);
+}
+
+function UploadReviewForm({
+	loaderData,
+	actionData,
+}: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
 	const {
 		token,
 		position,
