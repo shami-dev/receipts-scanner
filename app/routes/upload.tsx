@@ -1020,6 +1020,10 @@ export default function Upload({
 								{selected.map((row) => (
 									<FileRow
 										key={row.key}
+										// Centred for the common one- or two-line row; a
+										// resumable row carries an extra controls block below
+										// the detail line, where a centred thumb would float.
+										align={row.status === "resumable" ? "start" : "center"}
 										thumb={
 											<FileThumb
 												size="lg"
@@ -1101,8 +1105,6 @@ export default function Upload({
 										? footerParts.join(" · ")
 										: "Nothing has been scanned yet."
 								}
-								remaining={quota.remaining}
-								limit={quota.limit}
 								disabled={isChecking}
 								onScan={() => void handleSubmit()}
 							/>

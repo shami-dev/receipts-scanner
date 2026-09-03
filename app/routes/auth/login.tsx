@@ -60,11 +60,12 @@ export default function Login() {
 							</div>
 						)}
 
-						<div className="form-control">
-							<label className="label" htmlFor="email">
-								<span className="font-medium text-sm text-base-content">
-									Email
-								</span>
+						<div className="flex flex-col gap-2">
+							<label
+								className="font-medium text-sm text-base-content"
+								htmlFor="email"
+							>
+								Email
 							</label>
 							<input
 								id="email"
@@ -78,11 +79,12 @@ export default function Login() {
 							/>
 						</div>
 
-						<div className="form-control">
-							<label className="label" htmlFor="password">
-								<span className="font-medium text-sm text-base-content">
-									Password
-								</span>
+						<div className="flex flex-col gap-2">
+							<label
+								className="font-medium text-sm text-base-content"
+								htmlFor="password"
+							>
+								Password
 							</label>
 							<input
 								id="password"
@@ -93,7 +95,7 @@ export default function Login() {
 								required
 								autoComplete="current-password"
 							/>
-							<div className="mt-1.5">
+							<div>
 								<Link
 									to="/forgot-password"
 									className="link link-hover text-sm text-base-content/70"

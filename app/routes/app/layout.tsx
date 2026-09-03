@@ -34,17 +34,23 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 	return (
 		<div className="min-h-screen">
 			<nav className="flex items-center justify-between gap-4 border-base-300 border-b bg-base-100 px-4 py-3">
-				<div className="flex items-center gap-4 sm:gap-8">
+				<div className="flex items-baseline gap-4 sm:gap-8">
 					<NavLink to="/dashboard" className="font-semibold tracking-tight">
 						Receipts Scanner
 					</NavLink>
-					<div className="flex items-center gap-6 text-sm">
+					<div className="flex items-baseline gap-6 text-sm">
 						<NavLink
 							to="/upload"
 							className={({ isActive }) =>
-								isActive
-									? "font-medium border-primary border-b-2 pb-0.5"
-									: "text-base-content/70"
+								// The wordmark and the links share a baseline, so the links
+								// sit on the same line as it despite the smaller type. Both
+								// link states carry the 2px underline + padding, so
+								// activating one never nudges its baseline — only the colour.
+								`border-b-2 pb-0.5 ${
+									isActive
+										? "border-primary font-medium"
+										: "border-transparent text-base-content/70"
+								}`
 							}
 						>
 							Upload
@@ -52,9 +58,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						<NavLink
 							to="/dashboard"
 							className={({ isActive }) =>
-								isActive
-									? "font-medium border-primary border-b-2 pb-0.5"
-									: "text-base-content/70"
+								`border-b-2 pb-0.5 ${
+									isActive
+										? "border-primary font-medium"
+										: "border-transparent text-base-content/70"
+								}`
 							}
 						>
 							Dashboard

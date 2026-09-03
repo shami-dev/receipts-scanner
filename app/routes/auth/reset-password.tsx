@@ -105,11 +105,12 @@ export default function ResetPassword() {
 							</div>
 						)}
 
-						<div className="form-control">
-							<label className="label" htmlFor="newPassword">
-								<span className="font-medium text-sm text-base-content">
-									New password
-								</span>
+						<div className="flex flex-col gap-2">
+							<label
+								className="font-medium text-sm text-base-content"
+								htmlFor="newPassword"
+							>
+								New password
 							</label>
 							<input
 								id="newPassword"
@@ -124,11 +125,12 @@ export default function ResetPassword() {
 							/>
 						</div>
 
-						<div className="form-control">
-							<label className="label" htmlFor="confirmPassword">
-								<span className="font-medium text-sm text-base-content">
-									Confirm password
-								</span>
+						<div className="flex flex-col gap-2">
+							<label
+								className="font-medium text-sm text-base-content"
+								htmlFor="confirmPassword"
+							>
+								Confirm password
 							</label>
 							<input
 								id="confirmPassword"

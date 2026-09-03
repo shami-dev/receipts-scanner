@@ -68,11 +68,12 @@ export default function ForgotPassword() {
 					</p>
 
 					<form onSubmit={handleSubmit} className="space-y-4">
-						<div className="form-control">
-							<label className="label" htmlFor="email">
-								<span className="font-medium text-sm text-base-content">
-									Email
-								</span>
+						<div className="flex flex-col gap-2">
+							<label
+								className="font-medium text-sm text-base-content"
+								htmlFor="email"
+							>
+								Email
 							</label>
 							<input
 								id="email"
