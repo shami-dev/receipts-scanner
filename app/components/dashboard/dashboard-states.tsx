@@ -11,7 +11,7 @@ const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
  */
 export function DashboardEmptyState() {
 	return (
-		<main className="mx-auto flex max-w-lg flex-col items-center gap-5 py-16 text-center">
+		<main className="mx-auto flex min-h-[calc(100vh-7rem)] max-w-lg flex-col items-center justify-center gap-6 py-10 text-center">
 			<div
 				className="flex h-12 items-end gap-1.5 opacity-25"
 				aria-hidden="true"
@@ -25,7 +25,7 @@ export function DashboardEmptyState() {
 					/>
 				))}
 			</div>
-			<div className="flex flex-col gap-2">
+			<div className="flex flex-col gap-3">
 				<h1 className="font-semibold text-2xl tracking-tight">
 					Nothing to show you yet
 				</h1>
@@ -38,18 +38,19 @@ export function DashboardEmptyState() {
 			<Link to="/upload" className="btn btn-primary btn-sm">
 				Scan your first receipt
 			</Link>
-			<div className="flex w-full flex-col gap-2.5 rounded-box border border-base-300 bg-base-200/40 px-5 py-4 text-left">
-				<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
+			<div className="mt-2 flex w-full flex-col gap-2.5 rounded-box bg-base-200 px-5 py-4 text-left">
+				<span className="font-mono text-xs text-base-content/80 uppercase tracking-wide">
 					What shows up, and when
 				</span>
-				<ul className="flex flex-col gap-1.5 text-base-content/75 text-sm">
+				<ul className="flex flex-col gap-1.5 text-base-content/80 text-sm">
 					<li>
 						· <span className="font-medium">One receipt</span> — totals, the
 						category breakdown and the grocery split.
 					</li>
 					<li>
 						· <span className="font-medium">About five per subcategory</span> —
-						product-level detail and the Mirror.
+						product-level detail and the Mirror, which shows how much of a
+						subcategory goes to one repeat-bought product.
 					</li>
 					<li>
 						· <span className="font-medium">Three months</span> — the monthly
