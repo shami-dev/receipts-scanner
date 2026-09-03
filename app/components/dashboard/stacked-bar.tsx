@@ -1,20 +1,15 @@
 import { BAR_TRACK } from "./metric-bar";
 
 /**
- * The dashboard's one multi-series mark — "Groceries vs the rest". Segments are
- * total-relative and separated by a 2px surface gap, never a border.
- *
- * Colour is the `--spend-1..4` ordinal ramp (see `docs/design-tokens.md`):
- * Nord has no categorical palette, so the four buckets take an ordered ramp on
- * primary's hue. Order is relevance — Groceries first, each next bucket further
- * from it — so a caller must pass segments already in that order.
+ * The dashboard's one two-part mark — "Groceries vs the rest". The bar itself is
+ * exactly that: the first segment (Groceries) against the sum of every other
+ * bucket, split by a 2px surface gap. Nord has no categorical palette that holds
+ * four adjacent series apart, so the bar does not try to — it uses the two ends
+ * of the `--spend` ramp (`--spend-1` vs `--spend-4`, see `docs/design-tokens.md`),
+ * which are maximally separated. The per-bucket breakdown lives in the legend.
  */
-const SPEND_VARS = [
-	"var(--spend-1)",
-	"var(--spend-2)",
-	"var(--spend-3)",
-	"var(--spend-4)",
-] as const;
+const GROCERIES_VAR = "var(--spend-1)";
+const REST_VAR = "var(--spend-4)";
 
 export interface StackedSegment {
 	id: string;
@@ -28,28 +23,32 @@ export interface StackedSegment {
 }
 
 interface StackedBarProps {
-	/** Up to 4, in relevance order. Extra segments are ignored — the ramp has 4. */
+	/** In relevance order — the first is Groceries, the rest collapse together. */
 	segments: StackedSegment[];
 	className?: string;
 }
 
 export function StackedBar({ segments, className }: StackedBarProps) {
-	const shown = segments.slice(0, SPEND_VARS.length);
-	const total = shown.reduce((sum, s) => sum + Math.max(0, s.value), 0);
+	const [groceries, ...rest] = segments;
+	if (!groceries) return null;
+
+	const groceriesValue = Math.max(0, groceries.value);
+	const restValue = rest.reduce((sum, s) => sum + Math.max(0, s.value), 0);
+	const total = groceriesValue + restValue;
+	const pct = (v: number) => (total > 0 ? (v / total) * 100 : 0);
+
 	return (
 		<div
 			className={`flex gap-0.5 ${BAR_TRACK}${className ? ` ${className}` : ""}`}
 		>
-			{shown.map((segment, i) => (
-				<div
-					key={segment.id}
-					className="h-2.5"
-					style={{
-						width: `${total > 0 ? (segment.value / total) * 100 : 0}%`,
-						background: SPEND_VARS[i],
-					}}
-				/>
-			))}
+			<div
+				className="h-2.5"
+				style={{ width: `${pct(groceriesValue)}%`, background: GROCERIES_VAR }}
+			/>
+			<div
+				className="h-2.5"
+				style={{ width: `${pct(restValue)}%`, background: REST_VAR }}
+			/>
 		</div>
 	);
 }
@@ -57,11 +56,11 @@ export function StackedBar({ segments, className }: StackedBarProps) {
 export function StackedBarLegend({ segments }: { segments: StackedSegment[] }) {
 	return (
 		<ul className="flex flex-col gap-2.5">
-			{segments.slice(0, SPEND_VARS.length).map((segment, i) => (
+			{segments.map((segment, i) => (
 				<li key={segment.id} className="flex items-center gap-3">
 					<span
 						className="h-2.5 w-2.5 shrink-0 rounded-full"
-						style={{ background: SPEND_VARS[i] }}
+						style={{ background: i === 0 ? GROCERIES_VAR : REST_VAR }}
 					/>
 					<span className="grow text-base">{segment.label}</span>
 					<span className="font-mono text-base-content/70 text-sm">

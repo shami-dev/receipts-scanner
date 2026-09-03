@@ -78,20 +78,17 @@ export function buildMonthlyTrend(
 
 	const columns = visibleKeys.map((key, i): ColumnChartColumn => {
 		const cents = centsByKey[i];
-		const receiptCount = spendByKey.get(key)?.receiptCount ?? 0;
 		const isCurrent = key === currentKey;
-		// Label only the tallest column and the in-progress one — and never a
-		// zero, which would float a "€0.00" above an absent bar.
-		const labelled = cents > 0 && (isCurrent || cents === maxCents);
+		// Every non-zero month shows its value; a zero would float a "€0.00"
+		// above an absent bar. The tallest column and the in-progress one are
+		// drawn at full weight, the rest muted.
 		return {
 			id: key,
 			label: monthShortLabel(key),
 			heightFraction: cents / maxCents,
-			topLabel: labelled ? formatCurrency(cents) : undefined,
+			valueLabel: cents > 0 ? formatCurrency(cents) : undefined,
+			emphasis: cents > 0 && (isCurrent || cents === maxCents),
 			inProgress: isCurrent,
-			tip: `${monthShortLabel(key)} · ${formatCurrency(cents)} · ${receiptCount} receipt${
-				receiptCount === 1 ? "" : "s"
-			}${isCurrent ? " · month still in progress" : ""}`,
 		};
 	});
 

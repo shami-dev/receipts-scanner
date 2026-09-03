@@ -64,15 +64,31 @@ describe("buildMonthlyTrend", () => {
 		);
 	});
 
-	it("marks the current month in progress and labels only it and the tallest column", () => {
+	it("labels every non-zero column and emphasises the tallest and the current one", () => {
 		const trend = buildMonthlyTrend(q2, new Date(2026, 5, 1), now, false, now);
 		const [jun, jul, aug] = trend.columns;
-		expect(jun.topLabel).toBeUndefined();
-		expect(jul.topLabel).toBe(eur(2_000)); // tallest
-		expect(aug.topLabel).toBe(eur(500)); // current
+		expect(jun.valueLabel).toBe(eur(1_000));
+		expect(jul.valueLabel).toBe(eur(2_000)); // tallest
+		expect(aug.valueLabel).toBe(eur(500)); // current
+		expect(jun.emphasis).toBe(false);
+		expect(jul.emphasis).toBe(true);
+		expect(aug.emphasis).toBe(true);
 		expect(aug.inProgress).toBe(true);
 		expect(jul.inProgress).toBe(false);
 		expect(trend.tableRows[2].note).toBe(" · so far");
+	});
+
+	it("leaves a zero-spend month unlabelled so no €0.00 floats above an absent bar", () => {
+		const trend = buildMonthlyTrend(
+			[row("2026-06", 1_000, 2), row("2026-08", 500, 1)],
+			new Date(2026, 5, 1),
+			now,
+			false,
+			now,
+		);
+		expect(trend.columns[1].label).toBe("Jul");
+		expect(trend.columns[1].valueLabel).toBeUndefined();
+		expect(trend.columns[1].emphasis).toBe(false);
 	});
 
 	it("clips a range wider than 12 months and names the record length", () => {

@@ -4,8 +4,11 @@ import type { CSSProperties } from "react";
  * The monthly-spend chart. One series, one colour: every column is `bg-primary`
  * at 3.50:1. The in-progress month is marked with a 45° hatch, not a weaker
  * tint — no alpha of primary clears 3:1 on this surface, so a "muted" fill would
- * be unreadable. Only the tallest and the current column are direct-labelled;
- * the rest answer on hover, on keyboard focus, and in the route's table view.
+ * be unreadable. From `md` up every column carries its value above it; the
+ * tallest and the current month are drawn at full weight, the rest muted, so the
+ * shape reads first and no figure needs a hover to surface. Below `md` there is
+ * no room for twelve of those — the bars stand alone and the route's table view,
+ * which also holds the per-month receipt counts, is the way to the figures.
  */
 
 // A token reference, not a colour literal — `--color-base-100` is the theme's.
@@ -19,11 +22,12 @@ export interface ColumnChartColumn {
 	label: string;
 	/** 0–1, relative to the tallest column. The caller computes it. */
 	heightFraction: number;
-	/** Shown above the column — only pass it for the max and current columns. */
-	topLabel?: string;
+	/** The formatted value, shown above the column. Omit for a zero month, where
+	 *  it would float above an absent bar. */
+	valueLabel?: string;
+	/** Draw the value at full weight — the tallest and the in-progress column. */
+	emphasis?: boolean;
 	inProgress?: boolean;
-	/** Hover / keyboard-focus tooltip. */
-	tip?: string;
 }
 
 interface ColumnChartProps {
@@ -36,15 +40,19 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 			{columns.map((column) => (
 				<div
 					key={column.id}
-					// Focusable only when it has a tooltip to reveal — keyboard parity
-					// with hover. The route's table view is the full non-pointer relief.
-					tabIndex={column.tip ? 0 : undefined}
-					className="group relative flex h-full min-w-0 flex-1 flex-col items-center gap-2"
+					className="flex h-full min-w-0 flex-1 flex-col items-center gap-2"
 				>
+					{/* The per-column value needs room a phone doesn't have for 12
+					    of them — below `md` the bars stand alone and the table view
+					    carries the figures. */}
 					<span
-						className={`whitespace-nowrap text-xs text-base-content/70${column.topLabel ? " font-medium" : ""}`}
+						className={`hidden whitespace-nowrap text-xs md:block ${
+							column.emphasis
+								? "font-medium text-base-content/70"
+								: "text-base-content/45"
+						}`}
 					>
-						{column.topLabel ?? " "}
+						{column.valueLabel ?? " "}
 					</span>
 					<div className="flex w-full flex-1 items-end">
 						<div
@@ -58,11 +66,6 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 					<span className="whitespace-nowrap font-mono text-xs text-base-content/55">
 						{column.label}
 					</span>
-					{column.tip && (
-						<span className="pointer-events-none absolute -top-1 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-field bg-base-content px-2 py-1 font-mono text-xs text-base-100 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-							{column.tip}
-						</span>
-					)}
 				</div>
 			))}
 		</div>
