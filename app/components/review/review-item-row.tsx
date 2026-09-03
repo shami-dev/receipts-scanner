@@ -316,7 +316,7 @@ export function ReviewItemRow({
 								<span className="badge badge-warning badge-sm">
 									Not groceries
 								</span>
-								<span className="w-full text-2xs text-base-content/70">
+								<span className="w-full text-2xs text-base-content/85">
 									Kept on the receipt and in its total, but left out of the
 									grocery insights. Remove it with ✕ if it should not be here at
 									all.

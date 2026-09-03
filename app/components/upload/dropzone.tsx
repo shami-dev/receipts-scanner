@@ -62,8 +62,8 @@ export function Dropzone({
 				onDrop={onDrop}
 			>
 				{input}
-				<p className="text-sm text-base-content/70">Drop more receipts here</p>
-				<p className="mt-1 font-mono text-2xs text-base-content/70">
+				<p className="text-sm text-base-content/80">Drop more receipts here</p>
+				<p className="mt-1 font-mono text-2xs text-base-content/80">
 					{FORMATS} — up to {maxFiles} files
 				</p>
 			</label>
@@ -87,12 +87,12 @@ export function Dropzone({
 				)}
 				<div className="flex flex-col gap-1">
 					<p className="font-medium">Drop receipts here</p>
-					<p className="text-sm text-base-content/70">
+					<p className="text-sm text-base-content/80">
 						or pick them from your computer
 					</p>
 				</div>
 				<span className="btn btn-primary btn-sm">Choose files</span>
-				<p className="font-mono text-2xs text-base-content/70">
+				<p className="font-mono text-2xs text-base-content/80">
 					{FORMATS} — up to {maxFiles} files, 10 MB each
 				</p>
 			</div>

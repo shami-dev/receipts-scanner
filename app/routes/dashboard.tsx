@@ -583,7 +583,7 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 								<tr key={row.key} className="border-base-300/50 border-b">
 									<td className="py-1.5">
 										{row.label}
-										<span className="text-base-content/55">{row.note}</span>
+										<span className="text-base-content/70">{row.note}</span>
 									</td>
 									<td className="py-1.5 text-right font-mono tabular-nums">
 										{row.amount}
@@ -612,7 +612,9 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 				tone="primary"
 				title="One thing worth knowing"
 				meta={
-					<span className="text-xs text-base-content/60">
+					// This card sits on the `bg-primary/10` tint, where /70 is a
+					// marginal AA fail — its muted text uses /80.
+					<span className="text-xs text-base-content/80">
 						Annualised · {view.subcategoryName} subcategory
 					</span>
 				}
@@ -621,7 +623,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 					<p className="font-semibold text-2xl leading-snug tracking-tight">
 						{view.headline}
 						<br />
-						<span className="font-medium text-base-content/70 text-xl">
+						<span className="font-medium text-base-content/80 text-xl">
 							{view.reference}
 						</span>
 					</p>
@@ -629,15 +631,15 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 					<div className="flex flex-col gap-2">
 						<MetricBar fraction={view.meterFraction} />
 						<div className="flex items-baseline justify-between gap-4">
-							<span className="text-xs text-base-content/70">
+							<span className="text-xs text-base-content/80">
 								{view.meterCaption}
 							</span>
-							<span className="font-mono text-xs text-base-content/70">
+							<span className="font-mono text-xs text-base-content/80">
 								{view.meterValue}
 							</span>
 						</div>
 					</div>
-					<p className="font-mono text-xs text-base-content/70">
+					<p className="font-mono text-xs text-base-content/80">
 						{view.method}
 					</p>
 				</div>

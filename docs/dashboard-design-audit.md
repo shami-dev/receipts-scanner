@@ -102,11 +102,16 @@ in `app/app.css`, so **no hex, `rgba()` or `oklch()` literal reaches the app**:
 
 | Canvas literal | Is | Use instead |
 | --- | --- | --- |
-| `oklch(59.435% 0.077 254.027)` | was `--color-primary` byte-identical; the token has since been darkened to `oklch(50% 0.1 254.027)` for AA (see `docs/design-tokens.md`) | `bg-primary` / `text-primary`, and `stroke-primary` on SVG |
-| `rgba(94,129,172,0.58)` | `#5E81AC` = primary at 58% | `bg-primary/60` |
-| `rgba(94,129,172,0.09)` | primary at 9% | `bg-primary/10` |
+| `oklch(59.435% 0.077 254.027)` | *(superseded — see note below)* | `bg-primary` / `text-primary`, and `stroke-primary` on SVG |
+| `rgba(94,129,172,0.58)` | *(superseded)* | `bg-primary/60` |
+| `rgba(94,129,172,0.09)` | *(superseded)* | `bg-primary/10` |
 | `rgba(46,52,64,0.45 / .34 / .28 / .17)` | `#2E3440` = `--color-base-content` | `bg-base-content/45` · `/35` · `/30` · `/15` |
 | `oklch(49% 0.085 254.027)` (link hover) | hand-darkened, **no token behind it** | Use `hover:text-primary` + opacity, or add a token deliberately |
+
+_Update:_ `--color-primary` was darkened to `oklch(50% 0.1 254.027)` for WCAG AA
+(see `docs/design-tokens.md`), so the whole `#5E81AC` canvas block above no longer
+matches the token — use `bg-primary` / `bg-primary/N` and let the token carry the
+value, never the old literals.
 
 Two more type notes:
 

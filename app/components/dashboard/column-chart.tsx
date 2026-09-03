@@ -1,14 +1,15 @@
 import type { CSSProperties } from "react";
 
 /**
- * The monthly-spend chart. One series, one colour: every column is `bg-primary`
- * at 3.50:1. The in-progress month is marked with a 45° hatch, not a weaker
- * tint — no alpha of primary clears 3:1 on this surface, so a "muted" fill would
- * be unreadable. From `md` up every column carries its value above it; the
- * tallest and the current month are drawn at full weight, the rest muted, so the
- * shape reads first and no figure needs a hover to surface. Below `md` there is
- * no room for twelve of those — the bars stand alone and the route's table view,
- * which also holds the per-month receipt counts, is the way to the figures.
+ * The monthly-spend chart. One series, one colour: every column is `bg-primary`.
+ * The in-progress month is marked with a 45° hatch rather than a lighter fill —
+ * texture reads at any alpha and survives a greyscale/colour-blind check, where a
+ * second shade of the same blue would not. From `md` up every column carries its
+ * value above it; the tallest and the current month are drawn at full weight, the
+ * rest muted, so the shape reads first and no figure needs a hover to surface.
+ * Below `md` there is no room for twelve of those — the bars stand alone and the
+ * route's table view, which also holds the per-month receipt counts, is the way
+ * to the figures.
  */
 
 // A token reference, not a colour literal — `--color-base-100` is the theme's.
@@ -63,7 +64,7 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 							}}
 						/>
 					</div>
-					<span className="whitespace-nowrap font-mono text-xs text-base-content/55">
+					<span className="whitespace-nowrap font-mono text-xs text-base-content/70">
 						{column.label}
 						{column.inProgress && (
 							<span className="sr-only"> (in progress)</span>

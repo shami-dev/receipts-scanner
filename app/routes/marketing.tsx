@@ -90,7 +90,7 @@ export default function Marketing() {
 				<nav className="container mx-auto px-4 py-4 flex items-center justify-between">
 					<Link
 						to="/"
-						className="text-xl font-semibold text-primary hover:text-primary-focus transition-colors"
+						className="text-xl font-semibold text-primary transition-colors hover:opacity-80"
 					>
 						Receipts Scanner
 					</Link>
