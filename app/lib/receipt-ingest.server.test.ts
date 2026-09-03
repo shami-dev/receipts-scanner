@@ -62,7 +62,21 @@ const { cloudinary, extractReceiptFromFile } = vi.hoisted(() => {
 // reason.
 vi.mock("~/lib/cloudinary.server", async () => {
 	const { createHash } = await import("node:crypto");
-	const { EXTENSION_BY_TYPE } = await import("~/lib/file-type");
+	const { EXTENSION_BY_TYPE, RESOURCE_TYPE_BY_TYPE } = await import(
+		"~/lib/file-type"
+	);
+	// Mirror the real rule: Cloudinary keeps the extension in a `raw` (PDF) id
+	// and stores an image at the bare id.
+	const storedId = (
+		userId: string,
+		contentHash: string,
+		fileType: keyof typeof EXTENSION_BY_TYPE,
+	) => {
+		const base = `receipts/${userId}/${contentHash}`;
+		return RESOURCE_TYPE_BY_TYPE[fileType] === "raw"
+			? `${base}.${EXTENSION_BY_TYPE[fileType]}`
+			: base;
+	};
 	return {
 		...cloudinary,
 		receiptPublicId: (
@@ -70,14 +84,12 @@ vi.mock("~/lib/cloudinary.server", async () => {
 			userId: string,
 			fileType: keyof typeof EXTENSION_BY_TYPE,
 		) =>
-			`receipts/${userId}/${createHash("sha256")
-				.update(data)
-				.digest("hex")}.${EXTENSION_BY_TYPE[fileType]}`,
-		receiptStoredPublicId: (
-			userId: string,
-			contentHash: string,
-			fileType: keyof typeof EXTENSION_BY_TYPE,
-		) => `receipts/${userId}/${contentHash}.${EXTENSION_BY_TYPE[fileType]}`,
+			storedId(
+				userId,
+				createHash("sha256").update(data).digest("hex"),
+				fileType,
+			),
+		receiptStoredPublicId: storedId,
 	};
 });
 
@@ -156,9 +168,14 @@ async function upload(
 	fileType: FileType,
 ): Promise<{ publicId: string; hash: string; fileType: FileType }> {
 	const { createHash } = await import("node:crypto");
-	const { EXTENSION_BY_TYPE } = await import("~/lib/file-type");
+	const cloudinaryServer = await import("~/lib/cloudinary.server");
 	const hash = createHash("sha256").update(data).digest("hex");
-	const publicId = `receipts/${USER_ID}/${hash}.${EXTENSION_BY_TYPE[fileType]}`;
+	// Same rule as the app: a PDF keeps its extension, an image is stored bare.
+	const publicId = cloudinaryServer.receiptStoredPublicId(
+		USER_ID,
+		hash,
+		fileType,
+	);
 	cloudinary.stored.set(publicId, data);
 	return { publicId, hash, fileType };
 }
@@ -339,17 +356,28 @@ describe("what the browser is not trusted about", () => {
 		expect(cloudinary.deleteReceiptFile).toHaveBeenCalledWith(publicId);
 	});
 
-	// The format the browser declares picks the stored extension, so a lie
-	// about it lands the file at an id the bytes do not produce.
-	it("rejects a file uploaded under the wrong extension", async () => {
-		const { hash } = await upload(JPEG, "png");
+	// A lie that crosses Cloudinary resource types — an image declared as a PDF
+	// — lands the bytes at an id the content does not produce (`raw` keeps the
+	// `.pdf`, an image is bare), so the identity check still catches it.
+	it("rejects an image uploaded under a PDF's extension", async () => {
+		const { hash } = await upload(JPEG, "pdf");
 
-		await expect(ingestOf(hash, "png")).resolves.toMatchObject({
+		await expect(ingestOf(hash, "pdf")).resolves.toMatchObject({
 			ok: false,
 			status: 400,
 		});
 
 		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+	});
+
+	// A lie *within* the image types (a JPEG declared as PNG) is harmless and
+	// no longer rejected: the stored id is the bare content hash either way, and
+	// `detectFileType` re-derives the real format from the bytes before anything
+	// downstream uses it.
+	it("corrects a wrong image-format declaration rather than rejecting it", async () => {
+		const { hash } = await upload(JPEG, "png");
+
+		await expect(ingestOf(hash, "png")).resolves.toMatchObject({ ok: true });
 	});
 
 	it("rejects a format the app does not take", async () => {

@@ -87,33 +87,30 @@ describe("receiptPreviewUrl", () => {
 
 describe("signReceiptUpload", () => {
 	// The browser posts the file to Cloudinary itself now, so the ticket is
-	// what decides where a receipt ends up. Every stored id in the database was
-	// produced by the same `public_id` + `filename_override` pair the server
-	// used to send from the action — if this set drifts, Cloudinary answers
-	// with a different id and dedupe silently stops matching old receipts.
-	it("signs exactly the parameter set the server upload used to send", async () => {
+	// what decides where a receipt ends up. `public_id` is the only signed
+	// field that names the file, and it is bare — Cloudinary stores an image at
+	// exactly that id.
+	it("signs exactly the parameter set the browser upload sends", async () => {
 		const { createHash } = await import("node:crypto");
 
 		const ticket = cloudinary.signReceiptUpload("user-1", "abc123", "jpeg");
 		const { signature, api_key, ...signed } = ticket.fields;
 
 		expect(Object.keys(signed).sort()).toEqual([
-			"allowed_formats",
-			"filename_override",
 			"overwrite",
 			"public_id",
 			"timestamp",
 		]);
 		expect(signed.public_id).toBe("receipts/user-1/abc123");
-		expect(signed.filename_override).toBe("receipt.jpg");
 		// What makes an orphaned blob recoverable rather than a permanent
 		// false duplicate: the browser may write over a file nothing
 		// references. Safe because the id is the hash of the content.
 		expect(signed.overwrite).toBe("true");
-		// Cloudinary itself rejects bytes of any other format — the one
-		// constraint on the ticket nothing else in the URL or signature
-		// otherwise enforces.
-		expect(signed.allowed_formats).toBe("jpg");
+		// `filename_override` and `allowed_formats` are deliberately NOT signed:
+		// the first never appended the extension it claimed to, and an
+		// `allowed_formats` of `heic` makes Cloudinary 403 the whole request.
+		expect(signed).not.toHaveProperty("filename_override");
+		expect(signed).not.toHaveProperty("allowed_formats");
 		expect(api_key).toBe("test-key");
 
 		const toSign = Object.keys(signed)
@@ -126,18 +123,35 @@ describe("signReceiptUpload", () => {
 	});
 
 	it("names the id the file must land at, and the endpoint for its type", () => {
+		// An image is stored at the bare id — Cloudinary does not append the
+		// format, and the Admin API 404s a suffixed image id.
 		const image = cloudinary.signReceiptUpload("user-1", "abc123", "heic");
-		expect(image.publicId).toBe("receipts/user-1/abc123.heic");
+		expect(image.publicId).toBe("receipts/user-1/abc123");
 		expect(image.url).toBe(
 			"https://api.cloudinary.com/v1_1/test-cloud/image/upload",
 		);
 
-		// A PDF is an opaque blob to Cloudinary, and uploads to a different
-		// endpoint than the images do.
+		// A PDF is an opaque `raw` blob to Cloudinary — it keeps the `.pdf` in
+		// the stored id and uploads to a different endpoint.
 		const pdf = cloudinary.signReceiptUpload("user-1", "abc123", "pdf");
 		expect(pdf.publicId).toBe("receipts/user-1/abc123.pdf");
 		expect(pdf.url).toBe(
 			"https://api.cloudinary.com/v1_1/test-cloud/raw/upload",
+		);
+	});
+
+	it("keeps the resource-type extension only for a raw (PDF) id", () => {
+		expect(cloudinary.receiptStoredPublicId("u", "h", "jpeg")).toBe(
+			"receipts/u/h",
+		);
+		expect(cloudinary.receiptStoredPublicId("u", "h", "png")).toBe(
+			"receipts/u/h",
+		);
+		expect(cloudinary.receiptStoredPublicId("u", "h", "heic")).toBe(
+			"receipts/u/h",
+		);
+		expect(cloudinary.receiptStoredPublicId("u", "h", "pdf")).toBe(
+			"receipts/u/h.pdf",
 		);
 	});
 });
