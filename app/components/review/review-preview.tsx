@@ -51,7 +51,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 			)}
 
 			<div className="flex items-center justify-between gap-3">
-				<span className="min-w-0 truncate font-mono text-2xs text-base-content/70">
+				<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
 					{filename}
 				</span>
 				{previewUrl && (

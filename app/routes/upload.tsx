@@ -354,7 +354,7 @@ function rowBadge(row: SelectedFile) {
 			return (
 				<>
 					<StatusBadge tone="neutral">Already scanned</StatusBadge>
-					<span className="text-2xs text-base-content/70">
+					<span className="text-xs text-base-content/70">
 						excluded · no charge
 					</span>
 				</>
@@ -832,7 +832,7 @@ export default function Upload({
 								<button
 									type="submit"
 									disabled={dismissLastBatch.state !== "idle"}
-									className="link link-hover text-2xs text-base-content/70"
+									className="link link-hover text-xs text-base-content/70"
 								>
 									Dismiss
 								</button>
@@ -1146,7 +1146,7 @@ export default function Upload({
 										{row.status === "resumable" &&
 											(row.startOver ? (
 												<>
-													<span className="text-2xs text-base-content/70">
+													<span className="text-xs text-base-content/70">
 														Re-extracting — 1 scan.
 													</span>
 													<button
@@ -1178,7 +1178,7 @@ export default function Upload({
 													>
 														Start over
 													</button>
-													<span className="text-2xs text-base-content/70">
+													<span className="text-xs text-base-content/70">
 														Resume picks up where you left off — free. Start
 														over spends 1 scan.
 													</span>

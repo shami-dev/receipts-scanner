@@ -125,7 +125,7 @@ export function ReviewSmallScreenNote({
 				>
 					{copied ? "Link copied" : "Copy link"}
 				</button>
-				<span className="font-mono text-2xs text-base-content/70">
+				<span className="font-mono text-xs text-base-content/70">
 					Your other reviews are safe in the meantime
 				</span>
 			</div>

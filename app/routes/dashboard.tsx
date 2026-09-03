@@ -565,7 +565,7 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 				</p>
 			) : showTable ? (
 				<div className="px-5 py-4">
-					<table className="w-full text-xs">
+					<table className="w-full text-sm">
 						<thead>
 							<tr className="border-base-300 border-b">
 								<th className="py-1.5 text-left font-medium text-base-content/70">

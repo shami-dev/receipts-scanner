@@ -64,10 +64,8 @@ export function Panel({
 				<header
 					className={`flex items-baseline justify-between gap-4 flex-wrap border-b px-5 py-3.5 ${t.edge}`}
 				>
-					{title && <h3 className="text-sm font-medium">{title}</h3>}
-					{meta && (
-						<span className="text-2xs text-base-content/70">{meta}</span>
-					)}
+					{title && <h3 className="font-medium text-base">{title}</h3>}
+					{meta && <span className="text-xs text-base-content/70">{meta}</span>}
 				</header>
 			)}
 			{divided ? (

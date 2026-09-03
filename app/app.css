@@ -56,13 +56,21 @@
 		"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
 		"Liberation Mono", "Courier New", monospace;
 
-	/* Minor-third scale (ratio 1.2), mapped onto Tailwind's semantic names so */
-	/* existing `text-*` utilities pick up the new proportions automatically.  */
-	--text-2xs: 0.6875rem; /* 11px */
+	/* Minor third (ratio 1.2) from `base` upward; below `base` it is a UI ladder */
+	/* at 12/13/14, not a continuation of the ramp — those rungs exist to size    */
+	/* controls and meta, and a 1.2 step there lands on unreadable values.        */
+	/*                                                                            */
+	/* `--text-xs` and `--text-sm` used to both be 13px, so more than half of the */
+	/* app's sizing decisions collapsed onto one value and every `text-sm` ->     */
+	/* `text-xs` hierarchy in the markup rendered flat. `sm` is now its own 14px  */
+	/* rung — the size most secondary UI wants — and `2xs` moved off 11px, which  */
+	/* is below the range the contrast floor in docs/design-tokens.md was         */
+	/* validated for. See that doc for which rung each kind of text belongs on.   */
+	--text-2xs: 0.75rem; /* 12px */
 	--text-2xs--line-height: 1.45;
 	--text-xs: 0.8125rem; /* 13px */
 	--text-xs--line-height: 1.45;
-	--text-sm: 0.8125rem; /* 13px */
+	--text-sm: 0.875rem; /* 14px */
 	--text-sm--line-height: 1.5;
 	--text-base: 1rem; /* 16px */
 	--text-base--line-height: 1.5;
@@ -141,4 +149,111 @@ input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
 	appearance: none;
 	margin: 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* daisyUI component sizing — pulled back onto the type scale.                 */
+/*                                                                            */
+/* daisyUI sizes its own components with hardcoded rem literals that bypass   */
+/* the tokens entirely: `btn-sm` 12px, `input-sm` 12px, `badge-sm` 12px,      */
+/* `badge-xs` 10px, an unsized `.btn` 14px, `btn-lg` 18px. That put four      */
+/* sizes in the rendered page that the scale does not contain, and it is why  */
+/* a review row used to be an 11px label over a 12px input.                   */
+/*                                                                            */
+/* Two mechanisms, because daisyUI is not consistent: `btn`, `input`/`select` */
+/* and `card-body` read a custom property, so setting the property is enough; */
+/* `badge`, `tab`, `alert` and `fieldset` declare `font-size` directly and    */
+/* have to be overridden in kind.                                             */
+/*                                                                            */
+/* daisyUI emits into `@layer utilities { @layer daisyui.l1.l2.l3 { … } }`.   */
+/* Declaring these in the *outer* utilities layer beats that nested sub-layer */
+/* on layer precedence alone, so `:where()` — zero specificity — is enough,   */
+/* and it leaves an explicit `text-*` utility on the element still winning.   */
+/* `<button class="btn btn-sm text-xs">` therefore stays a working override.  */
+/*                                                                            */
+/* daisyUI tree-shakes, so a component the app never uses (`.textarea` today) */
+/* emits no rule to read these properties — those lines sit inert until it is */
+/* used, which is the point: the mapping is already in place when it lands.   */
+/*                                                                            */
+/* Known gap: iOS zooms on focus for any input under 16px, so `input-sm` at   */
+/* 14px still triggers it. The review row grid cannot take 16px inputs        */
+/* without a height rework; map `.input-sm` to `--text-base` if that changes. */
+/* -------------------------------------------------------------------------- */
+@layer utilities {
+	/* Property-driven — daisyUI reads `font-size: var(--fontsize, …)`. The
+	 * unsized base carries daisyUI's own literal as the property's fallback, so
+	 * it needs setting too: it happens to equal 14px today, and would silently
+	 * drift from its sized siblings the next time the scale moves. */
+	:where(.btn) {
+		--fontsize: var(--text-sm);
+	}
+	:where(.btn-xs) {
+		--fontsize: var(--text-xs);
+	}
+	:where(.btn-sm) {
+		--fontsize: var(--text-sm);
+	}
+	:where(.btn-md) {
+		--fontsize: var(--text-sm);
+	}
+	:where(.btn-lg) {
+		--fontsize: var(--text-lg);
+	}
+
+	/* An unsized `.input` reads daisyUI's own 14px fallback rather than the
+	 * `.input-md` rule, so the base needs covering separately. Declared before
+	 * the sized rules: all of these are zero-specificity, so order decides, and
+	 * a sized input must win. */
+	:where(.input, .select, .textarea) {
+		--font-size-min: var(--text-base);
+		--font-size: var(--text-base);
+	}
+	:where(.input-xs, .select-xs, .textarea-xs) {
+		--font-size-min: var(--text-xs);
+		--font-size: var(--text-xs);
+	}
+	:where(.input-sm, .select-sm, .textarea-sm) {
+		--font-size-min: var(--text-sm);
+		--font-size: var(--text-sm);
+	}
+	:where(.input-md, .select-md, .textarea-md) {
+		--font-size-min: var(--text-base);
+		--font-size: var(--text-base);
+	}
+
+	/* Not variant-aware: the app only uses a bare `.card`. If `card-sm`/`card-lg`
+	 * are ever adopted they will all still read 16px until sized rules land. */
+	:where(.card-body) {
+		--card-fs: var(--text-base);
+	}
+
+	/* Declared directly by daisyUI — no property to hook, so the unsized base
+	 * needs its own rule here rather than a fallback. */
+	:where(.badge) {
+		font-size: var(--text-sm);
+	}
+	:where(.badge-xs) {
+		font-size: var(--text-2xs);
+	}
+	:where(.badge-sm) {
+		font-size: var(--text-xs);
+	}
+	:where(.badge-md) {
+		font-size: var(--text-sm);
+	}
+	:where(.tabs-xs > .tab) {
+		font-size: var(--text-xs);
+	}
+	:where(.tabs-sm > .tab) {
+		font-size: var(--text-sm);
+	}
+	:where(.alert) {
+		font-size: var(--text-sm);
+	}
+	/* daisyUI hardcodes 12px on `.fieldset` itself, which then inherits down to
+	 * any unstyled child; its helpers are `.fieldset-legend`/`.fieldset-label`,
+	 * not a bare `legend`. */
+	:where(.fieldset, .fieldset-legend, .fieldset-label) {
+		font-size: var(--text-xs);
+	}
 }

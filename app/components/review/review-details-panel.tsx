@@ -70,7 +70,7 @@ export function ReviewDetailsPanel({
 		<Panel title="Receipt details" meta="All fields editable">
 			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
 				<label className="form-control flex flex-col gap-1.5 sm:col-span-2">
-					<span className="text-xs font-medium text-base-content/70">
+					<span className="text-sm font-medium text-base-content/70">
 						Store
 					</span>
 					<input
@@ -91,7 +91,7 @@ export function ReviewDetailsPanel({
 				</label>
 
 				<label className="form-control flex flex-col gap-1.5 sm:col-span-2">
-					<span className="text-xs font-medium text-base-content/70">
+					<span className="text-sm font-medium text-base-content/70">
 						Address (optional)
 					</span>
 					<input
@@ -104,7 +104,7 @@ export function ReviewDetailsPanel({
 				</label>
 
 				<label className="form-control flex flex-col gap-1.5">
-					<span className="text-xs font-medium text-base-content/70">Date</span>
+					<span className="text-sm font-medium text-base-content/70">Date</span>
 					<input
 						id="transaction-date"
 						type="date"
@@ -118,7 +118,7 @@ export function ReviewDetailsPanel({
 				</label>
 
 				<div className="flex flex-col gap-1.5">
-					<span className="text-xs font-medium text-base-content/70">
+					<span className="text-sm font-medium text-base-content/70">
 						Currency
 					</span>
 					{/* Read-only. There is no draft setter for currency and multi-currency
@@ -126,13 +126,13 @@ export function ReviewDetailsPanel({
 					<div className="flex h-8 items-center rounded-field border border-base-300 bg-base-200/50 px-3">
 						<span className="font-mono text-sm">{currency}</span>
 					</div>
-					<span className="text-2xs text-base-content/70">
+					<span className="text-xs text-base-content/70">
 						Read from the photo
 					</span>
 				</div>
 
 				<label className="form-control flex flex-col gap-1.5">
-					<span className="text-xs font-medium text-base-content/70">
+					<span className="text-sm font-medium text-base-content/70">
 						Total paid ({currency === "EUR" ? "€" : currency})
 					</span>
 					<input
@@ -150,7 +150,7 @@ export function ReviewDetailsPanel({
 						required
 					/>
 					{totalFieldHint && (
-						<span className="text-2xs text-base-content/70">
+						<span className="text-xs text-base-content/70">
 							{totalFieldHint}
 						</span>
 					)}
@@ -158,7 +158,7 @@ export function ReviewDetailsPanel({
 
 				{linesSum && (
 					<div className="flex flex-col gap-1.5">
-						<span className="text-xs font-medium text-base-content/70">
+						<span className="text-sm font-medium text-base-content/70">
 							Lines add up to
 						</span>
 						<div
@@ -181,7 +181,7 @@ export function ReviewDetailsPanel({
 								{linesSum.badge.label}
 							</span>
 						</div>
-						<span className="text-2xs text-base-content/70">
+						<span className="text-xs text-base-content/70">
 							Calculated from the {itemCount}{" "}
 							{itemCount === 1 ? "line" : "lines"} below
 						</span>

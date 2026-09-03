@@ -178,7 +178,7 @@ function Block({
 	return (
 		<section className="flex flex-col gap-3">
 			<div className="flex flex-col gap-1">
-				<h2 className="font-mono text-2xs uppercase tracking-widest text-base-content/50">
+				<h2 className="font-mono text-xs uppercase tracking-widest text-base-content/70">
 					{title}
 				</h2>
 				<p className="max-w-3xl text-sm text-base-content/70">{note}</p>
@@ -199,7 +199,7 @@ export default function DevFlowC() {
 					<span className="font-semibold text-sm">
 						Flow C — Dashboard primitives
 					</span>
-					<span className="font-mono text-2xs text-base-content/60">
+					<span className="font-mono text-xs text-base-content/70">
 						dev catalogue · not shipped · seed matches the canvas at 12 months
 					</span>
 				</div>
@@ -214,12 +214,12 @@ export default function DevFlowC() {
 						<PanelCard
 							title="Spend breakdown"
 							meta={
-								<span className="text-2xs text-base-content/60">
+								<span className="text-xs text-base-content/70">
 									Click a bar to drill in
 								</span>
 							}
 							footer={
-								<span className="font-mono text-2xs text-base-content/70">
+								<span className="font-mono text-xs text-base-content/70">
 									Covers {eur(CATEGORY_SUM)} of {eur(PERIOD_TOTAL)} ·{" "}
 									{eur(UNCATEGORISED)} uncategorised
 								</span>
@@ -233,7 +233,7 @@ export default function DevFlowC() {
 							tone="primary"
 							title="One thing worth knowing"
 							meta={
-								<span className="text-2xs text-base-content/60">
+								<span className="text-xs text-base-content/70">
 									Annualised · Snacks
 								</span>
 							}
@@ -359,7 +359,7 @@ export default function DevFlowC() {
 					<div className="flex flex-col gap-6">
 						<div className="rounded-box border border-base-300 bg-base-100 p-4">
 							<DashboardSmallScreenNote />
-							<p className="text-2xs text-base-content/50 sm:hidden">
+							<p className="text-xs text-base-content/70 sm:hidden">
 								↑ the banner, shown because this window is under 640px
 							</p>
 						</div>

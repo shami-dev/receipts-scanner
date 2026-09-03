@@ -70,7 +70,7 @@ function Frame({
 					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
 					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
 				</div>
-				<div className="rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-2xs text-base-content/70">
+				<div className="rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
 					receipts.local/upload
 				</div>
 			</div>
@@ -231,7 +231,7 @@ function Selection() {
 					badges={
 						<>
 							<StatusBadge tone="neutral">Already scanned</StatusBadge>
-							<span className="text-2xs text-base-content/60">
+							<span className="text-xs text-base-content/70">
 								excluded · no charge
 							</span>
 						</>
@@ -279,7 +279,7 @@ function Selection() {
 					>
 						Start over
 					</button>
-					<span className="text-2xs text-base-content/70">
+					<span className="text-xs text-base-content/70">
 						{choice === "resume"
 							? "Resuming — no scan spent."
 							: choice === "startover"
@@ -588,7 +588,7 @@ export default function DevFlowA() {
 						<span className="text-sm font-semibold">
 							Flow A — Capture &amp; Extract
 						</span>
-						<span className="font-mono text-2xs text-base-content/60">
+						<span className="font-mono text-xs text-base-content/70">
 							dev gallery · not shipped
 						</span>
 					</div>
@@ -618,7 +618,7 @@ export default function DevFlowA() {
 				</Frame>
 
 				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
-					<span className="shrink-0 pt-0.5 font-mono text-2xs uppercase tracking-widest text-base-content/50">
+					<span className="shrink-0 pt-0.5 font-mono text-xs uppercase tracking-widest text-base-content/70">
 						Design note
 					</span>
 					<p className="max-w-4xl text-sm text-base-content/80">
