@@ -277,10 +277,11 @@ async function loadMirror(
 }
 
 /**
- * "Groceries vs the rest" — the four relevance buckets as `StackedBar`
- * segments, in the ramp's relevance order. Each percentage is a share of the
- * period total (which the buckets reconcile to, bar the breakdown's known
- * overshoot) rather than of the bucket sum, so any gap from 100% stays visible.
+ * "Groceries vs the rest" — the four relevance buckets as legend segments, in
+ * relevance order (Groceries first, so `StackedBar` can split it from the rest).
+ * Each percentage is a share of the period total (which the buckets reconcile
+ * to, bar the breakdown's known overshoot) rather than of the bucket sum, so any
+ * gap from 100% stays visible.
  */
 function loadRelevanceSplit(
 	inputs: Awaited<ReturnType<typeof getRelevanceSplitInputsForUserInRange>>,

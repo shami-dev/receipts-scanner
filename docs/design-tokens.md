@@ -37,19 +37,27 @@ normal-vision floor. So identity never rides on hue in a chart: a single series 
 `bg-primary`, and identity otherwise comes from the row label.
 
 The one exception is the dashboard's "Groceries vs the rest" split, an **ordinal**
-ramp on `primary`'s own hue (254.027°), ordered by relevance rather than value:
+ramp on `primary`'s own hue (254.027°):
 
-| Token | Bucket | Contrast on `base-100` |
-| --- | --- | --- |
-| `--spend-1` | Groceries | 5.88:1 |
-| `--spend-2` | Food service | 4.37:1 |
-| `--spend-3` | Household | 3.26:1 |
-| `--spend-4` | Other | 2.46:1 |
+| Token | Contrast on `base-100` |
+| --- | --- |
+| `--spend-1` | 5.88:1 |
+| `--spend-2` | 4.37:1 |
+| `--spend-3` | 3.26:1 |
+| `--spend-4` | 2.46:1 |
 
 Validated with the `dataviz` skill's `validate_palette.js --ordinal` (monotone L,
 adjacent ΔL ≥ 0.06, light end ≥ 2.46:1, 1° hue spread). Applied only as
-`style={{ background: "var(--spend-1)" }}` in the stacked-bar component (bar and
-legend) — these are not general surface/text colours and have no `bg-*` utility.
+`style={{ background: "var(--spend-1)" }}` in the stacked-bar component — not
+general surface/text colours, no `bg-*` utility.
+
+**Only the two ends are in use.** The `StackedBar` first rendered all four buckets
+as adjacent segments; at a realistic split (~84% Groceries, three slivers) the
+inner ramp steps were indistinguishable and the legend dots read as one colour.
+The bar is now genuinely two-part — `--spend-1` (Groceries) vs `--spend-4` (the
+summed rest), the ramp's most-separated pair — and the four-way breakdown is
+carried by the legend rows alone. `--spend-2` / `--spend-3` are kept defined for a
+future chart that needs a mid-ramp step.
 
 ## Typography — IBM Plex
 

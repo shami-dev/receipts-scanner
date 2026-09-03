@@ -119,7 +119,6 @@ const MONTH_VALUES = [
 	37_240, 39_815, 42_180, 51_260, 34_925, 36_190, 40_235, 41_870, 39_540,
 	38_055, 43_120, 45_610,
 ];
-const MONTH_RECEIPTS = [10, 10, 11, 13, 9, 10, 11, 11, 10, 10, 11, 12];
 const MONTH_MAX = Math.max(...MONTH_VALUES);
 
 const monthColumns: ColumnChartColumn[] = MONTH_VALUES.map((value, i) => {
@@ -129,9 +128,9 @@ const monthColumns: ColumnChartColumn[] = MONTH_VALUES.map((value, i) => {
 		id: MONTH_LABELS[i],
 		label: MONTH_LABELS[i],
 		heightFraction: value / MONTH_MAX,
-		topLabel: isCurrent || isMax ? eur(value) : undefined,
+		valueLabel: eur(value),
+		emphasis: isCurrent || isMax,
 		inProgress: isCurrent,
-		tip: `${MONTH_LABELS[i]} · ${eur(value)} · ${MONTH_RECEIPTS[i]} receipts${isCurrent ? " · still in progress" : ""}`,
 	};
 });
 
@@ -321,7 +320,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="StackedBar + StackedBarLegend"
-					note="The one multi-series mark — total-relative, 2px surface gaps, and the --spend-1..4 ordinal ramp in relevance order. The legend carries identity; hue never does alone."
+					note="Two-part: Groceries (--spend-1) vs the summed rest (--spend-4), split by a 2px surface gap. The four-way breakdown is the legend's job — the bar does not try to hold four low-chroma segments apart."
 				>
 					<PanelCard title="Groceries vs the rest">
 						<div className="flex flex-col gap-4 px-5 py-5">
@@ -333,7 +332,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="ColumnChart"
-					note="Monthly spend. One colour; the in-progress month is hatched, not tinted. Only the tallest and current columns are labelled — the rest answer on hover and focus."
+					note="Monthly spend. One colour; the in-progress month is hatched, not tinted. From md up every column is labelled — tallest and current at full weight, the rest muted; below md the labels drop (no room for twelve) and the table view carries the figures. No hover state."
 				>
 					<PanelCard title="Monthly spend">
 						<div className="px-5 py-5">

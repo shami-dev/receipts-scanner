@@ -201,6 +201,13 @@ light end 2.46:1, hue spread 1°):
 in `docs/design-tokens.md`** — they are the one genuine token gap this design
 opens, and the alternative is four literals loose in a component.
 
+_Update (2026-09-03):_ the four-segment bar did not survive contact with real
+data — at ~84% Groceries the other three buckets are slivers and `--spend-2..4`
+are not far enough apart to read as distinct there (or in the legend dots). The
+`StackedBar` is now two-part: `--spend-1` Groceries vs `--spend-4` for the summed
+rest — the ramp's most-separated pair — with the four-way breakdown carried by the
+legend rows. `--spend-2` / `--spend-3` stay defined but unused.
+
 Three other marks failed their contrast floor and were re-stepped: the Mirror's
 grey `/45 → /55` (2.19:1 → 3.08:1), the muted chain row `/28 → /45` (1.55:1 →
 2.42:1), and the trend's "other months" tint, which was **removed entirely** — no
@@ -224,8 +231,13 @@ carries the euro figure and the rank bar; the breakdown's drilldown is itself th
 composition view, and the chain panel's footer states coverage). Both tooltips
 were removed with no replacement. The Mirror's tooltip carried a "N of M kinds by
 spend" concentration stat that *is* load-bearing, so it moved into the permanent
-`meta` line instead. `ColumnChart` keeps its tooltip: it is the only disclosure
-for the columns the chart deliberately leaves unlabelled.
+`meta` line instead.
+
+`ColumnChart` kept its tooltip one PR longer, since it was the only disclosure for
+the ten unlabelled columns — then that changed too: every column now carries its
+value above it (the tallest and current month at full weight, the rest muted), so
+the tooltip is gone there as well. The table view stays for the per-month receipt
+counts.
 
 ---
 
