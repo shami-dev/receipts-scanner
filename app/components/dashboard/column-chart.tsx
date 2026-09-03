@@ -65,6 +65,9 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 					</div>
 					<span className="whitespace-nowrap font-mono text-xs text-base-content/55">
 						{column.label}
+						{column.inProgress && (
+							<span className="sr-only"> (in progress)</span>
+						)}
 					</span>
 				</div>
 			))}

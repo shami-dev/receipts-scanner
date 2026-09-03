@@ -35,7 +35,9 @@ export function StackedBar({ segments, className }: StackedBarProps) {
 	const groceriesValue = Math.max(0, groceries.value);
 	const restValue = rest.reduce((sum, s) => sum + Math.max(0, s.value), 0);
 	const total = groceriesValue + restValue;
-	const pct = (v: number) => (total > 0 ? (v / total) * 100 : 0);
+	if (total === 0) return null;
+
+	const pct = (v: number) => (v / total) * 100;
 
 	return (
 		<div
@@ -53,16 +55,32 @@ export function StackedBar({ segments, className }: StackedBarProps) {
 	);
 }
 
+/**
+ * All four buckets, but only Groceries wears the bar's dot — the other three are
+ * indented under it as the make-up of the bar's second part, so the legend keys
+ * the two-part bar without three identical swatches implying three series.
+ */
 export function StackedBarLegend({ segments }: { segments: StackedSegment[] }) {
 	return (
 		<ul className="flex flex-col gap-2.5">
 			{segments.map((segment, i) => (
-				<li key={segment.id} className="flex items-center gap-3">
+				<li
+					key={segment.id}
+					className={`flex items-center gap-3${i === 0 ? "" : " pl-[1.375rem]"}`}
+				>
+					{i === 0 && (
+						<span
+							className="h-2.5 w-2.5 shrink-0 rounded-full"
+							style={{ background: GROCERIES_VAR }}
+						/>
+					)}
 					<span
-						className="h-2.5 w-2.5 shrink-0 rounded-full"
-						style={{ background: i === 0 ? GROCERIES_VAR : REST_VAR }}
-					/>
-					<span className="grow text-base">{segment.label}</span>
+						className={
+							i === 0 ? "grow text-base" : "grow text-base text-base-content/80"
+						}
+					>
+						{segment.label}
+					</span>
 					<span className="font-mono text-base-content/70 text-sm">
 						{segment.amount}
 					</span>

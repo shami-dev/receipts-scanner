@@ -109,17 +109,19 @@
 /* Chart ramp — the one ordinal scale Nord cannot supply itself.             */
 /*                                                                            */
 /* Every non-status Nord hue is under the 0.10 chroma floor, so series        */
-/* identity never rides on hue in this app's charts. The single multi-series  */
-/* mark — the dashboard's "Groceries vs the rest" split — uses this ordinal   */
-/* ramp on primary's own hue (254.027°), ordered by relevance, not value.     */
-/* Validated with the dataviz `validate_palette.js --ordinal`: monotone L,    */
-/* adjacent ΔL ≥ 0.06, light end 2.46:1 on base-100, 1° hue spread.           */
-/* Applied only as `background: var(--spend-N)` in `StackedBar`; there is no  */
-/* `bg-*` utility. See docs/design-tokens.md.                                 */
+/* identity never rides on hue in this app's charts. The dashboard's          */
+/* "Groceries vs the rest" split is a two-part `StackedBar`: --spend-1        */
+/* (Groceries) vs --spend-4 (the summed rest) — the ramp's most-separated     */
+/* pair. --spend-2 / --spend-3 are the mid-ramp steps, kept for a future      */
+/* chart that needs one; nothing uses them today. The full ramp is validated  */
+/* with the dataviz `validate_palette.js --ordinal`: monotone L, adjacent     */
+/* ΔL ≥ 0.06, light end 2.46:1 on base-100, 1° hue spread. Applied only as    */
+/* `background: var(--spend-N)`; there is no `bg-*` utility. See              */
+/* docs/design-tokens.md.                                                     */
 /* -------------------------------------------------------------------------- */
 :root {
-	--spend-1: oklch(47% 0.072 254.027); /* Groceries    · 5.88:1 on base-100 */
-	--spend-2: oklch(54.1% 0.077 254.027); /* Food service · 4.37:1 */
-	--spend-3: oklch(61.2% 0.074 254.027); /* Household    · 3.26:1 */
-	--spend-4: oklch(68.3% 0.064 254.027); /* Other        · 2.46:1 */
+	--spend-1: oklch(47% 0.072 254.027); /* 5.88:1 on base-100 */
+	--spend-2: oklch(54.1% 0.077 254.027); /* 4.37:1 — unused, reserved */
+	--spend-3: oklch(61.2% 0.074 254.027); /* 3.26:1 — unused, reserved */
+	--spend-4: oklch(68.3% 0.064 254.027); /* 2.46:1 */
 }

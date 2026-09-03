@@ -8,6 +8,12 @@ import {
 	splitByRelevance,
 } from "~/lib/relevance-buckets";
 
+describe("RELEVANCE_BUCKETS", () => {
+	it("lists Groceries first — the dashboard StackedBar splits it from the rest", () => {
+		expect(RELEVANCE_BUCKETS[0]).toBe("groceries");
+	});
+});
+
 describe("nonGroceryReceiptBucket", () => {
 	it("routes food-service and confectionery to Food service", () => {
 		expect(nonGroceryReceiptBucket("food-service")).toBe("food-service");
