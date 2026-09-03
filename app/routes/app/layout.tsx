@@ -61,19 +61,25 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						</NavLink>
 					</div>
 				</div>
-				<div className="flex flex-none items-center gap-3">
+				<div className="flex flex-none items-center gap-4">
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
-					<span className="text-sm text-base-content/70">
-						{user?.name ?? user?.email}
-					</span>
-					<button
-						id="sign-out"
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={handleSignOut}
-					>
-						Sign out
-					</button>
+					<span
+						className="hidden h-4 w-px bg-base-300 sm:block"
+						aria-hidden="true"
+					/>
+					<div className="flex items-center gap-2.5">
+						<span className="sr-only text-sm text-base-content/70 sm:not-sr-only">
+							{user?.name ?? user?.email}
+						</span>
+						<button
+							id="sign-out"
+							type="button"
+							className="btn btn-ghost btn-sm"
+							onClick={handleSignOut}
+						>
+							Sign out
+						</button>
+					</div>
 				</div>
 			</nav>
 

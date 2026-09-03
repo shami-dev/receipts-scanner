@@ -363,7 +363,9 @@ export default function DevFlowC() {
 								↑ the banner, shown because this window is under 640px
 							</p>
 						</div>
-						<div className="rounded-box border border-base-300 bg-base-100">
+						{/* The empty state fills the viewport by design; cap it here so
+						    the gallery stays scannable. */}
+						<div className="max-h-[32rem] overflow-y-auto rounded-box border border-base-300 bg-base-100">
 							<DashboardEmptyState />
 						</div>
 					</div>
