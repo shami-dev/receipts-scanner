@@ -98,7 +98,6 @@ describe("signReceiptUpload", () => {
 		const { signature, api_key, ...signed } = ticket.fields;
 
 		expect(Object.keys(signed).sort()).toEqual([
-			"allowed_formats",
 			"filename_override",
 			"overwrite",
 			"public_id",
@@ -110,10 +109,10 @@ describe("signReceiptUpload", () => {
 		// false duplicate: the browser may write over a file nothing
 		// references. Safe because the id is the hash of the content.
 		expect(signed.overwrite).toBe("true");
-		// Cloudinary itself rejects bytes of any other format — the one
-		// constraint on the ticket nothing else in the URL or signature
-		// otherwise enforces.
-		expect(signed.allowed_formats).toBe("jpg");
+		// `allowed_formats` is deliberately NOT signed: a value of `heic` makes
+		// Cloudinary 403 the whole request. `ingestReceiptFile` re-sniffs the
+		// fetched bytes instead.
+		expect(signed).not.toHaveProperty("allowed_formats");
 		expect(api_key).toBe("test-key");
 
 		const toSign = Object.keys(signed)

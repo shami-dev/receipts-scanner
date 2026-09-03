@@ -285,6 +285,15 @@ async function uploadPdfPreview(
  * that carries it — because Cloudinary's answer to that pair is what every
  * stored id in the database already looks like.
  *
+ * It used to also sign `allowed_formats: <ext>` as a cheap "reject wrong bytes
+ * at the edge" guard. That was removed: a value of `heic` (or any list
+ * containing it) makes Cloudinary refuse the whole request at its security
+ * layer with a misleading `403` "unsigned upload", even on an account that
+ * otherwise accepts HEIC. `ingestReceiptFile` already re-sniffs the fetched
+ * bytes with `detectFileType` and deletes anything whose content does not
+ * produce the stored id, so the guarantee is unchanged — only the (small)
+ * saved fetch on a mismatched upload is gone.
+ *
  * `overwrite: true` is what makes an orphaned blob recoverable: a browser that
  * uploaded and then closed the tab leaves a file no row references, and
  * without permission to write over it that file would report "already
@@ -304,14 +313,6 @@ export function signReceiptUpload(
 		filename_override: `receipt.${EXTENSION_BY_TYPE[fileType]}`,
 		overwrite: "true",
 		timestamp: String(Math.floor(Date.now() / 1000)),
-		// The ticket names one `fileType`, but nothing in the URL or the
-		// signature otherwise stops the holder from POSTing different bytes to
-		// it — `resource_type` lives in the path, not the signed params. This
-		// is the one constraint Cloudinary itself will enforce: it rejects the
-		// upload outright if the bytes don't match this extension, rather than
-		// storing them and leaving the mismatch for `ingestReceiptFile` to
-		// catch (and pay a fetch for) after the fact.
-		allowed_formats: EXTENSION_BY_TYPE[fileType],
 	};
 
 	const signature = cloudinary.utils.api_sign_request(
