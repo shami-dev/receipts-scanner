@@ -268,8 +268,7 @@ function UploadReviewForm({
 		createdAt,
 		expiresAt,
 	} = loaderData;
-	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
-		useReceiptDraft(extracted);
+	const { draft, actions } = useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [discardOpen, setDiscardOpen] = useState(false);
 	const navigation = useNavigation();
@@ -494,7 +493,7 @@ function UploadReviewForm({
 
 						<Panel
 							title={`Items · ${draft.items.length}`}
-							meta="Drag to reorder · anything you change sticks"
+							meta="Anything you change sticks"
 							divided
 							footer={
 								<button
@@ -512,16 +511,14 @@ function UploadReviewForm({
 									key={entry.id}
 									entry={entry}
 									index={index}
-									isDragging={draggedIndex === index}
-									isDropTarget={dragOverIndex === index}
-									draggedIndex={draggedIndex}
 									canRemove={draft.items.length > 1}
 									knownSubcategories={knownSubcategories}
 									onFieldChange={actions.setItemField}
+									onQuantityChange={actions.setItemQuantityInput}
+									onQuantityBlur={actions.commitItemQuantityInput}
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
-									drag={dragHandlers}
 								/>
 							))}
 						</Panel>

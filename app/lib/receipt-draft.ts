@@ -10,18 +10,20 @@ import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
  *
  * Two things the extraction shape cannot carry:
  *
- * - **Stable row identities.** Items are reorderable and removable, so a React
- *   key derived from the array index would follow the position rather than the
- *   row, and inputs would swap their contents on a drag.
- * - **Raw input text.** Prices are integer cents in the model, but a user
- *   halfway through typing `1.` has entered something that is not yet a number.
- *   Round-tripping through cents on every keystroke would erase the trailing
- *   dot, so the raw string is kept next to the parsed value.
+ * - **Stable row identities.** Items are removable, so a React key derived
+ *   from the array index would follow the position rather than the row, and
+ *   the wrong row's inputs would jump to a new position after a removal.
+ * - **Raw input text.** Prices are integer cents and quantity is a nullable
+ *   number in the model, but a user halfway through typing `1.` or `0.685`
+ *   has entered something that is not yet a number. Round-tripping through
+ *   the parsed value on every keystroke would erase the trailing dot, so the
+ *   raw string is kept next to each of them.
  */
 export type ReceiptItemDraft = {
 	/** Unique for the lifetime of the draft; used only as a React key. */
 	id: number;
 	item: ExtractedReceiptItem;
+	quantityInput: string;
 	unitInput: string;
 	totalInput: string;
 };
@@ -131,6 +133,13 @@ function priceInputFor(field: PriceField, item: ExtractedReceiptItem): string {
 		: centsToInput(item.totalPriceCents);
 }
 
+/** A receipt that printed no quantity is read as one — the same reading
+ * `setPriceCents` gives the field and `toNetLine` gives it again at
+ * persistence. */
+function quantityInputFor(quantity: number | null): string {
+	return String(quantity ?? 1);
+}
+
 /**
  * A blank row, built fresh each time so no two rows share an object. A row a
  * user typed has no printed tax class to report, and `"?"` says so — an empty
@@ -215,6 +224,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		items: extracted.receipt.items.map((item, index) => ({
 			id: index,
 			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
+			quantityInput: quantityInputFor(item.quantity),
 			unitInput: unitPriceToInput(item.unitPriceCents),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
@@ -309,13 +319,21 @@ function mapItem(
 }
 
 /**
- * The four money fields are excluded on purpose: they are bound to each other
- * by `gross - discount === total`, and a straight write here would break that
- * silently. `updateItemPriceInput` / `commitItemPrice` are the way in.
+ * The four money fields and `quantity` are excluded on purpose. The money
+ * fields are bound to each other by `gross - discount === total`, and a
+ * straight write here would break that silently — `updateItemPriceInput` /
+ * `commitItemPrice` are the way in. `quantity` has its own raw-text mirror
+ * (`quantityInput`) for the same reason the money fields do: a straight write
+ * would desync it from whatever the user is mid-typing — `updateItemQuantityInput`
+ * / `commitItemQuantity` are the way in.
  */
 export type EditableItemField = Exclude<
 	keyof ExtractedReceiptItem,
-	"unitPriceCents" | "grossPriceCents" | "discountCents" | "totalPriceCents"
+	| "unitPriceCents"
+	| "grossPriceCents"
+	| "discountCents"
+	| "totalPriceCents"
+	| "quantity"
 >;
 
 export function updateItemField<Field extends EditableItemField>(
@@ -328,6 +346,53 @@ export function updateItemField<Field extends EditableItemField>(
 		...entry,
 		item: { ...entry.item, [field]: value },
 	}));
+}
+
+/**
+ * Keystroke on the quantity field: keep the raw text so a `0.` or a trailing
+ * `.` typed while entering `0.685` survives instead of collapsing to `0` on
+ * every render. Only writes `item.quantity` when the text already parses to a
+ * non-negative number — mid-typing text that doesn't yet parse (an empty
+ * field, a lone `.`) or a transient negative (a `-` typed while entering
+ * `-3`, which a bare `type="number"` input does accept as a keystroke) leaves
+ * the last good quantity in place rather than adopting either. That "last
+ * good quantity" is exactly what `commitItemQuantity` falls back to on blur,
+ * so the two only agree if this never writes a value blur would reject.
+ */
+export function updateItemQuantityInput(
+	draft: ReceiptDraft,
+	id: number,
+	value: string,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => {
+		const quantity = Number.parseFloat(value);
+		return {
+			...entry,
+			quantityInput: value,
+			item:
+				Number.isNaN(quantity) || quantity < 0
+					? entry.item
+					: { ...entry.item, quantity },
+		};
+	});
+}
+
+/** Blur on the quantity field: normalise the raw text, falling back to the
+ * last valid quantity (or 1) if what's left doesn't parse or is negative. */
+export function commitItemQuantity(
+	draft: ReceiptDraft,
+	id: number,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => {
+		const parsed = Number.parseFloat(entry.quantityInput);
+		const quantity =
+			Number.isNaN(parsed) || parsed < 0 ? (entry.item.quantity ?? 1) : parsed;
+		return {
+			...entry,
+			quantityInput: String(quantity),
+			item: { ...entry.item, quantity },
+		};
+	});
 }
 
 export function updateItemPriceInput(
@@ -378,6 +443,7 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 			{
 				id: draft.nextItemId,
 				item,
+				quantityInput: quantityInputFor(item.quantity),
 				unitInput: unitPriceToInput(item.unitPriceCents),
 				totalInput: centsToInput(item.totalPriceCents),
 			},
@@ -388,19 +454,6 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 
 export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 	return { ...draft, items: draft.items.filter((entry) => entry.id !== id) };
-}
-
-export function moveItem(
-	draft: ReceiptDraft,
-	fromIndex: number,
-	toIndex: number,
-): ReceiptDraft {
-	if (fromIndex === toIndex) return draft;
-	const items = [...draft.items];
-	const [moved] = items.splice(fromIndex, 1);
-	if (!moved) return draft;
-	items.splice(toIndex, 0, moved);
-	return { ...draft, items };
 }
 
 /* ---------- Validation ---------- */

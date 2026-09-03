@@ -1,4 +1,4 @@
-import { type DragEvent, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
@@ -6,28 +6,21 @@ import type {
 import {
 	addItem,
 	commitItemPrice,
+	commitItemQuantity,
 	commitTotalPaid,
 	createReceiptDraft,
 	type EditableItemField,
-	moveItem,
 	type PriceField,
 	type ReceiptDraft,
 	removeItem,
 	updateItemField,
 	updateItemPriceInput,
+	updateItemQuantityInput,
 	updatePantryRelevant,
 	updateStore,
 	updateTotalPaidInput,
 	updateTransactionDate,
 } from "~/lib/receipt-draft";
-
-export type ItemDragHandlers = {
-	onDragStart: (index: number) => void;
-	onDragOver: (event: DragEvent<HTMLElement>, index: number) => void;
-	onDragLeave: (event: DragEvent<HTMLElement>) => void;
-	onDrop: (event: DragEvent<HTMLElement>, index: number) => void;
-	onDragEnd: () => void;
-};
 
 export type ReceiptDraftActions = {
 	setStoreField: (field: "name" | "address", value: string) => void;
@@ -40,6 +33,8 @@ export type ReceiptDraftActions = {
 		field: Field,
 		value: ExtractedReceiptItem[Field],
 	) => void;
+	setItemQuantityInput: (id: number, value: string) => void;
+	commitItemQuantityInput: (id: number) => void;
 	setItemPriceInput: (id: number, field: PriceField, value: string) => void;
 	commitItemPriceInput: (id: number, field: PriceField) => void;
 	addItem: () => void;
@@ -49,24 +44,17 @@ export type ReceiptDraftActions = {
 export type UseReceiptDraft = {
 	draft: ReceiptDraft;
 	actions: ReceiptDraftActions;
-	/** Index of the row being dragged, or `null` when no drag is in progress. */
-	draggedIndex: number | null;
-	/** Index of the row the dragged item would be dropped onto. */
-	dragOverIndex: number | null;
-	dragHandlers: ItemDragHandlers;
 };
 
 /**
- * Owns the review page's editable state: the receipt itself, the raw text of
- * its money inputs, and the in-flight drag. Every transition lives in
+ * Owns the review page's editable state: the receipt itself, and the raw text
+ * of its quantity and money inputs. Every transition lives in
  * `~/lib/receipt-draft` as a pure function, so this hook is only wiring.
  */
 export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 	const [draft, setDraft] = useState<ReceiptDraft>(() =>
 		createReceiptDraft(extracted),
 	);
-	const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-	const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
 	const setStoreField = useCallback(
 		(field: "name" | "address", value: string) =>
@@ -102,6 +90,17 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 		[],
 	);
 
+	const setItemQuantityInput = useCallback(
+		(id: number, value: string) =>
+			setDraft((prev) => updateItemQuantityInput(prev, id, value)),
+		[],
+	);
+
+	const commitItemQuantityInput = useCallback(
+		(id: number) => setDraft((prev) => commitItemQuantity(prev, id)),
+		[],
+	);
+
 	const setItemPriceInput = useCallback(
 		(id: number, field: PriceField, value: string) =>
 			setDraft((prev) => updateItemPriceInput(prev, id, field, value)),
@@ -121,48 +120,6 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 		[],
 	);
 
-	const onDragStart = useCallback((index: number) => {
-		setDraggedIndex(index);
-	}, []);
-
-	const onDragOver = useCallback(
-		(event: DragEvent<HTMLElement>, index: number) => {
-			event.preventDefault();
-			event.dataTransfer.dropEffect = "move";
-			if (draggedIndex !== null && draggedIndex !== index) {
-				setDragOverIndex(index);
-			}
-		},
-		[draggedIndex],
-	);
-
-	const onDragLeave = useCallback((event: DragEvent<HTMLElement>) => {
-		// `dragleave` bubbles, so it also fires when the cursor crosses a boundary
-		// between two children of the same card. Only clear the indicator when the
-		// pointer has actually left the card.
-		if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
-			return;
-		}
-		setDragOverIndex(null);
-	}, []);
-
-	const onDrop = useCallback(
-		(event: DragEvent<HTMLElement>, dropIndex: number) => {
-			event.preventDefault();
-			if (draggedIndex !== null && draggedIndex !== dropIndex) {
-				setDraft((prev) => moveItem(prev, draggedIndex, dropIndex));
-			}
-			setDraggedIndex(null);
-			setDragOverIndex(null);
-		},
-		[draggedIndex],
-	);
-
-	const onDragEnd = useCallback(() => {
-		setDraggedIndex(null);
-		setDragOverIndex(null);
-	}, []);
-
 	return {
 		draft,
 		actions: {
@@ -172,19 +129,12 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 			commitTotalPaidInput,
 			setPantryRelevant,
 			setItemField,
+			setItemQuantityInput,
+			commitItemQuantityInput,
 			setItemPriceInput,
 			commitItemPriceInput,
 			addItem: appendItem,
 			removeItem: dropItem,
-		},
-		draggedIndex,
-		dragOverIndex,
-		dragHandlers: {
-			onDragStart,
-			onDragOver,
-			onDragLeave,
-			onDrop,
-			onDragEnd,
 		},
 	};
 }

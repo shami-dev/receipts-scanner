@@ -317,7 +317,7 @@ export default function DevFlowB() {
 	);
 
 	const isSaving = active === "saving";
-	const { draft, actions, draggedIndex, dragOverIndex, dragHandlers } =
+	const { draft, actions } =
 		active === "non-grocery"
 			? nonGroceryDraft
 			: active === "reconcile"
@@ -501,7 +501,7 @@ export default function DevFlowB() {
 											Items · {draft.items.length}
 										</h3>
 										<span className="text-2xs text-base-content/60">
-											Drag to reorder · anything you change sticks
+											Anything you change sticks
 										</span>
 									</header>
 									<ul className="divide-y divide-base-200">
@@ -510,16 +510,14 @@ export default function DevFlowB() {
 												key={entry.id}
 												entry={entry}
 												index={index}
-												isDragging={draggedIndex === index}
-												isDropTarget={dragOverIndex === index}
-												draggedIndex={draggedIndex}
 												canRemove={draft.items.length > 1}
 												knownSubcategories={{}}
 												onFieldChange={actions.setItemField}
+												onQuantityChange={actions.setItemQuantityInput}
+												onQuantityBlur={actions.commitItemQuantityInput}
 												onPriceChange={actions.setItemPriceInput}
 												onPriceBlur={actions.commitItemPriceInput}
 												onRemove={actions.removeItem}
-												drag={dragHandlers}
 											/>
 										))}
 									</ul>
