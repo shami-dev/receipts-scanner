@@ -7,11 +7,11 @@ const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 const UNLOCKS_AT = [
 	{
 		when: "One receipt",
-		what: "totals, the category breakdown and the grocery split.",
+		what: "totals, the category breakdown, the grocery split, and drilling all the way down to the products on it.",
 	},
 	{
-		when: "About five per subcategory",
-		what: "product-level detail and the Mirror, which shows how much of a subcategory goes to one repeat-bought product.",
+		when: "A few per subcategory",
+		what: "the Mirror, which shows how much of a subcategory goes to one repeat-bought product.",
 	},
 	{
 		when: "Three months",

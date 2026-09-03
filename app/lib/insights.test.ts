@@ -6,8 +6,10 @@ import {
 	describeConcentrationKinds,
 	describeConcentrationShare,
 	describeOpportunityCost,
+	describeReceiptBasis,
 	discretionaryAnnualCents,
 	formatConcentrationSharePercent,
+	formatSharePercent,
 	opportunityCost,
 	type SubcategoryProductSpend,
 	subcategoryDiversity,
@@ -399,5 +401,57 @@ describe("describeOpportunityCost", () => {
 				reference: { label: "Claude Pro", monthlyCents: 1800 },
 			}),
 		).toBe("≈ 1 month of Claude Pro");
+	});
+});
+
+describe("formatSharePercent", () => {
+	it("rounds an ordinary share to a whole percent", () => {
+		expect(formatSharePercent(237, 409)).toBe("58");
+	});
+
+	it('reports a share that rounds to zero as "<1" rather than "0"', () => {
+		// "0%" next to a non-zero euro figure reads as a bug; "<1%" reads as a
+		// measurement.
+		expect(formatSharePercent(1, 1000)).toBe("<1");
+	});
+
+	it("reports a genuinely empty share as 0", () => {
+		expect(formatSharePercent(0, 1000)).toBe("0");
+	});
+
+	it("returns 0 rather than NaN when the whole is zero", () => {
+		// A period with no spend still renders this line.
+		expect(formatSharePercent(0, 0)).toBe("0");
+		expect(formatSharePercent(500, 0)).toBe("0");
+	});
+
+	it("handles a full share", () => {
+		expect(formatSharePercent(409, 409)).toBe("100");
+	});
+});
+
+describe("describeReceiptBasis", () => {
+	it("names a single receipt as a trip, not a pattern", () => {
+		// The drill-down used to hide product detail below five receipts. It now
+		// shows the figures and says what they rest on instead.
+		expect(describeReceiptBasis(1)).toBe(
+			"From one receipt — what you bought that trip, not yet a pattern.",
+		);
+	});
+
+	it("still caveats two receipts", () => {
+		expect(describeReceiptBasis(2)).toBe(
+			"From 2 receipts — too few to read as a habit yet.",
+		);
+	});
+
+	it("drops the caveat once there are enough receipts to read", () => {
+		expect(describeReceiptBasis(7)).toBe("From 7 receipts.");
+	});
+
+	it("says nothing at all when the level is empty in this period", () => {
+		// The level already renders "No product purchases here in this period";
+		// a receipt-basis note beside that would contradict it.
+		expect(describeReceiptBasis(0)).toBe("");
 	});
 });
