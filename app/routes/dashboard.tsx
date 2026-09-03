@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
@@ -16,6 +16,7 @@ import {
 } from "~/components/dashboard/stacked-bar";
 import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { Panel } from "~/components/ui/panel";
 import {
 	getAllTimeRange,
 	monthsInRange,
@@ -703,13 +704,62 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
+	const [searchParams, setSearchParams] = useSearchParams();
+	// `?discarded=1` is set once, by the redirect a review's own discard action
+	// sends here (`upload.review.tsx`'s `nextReview`). Captured into state on
+	// the first render rather than read from `searchParams` on every one: the
+	// effect below strips the param right back off the URL, and left in place
+	// it would reappear on a plain refresh and get cloned into every other
+	// query-string navigation this page does (`drillInto`, `setRange`, ...),
+	// pinning a stale confirmation to the dashboard indefinitely.
+	const [showDiscardedBanner] = useState(
+		() => searchParams.get("discarded") === "1",
+	);
+	// Runs once, off the URL this route mounted with — not on every
+	// `searchParams`/`setSearchParams` identity change a later drill or range
+	// switch produces.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
+	useEffect(() => {
+		if (searchParams.has("discarded")) {
+			setSearchParams(
+				(prev) => {
+					const next = new URLSearchParams(prev);
+					next.delete("discarded");
+					return next;
+				},
+				{ replace: true },
+			);
+		}
+	}, []);
+
+	// Shown ahead of both branches below: discarding your only-ever review
+	// lands on the empty state, not the chart.
+	const discardedBanner = showDiscardedBanner && (
+		<Panel tone="neutral" className="mx-auto max-w-7xl px-5 py-4">
+			<p className="text-sm">
+				Receipt discarded. The photo and the extracted items are gone.
+			</p>
+		</Panel>
+	);
+
 	if (!loaderData.ready) {
-		return <DashboardEmptyState />;
+		return (
+			<>
+				{discardedBanner}
+				<DashboardEmptyState />
+			</>
+		);
 	}
-	return <DashboardReady data={loaderData} />;
+	return <DashboardReady data={loaderData} banner={discardedBanner} />;
 }
 
-function DashboardReady({ data }: { data: ReadyData }) {
+function DashboardReady({
+	data,
+	banner,
+}: {
+	data: ReadyData;
+	banner: React.ReactNode;
+}) {
 	const {
 		rangeLabel,
 		rangeParam,
@@ -799,6 +849,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			}`}
 		>
 			<DashboardSmallScreenNote />
+			{banner}
 
 			<div className="flex flex-wrap items-end justify-between gap-6">
 				<div>

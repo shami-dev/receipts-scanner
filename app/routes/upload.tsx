@@ -114,10 +114,27 @@ export async function loader({ request }: Route.LoaderArgs) {
 		resetLabel: quotaResetLabel(snapshot.resetAt),
 	};
 
+	// `lastBatchRow.ok` is a frozen snapshot of what a batch scanned — it is
+	// never pruned when a review is saved or discarded, on purpose (see the
+	// `last_upload_batch` schema comment: it's a record of what ran, not a
+	// worklist). Its `status` (`markBatchEntryOutcome`) says how each entry's
+	// review actually ended, which is what keeps a handled file from still
+	// offering a dead "Review" link and lets the row say which way it went.
+	// `pendingIds` is only a fallback for entries written before `status`
+	// existed: enough to say whether one of those is still open, not which
+	// way a finished one went, hence "handled" rather than a guess.
+	const pendingIds = new Set(pendingEntries.map((entry) => entry.id));
 	const lastBatch = lastBatchRow
 		? {
 				createdAt: lastBatchRow.createdAt.toISOString(),
-				ok: lastBatchRow.ok,
+				ok: lastBatchRow.ok.map((entry) => ({
+					...entry,
+					displayStatus:
+						entry.status ??
+						(pendingIds.has(entry.token)
+							? ("open" as const)
+							: ("handled" as const)),
+				})),
 				failed: lastBatchRow.failed,
 				version: lastBatchRow.version,
 			}
@@ -303,6 +320,21 @@ function fileLabel(name: string): string {
 	return ext.slice(0, 4);
 }
 
+/**
+ * How a "This batch" row that is no longer open reads. "saved"/"discarded"
+ * come straight from `markBatchEntryOutcome`; "handled" is only the fallback
+ * for a row written before that field existed, where the outcome is genuinely
+ * unknown — see the loader's `displayStatus` comment.
+ */
+const BATCH_OUTCOME_BADGE: Record<
+	"saved" | "discarded" | "handled",
+	{ label: string; tone: "success" | "neutral" }
+> = {
+	saved: { label: "Saved", tone: "success" },
+	discarded: { label: "Discarded", tone: "neutral" },
+	handled: { label: "Handled", tone: "neutral" },
+};
+
 /** "left off …" phrasing for an unfinished review, from its creation time. */
 function leftOffAge(iso: string): string {
 	const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
@@ -391,6 +423,11 @@ export default function Upload({
 	const serverError = actionData?.error;
 	const okResults = lastBatch?.ok ?? [];
 	const failedResults = lastBatch?.failed ?? [];
+	// The rows still worth landing on — the rest were already saved or
+	// discarded, so "Start reviewing" must not point at one of those.
+	const openOkResults = okResults.filter(
+		(entry) => entry.displayStatus === "open",
+	);
 	const dismissLastBatch = useFetcher();
 	// The loader revalidates after the action, so `quota.remaining` is already
 	// fresh here — the flag just distinguishes "you hit the cap on that submit"
@@ -811,40 +848,68 @@ export default function Upload({
 									{scansLeftLabel(quota.remaining, quota.limit)}
 								</span>
 							</p>
-							{okResults.length > 0 && (
+							{openOkResults.length > 0 && (
 								<Link
 									className="btn btn-sm btn-primary"
-									to={`/upload/review?token=${encodeURIComponent(okResults[0].token)}`}
+									to={`/upload/review?token=${encodeURIComponent(openOkResults[0].token)}`}
 								>
-									Start reviewing · {okResults.length}{" "}
-									{okResults.length === 1 ? "receipt" : "receipts"}
+									Start reviewing · {openOkResults.length}{" "}
+									{openOkResults.length === 1 ? "receipt" : "receipts"}
 								</Link>
 							)}
 						</div>
 					}
 				>
-					{okResults.map((entry) => (
-						<FileRow
-							key={entry.token}
-							align="center"
-							thumb={<FileThumb size="md" label={fileLabel(entry.filename)} />}
-							title={entry.filename}
-							badges={<StatusBadge tone="success">Scanned</StatusBadge>}
-							detail={
-								entry.needsReviewCount > 0
-									? `${entry.needsReviewCount} ${entry.needsReviewCount === 1 ? "item" : "items"} need a look`
-									: undefined
-							}
-							action={
-								<Link
-									className="btn btn-sm btn-primary"
-									to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
-								>
-									Review
-								</Link>
-							}
-						/>
-					))}
+					{okResults.map((entry) =>
+						entry.displayStatus === "open" ? (
+							<FileRow
+								key={entry.token}
+								align="center"
+								thumb={
+									<FileThumb size="md" label={fileLabel(entry.filename)} />
+								}
+								title={entry.filename}
+								badges={<StatusBadge tone="success">Scanned</StatusBadge>}
+								detail={
+									entry.needsReviewCount > 0
+										? `${entry.needsReviewCount} ${entry.needsReviewCount === 1 ? "item" : "items"} need a look`
+										: undefined
+								}
+								action={
+									<Link
+										className="btn btn-sm btn-primary"
+										to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
+									>
+										Review
+									</Link>
+								}
+							/>
+						) : (
+							// Already saved or discarded — kept in the row list because the
+							// batch is a record of what was scanned, not a worklist (see the
+							// loader), but with nothing left to click through to.
+							<FileRow
+								key={entry.token}
+								align="center"
+								dimmed
+								thumb={
+									<FileThumb
+										size="md"
+										label={fileLabel(entry.filename)}
+										dimmed
+									/>
+								}
+								title={entry.filename}
+								badges={
+									<StatusBadge
+										tone={BATCH_OUTCOME_BADGE[entry.displayStatus].tone}
+									>
+										{BATCH_OUTCOME_BADGE[entry.displayStatus].label}
+									</StatusBadge>
+								}
+							/>
+						),
+					)}
 					{failedResults.map((entry) => (
 						<FileRow
 							key={`${entry.filename}-${entry.message}`}
