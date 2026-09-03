@@ -94,7 +94,7 @@ export function ReviewRelevancePanel({
 				</label>
 
 				<div className="flex items-center gap-3">
-					<span className="font-mono text-2xs text-base-content/60">
+					<span className="font-mono text-2xs text-base-content/70">
 						{hint}
 					</span>
 					{warn && (

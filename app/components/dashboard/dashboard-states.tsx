@@ -39,7 +39,7 @@ export function DashboardEmptyState() {
 				Scan your first receipt
 			</Link>
 			<div className="flex w-full flex-col gap-2.5 rounded-box border border-base-300 bg-base-200/40 px-5 py-4 text-left">
-				<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
+				<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
 					What shows up, and when
 				</span>
 				<ul className="flex flex-col gap-1.5 text-base-content/75 text-sm">

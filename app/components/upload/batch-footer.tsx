@@ -47,7 +47,7 @@ export function BatchFooter({
 				<p className="mt-0.5 text-xs text-base-content/70">{detail}</p>
 			</div>
 			<div className="flex items-center gap-4">
-				<span className="font-mono text-2xs text-base-content/60">
+				<span className="font-mono text-2xs text-base-content/70">
 					{scansLeftLabel(remaining, limit)}
 				</span>
 				<button

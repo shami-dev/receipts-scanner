@@ -322,7 +322,7 @@ function rowBadge(row: SelectedFile) {
 			return (
 				<>
 					<StatusBadge tone="neutral">Already scanned</StatusBadge>
-					<span className="text-2xs text-base-content/60">
+					<span className="text-2xs text-base-content/70">
 						excluded · no charge
 					</span>
 				</>

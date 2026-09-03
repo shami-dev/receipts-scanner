@@ -36,11 +36,13 @@ utilities, never raw hex/oklch:
 Everything else in the table is stock nord.
 
 **Muted text floor.** `text-base-content/70` is 4.6:1 on `base-100` — the lightest
-tint that still passes AA for body-size text there. On any darker ground —
-`base-200`, `base-300`, or the `bg-primary/10` tint — `/70` slips to ~4.3:1, so
-**use `/80` for muted text that isn't on `base-100`**. `/60` and below (≈3.5:1 and
-under, anywhere) are for large text or non-text marks only, never for something a
-reader needs to read at 13–16px.
+tint that still passes AA for body-size text there, and the default for muted
+text. It also covers the translucent `bg-base-200/40`–`/60` washes, which sit
+within a percent of `base-100`. On a solid darker ground — `bg-base-200`,
+`bg-base-300`, or the `bg-primary/10` tint — `/70` slips to ~4.3:1, so **use `/80`
+there**. `/60` and below (≈3.5:1 and under, anywhere) are for large text,
+decorative separators, or non-text marks only — never for something a reader
+needs to read at 13–16px.
 
 ## Chart ramp — `--spend-1..4`
 

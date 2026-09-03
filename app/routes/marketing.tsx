@@ -164,7 +164,7 @@ export default function Marketing() {
 				</div>
 			</section>
 
-			<footer className="border-t border-base-300 py-6 text-center text-sm text-base-content/60">
+			<footer className="border-t border-base-300 py-6 text-center text-sm text-base-content/70">
 				<Link to="/" className="hover:text-base-content transition-colors">
 					Receipts Scanner
 				</Link>
