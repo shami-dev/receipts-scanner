@@ -33,10 +33,23 @@ const openaiSchema = z.object({
 	OPENAI_API_KEY: z.string().min(1, "required to extract receipts"),
 });
 
+// Trimmed because these three are pasted into a deployment's env UI by hand and
+// a trailing newline survives `.min(1)` — it then goes into the upload
+// signature and the `api_key` form field, where Cloudinary cannot match the key
+// and falls back to treating the request as an (unauthorised) unsigned upload.
 const cloudinarySchema = z.object({
-	CLOUDINARY_CLOUD_NAME: z.string().min(1, "required to store receipt PDFs"),
-	CLOUDINARY_API_KEY: z.string().min(1, "required to store receipt PDFs"),
-	CLOUDINARY_API_SECRET: z.string().min(1, "required to store receipt PDFs"),
+	CLOUDINARY_CLOUD_NAME: z
+		.string()
+		.trim()
+		.min(1, "required to store receipt PDFs"),
+	CLOUDINARY_API_KEY: z
+		.string()
+		.trim()
+		.min(1, "required to store receipt PDFs"),
+	CLOUDINARY_API_SECRET: z
+		.string()
+		.trim()
+		.min(1, "required to store receipt PDFs"),
 });
 
 export type Env = z.infer<typeof globalSchema>;

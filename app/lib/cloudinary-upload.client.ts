@@ -99,7 +99,21 @@ export async function uploadToCloudinary(
 
 	const response = await fetch(ticket.url, { method: "POST", body: form });
 	if (!response.ok) {
-		throw new Error("Could not upload your receipt. Please try again.");
+		// The image host's own wording is the only thing that says *why* a file
+		// was refused — a rejected format, a stale ticket, a misconfigured key.
+		// A bare "try again" used to send all of that to nowhere; this at least
+		// puts the real reason in the console. The row itself stays plain-language
+		// — a raw provider error code helps no one reading the upload list.
+		const body = (await response.json().catch(() => null)) as {
+			error?: { message?: string };
+		} | null;
+		console.error(
+			`Cloudinary upload failed (${response.status})`,
+			body?.error?.message ?? "(no message)",
+		);
+		throw new Error(
+			"This file couldn't be uploaded to our image host. Try again, or use a different file.",
+		);
 	}
 
 	const parsed = CloudinaryUploadResponseSchema.safeParse(
