@@ -15,11 +15,21 @@ const { lastUploadBatch } = schema;
  * See the doc comment on `lastUploadBatch` in `db/schema.ts` for why.
  */
 
+/** How a file's review actually ended. Absent while it is still open. */
+export type BatchEntryStatus = "saved" | "discarded";
+
 /** A file that became a review, and the token that opens it. */
 export type BatchOkEntry = {
 	filename: string;
 	token: string;
 	needsReviewCount: number;
+	/**
+	 * Set by {@link markBatchEntryOutcome} once the review is saved or
+	 * discarded — omitted while it is still open. Absent forever on a row
+	 * written before this field existed; `/upload` falls back to a generic
+	 * label for those rather than guessing which way a finished one went.
+	 */
+	status?: BatchEntryStatus;
 };
 
 /** A file that did not, why, and what its row should offer next. */
@@ -102,6 +112,39 @@ export type BatchProgress = {
 };
 
 /**
+ * The next still-pending review in `batch` after `currentToken`, or `null`
+ * when none of the batch's other files are still open. Shared by "Skip for
+ * now" (which needs it alongside the rest of `batchProgress`) and by finishing
+ * a review via save or discard (which needs only this): both want the same
+ * "stay inside this batch" rule, not the user's globally oldest pending
+ * review — a leftover from an earlier sitting would otherwise get pulled into
+ * a batch it was never part of.
+ *
+ * `undefined` when there is no batch on record or `currentToken` is not one of
+ * its files — the common single-file-upload case.
+ */
+export function nextPendingBatchToken(
+	batch: LastUploadBatch | undefined,
+	currentToken: string,
+	pendingIds: ReadonlySet<string>,
+): string | null | undefined {
+	if (!batch) return undefined;
+
+	const tokens = batch.ok.map((entry) => entry.token);
+	const index = tokens.indexOf(currentToken);
+	if (index === -1) return undefined;
+
+	// Prefer the next unfinished review after this one; fall back to the
+	// earliest one before it, so this keeps moving even once the queue has
+	// been worked out of order.
+	return (
+		tokens.slice(index + 1).find((token) => pendingIds.has(token)) ??
+		tokens.slice(0, index).find((token) => pendingIds.has(token)) ??
+		null
+	);
+}
+
+/**
  * Where the current review sits within the batch it came from, or `undefined`
  * when there is no batch on record or this review is not one of its files — the
  * common single-file-upload case. `pendingIds` is used only to pick the Skip
@@ -118,13 +161,8 @@ export function batchProgress(
 	const index = tokens.indexOf(currentToken);
 	if (index === -1) return undefined;
 
-	// Prefer the next unfinished review after this one; fall back to the
-	// earliest one before it, so Skip keeps moving even once the queue has
-	// been worked out of order.
-	const skipToToken =
-		tokens.slice(index + 1).find((token) => pendingIds.has(token)) ??
-		tokens.slice(0, index).find((token) => pendingIds.has(token)) ??
-		null;
+	const skipToToken = nextPendingBatchToken(batch, currentToken, pendingIds);
+	if (skipToToken === undefined) return undefined;
 
 	return {
 		position: index + 1,
@@ -156,6 +194,48 @@ export async function dismissLastUploadBatch(
 			and(
 				eq(lastUploadBatch.userId, userId),
 				eq(lastUploadBatch.version, expectedVersion),
+			),
+		);
+}
+
+/**
+ * Records how a batch's review actually ended, so `/upload`'s "This batch"
+ * panel can say "Saved" or "Discarded" instead of a dead "Review" link
+ * pretending nothing happened.
+ *
+ * A no-op when `token` isn't in the user's current batch row — either it was
+ * a single-file upload with no batch on record, or a newer batch has already
+ * replaced the one this review belonged to. That check alone isn't enough to
+ * rule out a newer batch landing in the gap between the read and the write
+ * below, though (two tabs, or a re-upload racing a review from an older
+ * batch) — so, like `dismissLastUploadBatch`, the update is guarded on the
+ * `version` this function just read: if a fresher batch already replaced the
+ * row, the update matches nothing rather than overwriting that batch's `ok`
+ * with a stale array computed from the one it replaced.
+ */
+export async function markBatchEntryOutcome(
+	userId: string,
+	token: string,
+	status: BatchEntryStatus,
+): Promise<void> {
+	const row = await db.query.lastUploadBatch.findFirst({
+		where: eq(lastUploadBatch.userId, userId),
+	});
+	if (!row) return;
+
+	const ok = row.ok as BatchOkEntry[];
+	const index = ok.findIndex((entry) => entry.token === token);
+	if (index === -1) return;
+
+	const nextOk = [...ok];
+	nextOk[index] = { ...nextOk[index], status };
+	await db
+		.update(lastUploadBatch)
+		.set({ ok: nextOk })
+		.where(
+			and(
+				eq(lastUploadBatch.userId, userId),
+				eq(lastUploadBatch.version, row.version),
 			),
 		);
 }

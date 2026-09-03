@@ -448,10 +448,46 @@ export function receiptPublicId(
 export async function deleteReceiptFile(publicId: string): Promise<void> {
 	const config = getConfig();
 	cloudinary.config(config);
-	await cloudinary.uploader.destroy(publicId, {
+	const result = await cloudinary.uploader.destroy(publicId, {
 		resource_type: resourceTypeForPublicId(publicId),
 		invalidate: true,
 	});
+
+	if (result.result === "not found") {
+		// Compat shim for rows written before `receiptStoredPublicId` stopped
+		// appending the extension to an image id (commit `65d0563`): their
+		// stored id is `{sha256}.{jpg,png,heic}`, which Cloudinary never had —
+		// the bare hash is what it actually stored the image at. Retrying once
+		// on the un-suffixed id is what actually reaches the blob; without it
+		// the "not found" above reads as a successful delete and the file is
+		// orphaned for good (the caller only logs failures, it doesn't retry).
+		const legacyMatch = publicId.match(
+			/^(.*\/[0-9a-f]{64})\.(?:jpe?g|png|heic)$/,
+		);
+		if (legacyMatch) {
+			const retried = await cloudinary.uploader.destroy(legacyMatch[1], {
+				resource_type: "image",
+				invalidate: true,
+			});
+			if (retried.result !== "ok") {
+				console.warn(
+					`Cloudinary destroy did not confirm deletion of "${legacyMatch[1]}":`,
+					retried.result,
+				);
+			}
+		} else {
+			console.warn(
+				`Cloudinary destroy did not confirm deletion of "${publicId}":`,
+				result.result,
+			);
+		}
+	} else if (result.result !== "ok") {
+		console.warn(
+			`Cloudinary destroy did not confirm deletion of "${publicId}":`,
+			result.result,
+		);
+	}
+
 	if (publicId.endsWith(".pdf")) {
 		await cloudinary.uploader
 			.destroy(pdfPreviewPublicId(publicId), {

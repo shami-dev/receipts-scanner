@@ -36,7 +36,12 @@ import {
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 import { reconcileDraft } from "~/lib/review-reconciliation";
-import { batchProgress, getLastUploadBatch } from "~/lib/upload-batch.server";
+import {
+	batchProgress,
+	getLastUploadBatch,
+	markBatchEntryOutcome,
+	nextPendingBatchToken,
+} from "~/lib/upload-batch.server";
 
 import type { Route } from "./+types/upload.review";
 
@@ -49,18 +54,37 @@ function actionError(status: number) {
 }
 
 /**
- * Where a finished review goes: straight on to the next one in the batch, and
- * only the last of a batch ends at the dashboard. Always read *after* the row
- * has been removed, so the review just finished is already gone from the
- * queue. Shared by saving and discarding — a file the user threw away is as
- * finished as one they saved.
+ * Where a finished review goes: the next still-open review from the *same
+ * batch* as `finishedToken`, and only once that batch is worked through does
+ * it end at the dashboard. Deliberately never falls back to the user's
+ * globally oldest pending review — a leftover from an earlier sitting is not
+ * part of this batch, and jumping into it silently made a discard look like
+ * it had done nothing (the row was gone, but the form on screen was someone
+ * else's). Those leftovers stay reachable from `/upload`'s "Unfinished
+ * reviews" panel instead.
+ *
+ * Always read *after* the row has been removed, so the review just finished
+ * is already gone from the queue. Shared by saving and discarding — a file
+ * the user threw away is as finished as one they saved.
  */
-async function nextReview(userId: string) {
-	const [next] = await listPendingReceipts(userId);
+async function nextReview(
+	userId: string,
+	finishedToken: string,
+	dashboardQuery = "",
+) {
+	const [queue, batch] = await Promise.all([
+		listPendingReceipts(userId),
+		getLastUploadBatch(userId),
+	]);
+	const next = nextPendingBatchToken(
+		batch,
+		finishedToken,
+		new Set(queue.map((entry) => entry.id)),
+	);
 	if (next) {
-		return redirect(`/upload/review?token=${encodeURIComponent(next.id)}`);
+		return redirect(`/upload/review?token=${encodeURIComponent(next)}`);
 	}
-	return redirect("/dashboard");
+	return redirect(`/dashboard${dashboardQuery}`);
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -151,7 +175,8 @@ export async function action({ request }: Route.ActionArgs) {
 	// content hash as a false duplicate for the rest of the TTL.
 	if (intent === "discard") {
 		await discardPendingReceipt(token, user.id);
-		return nextReview(user.id);
+		await markBatchEntryOutcome(user.id, token, "discarded");
+		return nextReview(user.id, token, "?discarded=1");
 	}
 
 	const payloadStr = formData.get("payload");
@@ -201,8 +226,9 @@ export async function action({ request }: Route.ActionArgs) {
 	// Ends the review only: the stored PDF stays, and is what makes a later
 	// upload of the same file a duplicate.
 	await deletePendingReceipt(token, userId);
+	await markBatchEntryOutcome(userId, token, "saved");
 
-	return nextReview(userId);
+	return nextReview(userId, token);
 }
 
 /**
