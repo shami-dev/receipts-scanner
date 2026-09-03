@@ -24,10 +24,21 @@ utilities, never raw hex/oklch:
 | Role | Utilities |
 | --- | --- |
 | Surfaces | `bg-base-100` (page), `bg-base-200`, `bg-base-300` |
-| Body text | `text-base-content` (and `/70`, `/60` for muted) |
+| Body text | `text-base-content`; `/70` is the muted floor that still clears AA (4.6:1) |
 | Brand | `primary`, `secondary`, `accent` (+ `-content` for text on them) |
 | Neutral | `neutral` (+ `-content`) |
 | Status | `info`, `success`, `warning`, `error` (+ `-content`) |
+
+**`primary` is darkened from stock nord** (`oklch(50% 0.1 254.027)`, was `59.4% /
+0.077`) so it works as an action colour: a white button label clears 6:1 and
+`text-primary` as a link on `base-100` clears 5:1 — stock nord's 3.5:1 failed AA
+for both. `--color-primary-content` is near-white to match. Everything else in the
+table is stock nord.
+
+**Muted text floor.** `text-base-content/70` is 4.6:1 on `base-100` — the lightest
+tint that still passes AA for body-size text. `/60` and below (≈3.5:1 and under)
+are for large text or non-text marks only, not for anything a reader needs to
+read at 13–16px.
 
 ## Chart ramp — `--spend-1..4`
 

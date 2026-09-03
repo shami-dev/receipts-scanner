@@ -15,8 +15,12 @@
 	--color-base-200: oklch(93.299% 0.01 261.788);
 	--color-base-300: oklch(89.925% 0.016 262.749);
 	--color-base-content: oklch(32.437% 0.022 264.182);
-	--color-primary: oklch(59.435% 0.077 254.027);
-	--color-primary-content: oklch(11.887% 0.015 254.027);
+	/* primary is darkened from stock nord (L 59.4% → 50%, chroma nudged up to
+	 * hold the hue) so it works as an action colour: white label on a button is
+	 * 6.0:1, and `text-primary` as a link on base-100 is 5.2:1 — stock nord's
+	 * 3.5:1 failed AA for both. primary-content flips to near-white to match. */
+	--color-primary: oklch(50% 0.1 254.027);
+	--color-primary-content: oklch(96.5% 0.013 254.027);
 	--color-secondary: oklch(69.651% 0.059 248.687);
 	--color-secondary-content: oklch(13.93% 0.011 248.687);
 	--color-accent: oklch(77.464% 0.062 217.469);

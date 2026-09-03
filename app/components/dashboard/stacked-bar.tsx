@@ -84,7 +84,7 @@ export function StackedBarLegend({ segments }: { segments: StackedSegment[] }) {
 					<span className="font-mono text-base-content/70 text-sm">
 						{segment.amount}
 					</span>
-					<span className="w-12 text-right font-mono text-base-content/45 text-sm">
+					<span className="w-12 text-right font-mono text-base-content/70 text-sm">
 						{segment.percent}
 					</span>
 				</li>

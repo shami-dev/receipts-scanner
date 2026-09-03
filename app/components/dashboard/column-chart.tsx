@@ -48,8 +48,8 @@ export function ColumnChart({ columns }: ColumnChartProps) {
 					<span
 						className={`hidden whitespace-nowrap text-xs md:block ${
 							column.emphasis
-								? "font-medium text-base-content/70"
-								: "text-base-content/45"
+								? "font-medium text-base-content"
+								: "text-base-content/70"
 						}`}
 					>
 						{column.valueLabel ?? " "}

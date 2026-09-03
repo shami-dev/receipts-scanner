@@ -629,15 +629,15 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 					<div className="flex flex-col gap-2">
 						<MetricBar fraction={view.meterFraction} />
 						<div className="flex items-baseline justify-between gap-4">
-							<span className="text-xs text-base-content/60">
+							<span className="text-xs text-base-content/70">
 								{view.meterCaption}
 							</span>
-							<span className="font-mono text-xs text-base-content/45">
+							<span className="font-mono text-xs text-base-content/70">
 								{view.meterValue}
 							</span>
 						</div>
 					</div>
-					<p className="font-mono text-xs text-base-content/55">
+					<p className="font-mono text-xs text-base-content/70">
 						{view.method}
 					</p>
 				</div>
