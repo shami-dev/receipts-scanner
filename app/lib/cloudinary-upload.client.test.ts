@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { uploadToCloudinary } from "./cloudinary-upload.client";
+import type { ReceiptUploadTicket } from "./receipt-upload";
+
+/**
+ * The browser's half of the upload. The one behaviour worth pinning here is
+ * what happens when Cloudinary refuses the file: the reason it gives is the
+ * only thing that says *why* (a rejected format, a stale ticket, a
+ * misconfigured key), and a bare "try again" used to drop it on the floor.
+ */
+
+const ticket: ReceiptUploadTicket = {
+	url: "https://api.cloudinary.com/v1_1/test-cloud/image/upload",
+	fields: { public_id: "receipts/u/abc", api_key: "k", signature: "s" },
+	publicId: "receipts/u/abc.heic",
+};
+
+const file = new File([new Uint8Array([1, 2, 3])], "receipt.heic", {
+	type: "image/heic",
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("uploadToCloudinary", () => {
+	it("logs the image host's own reason and throws a plain-language message", async () => {
+		const err = vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: {
+						message:
+							"Upload preset must be specified when using unsigned upload",
+					},
+				}),
+				{ status: 403 },
+			),
+		);
+
+		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
+			/couldn't be uploaded to our image host/,
+		);
+		expect(err).toHaveBeenCalledWith(
+			expect.stringContaining("403"),
+			"Upload preset must be specified when using unsigned upload",
+		);
+	});
+
+	it("still throws the plain-language message when the body is not JSON", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response("not json", { status: 500 }),
+		);
+
+		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
+			/couldn't be uploaded to our image host/,
+		);
+	});
+
+	it("returns the ticket's public id when the stored id matches", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(JSON.stringify({ public_id: "receipts/u/abc.heic" }), {
+				status: 200,
+			}),
+		);
+
+		await expect(uploadToCloudinary(file, ticket)).resolves.toBe(
+			"receipts/u/abc.heic",
+		);
+	});
+
+	it("rejects when Cloudinary stored the file somewhere unexpected", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(JSON.stringify({ public_id: "receipts/u/elsewhere.heic" }), {
+				status: 200,
+			}),
+		);
+
+		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
+			/unexpected place/,
+		);
+	});
+});

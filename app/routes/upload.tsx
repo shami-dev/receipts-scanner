@@ -629,32 +629,61 @@ export default function Upload({
 		}
 
 		setPhase("uploading");
-		let refs: UploadedFileRef[];
-		try {
-			// Uploaded concurrently for the same reason they are extracted
-			// concurrently: five small files should not take five times as long
-			// as one. Collected from the results rather than pushed from inside
-			// the callbacks, so the submitted order is the order on screen.
-			refs = await Promise.all(
-				rows.map(async (row) => {
+
+		// Uploaded concurrently for the same reason they are extracted
+		// concurrently: five small files should not take five times as long as
+		// one. Each upload catches its own failure and reports it per row —
+		// collapsing the whole batch into one banner used to leave every row
+		// still reading "Ready", including the one that failed.
+		const outcomes = await Promise.all(
+			rows.map(async (row) => {
+				try {
 					// A start-over row has no ticket — its bytes are already in
 					// Cloudinary, so there is nothing to send.
 					if (row.upload) {
 						await uploadToCloudinary(row.file, row.upload);
 					}
+					return { row, ok: true as const };
+				} catch (err) {
 					return {
-						hash: row.hash,
-						fileType: row.fileType,
-						filename: row.file.name,
-						...(row.startOver ? { discardPending: true } : {}),
+						row,
+						ok: false as const,
+						message:
+							err instanceof Error
+								? err.message
+								: "This file couldn't be uploaded. Please try again.",
 					};
-				}),
-			);
-		} catch (err) {
+				}
+			}),
+		);
+
+		// Built in order, so the submitted order is still the order on screen.
+		const refs: UploadedFileRef[] = [];
+		const failures: string[] = [];
+		for (const outcome of outcomes) {
+			if (outcome.ok) {
+				refs.push({
+					hash: outcome.row.hash,
+					fileType: outcome.row.fileType,
+					filename: outcome.row.file.name,
+					...(outcome.row.startOver ? { discardPending: true } : {}),
+				});
+			} else {
+				failures.push(outcome.row.file.name);
+				updateRow(outcome.row.key, {
+					status: "error",
+					message: outcome.message,
+				});
+			}
+		}
+
+		if (failures.length > 0) {
 			setClientError(
-				err instanceof Error
-					? err.message
-					: "Could not upload your receipts. Please try again.",
+				failures.length === rows.length
+					? "None of your receipts could be uploaded. Check the files and try again."
+					: `${failures.length} of ${rows.length} files couldn't be uploaded — remove or replace the flagged ${
+							failures.length === 1 ? "one" : "ones"
+						}, then scan again.`,
 			);
 			setPhase("idle");
 			return;
