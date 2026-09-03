@@ -68,7 +68,6 @@ const categoryRows: BarListRow[] = CATEGORIES.map(([label, value, subs]) => ({
 	value,
 	amount: eur(value),
 	meta: `${subs} subcategories`,
-	tip: `${label} · ${eur(value)} · ${Math.round((value / CATEGORY_SUM) * 100)}% of this level`,
 }));
 
 const SPLIT: StackedSegment[] = (
@@ -98,8 +97,7 @@ const MIRROR: BarListRow[] = [
 	label: sub as string,
 	value: (share as number) / 100,
 	amount: `${share}%`,
-	meta: `${share}% ${product}`,
-	tip: `${sub} · ${effective} of ${kinds} kinds by spend`,
+	meta: `${share}% ${product} · ${effective} of ${kinds} kinds by spend`,
 	tone: "neutral" as const,
 }));
 
@@ -312,7 +310,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="BarList"
-					note="Label + amount + bar + optional meta, with the share on a hover / keyboard-focus tooltip. max-relative here (widest row fills the bar). Pass onSelect to make rows drill-down buttons — hover one."
+					note="Label + amount + bar + optional meta line — no hover state. max-relative here (widest row fills the bar). Pass onSelect to make rows drill-down buttons with a hover tint."
 				>
 					<PanelCard title="Spend breakdown">
 						<div className="px-5 py-4">

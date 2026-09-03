@@ -205,6 +205,5 @@ describe("chainBreakdownToBarRows", () => {
 			meta: "2 receipts · 2 shops",
 			muted: true,
 		});
-		expect(grouped?.tip).toContain("% of spend");
 	});
 });

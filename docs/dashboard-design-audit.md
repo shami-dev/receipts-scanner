@@ -210,12 +210,22 @@ instead. Texture, not a weaker colour.
 
 Also from that pass, and binding on the implementation: breakdown rows lose their
 "% of level" line (a bar, a euro figure and a percentage state one fact three
-times — the share moves to the hover tooltip); the trend direct-labels only its
-highest and current columns; the KPI figures drop mono, because equal-width digits
-read loose at 33px; stacked segments are separated by a 2px surface gap, never a
-border; and every chart carries a hover **and keyboard-focus** tooltip, with the
-trend also offering a table view, so no value is reachable only by pointing at it.
-Nord is light-only by decision, so there is no dark variant to validate.
+times); the trend direct-labels only its highest and current columns; the KPI
+figures drop mono, because equal-width digits read loose at 33px; stacked segments
+are separated by a 2px surface gap, never a border; and the trend chart carries a
+hover **and keyboard-focus** tooltip plus a table view, so no value is reachable
+only by pointing at it. Nord is light-only by decision, so there is no dark variant
+to validate.
+
+_Update (2026-09-03):_ the design put per-row share figures on a hover tooltip in
+`BarList` — "% of level" for the breakdown, "% of spend" for spend-by-chain. That
+popup was distracting on every row and the share is tertiary (each row already
+carries the euro figure and the rank bar; the breakdown's drilldown is itself the
+composition view, and the chain panel's footer states coverage). Both tooltips
+were removed with no replacement. The Mirror's tooltip carried a "N of M kinds by
+spend" concentration stat that *is* load-bearing, so it moved into the permanent
+`meta` line instead. `ColumnChart` keeps its tooltip: it is the only disclosure
+for the columns the chart deliberately leaves unlabelled.
 
 ---
 

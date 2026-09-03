@@ -263,8 +263,12 @@ async function loadMirror(
 			label: g.name,
 			value: g.concentration.topShare,
 			amount: `${formatConcentrationSharePercent(g.concentration)}%`,
-			meta: describeConcentrationShare(g.concentration),
-			tip: `${g.name} · ${describeConcentrationKinds(g.concentration)}`,
+			meta: [
+				describeConcentrationShare(g.concentration),
+				describeConcentrationKinds(g.concentration),
+			]
+				.filter(Boolean)
+				.join(" · "),
 			tone: "neutral",
 		}),
 	);
@@ -960,13 +964,6 @@ function DashboardReady({ data }: { data: ReadyData }) {
 									amount: formatCurrency(row.totalCents),
 									value: row.totalCents,
 									meta: row.meta,
-									tip: `${row.label} · ${formatCurrency(row.totalCents)} · ${
-										drilldown.levelTotalCents > 0
-											? Math.round(
-													(row.totalCents / drilldown.levelTotalCents) * 100,
-												)
-											: 0
-									}% of this level`,
 								}),
 							)}
 							onSelect={drilldown.level < 2 ? drillInto : undefined}

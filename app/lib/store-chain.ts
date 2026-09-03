@@ -235,7 +235,6 @@ export interface ChainBarRow {
 	value: number;
 	amount: string;
 	meta: string;
-	tip: string;
 	muted: boolean;
 }
 
@@ -249,8 +248,6 @@ export function chainBreakdownToBarRows(
 	format: (cents: number) => string,
 ): ChainBarRow[] {
 	return breakdown.rows.map((row) => {
-		const share =
-			breakdown.totalCents > 0 ? row.totalCents / breakdown.totalCents : 0;
 		const receipts = `${row.receiptCount} receipt${
 			row.receiptCount === 1 ? "" : "s"
 		}`;
@@ -265,9 +262,6 @@ export function chainBreakdownToBarRows(
 			value: row.totalCents,
 			amount: format(row.totalCents),
 			meta,
-			tip: `${row.name} · ${format(row.totalCents)} · ${Math.round(
-				share * 100,
-			)}% of spend · ${receipts}`,
 			muted: row.grouped,
 		};
 	});
