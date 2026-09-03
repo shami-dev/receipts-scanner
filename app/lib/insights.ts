@@ -291,13 +291,54 @@ export function describeOpportunityCost(o: OpportunityCost): string {
 }
 
 /**
- * The bare top-share number, e.g. "72" or "<1" — shared between the bar's
- * `amount` label and the fuller line below it, so the two readings of the
- * same figure can't drift apart. A subcategory with hundreds of products can
- * round the top share to 0; "<1%" reads as a measurement, "0%" reads as a bug.
+ * A share as a bare whole-number percent, e.g. "72" or "<1".
+ *
+ * A share that rounds to zero but is not zero reads as a bug; "<1" reads as a
+ * measurement. A genuinely empty share stays "0", and a zero denominator is
+ * "0" rather than NaN.
+ */
+export function formatSharePercent(part: number, whole: number): string {
+	if (whole <= 0) return "0";
+	const share = part / whole;
+	if (share <= 0) return "0";
+	return share < 0.005 ? "<1" : String(Math.round(share * 100));
+}
+
+/**
+ * The bare top-share number — shared between the Mirror bar's `amount` label
+ * and the fuller line below it, so the two readings of the same figure can't
+ * drift apart.
+ *
+ * `topShare` is already a fraction, hence the whole of 1. It is always > 0 by
+ * the time it reaches here: `computeConcentration` only returns a non-empty
+ * result when `totalCents > 0`, and the Mirror filters to `memberCount >= 2`.
+ * So `formatSharePercent`'s zero branch is defensive here, never exercised.
  */
 export function formatConcentrationSharePercent(c: Concentration): string {
-	return c.topShare < 0.005 ? "<1" : String(Math.round(c.topShare * 100));
+	return formatSharePercent(c.topShare, 1);
+}
+
+/**
+ * How many receipts a drill-down's product level rests on, said plainly.
+ *
+ * This used to be a gate: under five receipts the products were fetched,
+ * thrown away, and replaced with a "not enough receipts yet" box. That
+ * withheld figures the user could read straight off the receipt in front of
+ * them, and it left the level total summing an empty array — so the panel
+ * reported 0,00 € for a subcategory that plainly had spend. Small n is a
+ * caveat, not a reason to hide the numbers.
+ */
+export function describeReceiptBasis(receiptCount: number): string {
+	// Nothing in range: the level's own empty message already says so, and a
+	// "From one receipt" note beside it would contradict it.
+	if (receiptCount <= 0) return "";
+	if (receiptCount === 1) {
+		return "From one receipt — what you bought that trip, not yet a pattern.";
+	}
+	if (receiptCount === 2) {
+		return "From 2 receipts — too few to read as a habit yet.";
+	}
+	return `From ${receiptCount} receipts.`;
 }
 
 /**

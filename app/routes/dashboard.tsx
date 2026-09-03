@@ -27,8 +27,10 @@ import {
 	describeConcentrationKinds,
 	describeConcentrationShare,
 	describeOpportunityCost,
+	describeReceiptBasis,
 	discretionaryAnnualCents,
 	formatConcentrationSharePercent,
+	formatSharePercent,
 	MIN_MONTHS_FOR_PROJECTION,
 	opportunityCost,
 	subcategoryDiversity,
@@ -51,7 +53,6 @@ import {
 	getSpendingsBySubcategoryForUserInRange,
 	getSubcategoryLabel,
 	getTotalsForUserInRange,
-	PRODUCT_DETAIL_MIN_RECEIPTS,
 } from "~/lib/receipts.server";
 import {
 	RELEVANCE_BUCKET_LABELS,
@@ -93,11 +94,15 @@ interface Drilldown {
 	subcategoryLabel: string;
 	rows: DrilldownRow[];
 	levelTotalCents: number;
+	/**
+	 * What this level is worth, and how much of its parent that is — the
+	 * question drilling in actually asks. At the root there is no parent, so it
+	 * falls back to the level total alone.
+	 */
+	levelSummary: string;
 	drillHint: string;
 	drillFooter: string;
 	reconcileLine: string;
-	showThinProducts: boolean;
-	thinProductsDetail: string;
 	emptyMessage: string;
 }
 
@@ -117,7 +122,9 @@ async function loadDrilldown(
 			: "";
 		const subcategoryLabel = label?.name ?? subcategoryIdParam;
 
-		const [productRows, receiptCount] = await Promise.all([
+		// The sibling rows are fetched for one number: the parent category total,
+		// which is what turns "2,37 €" into "58% of Produce".
+		const [productRows, receiptCount, siblingRows] = await Promise.all([
 			getSpendingsByProductForUserInRange(userId, from, to, {
 				subcategoryId: subcategoryIdParam,
 			}),
@@ -127,20 +134,26 @@ async function loadDrilldown(
 				from,
 				to,
 			),
+			categoryId
+				? getSpendingsBySubcategoryForUserInRange(userId, from, to, {
+						categoryId,
+					})
+				: Promise.resolve([]),
 		]);
-		const showThinProducts = receiptCount < PRODUCT_DETAIL_MIN_RECEIPTS;
 
-		const rows = showThinProducts
-			? []
-			: [...productRows]
-					.sort((a, b) => b.totalCents - a.totalCents)
-					.map((p) => ({
-						id: p.id,
-						label: p.name,
-						totalCents: p.totalCents,
-						meta: `${p.purchaseCount} ${p.purchaseCount === 1 ? "purchase" : "purchases"}`,
-					}));
+		const rows = [...productRows]
+			.sort((a, b) => b.totalCents - a.totalCents)
+			.map((p) => ({
+				id: p.id,
+				label: p.name,
+				totalCents: p.totalCents,
+				meta: `${p.purchaseCount} ${p.purchaseCount === 1 ? "purchase" : "purchases"}`,
+			}));
 		const levelTotalCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
+		const parentTotalCents = siblingRows.reduce(
+			(sum, r) => sum + r.totalCents,
+			0,
+		);
 
 		return {
 			level: 2,
@@ -150,13 +163,18 @@ async function loadDrilldown(
 			subcategoryLabel,
 			rows,
 			levelTotalCents,
+			levelSummary:
+				parentTotalCents > 0 && categoryLabel
+					? `${formatCurrency(levelTotalCents)} · ${formatSharePercent(levelTotalCents, parentTotalCents)}% of ${categoryLabel}`
+					: `${formatCurrency(levelTotalCents)} at this level`,
 			drillHint: "Deepest level",
-			drillFooter: `Products inside ${subcategoryLabel}, sorted by spend.`,
+			drillFooter: [
+				`Products inside ${subcategoryLabel}, sorted by spend.`,
+				describeReceiptBasis(receiptCount),
+			]
+				.filter(Boolean)
+				.join(" "),
 			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
-			showThinProducts,
-			thinProductsDetail: showThinProducts
-				? `${subcategoryLabel} appears on too few receipts to break into products — it needs about ${PRODUCT_DETAIL_MIN_RECEIPTS}. Scanning more will fill it in.`
-				: "",
 			emptyMessage: "No product purchases here in this period.",
 		};
 	}
@@ -188,11 +206,14 @@ async function loadDrilldown(
 			subcategoryLabel: "",
 			rows,
 			levelTotalCents,
+			// The parent here is the period itself, so the share is of all spend.
+			levelSummary:
+				periodTotalCents > 0
+					? `${formatCurrency(levelTotalCents)} · ${formatSharePercent(levelTotalCents, periodTotalCents)}% of all spend`
+					: `${formatCurrency(levelTotalCents)} at this level`,
 			drillHint: "Click a bar again for products",
 			drillFooter: `Subcategories inside ${categoryLabel}, sorted by spend.`,
 			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
-			showThinProducts: false,
-			thinProductsDetail: "",
 			emptyMessage: "No subcategory spending here in this period.",
 		};
 	}
@@ -222,11 +243,10 @@ async function loadDrilldown(
 		subcategoryLabel: "",
 		rows,
 		levelTotalCents: coveredCents,
+		levelSummary: `${formatCurrency(coveredCents)} at this level`,
 		drillHint: "Click a bar to see its subcategories",
 		drillFooter: "Ten fixed categories, sorted by spend.",
 		reconcileLine: `Covers ${formatCurrency(coveredCents)} of ${formatCurrency(periodTotalCents)} · ${formatCurrency(uncategorisedCents)} uncategorised`,
-		showThinProducts: false,
-		thinProductsDetail: "",
 		emptyMessage: "No categorized spending in this period.",
 	};
 }
@@ -874,14 +894,14 @@ function DashboardReady({
 		const next = new URLSearchParams(searchParams);
 		if (drilldown.level === 0) next.set("cat", id);
 		else if (drilldown.level === 1) next.set("sub", id);
-		setSearchParams(next);
+		setSearchParams(next, { preventScrollReset: true });
 	}
 
 	function goToRoot() {
 		const next = new URLSearchParams(searchParams);
 		next.delete("cat");
 		next.delete("sub");
-		setSearchParams(next);
+		setSearchParams(next, { preventScrollReset: true });
 	}
 
 	function goToCategory() {
@@ -893,7 +913,7 @@ function DashboardReady({
 		// or this button would drop straight to level 0 instead.
 		if (drilldown.categoryId) next.set("cat", drilldown.categoryId);
 		else next.delete("cat");
-		setSearchParams(next);
+		setSearchParams(next, { preventScrollReset: true });
 	}
 
 	function goUp() {
@@ -1098,7 +1118,7 @@ function DashboardReady({
 						)}
 						<span className="grow" />
 						<span className="font-mono text-xs text-base-content/70">
-							{formatCurrency(drilldown.levelTotalCents)} at this level
+							{drilldown.levelSummary}
 						</span>
 					</div>
 
@@ -1120,24 +1140,11 @@ function DashboardReady({
 								onSelect={drilldown.level < 2 ? drillInto : undefined}
 							/>
 						) : (
-							!drilldown.showThinProducts && (
-								<p className="text-base text-base-content/70">
-									{drilldown.emptyMessage}
-								</p>
-							)
+							<p className="text-base text-base-content/70">
+								{drilldown.emptyMessage}
+							</p>
 						)}
 					</div>
-
-					{drilldown.showThinProducts && (
-						<div className="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
-							<p className="text-base">
-								Not enough receipts here yet for product-level detail.
-							</p>
-							<p className="mt-1 text-xs text-base-content/70">
-								{drilldown.thinProductsDetail}
-							</p>
-						</div>
-					)}
 				</PanelCard>
 
 				{/* The two short panels share the column beside Spend breakdown, which

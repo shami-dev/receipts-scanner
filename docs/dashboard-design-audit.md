@@ -76,7 +76,7 @@ Feature priority, which is what decides layout weight:
 | --- | --- |
 | Drill-down: category → subcategory → product, with an `All categories / {cat} / {sub}` breadcrumb, a per-level total, and "Back up one level" | Parent-filtered queries + child counts |
 | Coverage line — `Covers €X of €Y · €Z uncategorised` | A second aggregate per level |
-| "Not enough receipts here yet for product-level detail" box | A row-count threshold (~5 receipts) |
+| Receipt-basis caveat under the product level ("From one receipt — …") | The distinct receipt count for that subcategory |
 | "Groceries vs the rest" stacked bar + 4-row legend | New pure bucketing module + query |
 | Monthly column chart, current month highlighted | Month-bucket query |
 | Spend by chain, muted "Independent / other" tail | `chainOf()` normalizer + query (no migration — see §5) |

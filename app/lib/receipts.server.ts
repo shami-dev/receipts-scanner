@@ -302,13 +302,14 @@ export async function getSpendingsBySubcategoryForUserInRange(
 }
 
 /**
- * Distinct receipts contributing to a subcategory — the drill-down's gate on
- * product-level detail. A subcategory backed by one or two receipts breaks
- * into products that are really just "everything on that one trip", so the
- * UI shows a "not enough receipts yet" box below this threshold instead.
+ * Distinct receipts contributing to a subcategory.
+ *
+ * This used to back a threshold that hid product-level detail below five
+ * receipts. It no longer gates anything: the drill-down states the count as a
+ * caveat instead ("From one receipt — what you bought that trip, not yet a
+ * pattern"), which is the honest version of the same warning. The opportunity
+ * card also uses it, for the "across N receipts" line.
  */
-export const PRODUCT_DETAIL_MIN_RECEIPTS = 5;
-
 export async function getReceiptCountForSubcategoryInRange(
 	userId: string,
 	subcategoryId: string,
