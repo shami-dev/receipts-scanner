@@ -68,7 +68,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						aria-hidden="true"
 					/>
 					<div className="flex items-center gap-2.5">
-						<span className="hidden text-sm text-base-content/70 sm:inline">
+						<span className="sr-only text-sm text-base-content/70 sm:not-sr-only">
 							{user?.name ?? user?.email}
 						</span>
 						<button

@@ -11,7 +11,9 @@ const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
  */
 export function DashboardEmptyState() {
 	return (
-		<main className="mx-auto flex min-h-[calc(100vh-7rem)] max-w-lg flex-col items-center justify-center gap-6 py-10 text-center">
+		// `5rem` ≈ the app nav + the layout's `p-4` above this <main>; loose on
+		// purpose so the centred block never overflows into the nav.
+		<main className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-lg flex-col items-center justify-center gap-6 py-10 text-center">
 			<div
 				className="flex h-12 items-end gap-1.5 opacity-25"
 				aria-hidden="true"
