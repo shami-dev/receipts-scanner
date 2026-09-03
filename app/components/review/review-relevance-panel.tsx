@@ -68,7 +68,7 @@ export function ReviewRelevancePanel({
 					<div className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-warning/30" />
 				)}
 				<div className="grow">
-					<p id="relevance-heading" className="text-sm font-medium">
+					<p id="relevance-heading" className="font-medium text-base">
 						{title}
 					</p>
 					<p className="mt-1 max-w-3xl text-sm text-base-content/80">{body}</p>
@@ -94,9 +94,7 @@ export function ReviewRelevancePanel({
 				</label>
 
 				<div className="flex items-center gap-3">
-					<span className="font-mono text-2xs text-base-content/70">
-						{hint}
-					</span>
+					<span className="font-mono text-xs text-base-content/70">{hint}</span>
 					{warn && (
 						<button
 							type="button"

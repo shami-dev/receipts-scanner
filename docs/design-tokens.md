@@ -80,21 +80,54 @@ future chart that needs a mid-ramp step.
 - Fonts are **self-hosted** via `@fontsource/*` — per-weight `latin` / `latin-ext`
   CSS imported in `app/root.tsx`; Vite bundles and fingerprints the woff2 files, so
   there are no third-party font requests. Add a weight import there before using it.
-- Scale: **minor third (1.2)**, mapped onto Tailwind's names so `text-sm`,
-  `text-lg`, `text-2xl`, … already follow the scale. Line-heights are baked into
-  each step.
+- Scale: **minor third (1.2) from `text-base` upward**, mapped onto Tailwind's names
+  so `text-lg`, `text-2xl`, … follow the ramp. Below `base` it is deliberately **not**
+  a continuation of that ramp but a **UI ladder at 12/13/14** — those rungs size
+  controls and meta, and a 1.2 step there lands on values too small to read.
+  Line-heights are baked into each step.
 
 | Utility | Size | | Utility | Size |
 | --- | --- | --- | --- | --- |
-| `text-2xs` | 11px | | `text-3xl` | 33px |
+| `text-2xs` | 12px | | `text-3xl` | 33px |
 | `text-xs` | 13px | | `text-4xl` | 40px |
-| `text-sm` | 13px | | `text-5xl` | 48px |
+| `text-sm` | 14px | | `text-5xl` | 48px |
 | `text-base` | 16px | | `text-6xl` | 57px |
 | `text-lg` | 19px | | `text-7xl` | 69px |
 | `text-xl` | 23px | | `text-8xl` | 83px |
 | `text-2xl` | 28px | | | |
 
 Weights available: 400/500/600/700 (sans), 400/500/600 (mono).
+
+### Which rung to reach for
+
+`text-xs` and `text-sm` were both 13px until the ladder was split. That collapsed more
+than half of the app's sizing decisions onto one value, and every `text-sm` → `text-xs`
+hierarchy in the markup rendered flat. `text-sm` is now its own 14px rung, so the pairing
+works — but it also means the choice between them is now load-bearing:
+
+| Size | Utility | Use for |
+| --- | --- | --- |
+| 16px | `text-base` | body prose, panel and dialog titles, list-row labels, values the reader is here to read, input values |
+| 14px | `text-sm` | form field labels, table headers and cells, buttons, inputs, badges, nav links, breadcrumbs, chart value labels, legends |
+| 13px | `text-xs` | panel footers, captions, reconcile lines, method notes, axis labels |
+| 12px | `text-2xs` | non-reading marks only — row ordinals, decorative chips. **Never running prose, never a form label, never a link.** |
+
+`text-2xs` sits below the 13–16px range the muted-text floor above was validated for, which
+is why it is restricted to marks. Only two shipping sites use it: the `aria-hidden` row
+ordinal in `review-item-row.tsx` and the file-extension chip in `file-thumb.tsx`.
+
+### daisyUI components
+
+daisyUI sizes its own components with hardcoded rem literals that ignore these tokens —
+`btn-sm` is 12px, `input-sm` 12px, `badge-xs` 10px, an unsized `.btn` 14px, `btn-lg` 18px.
+A block at the end of `app/app.css` re-maps every one of them onto the scale, so
+`btn`/`input`/`select`/`badge`/`tab`/`alert`/`card-body`/`fieldset` now land on token
+values. Those overrides are zero-specificity `:where()` rules, so an explicit `text-*`
+utility on the element still wins when you need to escape.
+
+One known gap: iOS zooms on focus for any input under 16px, so `input-sm` at 14px still
+triggers it. Fixing that means mapping `.input-sm` to `--text-base`, which the review row
+grid cannot absorb without a height rework.
 
 ## Spacing — Tailwind 4-point scale
 

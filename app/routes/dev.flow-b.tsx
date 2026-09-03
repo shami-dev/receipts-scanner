@@ -289,14 +289,14 @@ function Frame({ children }: { children: ReactNode }) {
 					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
 					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
 				</div>
-				<div className="truncate rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-2xs text-base-content/70">
+				<div className="truncate rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
 					receipts.local/upload/review?token=a3e91d
 				</div>
 			</div>
 			<div className="flex items-center justify-between border-b border-base-300 px-8 py-4">
 				<span className="font-semibold tracking-tight">Receipts Scanner</span>
 				<div className="flex items-center gap-4">
-					<span className="font-mono text-2xs text-base-content/60">
+					<span className="font-mono text-xs text-base-content/70">
 						43 of 50 scans left today
 					</span>
 					<div className="h-8 w-8 rounded-full bg-base-300" />
@@ -374,7 +374,7 @@ export default function DevFlowB() {
 						<span className="text-sm font-semibold">
 							Flow B — Review &amp; Confirm
 						</span>
-						<span className="font-mono text-2xs text-base-content/60">
+						<span className="font-mono text-xs text-base-content/70">
 							dev gallery · not shipped
 						</span>
 					</div>
@@ -500,7 +500,7 @@ export default function DevFlowB() {
 										<h3 className="text-sm font-medium">
 											Items · {draft.items.length}
 										</h3>
-										<span className="text-2xs text-base-content/60">
+										<span className="text-xs text-base-content/70">
 											Anything you change sticks
 										</span>
 									</header>
@@ -571,7 +571,7 @@ export default function DevFlowB() {
 				/>
 
 				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
-					<span className="shrink-0 pt-0.5 font-mono text-2xs uppercase tracking-widest text-base-content/50">
+					<span className="shrink-0 pt-0.5 font-mono text-xs uppercase tracking-widest text-base-content/70">
 						Design note
 					</span>
 					<p className="max-w-4xl text-sm text-base-content/80">

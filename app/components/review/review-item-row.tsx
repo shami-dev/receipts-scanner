@@ -96,7 +96,7 @@ export function ReviewItemRow({
 				<div className="grid min-w-0 grow grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
 					<div className="flex flex-col gap-3">
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Item
 							</span>
 							<input
@@ -109,7 +109,7 @@ export function ReviewItemRow({
 						</label>
 
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Product type
 							</span>
 							<input
@@ -124,7 +124,7 @@ export function ReviewItemRow({
 						</label>
 
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Category
 							</span>
 							<select
@@ -146,7 +146,7 @@ export function ReviewItemRow({
 						</label>
 
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Subcategory
 							</span>
 							<select
@@ -177,7 +177,7 @@ export function ReviewItemRow({
 					<div className="flex flex-col gap-3">
 						<div className="grid grid-cols-2 gap-3">
 							<label className="flex flex-col gap-1.5">
-								<span className="text-2xs font-medium text-base-content/70">
+								<span className="text-sm font-medium text-base-content/70">
 									Qty
 								</span>
 								<input
@@ -193,7 +193,7 @@ export function ReviewItemRow({
 							</label>
 
 							<label className="flex flex-col gap-1.5">
-								<span className="text-2xs font-medium text-base-content/70">
+								<span className="text-sm font-medium text-base-content/70">
 									Unit
 								</span>
 								<select
@@ -218,7 +218,7 @@ export function ReviewItemRow({
 						</div>
 
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Unit price
 							</span>
 							<input
@@ -234,7 +234,7 @@ export function ReviewItemRow({
 						</label>
 
 						<label className="flex flex-col gap-1.5">
-							<span className="text-2xs font-medium text-base-content/70">
+							<span className="text-sm font-medium text-base-content/70">
 								Line total
 							</span>
 							<input
@@ -266,7 +266,7 @@ export function ReviewItemRow({
 									onFieldChange(id, "pantryRelevant", e.target.checked)
 								}
 							/>
-							<span className="text-2xs text-base-content/70">
+							<span className="text-sm text-base-content/70">
 								Counts as groceries
 							</span>
 							{isFlagged && (
@@ -288,8 +288,12 @@ export function ReviewItemRow({
 						</button>
 					</div>
 
+					{/* 14px, not the 13px the ambient method notes elsewhere use: this
+					 * appears only in response to the user flagging the item, explains
+					 * what that flag just did, and reads as a pair with the 14px
+					 * "Counts as groceries" label directly above it. */}
 					{isFlagged && (
-						<p className="col-span-full text-2xs text-base-content/85">
+						<p className="col-span-full text-sm text-base-content/85">
 							Kept on the receipt and in its total, but left out of the grocery
 							insights. Remove it with ✕ if it should not be here at all.
 						</p>

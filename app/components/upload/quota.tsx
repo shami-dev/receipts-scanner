@@ -18,7 +18,7 @@ export function QuotaChip({
 	limit: number;
 }) {
 	return (
-		<span className="font-mono text-2xs text-base-content/70">
+		<span className="font-mono text-xs text-base-content/70">
 			{scansLeftLabel(remaining, limit)}
 		</span>
 	);
@@ -37,7 +37,7 @@ function Fact({
 }) {
 	return (
 		<div>
-			<p className="font-mono text-2xs uppercase tracking-wide text-base-content/70">
+			<p className="font-mono text-xs uppercase tracking-wide text-base-content/70">
 				{label}
 			</p>
 			<p className="mt-1 text-sm font-medium">{value}</p>

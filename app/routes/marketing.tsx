@@ -139,7 +139,7 @@ export default function Marketing() {
 								<div className="card-body items-center text-center">
 									<div className="text-primary mb-2">{b.icon}</div>
 									<h3 className="card-title text-lg">{b.title}</h3>
-									<p className="text-base-content/70 text-sm leading-relaxed">
+									<p className="text-base-content/70 text-base leading-relaxed">
 										{b.description}
 									</p>
 								</div>

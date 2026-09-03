@@ -73,10 +73,10 @@ export function ReviewBatchStrip({
 			</div>
 
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-				<span className="font-mono text-2xs text-base-content/70">
+				<span className="font-mono text-xs text-base-content/70">
 					{done} done · 1 open · {toGo} to go
 				</span>
-				<span className="text-2xs text-base-content/70">
+				<span className="text-xs text-base-content/70">
 					Saving takes you straight to the next one. Stop whenever you like —
 					the rest stay in Unfinished reviews for 30 days.
 				</span>
