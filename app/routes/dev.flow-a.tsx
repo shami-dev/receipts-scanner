@@ -328,8 +328,6 @@ function Selection() {
 							? "2 excluded, no charge · 1 still checking · the old Lidl draft is discarded once the new scan finishes"
 							: "2 excluded, no charge · 1 waiting on your choice · 1 still checking"
 				}
-				remaining={LIMIT - 3}
-				limit={LIMIT}
 			/>
 		</div>
 	);

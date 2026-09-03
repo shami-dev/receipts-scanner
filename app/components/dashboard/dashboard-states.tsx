@@ -3,6 +3,22 @@ import { Link } from "react-router";
 /** Decorative bar-chart glyph heights, tallest fourth — purely cosmetic. */
 const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 
+/** The "what unlocks at how much data" rows under the empty state. */
+const UNLOCKS_AT = [
+	{
+		when: "One receipt",
+		what: "totals, the category breakdown and the grocery split.",
+	},
+	{
+		when: "About five per subcategory",
+		what: "product-level detail and the Mirror, which shows how much of a subcategory goes to one repeat-bought product.",
+	},
+	{
+		when: "Three months",
+		what: "the monthly trend and the annualised figure.",
+	},
+];
+
 /**
  * Shown in place of the whole dashboard when the user has never saved a
  * receipt. The page is built entirely out of confirmed line items, so there is
@@ -44,20 +60,17 @@ export function DashboardEmptyState() {
 				<span className="font-mono text-xs text-base-content/80 uppercase tracking-wide">
 					What shows up, and when
 				</span>
-				<ul className="flex flex-col gap-1.5 text-base-content/80 text-sm">
-					<li>
-						· <span className="font-medium">One receipt</span> — totals, the
-						category breakdown and the grocery split.
-					</li>
-					<li>
-						· <span className="font-medium">About five per subcategory</span> —
-						product-level detail and the Mirror, which shows how much of a
-						subcategory goes to one repeat-bought product.
-					</li>
-					<li>
-						· <span className="font-medium">Three months</span> — the monthly
-						trend and the annualised figure.
-					</li>
+				<ul className="flex flex-col gap-2 text-base-content/80 text-sm">
+					{UNLOCKS_AT.map((row) => (
+						<li key={row.when} className="flex gap-2">
+							<span aria-hidden="true" className="text-base-content/40">
+								•
+							</span>
+							<span>
+								<span className="font-medium">{row.when}</span> — {row.what}
+							</span>
+						</li>
+					))}
 				</ul>
 			</div>
 		</main>
