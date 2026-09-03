@@ -44,14 +44,14 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 					/>
 				</div>
 			) : (
-				<div className="rounded-box border border-base-300 bg-base-200/50 px-4 py-6 text-sm text-base-content/60">
+				<div className="rounded-box border border-base-300 bg-base-200/50 px-4 py-6 text-sm text-base-content/70">
 					No preview available for this file — the fields beside it are still
 					the extraction of the receipt you uploaded.
 				</div>
 			)}
 
 			<div className="flex items-center justify-between gap-3">
-				<span className="min-w-0 truncate font-mono text-2xs text-base-content/55">
+				<span className="min-w-0 truncate font-mono text-2xs text-base-content/70">
 					{filename}
 				</span>
 				{previewUrl && (
@@ -94,7 +94,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 				)}
 			</div>
 
-			<p className="text-xs text-base-content/60">
+			<p className="text-xs text-base-content/70">
 				The photo stays put while you scroll the form.
 			</p>
 		</div>

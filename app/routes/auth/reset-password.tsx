@@ -107,7 +107,9 @@ export default function ResetPassword() {
 
 						<div className="form-control">
 							<label className="label" htmlFor="newPassword">
-								<span className="label-text">New password</span>
+								<span className="font-medium text-sm text-base-content">
+									New password
+								</span>
 							</label>
 							<input
 								id="newPassword"
@@ -124,7 +126,9 @@ export default function ResetPassword() {
 
 						<div className="form-control">
 							<label className="label" htmlFor="confirmPassword">
-								<span className="label-text">Confirm password</span>
+								<span className="font-medium text-sm text-base-content">
+									Confirm password
+								</span>
 							</label>
 							<input
 								id="confirmPassword"

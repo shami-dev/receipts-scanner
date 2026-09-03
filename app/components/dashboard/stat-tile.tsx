@@ -17,11 +17,11 @@ interface StatTileProps {
 export function StatTile({ label, value, sub }: StatTileProps) {
 	return (
 		<div className="flex flex-col gap-1 rounded-box border border-base-300 px-5 py-4">
-			<span className="font-mono text-xs uppercase tracking-wide text-base-content/55">
+			<span className="font-mono text-xs uppercase tracking-wide text-base-content/70">
 				{label}
 			</span>
 			<span className="font-semibold text-3xl tracking-tight">{value}</span>
-			{sub && <span className="text-base-content/65 text-sm">{sub}</span>}
+			{sub && <span className="text-base-content/70 text-sm">{sub}</span>}
 		</div>
 	);
 }

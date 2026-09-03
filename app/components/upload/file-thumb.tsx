@@ -51,7 +51,7 @@ export function FileThumb({
 			<div
 				className={`${SIZE[size]} flex shrink-0 items-center justify-center rounded-field border border-base-300 bg-base-200${dim}`}
 			>
-				<span className="text-2xs font-semibold text-base-content/60">
+				<span className="text-2xs font-semibold text-base-content/80">
 					{label}
 				</span>
 			</div>

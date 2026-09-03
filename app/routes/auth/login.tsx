@@ -62,7 +62,9 @@ export default function Login() {
 
 						<div className="form-control">
 							<label className="label" htmlFor="email">
-								<span className="label-text">Email</span>
+								<span className="font-medium text-sm text-base-content">
+									Email
+								</span>
 							</label>
 							<input
 								id="email"
@@ -78,7 +80,9 @@ export default function Login() {
 
 						<div className="form-control">
 							<label className="label" htmlFor="password">
-								<span className="label-text">Password</span>
+								<span className="font-medium text-sm text-base-content">
+									Password
+								</span>
 							</label>
 							<input
 								id="password"
@@ -89,10 +93,10 @@ export default function Login() {
 								required
 								autoComplete="current-password"
 							/>
-							<div className="label">
+							<div className="mt-1.5">
 								<Link
 									to="/forgot-password"
-									className="label-text-alt link link-hover"
+									className="link link-hover text-sm text-base-content/70"
 								>
 									Forgot password?
 								</Link>

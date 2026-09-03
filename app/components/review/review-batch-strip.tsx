@@ -73,7 +73,7 @@ export function ReviewBatchStrip({
 			</div>
 
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-				<span className="font-mono text-2xs text-base-content/60">
+				<span className="font-mono text-2xs text-base-content/70">
 					{done} done · 1 open · {toGo} to go
 				</span>
 				<span className="text-2xs text-base-content/70">

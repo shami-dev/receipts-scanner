@@ -537,7 +537,7 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 			meta={
 				trend.show && (
 					<div className="flex items-center gap-3">
-						<span className="font-mono text-xs text-base-content/60">
+						<span className="font-mono text-xs text-base-content/70">
 							{trend.rangeText}
 						</span>
 						<button
@@ -552,14 +552,14 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 			}
 			footer={
 				trend.show && (
-					<p className="text-xs text-base-content/60">
+					<p className="text-xs text-base-content/70">
 						Grouped by the purchase date printed on the receipt. {trend.footer}
 					</p>
 				)
 			}
 		>
 			{!trend.show ? (
-				<p className="px-5 py-6 text-base text-base-content/60">
+				<p className="px-5 py-6 text-base text-base-content/70">
 					No spend in this period to chart.
 				</p>
 			) : showTable ? (
@@ -583,7 +583,7 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 								<tr key={row.key} className="border-base-300/50 border-b">
 									<td className="py-1.5">
 										{row.label}
-										<span className="text-base-content/55">{row.note}</span>
+										<span className="text-base-content/70">{row.note}</span>
 									</td>
 									<td className="py-1.5 text-right font-mono tabular-nums">
 										{row.amount}
@@ -612,7 +612,9 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 				tone="primary"
 				title="One thing worth knowing"
 				meta={
-					<span className="text-xs text-base-content/60">
+					// This card sits on the `bg-primary/10` tint, where /70 is a
+					// marginal AA fail — its muted text uses /80.
+					<span className="text-xs text-base-content/80">
 						Annualised · {view.subcategoryName} subcategory
 					</span>
 				}
@@ -621,7 +623,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 					<p className="font-semibold text-2xl leading-snug tracking-tight">
 						{view.headline}
 						<br />
-						<span className="font-medium text-base-content/70 text-xl">
+						<span className="font-medium text-base-content/80 text-xl">
 							{view.reference}
 						</span>
 					</p>
@@ -629,15 +631,15 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 					<div className="flex flex-col gap-2">
 						<MetricBar fraction={view.meterFraction} />
 						<div className="flex items-baseline justify-between gap-4">
-							<span className="text-xs text-base-content/60">
+							<span className="text-xs text-base-content/80">
 								{view.meterCaption}
 							</span>
-							<span className="font-mono text-xs text-base-content/45">
+							<span className="font-mono text-xs text-base-content/80">
 								{view.meterValue}
 							</span>
 						</div>
 					</div>
-					<p className="font-mono text-xs text-base-content/55">
+					<p className="font-mono text-xs text-base-content/80">
 						{view.method}
 					</p>
 				</div>
@@ -830,7 +832,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 							className="flex flex-wrap items-end gap-2"
 						>
 							<label className="flex flex-col gap-1">
-								<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
+								<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
 									From
 								</span>
 								<input
@@ -841,7 +843,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 								/>
 							</label>
 							<label className="flex flex-col gap-1">
-								<span className="font-mono text-xs text-base-content/55 uppercase tracking-wide">
+								<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
 									To
 								</span>
 								<input
@@ -884,7 +886,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Spend breakdown"
 				meta={
-					<span className="text-xs text-base-content/60">
+					<span className="text-xs text-base-content/70">
 						{drilldown.drillHint}
 					</span>
 				}
@@ -894,7 +896,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 							<span className="font-mono text-xs text-base-content/70">
 								{drilldown.reconcileLine}
 							</span>
-							<span className="text-xs text-base-content/55">
+							<span className="text-xs text-base-content/70">
 								{drilldown.drillFooter}
 							</span>
 						</div>
@@ -950,7 +952,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						</>
 					)}
 					<span className="grow" />
-					<span className="font-mono text-xs text-base-content/55">
+					<span className="font-mono text-xs text-base-content/70">
 						{formatCurrency(drilldown.levelTotalCents)} at this level
 					</span>
 				</div>
@@ -971,7 +973,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						/>
 					) : (
 						!drilldown.showThinProducts && (
-							<p className="text-base text-base-content/60">
+							<p className="text-base text-base-content/70">
 								{drilldown.emptyMessage}
 							</p>
 						)
@@ -993,13 +995,13 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="The Mirror"
 				meta={
-					<span className="text-xs text-base-content/60">
+					<span className="text-xs text-base-content/70">
 						How much of each subcategory is one product
 					</span>
 				}
 				footer={
 					!mirror.thin && (
-						<span className="text-xs text-base-content/60">
+						<span className="text-xs text-base-content/70">
 							"Kinds by spend" is an effective count (inverse-Simpson) — 1.5 of
 							3 means three products exist, but spend behaves like about 1.5 of
 							them.
@@ -1042,10 +1044,10 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Groceries vs the rest"
 				meta={
-					<span className="text-xs text-base-content/60">{rangeLabel}</span>
+					<span className="text-xs text-base-content/70">{rangeLabel}</span>
 				}
 				footer={
-					<p className="max-w-3xl text-xs text-base-content/60">
+					<p className="max-w-3xl text-xs text-base-content/70">
 						Relevance buckets, not categories: Household gathers the Cleaning
 						and Personal categories; Food service and Other are whole receipts
 						you marked non-grocery at review. Anything you kept counting sits in
@@ -1059,7 +1061,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						<StackedBarLegend segments={relevanceSplit.segments} />
 					</div>
 				) : (
-					<p className="px-5 py-6 text-base text-base-content/60">
+					<p className="px-5 py-6 text-base text-base-content/70">
 						No spend in this period to split.
 					</p>
 				)}
@@ -1072,12 +1074,12 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<PanelCard
 				title="Spend by chain"
 				meta={
-					<span className="text-xs text-base-content/60">
+					<span className="text-xs text-base-content/70">
 						{spendByChain.countText}
 					</span>
 				}
 				footer={
-					<p className="max-w-3xl text-xs text-base-content/60">
+					<p className="max-w-3xl text-xs text-base-content/70">
 						Chains come from the store name you confirmed at review, so branches
 						of one chain fold together. Independent shops and market stalls are
 						grouped and muted — they're one row by necessity, not by size.
@@ -1089,7 +1091,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						<BarList rows={spendByChain.rows} />
 					</div>
 				) : (
-					<p className="px-5 py-6 text-base text-base-content/60">
+					<p className="px-5 py-6 text-base text-base-content/70">
 						No receipts in this period to group.
 					</p>
 				)}

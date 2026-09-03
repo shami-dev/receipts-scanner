@@ -126,7 +126,7 @@ export function ReviewDetailsPanel({
 					<div className="flex h-8 items-center rounded-field border border-base-300 bg-base-200/50 px-3">
 						<span className="font-mono text-sm">{currency}</span>
 					</div>
-					<span className="text-2xs text-base-content/60">
+					<span className="text-2xs text-base-content/70">
 						Read from the photo
 					</span>
 				</div>
@@ -150,7 +150,7 @@ export function ReviewDetailsPanel({
 						required
 					/>
 					{totalFieldHint && (
-						<span className="text-2xs text-base-content/60">
+						<span className="text-2xs text-base-content/70">
 							{totalFieldHint}
 						</span>
 					)}
@@ -181,7 +181,7 @@ export function ReviewDetailsPanel({
 								{linesSum.badge.label}
 							</span>
 						</div>
-						<span className="text-2xs text-base-content/60">
+						<span className="text-2xs text-base-content/70">
 							Calculated from the {itemCount}{" "}
 							{itemCount === 1 ? "line" : "lines"} below
 						</span>

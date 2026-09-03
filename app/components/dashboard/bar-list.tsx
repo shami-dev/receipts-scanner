@@ -44,7 +44,7 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 					<>
 						<div className="flex items-baseline justify-between gap-4">
 							<span
-								className={`min-w-0 truncate text-base${row.muted ? " text-base-content/55 italic" : ""}`}
+								className={`min-w-0 truncate text-base${row.muted ? " text-base-content/70 italic" : ""}`}
 							>
 								{row.label}
 							</span>
@@ -57,7 +57,7 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 							tone={row.tone ?? (row.muted ? "muted" : "primary")}
 						/>
 						{row.meta && (
-							<span className="text-xs text-base-content/55">{row.meta}</span>
+							<span className="text-xs text-base-content/70">{row.meta}</span>
 						)}
 					</>
 				);
