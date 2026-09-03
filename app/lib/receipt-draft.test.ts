@@ -3,17 +3,18 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	addItem,
 	commitItemPrice,
+	commitItemQuantity,
 	commitTotalPaid,
 	createReceiptDraft,
 	fromDateInputValue,
 	inputToCents,
-	moveItem,
 	type ReceiptDraft,
 	removeItem,
 	toDateInputValue,
 	toExtractedReceipt,
 	updateItemField,
 	updateItemPriceInput,
+	updateItemQuantityInput,
 	updatePantryRelevant,
 	updateStore,
 	updateTotalPaidInput,
@@ -172,6 +173,84 @@ describe("price inputs", () => {
 	});
 });
 
+describe("quantity input", () => {
+	it("keeps every keystroke of a decimal quantity, unlike the raw parseFloat it replaces", () => {
+		// This is the exact sequence typing 0.685 produces: `Number.parseFloat`
+		// on a bare `item.quantity` write collapses "0." back to "0" mid-typing,
+		// which used to make the trailing digits impossible to enter.
+		let draft = createReceiptDraft(makeExtracted());
+		for (const value of ["0", "0.", "0.6", "0.68", "0.685"]) {
+			draft = updateItemQuantityInput(draft, 0, value);
+		}
+		expect(draft.items[0].quantityInput).toBe("0.685");
+		expect(draft.items[0].item.quantity).toBe(0.685);
+	});
+
+	it("leaves the last parsed quantity in place while text mid-edit doesn't parse", () => {
+		let draft = updateItemQuantityInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"1.5",
+		);
+		draft = updateItemQuantityInput(draft, 0, "");
+		expect(draft.items[0].quantityInput).toBe("");
+		expect(draft.items[0].item.quantity).toBe(1.5);
+	});
+
+	it("falls back to the last valid quantity when the field is blurred empty", () => {
+		let draft = updateItemQuantityInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"",
+		);
+		draft = commitItemQuantity(draft, 0);
+		// Row 0 (Milk) started at quantity 2 — an emptied field on blur reverts
+		// to it rather than committing a stray zero.
+		expect(draft.items[0].quantityInput).toBe("2");
+		expect(draft.items[0].item.quantity).toBe(2);
+	});
+
+	it("keeps a typed negative in the raw text but never syncs it into item.quantity", () => {
+		// A bare `type="number"` input does accept "-" as a keystroke even with
+		// `min={0}`, so this has to be handled here rather than trusted to the
+		// browser. If a negative synced through, `commitItemQuantity`'s
+		// "fall back to the last valid quantity" on blur would have nothing
+		// valid left to fall back to — it reads this same `item.quantity`.
+		const draft = updateItemQuantityInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"-3",
+		);
+		expect(draft.items[0].quantityInput).toBe("-3");
+		// Row 0 (Milk) started at quantity 2 — untouched by the rejected sync.
+		expect(draft.items[0].item.quantity).toBe(2);
+	});
+
+	it("reverts a negative quantity to the last valid one on blur", () => {
+		let draft = updateItemQuantityInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"-3",
+		);
+		draft = commitItemQuantity(draft, 0);
+		// Row 0 (Milk) started at quantity 2 — a negative on blur reverts to it
+		// rather than committing a quantity that can't exist on a receipt.
+		expect(draft.items[0].quantityInput).toBe("2");
+		expect(draft.items[0].item.quantity).toBe(2);
+	});
+
+	it("commits a valid typed quantity as-is", () => {
+		let draft = updateItemQuantityInput(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"0.685",
+		);
+		draft = commitItemQuantity(draft, 0);
+		expect(draft.items[0].quantityInput).toBe("0.685");
+		expect(draft.items[0].item.quantity).toBe(0.685);
+	});
+});
+
 describe("updateItemField", () => {
 	it("edits by id, not by position", () => {
 		const draft = updateItemField(
@@ -199,26 +278,6 @@ describe("addItem / removeItem", () => {
 			totalInput: "0.00",
 			item: { rawName: "", quantity: 1, unitPriceCents: 0 },
 		});
-	});
-});
-
-describe("moveItem", () => {
-	it("reorders the rows and carries each row's id and inputs with it", () => {
-		const draft = moveItem(createReceiptDraft(makeExtracted()), 0, 1);
-		expect(names(draft)).toEqual(["Bread", "Milk"]);
-		expect(draft.items.map((entry) => entry.id)).toEqual([1, 0]);
-		expect(draft.items[0].unitInput).toBe("9.00");
-	});
-
-	it("is a no-op when the row is dropped on itself", () => {
-		const draft = createReceiptDraft(makeExtracted());
-		expect(moveItem(draft, 1, 1)).toBe(draft);
-	});
-
-	it("keeps a reorder out of the saved payload's item order only", () => {
-		const draft = moveItem(createReceiptDraft(makeExtracted()), 1, 0);
-		const items = toExtractedReceipt(draft).receipt.items;
-		expect(items.map((item) => item.rawName)).toEqual(["Bread", "Milk"]);
 	});
 });
 
@@ -336,7 +395,7 @@ describe("editing a discounted line", () => {
 
 	it("cannot derive a unit price from a zero quantity, so it keeps the total", () => {
 		let draft = createReceiptDraft(makeExtracted());
-		draft = updateItemField(draft, 0, "quantity", 0);
+		draft = commitItemQuantity(updateItemQuantityInput(draft, 0, "0"), 0);
 		draft = commitItemPrice(
 			updateItemPriceInput(draft, 0, "total", "3.00"),
 			0,
