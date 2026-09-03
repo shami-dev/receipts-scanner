@@ -208,14 +208,14 @@ export default function DevFlowC() {
 			<div className="mx-auto flex max-w-5xl flex-col gap-12 px-6 py-10">
 				<Block
 					title="PanelCard"
-					note="The section shell — a flat rounded-box border, optional header (title left, meta right) and footer. Four tones: neutral, primary (the one emphasised card), dashed (its locked variant) and deferred (the not-built-yet panel)."
+					note="The section shell — a rounded-box ground, optional header (title left, meta right) and footer. Two independent axes: `tone` (neutral / primary, the one emphasised card / dashed, its locked variant / deferred, not built yet) says what a panel is; `emphasis` (lead / standard / quiet) says how loudly it says it. Emphasis owns the ground only when the tone is neutral."
 				>
 					<div className="grid gap-4 lg:grid-cols-2">
 						<PanelCard
 							title="Spend breakdown"
 							meta={
 								<span className="text-xs text-base-content/70">
-									Click a bar to drill in
+									Click a bar to see its subcategories
 								</span>
 							}
 							footer={
@@ -225,7 +225,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-sm text-base-content/70">
+							<p className="px-5 py-4 text-base text-base-content/70">
 								Body content goes here.
 							</p>
 						</PanelCard>
@@ -238,7 +238,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-sm text-base-content/80">
+							<p className="px-5 py-4 text-base text-base-content/80">
 								The page's single tinted, primary-bordered element.
 							</p>
 						</PanelCard>
@@ -251,7 +251,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-sm text-base-content/70">
+							<p className="px-5 py-4 text-base text-base-content/70">
 								Locked until there is enough history.
 							</p>
 						</PanelCard>
@@ -266,8 +266,50 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-sm text-base-content/70">
+							<p className="px-5 py-4 text-base text-base-content/70">
 								Specified so the page is laid out around it.
+							</p>
+						</PanelCard>
+					</div>
+				</Block>
+
+				<Block
+					title="PanelCard — emphasis"
+					note="The reading hierarchy, shown at neutral tone where emphasis owns the ground. Six identical neutral panels in one column is what made the dashboard read as undifferentiated; colour cannot carry the difference in this theme, so ground, density and title size do. Previewed on base-100 — this catalogue's own ground is base-200, which would swallow the recessed variant."
+				>
+					<div className="grid gap-4 rounded-box bg-base-100 p-4 lg:grid-cols-3">
+						<PanelCard
+							emphasis="lead"
+							title="Lead"
+							meta={
+								<span className="text-xs text-base-content/70">19px title</span>
+							}
+						>
+							<p className="px-5 py-4 text-base text-base-content/70">
+								Raised and roomy — the panels the page is for.
+							</p>
+						</PanelCard>
+						<PanelCard
+							emphasis="standard"
+							title="Standard"
+							meta={
+								<span className="text-xs text-base-content/70">16px title</span>
+							}
+						>
+							<p className="px-5 py-4 text-base text-base-content/70">
+								The unchanged baseline.
+							</p>
+						</PanelCard>
+						<PanelCard
+							emphasis="quiet"
+							title="Quiet"
+							meta={
+								<span className="text-xs text-base-content/80">recessed</span>
+							}
+						>
+							<p className="px-4 py-3 text-base text-base-content/80">
+								Sunk onto base-200 with no outer border and tighter rows —
+								supporting detail that recedes until looked at.
 							</p>
 						</PanelCard>
 					</div>
@@ -285,7 +327,7 @@ export default function DevFlowC() {
 						/>
 						<StatTile
 							label="Receipts"
-							value="128"
+							value={128}
 							sub="1 792 line items, all confirmed by you"
 						/>
 						<StatTile
@@ -373,12 +415,11 @@ export default function DevFlowC() {
 
 				<Block
 					title="BarList — the Mirror"
-					note="Two-column grid of concentration bars in neutral grey — concentration is descriptive, so it does not wear the money colour."
+					note="One column of concentration bars in neutral grey — concentration is descriptive, so it does not wear the money colour. The route caps the list and keeps the rest behind a toggle; it dropped its old two-column split when the panel moved into a 7-of-12 grid slot."
 				>
 					<PanelCard title="The Mirror">
-						<div className="grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-2">
-							<BarList rows={MIRROR.slice(0, 3)} scale="ratio" />
-							<BarList rows={MIRROR.slice(3)} scale="ratio" />
+						<div className="px-5 py-4">
+							<BarList rows={MIRROR.slice(0, 5)} scale="ratio" />
 						</div>
 					</PanelCard>
 				</Block>

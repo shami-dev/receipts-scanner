@@ -37,7 +37,7 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 				: Math.max(...rows.map((r) => r.value), 0);
 
 	return (
-		<ul className="flex flex-col gap-3">
+		<ul className="flex flex-col gap-2">
 			{rows.map((row) => {
 				const fraction = denom > 0 ? row.value / denom : 0;
 				const inner = (
@@ -68,12 +68,12 @@ export function BarList({ rows, scale = "max", onSelect }: BarListProps) {
 							<button
 								type="button"
 								onClick={() => onSelect(row.id)}
-								className="-mx-2 flex w-full flex-col gap-1.5 rounded-field px-2 py-1.5 text-left transition-colors hover:bg-base-200"
+								className="-mx-2 flex w-full flex-col gap-1 rounded-field px-2 py-1 text-left transition-colors hover:bg-base-200"
 							>
 								{inner}
 							</button>
 						) : (
-							<div className="flex flex-col gap-1.5">{inner}</div>
+							<div className="flex flex-col gap-1">{inner}</div>
 						)}
 					</li>
 				);
