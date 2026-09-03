@@ -30,10 +30,15 @@ function getPublicId(userId: string, contentHash: string): string {
 }
 
 /**
- * Cloudinary appends the file extension to public_id for uploads when
- * filename_override is used. The extension reflects the detected format
- * (`.pdf`, `.jpg`, `.png`, `.heic`), so the stored resource is at
- * {publicId}.{extension}. Use this when checking existence.
+ * The `public_id` a receipt file is stored at.
+ *
+ * A PDF is a `raw` resource and Cloudinary keeps its extension in the id, so it
+ * lands at `{base}.pdf`. An image (`jpeg`/`png`/`heic`) lands at the bare
+ * `{base}`: Cloudinary does not append the format to an image's public_id (the
+ * `filename_override` we used to send never changed that), and the Admin API
+ * 404s a suffixed image id — so an appended `.jpg`/`.heic` here produced an id
+ * that `receiptFileExists` and `deleteReceiptFile` could not look up and that
+ * `uploadToCloudinary` saw as "stored in an unexpected place".
  *
  * Exported because the upload pre-flight knows a file only by the SHA-256 the
  * browser computed — it never sees the bytes — and still has to name the
@@ -44,7 +49,10 @@ export function receiptStoredPublicId(
 	contentHash: string,
 	fileType: DetectableFileType,
 ): string {
-	return `${getPublicId(userId, contentHash)}.${EXTENSION_BY_TYPE[fileType]}`;
+	const base = getPublicId(userId, contentHash);
+	return RESOURCE_TYPE_BY_TYPE[fileType] === "raw"
+		? `${base}.${EXTENSION_BY_TYPE[fileType]}`
+		: base;
 }
 
 /**
@@ -280,19 +288,21 @@ async function uploadPdfPreview(
  * original resolution (`detail: "original"`) and the SHA-256 of the original
  * bytes that *is* the dedupe identity.
  *
- * The signed parameters are deliberately the exact set `uploadReceiptFile`
- * used to send — `public_id` without the extension plus a `filename_override`
- * that carries it — because Cloudinary's answer to that pair is what every
- * stored id in the database already looks like.
+ * The one signed parameter that names the file is `public_id` — bare, no
+ * extension. Cloudinary stores an image at exactly that id and a PDF (`raw`) at
+ * `{id}.pdf`, which is what {@link receiptStoredPublicId} returns and what
+ * `uploadToCloudinary` checks the response against.
  *
- * It used to also sign `allowed_formats: <ext>` as a cheap "reject wrong bytes
- * at the edge" guard. That was removed: a value of `heic` (or any list
- * containing it) makes Cloudinary refuse the whole request at its security
- * layer with a misleading `403` "unsigned upload", even on an account that
- * otherwise accepts HEIC. `ingestReceiptFile` already re-sniffs the fetched
- * bytes with `detectFileType` and deletes anything whose content does not
- * produce the stored id, so the guarantee is unchanged — only the (small)
- * saved fetch on a mismatched upload is gone.
+ * Two parameters were dropped after they turned out to do nothing or harm:
+ * - `filename_override: receipt.<ext>` — believed to append the extension to
+ *   the stored image id. It does not; it only sets `original_filename`
+ *   metadata the app never reads.
+ * - `allowed_formats: <ext>` — a cheap "reject wrong bytes at the edge" guard.
+ *   A value of `heic` (or any list containing it) makes Cloudinary refuse the
+ *   whole request at its security layer with a misleading `403` "unsigned
+ *   upload". `ingestReceiptFile` already re-sniffs the fetched bytes with
+ *   `detectFileType` and deletes anything whose content does not produce the
+ *   stored id, so the guarantee is unchanged.
  *
  * `overwrite: true` is what makes an orphaned blob recoverable: a browser that
  * uploaded and then closed the tab leaves a file no row references, and
@@ -310,7 +320,6 @@ export function signReceiptUpload(
 
 	const fields: Record<string, string> = {
 		public_id: getPublicId(userId, contentHash),
-		filename_override: `receipt.${EXTENSION_BY_TYPE[fileType]}`,
 		overwrite: "true",
 		timestamp: String(Math.floor(Date.now() / 1000)),
 	};
