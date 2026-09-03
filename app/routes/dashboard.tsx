@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
@@ -529,11 +529,80 @@ export async function loader({ request }: Route.LoaderArgs) {
 	};
 }
 
-function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
+/**
+ * How many rows each long list shows before asking. The page used to render all
+ * ten categories, every Mirror row and every chain at once, which is most of
+ * what made it a single long scroll.
+ */
+const SPEND_BREAKDOWN_CAP = 6;
+const MIRROR_CAP = 5;
+const CHAIN_CAP = 5;
+
+/** What the drill-down's rows are at each level, for its "show all" toggle. */
+const DRILL_LEVEL_NOUNS = ["categories", "subcategories", "products"] as const;
+
+/**
+ * A `BarList` that shows `cap` rows and keeps the rest behind a toggle.
+ *
+ * The expanded flag is deliberately component state rather than a search param:
+ * every `setSearchParams` on this route re-runs the whole loader — all six
+ * period queries plus the drill-down's — so routing a disclosure toggle through
+ * the URL would pay a full round trip to reveal rows the client already has.
+ *
+ * State is per-instance, so a caller whose rows change identity (the drill-down,
+ * which swaps categories for subcategories for products) should pass a `key` to
+ * remount it, or an expanded list will carry over into the next level.
+ */
+function CappedBarList({
+	rows,
+	cap,
+	noun,
+	scale,
+	onSelect,
+}: {
+	rows: BarListRow[];
+	cap: number;
+	/** Plural, for the toggle: "Show all 10 categories". */
+	noun: string;
+	scale?: ComponentProps<typeof BarList>["scale"];
+	onSelect?: (id: string) => void;
+}) {
+	const [expanded, setExpanded] = useState(false);
+	const hidden = rows.length - cap;
+
+	return (
+		<div className="flex flex-col gap-3">
+			<BarList
+				rows={expanded ? rows : rows.slice(0, cap)}
+				scale={scale}
+				onSelect={onSelect}
+			/>
+			{hidden > 0 && (
+				<button
+					type="button"
+					className="btn btn-ghost btn-xs self-start"
+					aria-expanded={expanded}
+					onClick={() => setExpanded((v) => !v)}
+				>
+					{expanded ? "Show fewer" : `Show all ${rows.length} ${noun}`}
+				</button>
+			)}
+		</div>
+	);
+}
+
+function MonthlyTrendPanel({
+	trend,
+	className,
+}: {
+	trend: MonthlyTrend;
+	className?: string;
+}) {
 	const [showTable, setShowTable] = useState(false);
 
 	return (
 		<PanelCard
+			className={className}
 			title="Monthly spend"
 			meta={
 				trend.show && (
@@ -606,11 +675,19 @@ function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 	);
 }
 
-function OpportunityPanel({ view }: { view: OpportunityView }) {
+function OpportunityPanel({
+	view,
+	className,
+}: {
+	view: OpportunityView;
+	className?: string;
+}) {
 	if (view.state === "ready") {
 		return (
 			<PanelCard
+				className={className}
 				tone="primary"
+				emphasis="lead"
 				title="One thing worth knowing"
 				meta={
 					// This card sits on the `bg-primary/10` tint, where /70 is a
@@ -650,7 +727,11 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 
 	if (view.state === "empty") {
 		return (
-			<PanelCard tone="dashed" title="One thing worth knowing">
+			<PanelCard
+				className={className}
+				tone="dashed"
+				title="One thing worth knowing"
+			>
 				<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
 					<p className="text-base">
 						{view.hasSpend
@@ -669,6 +750,7 @@ function OpportunityPanel({ view }: { view: OpportunityView }) {
 
 	return (
 		<PanelCard
+			className={className}
 			tone="dashed"
 			title="One thing worth knowing"
 			meta={
@@ -781,7 +863,12 @@ function DashboardReady({
 	const isReloading =
 		navigation.state === "loading" &&
 		navigation.location?.pathname === location.pathname;
-	const mirrorSplit = Math.ceil(mirror.rows.length / 2);
+
+	// Changing the period swaps every list's rows without remounting the tree, so
+	// an expanded list would stay expanded over unrelated data — and could keep a
+	// "Show fewer" state for a period with fewer rows than the cap. Keying the
+	// capped lists on the period collapses them with it.
+	const periodKey = `${rangeParam}-${customFrom}-${customTo}`;
 
 	function drillInto(id: string) {
 		const next = new URLSearchParams(searchParams);
@@ -844,7 +931,7 @@ function DashboardReady({
 	return (
 		<main
 			aria-busy={isReloading}
-			className={`mx-auto flex max-w-7xl flex-col gap-7 transition-opacity${
+			className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity${
 				isReloading ? " opacity-60" : ""
 			}`}
 		>
@@ -934,219 +1021,250 @@ function DashboardReady({
 				/>
 			</section>
 
-			<PanelCard
-				title="Spend breakdown"
-				meta={
-					<span className="text-xs text-base-content/70">
-						{drilldown.drillHint}
-					</span>
-				}
-				footer={
-					<div className="flex flex-wrap items-center justify-between gap-4">
-						<div className="flex flex-col gap-0.5">
-							<span className="font-mono text-xs text-base-content/70">
-								{drilldown.reconcileLine}
-							</span>
-							<span className="text-xs text-base-content/70">
-								{drilldown.drillFooter}
-							</span>
+			{/* Two columns from `lg`: each tall interactive panel is paired with a
+			 * short one, so the page reads as four bands rather than seven stacked
+			 * blocks. `items-start` keeps every panel its own height — stretching a
+			 * 260px card to match a 600px neighbour is what made them look alike. */}
+			<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+				<PanelCard
+					className="lg:col-span-7"
+					emphasis="lead"
+					title="Spend breakdown"
+					meta={
+						<span className="text-xs text-base-content/70">
+							{drilldown.drillHint}
+						</span>
+					}
+					footer={
+						<div className="flex flex-wrap items-center justify-between gap-4">
+							<div className="flex flex-col gap-0.5">
+								<span className="font-mono text-xs text-base-content/70">
+									{drilldown.reconcileLine}
+								</span>
+								<span className="text-xs text-base-content/70">
+									{drilldown.drillFooter}
+								</span>
+							</div>
+							{drilldown.level > 0 && (
+								<button
+									type="button"
+									className="btn btn-outline btn-xs"
+									onClick={goUp}
+								>
+									Back up one level
+								</button>
+							)}
 						</div>
-						{drilldown.level > 0 && (
-							<button
-								type="button"
-								className="btn btn-outline btn-xs"
-								onClick={goUp}
-							>
-								Back up one level
-							</button>
+					}
+				>
+					<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
+						<button
+							type="button"
+							className={`btn btn-xs ${
+								drilldown.level === 0
+									? "btn-ghost no-animation pointer-events-none font-medium"
+									: "btn-outline"
+							}`}
+							onClick={goToRoot}
+						>
+							All categories
+						</button>
+						{drilldown.categoryId && (
+							<>
+								<span className="text-base-content/35">/</span>
+								<button
+									type="button"
+									className={`btn btn-xs ${
+										drilldown.level === 1
+											? "btn-ghost no-animation pointer-events-none font-medium"
+											: "btn-outline"
+									}`}
+									onClick={goToCategory}
+								>
+									{drilldown.categoryLabel}
+								</button>
+							</>
+						)}
+						{drilldown.subcategoryId && (
+							<>
+								<span className="text-base-content/35">/</span>
+								<button
+									type="button"
+									className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
+								>
+									{drilldown.subcategoryLabel}
+								</button>
+							</>
+						)}
+						<span className="grow" />
+						<span className="font-mono text-xs text-base-content/70">
+							{formatCurrency(drilldown.levelTotalCents)} at this level
+						</span>
+					</div>
+
+					<div className="px-5 py-4">
+						{drilldown.rows.length > 0 ? (
+							<CappedBarList
+								key={`${periodKey}-${drilldown.level}-${drilldown.categoryId ?? ""}-${drilldown.subcategoryId ?? ""}`}
+								cap={SPEND_BREAKDOWN_CAP}
+								noun={DRILL_LEVEL_NOUNS[drilldown.level]}
+								rows={drilldown.rows.map(
+									(row): BarListRow => ({
+										id: row.id,
+										label: row.label,
+										amount: formatCurrency(row.totalCents),
+										value: row.totalCents,
+										meta: row.meta,
+									}),
+								)}
+								onSelect={drilldown.level < 2 ? drillInto : undefined}
+							/>
+						) : (
+							!drilldown.showThinProducts && (
+								<p className="text-base text-base-content/70">
+									{drilldown.emptyMessage}
+								</p>
+							)
 						)}
 					</div>
-				}
-			>
-				<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
-					<button
-						type="button"
-						className={`btn btn-xs ${
-							drilldown.level === 0
-								? "btn-ghost no-animation pointer-events-none font-medium"
-								: "btn-outline"
-						}`}
-						onClick={goToRoot}
+
+					{drilldown.showThinProducts && (
+						<div className="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
+							<p className="text-base">
+								Not enough receipts here yet for product-level detail.
+							</p>
+							<p className="mt-1 text-xs text-base-content/70">
+								{drilldown.thinProductsDetail}
+							</p>
+						</div>
+					)}
+				</PanelCard>
+
+				{/* The two short panels share the column beside Spend breakdown, which
+				 * is twice their height — side by side they left it half empty. */}
+				<div className="flex flex-col gap-5 lg:col-span-5">
+					<OpportunityPanel view={opportunity} />
+					<PanelCard
+						emphasis="quiet"
+						title="Groceries vs the rest"
+						meta={
+							<span className="text-xs text-base-content/70">{rangeLabel}</span>
+						}
+						footer={
+							<p className="max-w-3xl text-xs text-base-content/70">
+								Relevance buckets, not categories: Household gathers the
+								Cleaning and Personal categories; Food service and Other are
+								whole receipts you marked non-grocery at review. Anything you
+								kept counting sits in Groceries.
+							</p>
+						}
 					>
-						All categories
-					</button>
-					{drilldown.categoryId && (
-						<>
-							<span className="text-base-content/35">/</span>
-							<button
-								type="button"
-								className={`btn btn-xs ${
-									drilldown.level === 1
-										? "btn-ghost no-animation pointer-events-none font-medium"
-										: "btn-outline"
-								}`}
-								onClick={goToCategory}
-							>
-								{drilldown.categoryLabel}
-							</button>
-						</>
-					)}
-					{drilldown.subcategoryId && (
-						<>
-							<span className="text-base-content/35">/</span>
-							<button
-								type="button"
-								className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
-							>
-								{drilldown.subcategoryLabel}
-							</button>
-						</>
-					)}
-					<span className="grow" />
-					<span className="font-mono text-xs text-base-content/70">
-						{formatCurrency(drilldown.levelTotalCents)} at this level
-					</span>
-				</div>
-
-				<div className="px-5 py-4">
-					{drilldown.rows.length > 0 ? (
-						<BarList
-							rows={drilldown.rows.map(
-								(row): BarListRow => ({
-									id: row.id,
-									label: row.label,
-									amount: formatCurrency(row.totalCents),
-									value: row.totalCents,
-									meta: row.meta,
-								}),
-							)}
-							onSelect={drilldown.level < 2 ? drillInto : undefined}
-						/>
-					) : (
-						!drilldown.showThinProducts && (
-							<p className="text-base text-base-content/70">
-								{drilldown.emptyMessage}
+						{relevanceSplit.totalCents > 0 ? (
+							<div className="flex flex-col gap-4 px-4 py-3">
+								<StackedBar segments={relevanceSplit.segments} />
+								<StackedBarLegend segments={relevanceSplit.segments} />
+							</div>
+						) : (
+							<p className="px-5 py-6 text-base text-base-content/70">
+								No spend in this period to split.
 							</p>
-						)
-					)}
+						)}
+					</PanelCard>
 				</div>
 
-				{drilldown.showThinProducts && (
-					<div className="mx-5 mb-5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
-						<p className="text-base">
-							Not enough receipts here yet for product-level detail.
-						</p>
-						<p className="mt-1 text-xs text-base-content/70">
-							{drilldown.thinProductsDetail}
-						</p>
-					</div>
-				)}
-			</PanelCard>
-
-			<PanelCard
-				title="The Mirror"
-				meta={
-					<span className="text-xs text-base-content/70">
-						How much of each subcategory is one product
-					</span>
-				}
-				footer={
-					!mirror.thin && (
+				<PanelCard
+					className="lg:col-span-7"
+					title="The Mirror"
+					meta={
 						<span className="text-xs text-base-content/70">
-							"Kinds by spend" is an effective count (inverse-Simpson) — 1.5 of
-							3 means three products exist, but spend behaves like about 1.5 of
-							them.
+							How much of each subcategory is one product
 						</span>
-					)
-				}
-			>
-				{mirror.thin ? (
-					<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-						<p className="text-base">
-							Not enough repeat purchases yet to reflect anything back.
-						</p>
-						<p className="text-xs text-base-content/70">
-							The Mirror asks how much of a subcategory goes to one product —
-							which needs a subcategory you've bought from more than once or
-							twice. Scanning more receipts will fill it in.
-						</p>
-					</div>
-				) : (
-					<>
-						<div className="flex flex-col gap-1.5 px-5 pt-3.5">
-							<p className="max-w-3xl text-xs text-base-content/70">
-								One row per subcategory, ranked by how concentrated it is. A
-								high share isn't better or worse than a low one — it just says
-								you buy the same thing.
+					}
+					footer={
+						!mirror.thin && (
+							<span className="text-xs text-base-content/70">
+								"Kinds by spend" is an effective count (inverse-Simpson) — 1.5
+								of 3 means three products exist, but spend behaves like about
+								1.5 of them.
+							</span>
+						)
+					}
+				>
+					{mirror.thin ? (
+						<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
+							<p className="text-base">
+								Not enough repeat purchases yet to reflect anything back.
 							</p>
-							<p className="max-w-3xl text-xs text-base-content/70">
-								Groceries only — receipts and items marked non-grocery during
-								review are left out here.
+							<p className="text-xs text-base-content/70">
+								The Mirror asks how much of a subcategory goes to one product —
+								which needs a subcategory you've bought from more than once or
+								twice. Scanning more receipts will fill it in.
 							</p>
 						</div>
-						<div className="grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-2">
-							<BarList rows={mirror.rows.slice(0, mirrorSplit)} scale="ratio" />
-							<BarList rows={mirror.rows.slice(mirrorSplit)} scale="ratio" />
+					) : (
+						<>
+							<div className="flex flex-col gap-1.5 px-5 pt-3.5">
+								<p className="max-w-3xl text-xs text-base-content/70">
+									One row per subcategory, ranked by how concentrated it is. A
+									high share isn't better or worse than a low one — it just says
+									you buy the same thing.
+								</p>
+								<p className="max-w-3xl text-xs text-base-content/70">
+									Groceries only — receipts and items marked non-grocery during
+									review are left out here.
+								</p>
+							</div>
+							<div className="px-5 py-4">
+								<CappedBarList
+									key={periodKey}
+									rows={mirror.rows}
+									cap={MIRROR_CAP}
+									noun="subcategories"
+									scale="ratio"
+								/>
+							</div>
+						</>
+					)}
+				</PanelCard>
+
+				<PanelCard
+					className="lg:col-span-5"
+					emphasis="quiet"
+					title="Spend by chain"
+					meta={
+						<span className="text-xs text-base-content/70">
+							{spendByChain.countText}
+						</span>
+					}
+					footer={
+						<p className="max-w-3xl text-xs text-base-content/70">
+							Chains come from the store name you confirmed at review, so
+							branches of one chain fold together. Independent shops and market
+							stalls are grouped and muted — they're one row by necessity, not
+							by size.
+						</p>
+					}
+				>
+					{spendByChain.hasData ? (
+						<div className="px-4 py-3">
+							<CappedBarList
+								key={periodKey}
+								rows={spendByChain.rows}
+								cap={CHAIN_CAP}
+								noun="chains"
+							/>
 						</div>
-					</>
-				)}
-			</PanelCard>
+					) : (
+						<p className="px-4 py-3 text-base text-base-content/70">
+							No receipts in this period to group.
+						</p>
+					)}
+				</PanelCard>
 
-			<PanelCard
-				title="Groceries vs the rest"
-				meta={
-					<span className="text-xs text-base-content/70">{rangeLabel}</span>
-				}
-				footer={
-					<p className="max-w-3xl text-xs text-base-content/70">
-						Relevance buckets, not categories: Household gathers the Cleaning
-						and Personal categories; Food service and Other are whole receipts
-						you marked non-grocery at review. Anything you kept counting sits in
-						Groceries.
-					</p>
-				}
-			>
-				{relevanceSplit.totalCents > 0 ? (
-					<div className="flex flex-col gap-4 px-5 py-5">
-						<StackedBar segments={relevanceSplit.segments} />
-						<StackedBarLegend segments={relevanceSplit.segments} />
-					</div>
-				) : (
-					<p className="px-5 py-6 text-base text-base-content/70">
-						No spend in this period to split.
-					</p>
-				)}
-			</PanelCard>
-
-			<OpportunityPanel view={opportunity} />
-
-			<MonthlyTrendPanel trend={monthlyTrend} />
-
-			<PanelCard
-				title="Spend by chain"
-				meta={
-					<span className="text-xs text-base-content/70">
-						{spendByChain.countText}
-					</span>
-				}
-				footer={
-					<p className="max-w-3xl text-xs text-base-content/70">
-						Chains come from the store name you confirmed at review, so branches
-						of one chain fold together. Independent shops and market stalls are
-						grouped and muted — they're one row by necessity, not by size.
-					</p>
-				}
-			>
-				{spendByChain.hasData ? (
-					<div className="px-5 py-5">
-						<BarList rows={spendByChain.rows} />
-					</div>
-				) : (
-					<p className="px-5 py-6 text-base text-base-content/70">
-						No receipts in this period to group.
-					</p>
-				)}
-			</PanelCard>
+				{/* Full width at the foot: twelve months of columns need the room, and
+				 * it is the one panel read left-to-right rather than as a ranked list. */}
+				<MonthlyTrendPanel trend={monthlyTrend} className="lg:col-span-12" />
+			</div>
 		</main>
 	);
 }
