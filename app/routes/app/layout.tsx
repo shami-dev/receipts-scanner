@@ -33,9 +33,17 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 
 	return (
 		<div className="min-h-screen">
-			<nav className="flex items-center justify-between gap-4 border-base-300 border-b bg-base-100 px-4 py-3">
+			{/* Wraps rather than overflows: the four items need ~460px and a phone
+			 * gives the nav 343px, so below `sm` the identity group drops to a
+			 * second line instead of pushing every page sideways. `ml-auto` rather
+			 * than `justify-between` so that group stays right-aligned once it is
+			 * alone on its own row. */}
+			<nav className="flex flex-wrap items-center gap-x-4 gap-y-2 border-base-300 border-b bg-base-100 px-4 py-3">
 				<div className="flex items-baseline gap-4 sm:gap-8">
-					<NavLink to="/dashboard" className="font-semibold tracking-tight">
+					<NavLink
+						to="/dashboard"
+						className="whitespace-nowrap font-semibold tracking-tight"
+					>
 						Receipts Scanner
 					</NavLink>
 					<div className="flex items-baseline gap-6 text-sm">
@@ -69,14 +77,14 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						</NavLink>
 					</div>
 				</div>
-				<div className="flex flex-none items-center gap-4">
+				<div className="flex flex-none items-center ml-auto gap-3 md:gap-4">
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
 					<span
-						className="hidden h-4 w-px bg-base-300 sm:block"
+						className="hidden h-4 w-px bg-base-300 md:block"
 						aria-hidden="true"
 					/>
 					<div className="flex items-center gap-2.5">
-						<span className="sr-only text-sm text-base-content/70 sm:not-sr-only">
+						<span className="sr-only text-sm text-base-content/70 md:not-sr-only">
 							{user?.name ?? user?.email}
 						</span>
 						<button
