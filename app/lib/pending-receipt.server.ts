@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
-import { deleteReceiptFile } from "~/lib/cloudinary.server";
+import { deleteReceiptFileBestEffort } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
@@ -68,20 +68,6 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 }
 
 /**
- * Deletes a Cloudinary blob, swallowing any failure. A surviving blob only
- * costs storage plus a false duplicate on re-upload; failing the caller's
- * request over it would be worse. The row that referenced it is always gone
- * by the time this is called.
- */
-async function deleteBlobBestEffort(publicId: string): Promise<void> {
-	try {
-		await deleteReceiptFile(publicId);
-	} catch {
-		// Intentionally ignored — see the doc comment.
-	}
-}
-
-/**
  * Drops this user's expired rows and the Cloudinary blobs they own.
  *
  * Scoped to one user like every other query here, which is enough for the
@@ -102,7 +88,7 @@ async function cleanupExpired(userId: string): Promise<void> {
 		.returning();
 
 	await Promise.all(
-		expired.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
+		expired.map((row) => deleteReceiptFileBestEffort(row.cloudinaryPublicId)),
 	);
 }
 
@@ -243,6 +229,6 @@ export async function discardPendingReceipt(
 		.returning();
 
 	await Promise.all(
-		deleted.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
+		deleted.map((row) => deleteReceiptFileBestEffort(row.cloudinaryPublicId)),
 	);
 }

@@ -546,6 +546,58 @@ export const pendingReceiptsRelations = relations(
 );
 
 /* =========================
+   Skipped Upload
+========================= */
+
+/**
+ * A Cloudinary blob for a file the near-duplicate check skipped — uploaded,
+ * but never scanned, because `partitionByNearDuplicate` matched it against an
+ * existing receipt or pending review. Unlike a discarded or expired
+ * {@link pendingReceipts} row, a skipped file never gets one: it is excluded
+ * before ingest, so nothing else in this codebase ever owns its blob.
+ *
+ * This row is that ownership, with the same TTL-on-read cleanup shape as
+ * pending receipts — "Scan anyway" (or simply not being flagged next time)
+ * clears the row via `clearSkippedUpload`; otherwise it expires and the blob
+ * is reclaimed. No `hash`/`fileType`/`filename` here: those are only needed
+ * for display, and `last_upload_batch.skipped` already carries them.
+ */
+export const skippedUploads = sqliteTable(
+	"skipped_uploads",
+	{
+		id: text("id").primaryKey(),
+
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+
+		/** Cloudinary `public_id` of the uploaded-but-unscanned file. */
+		cloudinaryPublicId: text("cloudinary_public_id").notNull(),
+
+		createdAt: integer("created_at", { mode: "timestamp" })
+			.notNull()
+			.default(sql`(unixepoch())`),
+
+		expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+	},
+	(table) => [
+		// One row per skipped file per user: re-uploading it (or matching it
+		// again next batch) refreshes this row's TTL instead of duplicating it.
+		uniqueIndex("skipped_uploads_user_public_id_idx").on(
+			table.userId,
+			table.cloudinaryPublicId,
+		),
+	],
+);
+
+export const skippedUploadsRelations = relations(skippedUploads, ({ one }) => ({
+	user: one(user, {
+		fields: [skippedUploads.userId],
+		references: [user.id],
+	}),
+}));
+
+/* =========================
    Daily Usage
 ========================= */
 

@@ -37,6 +37,11 @@ import {
 	type PossibleDuplicateReceipt,
 	type ReceiptPhash,
 } from "~/lib/receipts.server";
+import {
+	clearSkippedUpload,
+	recordSkippedUpload,
+	sweepExpiredSkippedUploads,
+} from "~/lib/skipped-upload.server";
 
 /**
  * Everything that happens to one receipt between "the browser finished
@@ -180,14 +185,33 @@ export type NearDuplicateMatch = {
  * one of them is saved.
  *
  * A file this excludes keeps its Cloudinary blob deliberately: "Scan anyway"
- * depends on it still being there, and nothing else in this codebase sweeps
- * an orphaned upload before its pending-review TTL would have anyway.
+ * depends on it still being there. Unlike a file that reaches
+ * `ingestReceiptFile`, it never becomes a `pending_receipts` row, so it would
+ * otherwise never expire — `recordSkippedUpload` (`~/lib/skipped-upload.server`)
+ * is what gives it the same 30-day TTL. Only a near (non-exact) match is
+ * recorded: an exact match reuses the already-saved receipt's own content-
+ * addressed blob rather than uploading a new one, so there is nothing new to
+ * track or ever delete out from under that receipt.
+ *
+ * `ingestReceiptFile` clears that record on every success path once "Scan
+ * anyway" (or simply not being flagged next time) actually ingests the file
+ * — but that clear is itself best-effort and can race a concurrent skip of
+ * the same file, so a record can go stale while the file it named is now a
+ * live pending review or receipt. `sweepExpiredSkippedUploads` re-checks for
+ * exactly that before it ever deletes a blob, which is what actually keeps
+ * this safe rather than the clear calls alone.
  */
 export async function partitionByNearDuplicate(
 	userId: string,
 	refs: UploadedFileRef[],
 ): Promise<{ toScan: UploadedFileRef[]; skipped: NearDuplicateMatch[] }> {
 	try {
+		// Runs on every call, not just ones that end up skipping something —
+		// the same lazy, on-read cleanup shape as `pending-receipt.server.ts`'s
+		// `cleanupExpired`. Its own failure must never turn into "scan
+		// everything": swallowed here rather than left to the outer catch.
+		await sweepExpiredSkippedUploads(userId).catch(() => {});
+
 		const candidates = await listReceiptPhashes(userId);
 		if (candidates.length === 0) {
 			return { toScan: refs, skipped: [] };
@@ -226,15 +250,23 @@ export async function partitionByNearDuplicate(
 		);
 
 		const toScan = checked.filter((c) => !c.match).map((c) => c.ref);
-		const skipped: NearDuplicateMatch[] = checked
-			.filter(
-				(c): c is typeof c & { match: ReceiptPhash } => c.match !== undefined,
-			)
-			.map((c) => ({
-				ref: c.ref,
-				exact: c.match.sourcePublicId === c.publicId,
-				receipt: c.match,
-			}));
+		const matched = checked.filter(
+			(c): c is typeof c & { match: ReceiptPhash } => c.match !== undefined,
+		);
+		const skipped: NearDuplicateMatch[] = matched.map((c) => ({
+			ref: c.ref,
+			exact: c.match.sourcePublicId === c.publicId,
+			receipt: c.match,
+		}));
+
+		// Best-effort, and only for a genuinely new blob — see the doc comment
+		// above on why an exact match is excluded. A failure here must not
+		// discard an already-computed, already-quota-charged skip result.
+		await Promise.all(
+			matched
+				.filter((c) => c.match.sourcePublicId !== c.publicId)
+				.map((c) => recordSkippedUpload(userId, c.publicId).catch(() => {})),
+		);
 
 		return { toScan, skipped };
 	} catch {
@@ -465,6 +497,10 @@ export async function ingestReceiptFile({
 			perceptualHash,
 			extracted: extracted[0],
 		});
+		// This file is now a `pending_receipts` row's blob (or, via "Scan
+		// anyway", was never one at all) — either way it is no longer a
+		// skipped-upload's to sweep.
+		await clearSkippedUpload(userId, publicId).catch(() => {});
 		return {
 			ok: true,
 			token,
@@ -479,6 +515,7 @@ export async function ingestReceiptFile({
 		// resume rather than a race that destroys the winner's file.
 		const wonByAnother = await findPendingReceiptByPublicId(userId, publicId);
 		if (wonByAnother) {
+			await clearSkippedUpload(userId, publicId).catch(() => {});
 			return {
 				ok: true,
 				token: wonByAnother.id,

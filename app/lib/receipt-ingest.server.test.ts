@@ -51,6 +51,12 @@ const { cloudinary, extractReceiptFromFile, PHASH } = vi.hoisted(() => {
 			deleteReceiptFile: vi.fn(async (publicId: string) => {
 				stored.delete(publicId);
 			}),
+			// `pending-receipt.server.ts` and `skipped-upload.server.ts` call this
+			// shared wrapper rather than `deleteReceiptFile` directly; delegate so
+			// assertions against the latter still see those calls.
+			deleteReceiptFileBestEffort: vi.fn(async (publicId: string) => {
+				stored.delete(publicId);
+			}),
 			storeReceiptPreview: vi.fn(async () => PREVIEW_URL),
 			receiptPhash: vi.fn(async (): Promise<string | undefined> => PHASH),
 			receiptJpegUrl: vi.fn(
@@ -111,11 +117,13 @@ process.env.USE_REMOTE_DB = "";
 type IngestModule = typeof import("~/lib/receipt-ingest.server");
 type PendingModule = typeof import("~/lib/pending-receipt.server");
 type ReceiptsModule = typeof import("~/lib/receipts.server");
+type SkippedUploadModule = typeof import("~/lib/skipped-upload.server");
 type DbModule = typeof import("../../db");
 
 let ingest: IngestModule;
 let pending: PendingModule;
 let receiptsServer: ReceiptsModule;
+let skippedUpload: SkippedUploadModule;
 let db: DbModule["db"];
 let schema: DbModule["schema"];
 
@@ -216,6 +224,7 @@ beforeAll(async () => {
 	ingest = await import("~/lib/receipt-ingest.server");
 	pending = await import("~/lib/pending-receipt.server");
 	receiptsServer = await import("~/lib/receipts.server");
+	skippedUpload = await import("~/lib/skipped-upload.server");
 	({ db, schema } = await import("../../db"));
 
 	await db
@@ -232,6 +241,7 @@ beforeEach(async () => {
 	cloudinary.stored.clear();
 	extractReceiptFromFile.mockResolvedValue([extracted]);
 	await db.delete(schema.pendingReceipts);
+	await db.delete(schema.skippedUploads);
 	await db.delete(schema.receiptItems);
 	await db.delete(schema.receipts);
 	await db.delete(schema.dailyUsage);
@@ -851,6 +861,137 @@ describe("partitioning a batch by near-duplicate", () => {
 			ingest.partitionByNearDuplicate(USER_ID, [ref]),
 		).resolves.toEqual({ toScan: [ref], skipped: [] });
 		expect(cloudinary.receiptPhash).not.toHaveBeenCalled();
+	});
+
+	// A skipped file never becomes a `pending_receipts` row, so without this
+	// tracking nothing would ever reclaim its blob.
+	it("tracks a near match's blob so it can be swept later", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+
+		await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+
+		await expect(
+			db.select().from(schema.skippedUploads),
+		).resolves.toMatchObject([
+			{ userId: USER_ID, cloudinaryPublicId: publicId },
+		]);
+	});
+
+	// An exact match reuses the already-saved receipt's own content-addressed
+	// blob — there is no new upload to track, and tracking it anyway would let
+	// a later sweep delete a live receipt's photo.
+	it("does not track an exact match's blob", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		await saveWithHash(publicId, PHASH);
+		const ref = refOf(hash, fileType);
+
+		await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
+	});
+
+	it("sweeps an expired skipped-upload's blob on every call, even one that skips nothing new", async () => {
+		await db.insert(schema.skippedUploads).values({
+			id: "expired-1",
+			userId: USER_ID,
+			cloudinaryPublicId: "receipts/user-1/old.jpg",
+			createdAt: new Date(Date.now() - 1000),
+			expiresAt: new Date(Date.now() - 1000),
+		});
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+
+		await ingest.partitionByNearDuplicate(USER_ID, [refOf(hash, fileType)]);
+
+		expect(cloudinary.deleteReceiptFileBestEffort).toHaveBeenCalledWith(
+			"receipts/user-1/old.jpg",
+		);
+	});
+});
+
+describe("clearing a skipped-upload record once its file is actually ingested", () => {
+	it("clears the record once the file it was tracking gets ingested", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+		await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+		await expect(db.select().from(schema.skippedUploads)).resolves.toHaveLength(
+			1,
+		);
+
+		// "Scan anyway" resubmits the same hash/fileType with forceIngest set on
+		// the ref passed to `partitionByNearDuplicate` — `ingestReceiptFile`
+		// itself takes no `forceIngest` flag, so calling it plainly is the
+		// faithful stand-in for that resubmission.
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: true,
+		});
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
+	});
+
+	it("clears the record for the winner's blob when this ingest loses a race", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		const winnerToken = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+		await skippedUpload.recordSkippedUpload(USER_ID, publicId);
+
+		const findSpy = vi
+			.spyOn(pending, "findPendingReceiptByPublicId")
+			.mockResolvedValueOnce(undefined);
+		const setSpy = vi
+			.spyOn(pending, "setPendingReceipt")
+			.mockRejectedValueOnce(
+				new Error(
+					"UNIQUE constraint failed: pending_receipts.user_id, pending_receipts.cloudinary_public_id",
+				),
+			);
+
+		await expect(ingestOf(hash, fileType)).resolves.toEqual({
+			ok: true,
+			token: winnerToken,
+			needsReviewCount: 0,
+		});
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
+
+		findSpy.mockRestore();
+		setSpy.mockRestore();
+	});
+
+	// The other half of the regression `skipped-upload.server.test.ts` covers
+	// for a pending review: a `clearSkippedUpload` call can fail (it is
+	// best-effort) or lose a race to a concurrent `recordSkippedUpload`, so a
+	// row can go stale even though this file has since been saved as a
+	// receipt. The sweep must not delete that receipt's photo out from under
+	// it just because a bookkeeping row was never cleared.
+	it("does not let a stale record delete a blob a saved receipt has since claimed", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		await saveWithHash(publicId, PHASH);
+		await db.insert(schema.skippedUploads).values({
+			id: "stale",
+			userId: USER_ID,
+			cloudinaryPublicId: publicId,
+			createdAt: new Date(Date.now() - 1000),
+			expiresAt: new Date(Date.now() - 1000),
+		});
+
+		// An empty batch still runs the sweep — see the doc comment on
+		// `partitionByNearDuplicate` — which is all this test needs to exercise.
+		await ingest.partitionByNearDuplicate(USER_ID, []);
+
+		expect(cloudinary.deleteReceiptFileBestEffort).not.toHaveBeenCalledWith(
+			publicId,
+		);
+		expect(cloudinary.stored.has(publicId)).toBe(true);
 	});
 });
 

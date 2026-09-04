@@ -533,3 +533,21 @@ export async function deleteReceiptFile(publicId: string): Promise<void> {
 			.catch(() => {});
 	}
 }
+
+/**
+ * {@link deleteReceiptFile}, swallowing any failure.
+ *
+ * Shared by every TTL sweep that owns a Cloudinary blob only provisionally —
+ * `pending-receipt.server.ts` and `skipped-upload.server.ts` — where a
+ * surviving blob costs storage plus a false duplicate on re-upload, and
+ * failing the caller's request over it would be worse.
+ */
+export async function deleteReceiptFileBestEffort(
+	publicId: string,
+): Promise<void> {
+	try {
+		await deleteReceiptFile(publicId);
+	} catch {
+		// Intentionally ignored — see the doc comment.
+	}
+}

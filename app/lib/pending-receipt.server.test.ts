@@ -25,7 +25,19 @@ const { deleteReceiptFile } = vi.hoisted(() => ({
 	deleteReceiptFile: vi.fn(async (_publicId: string) => {}),
 }));
 
-vi.mock("~/lib/cloudinary.server", () => ({ deleteReceiptFile }));
+vi.mock("~/lib/cloudinary.server", () => ({
+	deleteReceiptFile,
+	// The module under test calls the shared best-effort wrapper, not
+	// `deleteReceiptFile` directly — mirror its real "call it, swallow any
+	// failure" body so the mock stays a faithful stand-in.
+	deleteReceiptFileBestEffort: async (publicId: string) => {
+		try {
+			await deleteReceiptFile(publicId);
+		} catch {
+			// Intentionally ignored, same as the real implementation.
+		}
+	},
+}));
 
 const directory = mkdtempSync(join(tmpdir(), "pending-receipts-"));
 const databaseUrl = `file:${join(directory, "test.db")}`;
