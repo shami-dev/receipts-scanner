@@ -97,7 +97,7 @@ export function Dropzone({
 				<span className="btn btn-primary btn-sm">Choose files</span>
 				<div className="flex flex-col items-center gap-1">
 					<p className="font-mono text-xs text-base-content/80">
-						{FORMATS} — up to {maxFiles} files, 10 MB each
+						{FORMATS} — up to {maxFiles} files
 					</p>
 					<p className="text-xs text-base-content/70">
 						One receipt per photo — scan each separately.
