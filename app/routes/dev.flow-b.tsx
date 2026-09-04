@@ -321,6 +321,8 @@ export default function DevFlowB() {
 	);
 
 	const isSaving = active === "saving";
+	const saveLabel =
+		active === "duplicate" ? "Save anyway" : "Save · next receipt";
 	const { draft, actions } =
 		active === "non-grocery"
 			? nonGroceryDraft
@@ -443,12 +445,12 @@ export default function DevFlowB() {
 								<button
 									type="button"
 									className="btn btn-primary btn-sm"
-									disabled={isSaving || active === "duplicate"}
+									disabled={isSaving}
 								>
 									{isSaving && (
 										<span className="loading loading-spinner loading-xs" />
 									)}
-									{isSaving ? "Saving…" : "Save · next receipt"}
+									{isSaving ? "Saving…" : saveLabel}
 								</button>
 							</div>
 						</div>
@@ -459,8 +461,6 @@ export default function DevFlowB() {
 								transactionDate={new Date("2026-08-25T00:00:00Z")}
 								totalPaidCents={1345}
 								currency="EUR"
-								onSaveAnyway={noop}
-								onDismiss={noop}
 							/>
 						)}
 
@@ -561,9 +561,8 @@ export default function DevFlowB() {
 											? "Writing the receipt and opening the next one."
 											: "Saving stores this receipt and opens the next one."
 									}
-									saveLabel="Save · next receipt"
+									saveLabel={saveLabel}
 									isSaving={isSaving}
-									disabled={active === "duplicate"}
 									onDiscard={noop}
 								/>
 							</div>

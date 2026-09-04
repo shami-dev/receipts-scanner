@@ -7,11 +7,6 @@ interface ReviewDuplicateNoticeProps {
 	transactionDate: Date;
 	totalPaidCents: number;
 	currency: string;
-	/** Acknowledge the warning and save the receipt regardless. */
-	onSaveAnyway: () => void;
-	/** "This isn't a duplicate" — hide the notice, leave the draft as it is. */
-	onDismiss: () => void;
-	disabled?: boolean;
 }
 
 /**
@@ -21,18 +16,16 @@ interface ReviewDuplicateNoticeProps {
  * file; this catches the same receipt re-photographed, re-cropped, or
  * re-encoded (HEIC vs JPEG).
  *
- * Never blocks the save: "Save anyway" goes straight through, "Not a duplicate"
- * just hides this. Modelled on `ReconciliationCue` — an `<output>`, so it is
- * announced when it appears.
+ * Informational only — it carries no buttons. The decision is the two controls
+ * the page already has: **Discard** if it's the same receipt, **Save anyway**
+ * (the primary button relabels itself while this is up) to keep both. An
+ * `<output>`, so it is announced when it appears.
  */
 export function ReviewDuplicateNotice({
 	store,
 	transactionDate,
 	totalPaidCents,
 	currency,
-	onSaveAnyway,
-	onDismiss,
-	disabled,
 }: ReviewDuplicateNoticeProps) {
 	// Read the stored date as printed, not in the viewer's timezone — the
 	// `timeZone: "UTC"` convention the rest of the app uses for receipt dates.
@@ -50,26 +43,10 @@ export function ReviewDuplicateNotice({
 			</p>
 			<p className="mt-1 max-w-prose text-xs text-base-content/70">
 				{store} · {when} · {formatCurrency(totalPaidCents, currency)} is already
-				in your library. Saving this one adds a second copy.
+				in your library. <span className="font-medium">Discard</span> this one
+				if it&apos;s the same receipt, or{" "}
+				<span className="font-medium">Save anyway</span> to keep both copies.
 			</p>
-			<div className="mt-3 flex flex-wrap gap-2">
-				<button
-					type="button"
-					className="btn btn-warning btn-xs"
-					onClick={onSaveAnyway}
-					disabled={disabled}
-				>
-					Save anyway
-				</button>
-				<button
-					type="button"
-					className="btn btn-ghost btn-xs"
-					onClick={onDismiss}
-					disabled={disabled}
-				>
-					Not a duplicate
-				</button>
-			</div>
 		</output>
 	);
 }

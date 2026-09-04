@@ -330,19 +330,16 @@ function UploadReviewForm({
 		(actionData && "error" in actionData ? actionData.error : null);
 
 	// The receipt looks like one already saved: the loader's hit, or a fresher
-	// one the action found against the edited draft.
+	// one the action found against the edited draft. The notice is purely
+	// informational — the choice is the page's existing Discard (it's the same
+	// one) and Save (keep both). Saving sends this id as the acknowledgement, so
+	// the action lets it through; editing the draft into a *different* match
+	// makes the action hold again with the new one.
 	const duplicateMatch =
 		actionData && "duplicateWarning" in actionData
 			? actionData.duplicateWarning
 			: possibleDuplicate;
-	// The saved-receipt id the user has said this is not a duplicate of. Scoped
-	// to that id, not a plain boolean: edit the draft into a *different* match
-	// and the warning returns, because the new match's id won't be this one.
-	const [acknowledgedDuplicateId, setAcknowledgedDuplicateId] = useState<
-		string | null
-	>(null);
-	const showDuplicateNotice =
-		duplicateMatch != null && duplicateMatch.id !== acknowledgedDuplicateId;
+	const showDuplicateNotice = duplicateMatch != null;
 
 	const inBatch = queueLength > 1 && position > 0;
 
@@ -394,13 +391,8 @@ function UploadReviewForm({
 		});
 	}
 
-	/**
-	 * The one submit path — every save runs `validateDraft` first, including
-	 * "Save anyway". `acknowledgedDuplicateId` is the id of the saved receipt
-	 * whose duplicate warning the user has chosen to override; the action skips
-	 * its hold only for that exact receipt.
-	 */
-	function submitReview(acknowledgedDuplicateId: string | null) {
+	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+		e.preventDefault();
 		const problem = validateDraft(draft);
 		setClientError(problem);
 		if (problem) return;
@@ -408,15 +400,14 @@ function UploadReviewForm({
 		const fd = new FormData();
 		fd.set("token", token);
 		fd.set("payload", JSON.stringify(toExtractedReceipt(draft)));
-		if (acknowledgedDuplicateId) {
-			fd.set("acknowledgedDuplicateId", acknowledgedDuplicateId);
+		// The warning is on screen when this fires, so a Save is the user's
+		// answer to it: carry the matched id so the action lets it through.
+		// Scoped to the id the notice is showing — an edit into a different
+		// match makes the action hold again.
+		if (duplicateMatch) {
+			fd.set("acknowledgedDuplicateId", duplicateMatch.id);
 		}
 		submit(fd, { method: "post" });
-	}
-
-	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-		e.preventDefault();
-		submitReview(acknowledgedDuplicateId);
 	}
 
 	/**
@@ -460,7 +451,14 @@ function UploadReviewForm({
 		submit(fd, { method: "post" });
 	}
 
-	const saveLabel = inBatch ? "Save · next receipt" : "Save receipt";
+	// "Save anyway" while the duplicate notice is up — the notice supplies the
+	// warning, this button is the "keep it regardless" answer, and it still
+	// works in one click.
+	const saveLabel = showDuplicateNotice
+		? "Save anyway"
+		: inBatch
+			? "Save · next receipt"
+			: "Save receipt";
 
 	return (
 		<main className="container mx-auto max-w-6xl">
@@ -510,10 +508,7 @@ function UploadReviewForm({
 						<button
 							type="submit"
 							className="btn btn-primary btn-sm"
-							// While the duplicate notice is up, its own buttons are the
-							// only way forward — a plain Save here would just be held
-							// again and look inert.
-							disabled={isSaving || showDuplicateNotice}
+							disabled={isSaving}
 						>
 							{isSaving && (
 								<span className="loading loading-spinner loading-xs" />
@@ -535,12 +530,6 @@ function UploadReviewForm({
 						transactionDate={duplicateMatch.transactionDate}
 						totalPaidCents={duplicateMatch.totalPaidCents}
 						currency={duplicateMatch.currency}
-						onSaveAnyway={() => {
-							setAcknowledgedDuplicateId(duplicateMatch.id);
-							submitReview(duplicateMatch.id);
-						}}
-						onDismiss={() => setAcknowledgedDuplicateId(duplicateMatch.id)}
-						disabled={isSaving}
 					/>
 				)}
 
@@ -633,9 +622,6 @@ function UploadReviewForm({
 							}
 							saveLabel={saveLabel}
 							isSaving={isSaving}
-							// See the header Save button: the duplicate notice owns the
-							// decision while it is up.
-							disabled={showDuplicateNotice}
 							onDiscard={handleDiscard}
 						/>
 					</div>
