@@ -1,4 +1,10 @@
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import {
+	type ChangeEvent,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	data,
 	Link,
@@ -481,6 +487,13 @@ export default function Upload({
 	const [phase, setPhase] = useState<"idle" | "uploading" | "submitted">(
 		"idle",
 	);
+	// How many files the in-flight submission covers, kept only for display:
+	// `clearSubmittedRows` empties `selected` the moment those files are handed
+	// off (see its own doc comment), so by the time a single-file submission's
+	// extraction is still running there is nothing left in `selected` to read a
+	// count from. Without this, the wait for a redirect that can take up to a
+	// minute looked exactly like the page had reset to empty.
+	const [submittingCount, setSubmittingCount] = useState(0);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	const navigation = useNavigation();
@@ -526,9 +539,16 @@ export default function Upload({
 	// back to "idle" for them: the Scan button and every row's controls would
 	// stay disabled until the next full reload. `navigation.state` settling
 	// back to "idle" is the signal that the action has actually finished.
-	useEffect(() => {
+	//
+	// A layout effect, not a plain one: the freshly-loaded `lastBatch` and this
+	// reset both land in the same commit as the response, but a plain `useEffect`
+	// runs after the browser paints — which would flash the "Scanning N
+	// receipts…" placeholder underneath the "This batch" panel for one frame
+	// once the real results are already in.
+	useLayoutEffect(() => {
 		if (phase === "submitted" && navigation.state === "idle") {
 			setPhase("idle");
+			setSubmittingCount(0);
 		}
 	}, [phase, navigation.state]);
 
@@ -718,8 +738,15 @@ export default function Upload({
 	 * button must stay disabled through the gap between this call returning and
 	 * `navigation.state` becoming "submitting", or a fast double-click could
 	 * fire the action twice.
+	 *
+	 * Both callers — `handleSubmit` and `scanAnyway` — already have `refs` as
+	 * the definitive list of what is being sent, so `submittingCount` is set
+	 * here rather than by each caller separately: `scanAnyway` calls this
+	 * directly, bypassing `handleSubmit`, and would otherwise leave the count
+	 * at whatever it last was (typically 0) while its own scan runs.
 	 */
 	function submitUpload(refs: UploadedFileRef[]) {
+		setSubmittingCount(refs.length);
 		const submitFormData = new FormData();
 		for (const ref of refs) {
 			submitFormData.append(
@@ -1237,7 +1264,9 @@ export default function Upload({
 					)}
 
 					<Dropzone
-						variant={selected.length > 0 ? "compact" : "hero"}
+						variant={
+							selected.length > 0 || phase === "submitted" ? "compact" : "hero"
+						}
 						isDragging={isDragging}
 						accept={ACCEPTED_MIME_TYPES.join(",")}
 						maxFiles={MAX_BATCH_FILES}
@@ -1398,6 +1427,21 @@ export default function Upload({
 								onScan={() => void handleSubmit()}
 							/>
 						</>
+					) : phase === "submitted" ? (
+						// The rows just submitted are already gone from `selected` (see
+						// `clearSubmittedRows`), and for a single file there is no
+						// redirect yet to replace this page with — without this, the
+						// wait for an extraction that can take up to a minute looked
+						// exactly like the page had reset to empty.
+						<BatchFooter
+							state="scanning"
+							readyCount={0}
+							headline={`Scanning ${submittingCount} ${
+								submittingCount === 1 ? "receipt" : "receipts"
+							}…`}
+							detail="This can take up to a minute — hang tight."
+							disabled
+						/>
 					) : null}
 				</form>
 			)}
