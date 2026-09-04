@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import {
+	checkTransactionDatePlausibility,
+	transactionDateCalendarDay,
+} from "./review-date-plausibility";
+
+const NOW = new Date("2026-09-04T12:00:00.000Z");
+
+describe("checkTransactionDatePlausibility", () => {
+	it("accepts today's date", () => {
+		expect(
+			checkTransactionDatePlausibility("2026-09-04T12:00:00", NOW).plausible,
+		).toBe(true);
+	});
+
+	it("accepts a receipt from a few years back", () => {
+		expect(
+			checkTransactionDatePlausibility("2023-01-15T12:00:00", NOW).plausible,
+		).toBe(true);
+	});
+
+	it("rejects the garbled year that prompted this check", () => {
+		// The real case: MERCADONA · 13,28 € read correctly, but the date came
+		// back as "0309-03-26" instead of "2026-09-03".
+		expect(
+			checkTransactionDatePlausibility("0309-03-26T19:08:00", NOW).plausible,
+		).toBe(false);
+	});
+
+	it("rejects a date more than ~5 years in the past", () => {
+		expect(
+			checkTransactionDatePlausibility("2019-01-01T00:00:00", NOW).plausible,
+		).toBe(false);
+	});
+
+	it("accepts a date comfortably inside the 5-year window", () => {
+		expect(
+			checkTransactionDatePlausibility("2022-06-01T00:00:00", NOW).plausible,
+		).toBe(true);
+	});
+
+	it("accepts a date a day in the future — timezone slop, not a real problem", () => {
+		expect(
+			checkTransactionDatePlausibility("2026-09-05T12:00:00", NOW).plausible,
+		).toBe(true);
+	});
+
+	it("rejects a date weeks in the future", () => {
+		expect(
+			checkTransactionDatePlausibility("2026-10-01T00:00:00", NOW).plausible,
+		).toBe(false);
+	});
+
+	it("rejects a string that isn't a date at all", () => {
+		expect(checkTransactionDatePlausibility("not-a-date", NOW).plausible).toBe(
+			false,
+		);
+	});
+});
+
+describe("transactionDateCalendarDay", () => {
+	it("recovers the calendar day from a fresh extraction's offset-less string", () => {
+		// `extraction-schema.ts`'s regex never puts a `Z` or offset in this
+		// string, so `new Date(...)` would parse it as local midnight — this
+		// must read the digits themselves, not go through that parse.
+		const day = transactionDateCalendarDay("2026-09-03T00:00:00");
+		expect(day?.getFullYear()).toBe(2026);
+		expect(day?.getMonth()).toBe(8); // 0-indexed: September
+		expect(day?.getDate()).toBe(3);
+	});
+
+	it("recovers the same calendar day after a date-picker edit", () => {
+		// `fromDateInputValue` appends `T12:00:00.000Z` — a different shape,
+		// same first 10 characters, so the recovered day must not move.
+		const day = transactionDateCalendarDay("2026-09-03T12:00:00.000Z");
+		expect(day?.getFullYear()).toBe(2026);
+		expect(day?.getMonth()).toBe(8);
+		expect(day?.getDate()).toBe(3);
+	});
+
+	it("still recovers a garbled year's calendar day — plausibility is a separate check", () => {
+		const day = transactionDateCalendarDay("0309-03-26T19:08:00");
+		expect(day?.getFullYear()).toBe(309);
+		expect(day?.getMonth()).toBe(2);
+		expect(day?.getDate()).toBe(26);
+	});
+
+	it("returns null for a string with no date prefix", () => {
+		expect(transactionDateCalendarDay("not-a-date")).toBeNull();
+	});
+});

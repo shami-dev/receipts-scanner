@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
@@ -15,6 +16,7 @@ import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-n
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/dev.flow-b";
@@ -45,6 +47,7 @@ const STATES = [
 	{ id: "batch", label: "6 · Batch progress" },
 	{ id: "small-screen", label: "7 · Small screen" },
 	{ id: "duplicate", label: "8 · Possible duplicate" },
+	{ id: "implausible-date", label: "9 · Date looks wrong" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -66,6 +69,8 @@ const NOTES: Record<StateId, string> = {
 		'The one destructive action in the flow, and the only place the product deliberately slows down. It names what disappears, shows the receipt so you can be sure it\'s the right one, and is honest that the scan isn\'t refunded — which matches the standing no-refunds decision. The acknowledgement checkbox keeps "Discard permanently" disabled until it\'s ticked, and "Keep it for later" is a full third option, because the most common intent behind a Discard click is uncertainty, not deletion.',
 	duplicate:
 		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
+	"implausible-date":
+		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button, because nothing here can guess the right date — only "Leave it, this is right" to dismiss a value that turns out to be a genuine edge case. Editing the field re-checks live and clears the cue the moment the date looks plausible again.',
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -142,6 +147,17 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				pantryRelevant: false,
 			},
 		],
+	},
+};
+
+/** Same receipt as `GROCERY_FIXTURE`, but with a garbled year — the actual
+ *  shape of the bug that prompted this cue (MERCADONA · 13,28 € read
+ *  correctly, the date came back "0309-03-26" instead of "2026-09-03"). */
+const IMPLAUSIBLE_DATE_FIXTURE: ExtractedReceipt = {
+	...GROCERY_FIXTURE,
+	receipt: {
+		...GROCERY_FIXTURE.receipt,
+		transactionDate: "0309-08-27T12:00:00",
 	},
 };
 
@@ -316,9 +332,13 @@ export default function DevFlowB() {
 	const groceryDraft = useReceiptDraft(GROCERY_FIXTURE);
 	const nonGroceryDraft = useReceiptDraft(NON_GROCERY_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
+	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
 	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
 		null,
 	);
+	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
+		string | null
+	>(null);
 
 	const isSaving = active === "saving";
 	const saveLabel =
@@ -328,7 +348,9 @@ export default function DevFlowB() {
 			? nonGroceryDraft
 			: active === "reconcile"
 				? reconcileDraftState
-				: groceryDraft;
+				: active === "implausible-date"
+					? implausibleDateDraft
+					: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -341,6 +363,14 @@ export default function DevFlowB() {
 		active === "reconcile" &&
 		!reconciliation.matches &&
 		reconciliation.gapCents !== dismissedGapCents;
+
+	const datePlausibility = checkTransactionDatePlausibility(
+		draft.transactionDate,
+	);
+	const showDateCue =
+		active === "implausible-date" &&
+		!datePlausibility.plausible &&
+		draft.transactionDate !== dismissedImplausibleDate;
 
 	const gapLabel = formatCurrency(
 		Math.abs(reconciliation.gapCents),
@@ -500,6 +530,16 @@ export default function DevFlowB() {
 												onAddLine={handleAddMissingLine}
 												onLeaveAsIs={() =>
 													setDismissedGapCents(reconciliation.gapCents)
+												}
+											/>
+										) : undefined
+									}
+									dateCue={
+										showDateCue ? (
+											<DatePlausibilityCue
+												transactionDate={draft.transactionDate}
+												onLeaveAsIs={() =>
+													setDismissedImplausibleDate(draft.transactionDate)
 												}
 											/>
 										) : undefined

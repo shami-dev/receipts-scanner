@@ -34,6 +34,8 @@ interface ReviewDetailsPanelProps {
 	totalFieldHint?: string;
 	/** The reconciliation cue, rendered inside the panel below the fields. */
 	cue?: ReactNode;
+	/** The date-plausibility cue, rendered full-width right after the Date/Currency row. */
+	dateCue?: ReactNode;
 	onStoreChange: (field: "name" | "address", value: string) => void;
 	onTransactionDateChange: (isoDate: string) => void;
 	onTotalPaidChange: (value: string) => void;
@@ -55,6 +57,7 @@ export function ReviewDetailsPanel({
 	totalPaidWarning,
 	totalFieldHint,
 	cue,
+	dateCue,
 	onStoreChange,
 	onTransactionDateChange,
 	onTotalPaidChange,
@@ -130,6 +133,8 @@ export function ReviewDetailsPanel({
 						Read from the photo
 					</span>
 				</div>
+
+				{dateCue && <div className="sm:col-span-2">{dateCue}</div>}
 
 				<label className="form-control flex flex-col gap-1.5">
 					<span className="text-sm font-medium text-base-content/70">
