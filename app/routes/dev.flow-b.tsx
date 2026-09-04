@@ -6,6 +6,7 @@ import {
 	type LinesSum,
 	ReviewDetailsPanel,
 } from "~/components/review/review-details-panel";
+import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
@@ -43,6 +44,7 @@ const STATES = [
 	{ id: "discard", label: "5 · Discard dialog" },
 	{ id: "batch", label: "6 · Batch progress" },
 	{ id: "small-screen", label: "7 · Small screen" },
+	{ id: "duplicate", label: "8 · Possible duplicate" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -62,6 +64,8 @@ const NOTES: Record<StateId, string> = {
 		"An advisory, not a stop. The review form was deliberately made to work at 375px — the items table was removed for exactly this reason — so refusing to render it would throw away shipped, verified work. Instead the note states the constraint, offers the link, and gets out of the way; it is dismissible and CSS-gated (sm:hidden at the call site) rather than driven by a JS viewport check, so it costs nothing on the server. Shown here unconditionally so the state is reviewable at desktop width.",
 	discard:
 		'The one destructive action in the flow, and the only place the product deliberately slows down. It names what disappears, shows the receipt so you can be sure it\'s the right one, and is honest that the scan isn\'t refunded — which matches the standing no-refunds decision. The acknowledgement checkbox keeps "Discard permanently" disabled until it\'s ticked, and "Keep it for later" is a full third option, because the most common intent behind a Discard click is uncertainty, not deletion.',
+	duplicate:
+		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -317,6 +321,8 @@ export default function DevFlowB() {
 	);
 
 	const isSaving = active === "saving";
+	const saveLabel =
+		active === "duplicate" ? "Save anyway" : "Save · next receipt";
 	const { draft, actions } =
 		active === "non-grocery"
 			? nonGroceryDraft
@@ -444,10 +450,19 @@ export default function DevFlowB() {
 									{isSaving && (
 										<span className="loading loading-spinner loading-xs" />
 									)}
-									{isSaving ? "Saving…" : "Save · next receipt"}
+									{isSaving ? "Saving…" : saveLabel}
 								</button>
 							</div>
 						</div>
+
+						{active === "duplicate" && (
+							<ReviewDuplicateNotice
+								store="Continente Bom Dia"
+								transactionDate={new Date("2026-08-25T00:00:00Z")}
+								totalPaidCents={1345}
+								currency="EUR"
+							/>
+						)}
 
 						<ReviewRelevancePanel
 							receiptKind={draft.receiptKind}
@@ -546,7 +561,7 @@ export default function DevFlowB() {
 											? "Writing the receipt and opening the next one."
 											: "Saving stores this receipt and opens the next one."
 									}
-									saveLabel="Save · next receipt"
+									saveLabel={saveLabel}
 									isSaving={isSaving}
 									onDiscard={noop}
 								/>

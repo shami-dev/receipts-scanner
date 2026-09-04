@@ -66,6 +66,9 @@ export function Dropzone({
 				<p className="mt-1 font-mono text-xs text-base-content/80">
 					{FORMATS} — up to {maxFiles} files
 				</p>
+				<p className="mt-1 text-xs text-base-content/70">
+					One receipt per photo — scan each separately.
+				</p>
 			</label>
 		);
 	}
@@ -92,9 +95,14 @@ export function Dropzone({
 					</p>
 				</div>
 				<span className="btn btn-primary btn-sm">Choose files</span>
-				<p className="font-mono text-xs text-base-content/80">
-					{FORMATS} — up to {maxFiles} files, 10 MB each
-				</p>
+				<div className="flex flex-col items-center gap-1">
+					<p className="font-mono text-xs text-base-content/80">
+						{FORMATS} — up to {maxFiles} files
+					</p>
+					<p className="text-xs text-base-content/70">
+						One receipt per photo — scan each separately.
+					</p>
+				</div>
 			</div>
 		</label>
 	);
