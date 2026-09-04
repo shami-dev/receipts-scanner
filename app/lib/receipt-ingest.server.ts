@@ -4,6 +4,7 @@ import {
 	fetchReceiptOriginal,
 	receiptFileExists,
 	receiptJpegUrl,
+	receiptPhash,
 	receiptPublicId,
 	receiptStoredPublicId,
 	storeReceiptPreview,
@@ -301,12 +302,24 @@ export async function ingestReceiptFile({
 	}
 
 	try {
+		// Two best-effort reads of the file already in Cloudinary — the review
+		// picture, and the perceptual hash that lets a later upload of this same
+		// receipt in another format be spotted as a near-duplicate. Inside this
+		// try because a `storeReceiptPreview` failure (the PDF path can throw)
+		// belongs on the same graceful path as a `setPendingReceipt` failure:
+		// clean up the orphaned blob and return, not propagate.
+		const [previewUrl, perceptualHash] = await Promise.all([
+			storeReceiptPreview(data, publicId, fileType),
+			receiptPhash(publicId),
+		]);
+
 		const token = await setPendingReceipt({
 			userId,
 			filename,
 			cloudinaryPublicId: publicId,
 			contentType: MIME_TYPE_BY_TYPE[fileType],
-			previewUrl: await storeReceiptPreview(data, publicId, fileType),
+			previewUrl,
+			perceptualHash,
 			extracted: extracted[0],
 		});
 		return {

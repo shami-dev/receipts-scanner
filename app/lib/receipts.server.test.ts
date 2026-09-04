@@ -41,6 +41,7 @@ const source = {
 	publicId: "receipts/user-1/abc.pdf",
 	filename: "receipt.pdf",
 	contentType: "application/pdf",
+	perceptualHash: null,
 };
 
 type Line = ExtractedReceipt["receipt"]["items"][number];
@@ -1039,6 +1040,35 @@ describe("flagging a receipt that looks already saved", () => {
 		await expect(
 			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
 		).resolves.toMatchObject({ store: "Continente" });
+	});
+});
+
+describe("persisting the source file's perceptual hash", () => {
+	async function savedHashes(): Promise<(string | null)[]> {
+		const rows = await db
+			.select({ perceptualHash: schema.receipts.perceptualHash })
+			.from(schema.receipts);
+		return rows.map((row) => row.perceptualHash);
+	}
+
+	it("writes the hash from the source onto the receipt row", async () => {
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: receipt("Continente", [line({ rawName: "Banana" })]),
+					source: { ...source, perceptualHash: "d09d0f6b3a1c8e42" },
+				},
+			],
+			USER_ID,
+		);
+
+		await expect(savedHashes()).resolves.toEqual(["d09d0f6b3a1c8e42"]);
+	});
+
+	it("leaves it null when the source has none (a PDF, or none produced)", async () => {
+		await confirm(receipt("Continente", [line({ rawName: "Banana" })]));
+
+		await expect(savedHashes()).resolves.toEqual([null]);
 	});
 });
 

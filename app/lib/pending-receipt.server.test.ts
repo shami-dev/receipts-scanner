@@ -149,6 +149,31 @@ describe("pending receipts", () => {
 		).resolves.toMatchObject({ previewUrl: null });
 	});
 
+	it("carries the perceptual hash, and defaults it to null", async () => {
+		const withHash = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: "receipts/user-1/withphash.jpg",
+			contentType: "image/jpeg",
+			perceptualHash: "d09d0f6b3a1c8e42",
+			extracted,
+		});
+		const withoutHash = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/nophash.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		await expect(
+			pendingReceipts.getPendingReceipt(withHash, USER_ID),
+		).resolves.toMatchObject({ perceptualHash: "d09d0f6b3a1c8e42" });
+		await expect(
+			pendingReceipts.getPendingReceipt(withoutHash, USER_ID),
+		).resolves.toMatchObject({ perceptualHash: null });
+	});
+
 	it("does not hand a pending receipt to another user", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
