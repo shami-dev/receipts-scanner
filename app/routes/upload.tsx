@@ -558,6 +558,27 @@ export default function Upload({
 	}
 
 	/**
+	 * Drops rows that have just been handed to the server, by key.
+	 *
+	 * Once a file is submitted, its outcome — scanned, skipped as a
+	 * near-duplicate, or failed — is told by the "This batch" panel above,
+	 * which the loader keeps in sync with the server. Leaving the row behind in
+	 * the live selection list left two answers on screen for the same file: a
+	 * stale "Ready" here and the real outcome up there.
+	 */
+	function clearSubmittedRows(keys: readonly string[]) {
+		if (keys.length === 0) return;
+		setSelected((rows) => {
+			for (const row of rows) {
+				if (keys.includes(row.key) && row.objectUrl) {
+					URL.revokeObjectURL(row.objectUrl);
+				}
+			}
+			return rows.filter((row) => !keys.includes(row.key));
+		});
+	}
+
+	/**
 	 * Reads a file, asks the server about it, and badges its row.
 	 *
 	 * Run per file and concurrently: the pre-flight is a hash-only JSON round
@@ -824,6 +845,11 @@ export default function Upload({
 			return;
 		}
 
+		// These rows are the server's to report on now — via the redirect this
+		// triggers on a full success, or via "This batch" (scanned, skipped,
+		// failed) for anything else. Cleared here rather than left to keep
+		// showing whatever their pre-flight status happened to be.
+		clearSubmittedRows(outcomes.map((outcome) => outcome.row.key));
 		submitUpload(refs);
 	}
 
