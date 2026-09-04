@@ -86,40 +86,6 @@ describe("the last upload batch", () => {
 		});
 	});
 
-	it("round-trips skipped entries, defaulting to an empty list", async () => {
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [],
-			failed: [],
-			skipped: [
-				{
-					filename: "c.jpg",
-					hash: "c".repeat(64),
-					fileType: "jpeg",
-					exact: false,
-					matchedReceipt: {
-						store: "Continente",
-						transactionDate: "2026-08-20T00:00:00.000Z",
-						totalPaidCents: 1500,
-						currency: "EUR",
-					},
-				},
-			],
-		});
-
-		await expect(
-			uploadBatch.getLastUploadBatch(USER_ID),
-		).resolves.toMatchObject({
-			skipped: [{ filename: "c.jpg", exact: false }],
-		});
-
-		// A batch that never mentions `skipped` (every call site before this
-		// existed) still reads back a usable list, not `undefined`.
-		await uploadBatch.setLastUploadBatch(USER_ID, { ok: [], failed: [] });
-		await expect(
-			uploadBatch.getLastUploadBatch(USER_ID),
-		).resolves.toMatchObject({ skipped: [] });
-	});
-
 	it("replaces the row rather than growing a log", async () => {
 		await uploadBatch.setLastUploadBatch(USER_ID, {
 			ok: [{ filename: "first.jpg", token: "token-1", needsReviewCount: 0 }],
@@ -242,7 +208,6 @@ describe("batchProgress", () => {
 				needsReviewCount: 1,
 			})),
 			failed: [],
-			skipped: [],
 			version: "v1",
 		};
 	}
@@ -315,7 +280,6 @@ describe("nextPendingBatchToken", () => {
 				needsReviewCount: 1,
 			})),
 			failed: [],
-			skipped: [],
 			version: "v1",
 		};
 	}
@@ -443,136 +407,6 @@ describe("markBatchEntryOutcome", () => {
 			uploadBatch.getLastUploadBatch(OTHER_USER_ID),
 		).resolves.toMatchObject({
 			ok: [{ token: "shared-token", status: "discarded" }],
-		});
-	});
-});
-
-describe("markSkippedEntryScanned", () => {
-	const skippedEntry = (hash: string, filename: string) => ({
-		filename,
-		hash,
-		fileType: "jpeg" as const,
-		exact: false,
-		matchedReceipt: {
-			store: "Continente",
-			transactionDate: "2026-08-20T00:00:00.000Z",
-			totalPaidCents: 1500,
-			currency: "EUR",
-		},
-	});
-
-	it("moves the matching entry from skipped to ok, leaving the rest untouched", async () => {
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [{ filename: "a.jpg", token: "token-a", needsReviewCount: 0 }],
-			failed: [],
-			skipped: [
-				skippedEntry("hash-b", "b.jpg"),
-				skippedEntry("hash-c", "c.jpg"),
-			],
-		});
-
-		await uploadBatch.markSkippedEntryScanned(USER_ID, "hash-b", {
-			filename: "b.jpg",
-			token: "token-b",
-			needsReviewCount: 0,
-		});
-
-		const batch = await mustGetLastBatch(USER_ID);
-		expect(batch.ok).toMatchObject([
-			{ token: "token-a" },
-			{ token: "token-b" },
-		]);
-		expect(batch.skipped).toMatchObject([{ hash: "hash-c" }]);
-	});
-
-	it("is a no-op when the hash is not in the current batch's skipped list", async () => {
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [{ filename: "a.jpg", token: "token-a", needsReviewCount: 0 }],
-			failed: [],
-			skipped: [skippedEntry("hash-b", "b.jpg")],
-		});
-
-		// Already scanned by an earlier click, or a stale page.
-		await uploadBatch.markSkippedEntryScanned(USER_ID, "hash-unrelated", {
-			filename: "x.jpg",
-			token: "token-x",
-			needsReviewCount: 0,
-		});
-
-		const batch = await mustGetLastBatch(USER_ID);
-		expect(batch.ok).toMatchObject([{ token: "token-a" }]);
-		expect(batch.skipped).toMatchObject([{ hash: "hash-b" }]);
-	});
-
-	it("is a no-op when the user has no batch on record", async () => {
-		await expect(
-			uploadBatch.markSkippedEntryScanned(USER_ID, "hash-a", {
-				filename: "a.jpg",
-				token: "token-a",
-				needsReviewCount: 0,
-			}),
-		).resolves.toBeUndefined();
-		await expect(
-			uploadBatch.getLastUploadBatch(USER_ID),
-		).resolves.toBeUndefined();
-	});
-
-	it("ignores a resubmission that no longer matches the current batch", async () => {
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [],
-			failed: [],
-			skipped: [skippedEntry("hash-stale", "stale.jpg")],
-		});
-
-		// A fresh batch lands (e.g. a second "Scan anyway" click, or a new
-		// upload) before this resubmission's write reaches the row.
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [
-				{ filename: "fresh.jpg", token: "token-fresh", needsReviewCount: 0 },
-			],
-			failed: [],
-		});
-
-		await uploadBatch.markSkippedEntryScanned(USER_ID, "hash-stale", {
-			filename: "stale.jpg",
-			token: "token-stale",
-			needsReviewCount: 0,
-		});
-
-		await expect(
-			uploadBatch.getLastUploadBatch(USER_ID),
-		).resolves.toMatchObject({
-			ok: [{ token: "token-fresh" }],
-		});
-	});
-
-	it("stays scoped to the calling user", async () => {
-		await uploadBatch.setLastUploadBatch(USER_ID, {
-			ok: [],
-			failed: [],
-			skipped: [skippedEntry("shared-hash", "mine.jpg")],
-		});
-		await uploadBatch.setLastUploadBatch(OTHER_USER_ID, {
-			ok: [],
-			failed: [],
-			skipped: [skippedEntry("shared-hash", "theirs.jpg")],
-		});
-
-		await uploadBatch.markSkippedEntryScanned(OTHER_USER_ID, "shared-hash", {
-			filename: "theirs.jpg",
-			token: "token-theirs",
-			needsReviewCount: 0,
-		});
-
-		const mine = await mustGetLastBatch(USER_ID);
-		expect(mine.skipped).toMatchObject([{ hash: "shared-hash" }]);
-		expect(mine.ok).toEqual([]);
-
-		await expect(
-			uploadBatch.getLastUploadBatch(OTHER_USER_ID),
-		).resolves.toMatchObject({
-			ok: [{ token: "token-theirs" }],
-			skipped: [],
 		});
 	});
 });

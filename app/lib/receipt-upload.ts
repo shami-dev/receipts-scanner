@@ -151,14 +151,6 @@ export const UploadedFileRefSchema = z.object({
 	filename: z.string().min(1).max(255),
 	/** Set by "start over": drop the open review and extract the file again. */
 	discardPending: z.boolean().optional(),
-	/**
-	 * Set by "Scan anyway": the perceptual-hash near-duplicate check
-	 * (`partitionByNearDuplicate` in `receipt-ingest.server.ts`) already flagged
-	 * this file once and the user chose to scan it regardless. Skips that check
-	 * on this submission — it does not touch any other check `ingestReceiptFile`
-	 * still runs (an exact byte match still refuses the file as usual).
-	 */
-	forceIngest: z.boolean().optional(),
 });
 export type UploadedFileRef = z.infer<typeof UploadedFileRefSchema>;
 

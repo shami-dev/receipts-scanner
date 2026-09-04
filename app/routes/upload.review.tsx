@@ -264,7 +264,6 @@ export async function action({ request }: Route.ActionArgs) {
 						publicId: pending.cloudinaryPublicId,
 						filename: pending.filename,
 						contentType: pending.contentType,
-						perceptualHash: pending.perceptualHash,
 					},
 				},
 			],

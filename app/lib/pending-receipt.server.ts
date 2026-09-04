@@ -24,12 +24,6 @@ export type PendingReceiptEntry = {
 	 * Cloudinary produced none (and for rows written before previews existed).
 	 */
 	previewUrl: string | null;
-	/**
-	 * Cloudinary's perceptual hash of the uploaded image, or `null` (a PDF, a
-	 * failed hash, a row written before this existed). Carried to the receipt
-	 * when it is saved.
-	 */
-	perceptualHash: string | null;
 	extracted: ExtractedReceipt;
 	createdAt: Date;
 	expiresAt: Date;
@@ -58,7 +52,6 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		cloudinaryPublicId: row.cloudinaryPublicId,
 		contentType: row.contentType,
 		previewUrl: row.previewUrl,
-		perceptualHash: row.perceptualHash,
 		// Written by `setPendingReceipt` from a parsed extraction and read back
 		// by the same process family; the column is opaque JSON to the driver.
 		extracted: row.extracted as ExtractedReceipt,
@@ -112,7 +105,6 @@ export async function setPendingReceipt(entry: {
 	cloudinaryPublicId: string;
 	contentType: string;
 	previewUrl?: string;
-	perceptualHash?: string;
 	extracted: ExtractedReceipt;
 }): Promise<string> {
 	await cleanupExpired(entry.userId);
@@ -126,7 +118,6 @@ export async function setPendingReceipt(entry: {
 		cloudinaryPublicId: entry.cloudinaryPublicId,
 		contentType: entry.contentType,
 		previewUrl: entry.previewUrl ?? null,
-		perceptualHash: entry.perceptualHash ?? null,
 		extracted: entry.extracted,
 		createdAt: now,
 		expiresAt: new Date(now.getTime() + PENDING_TTL_MS),

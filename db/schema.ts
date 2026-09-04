@@ -369,21 +369,6 @@ export const receipts = sqliteTable(
 		sourcePublicId: text("source_public_id"),
 		sourceFilename: text("source_filename"),
 		sourceContentType: text("source_content_type"),
-
-		/**
-		 * Cloudinary's perceptual hash of the source image, captured at ingest
-		 * (`receiptPhash`). A 64-bit pHash as hex — unlike `sourcePublicId`'s
-		 * SHA-256 it survives a re-encode, so the same receipt scanned once as
-		 * HEIC and once as JPEG lands within a few bits of the same value. Read
-		 * back to warn that a receipt looks like one already saved even though
-		 * its bytes differ.
-		 *
-		 * Nullable: a `raw` PDF has none, Cloudinary can fail to produce one, and
-		 * receipts saved before this column existed have not been backfilled (the
-		 * hash is computed on demand from the still-stored source, so they could
-		 * be).
-		 */
-		perceptualHash: text("perceptual_hash"),
 	},
 	(table) => [
 		// Every query in `receipts.server.ts` is scoped by user and most also
@@ -512,13 +497,6 @@ export const pendingReceipts = sqliteTable(
 		 */
 		previewUrl: text("preview_url"),
 
-		/**
-		 * Cloudinary's perceptual hash of the uploaded image, captured at ingest
-		 * and carried to `receipts.perceptual_hash` when the receipt is saved.
-		 * See that column. Nullable for the same reasons.
-		 */
-		perceptualHash: text("perceptual_hash"),
-
 		createdAt: integer("created_at", { mode: "timestamp" })
 			.notNull()
 			.default(sql`(unixepoch())`),
@@ -573,7 +551,7 @@ export const dailyUsage = sqliteTable(
 		day: text("day").notNull(),
 
 		kind: text("kind", {
-			enum: ["receipt_upload", "duplicate_check", "near_duplicate_check"],
+			enum: ["receipt_upload", "duplicate_check"],
 		}).notNull(),
 
 		count: integer("count").notNull().default(0),
@@ -610,14 +588,6 @@ export const lastUploadBatch = sqliteTable("last_upload_batch", {
 
 	/** `BatchFailedEntry[]` — see `app/lib/upload-batch.server.ts`. */
 	failed: text("failed", { mode: "json" }).notNull(),
-
-	/**
-	 * `BatchSkippedEntry[]` — see `app/lib/upload-batch.server.ts`. Files a
-	 * batch excluded from scanning because their photo looked like a receipt
-	 * already saved. Defaults to an empty list so the one row this table already
-	 * has per active user backfills cleanly.
-	 */
-	skipped: text("skipped", { mode: "json" }).notNull().default([]),
 
 	/** Set by an explicit dismiss; a fresh batch always clears it. */
 	dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
