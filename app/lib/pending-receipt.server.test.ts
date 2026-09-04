@@ -108,6 +108,7 @@ afterAll(() => {
 beforeEach(async () => {
 	deleteReceiptFile.mockClear();
 	await db.delete(schema.pendingReceipts);
+	await db.delete(schema.skippedUploads);
 });
 
 describe("pending receipts", () => {
@@ -244,6 +245,30 @@ describe("pending receipts", () => {
 		await expect(db.select().from(schema.pendingReceipts)).resolves.toEqual([]);
 	});
 
+	it("also releases a skipped-upload record still naming an expired row's blob", async () => {
+		await db.insert(schema.pendingReceipts).values({
+			id: "expired-token-2",
+			userId: USER_ID,
+			filename: "old.pdf",
+			cloudinaryPublicId: "receipts/user-1/old2.pdf",
+			contentType: "application/pdf",
+			extracted,
+			createdAt: new Date(Date.now() - 2 * pendingReceipts.PENDING_TTL_MS),
+			expiresAt: new Date(Date.now() - pendingReceipts.PENDING_TTL_MS),
+		});
+		await db.insert(schema.skippedUploads).values({
+			id: "stale-skip-2",
+			userId: USER_ID,
+			cloudinaryPublicId: "receipts/user-1/old2.pdf",
+			createdAt: new Date(),
+			expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+		});
+
+		await pendingReceipts.getPendingReceipt("expired-token-2", USER_ID);
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
+	});
+
 	it("keeps the stored PDF when a review ends in a saved receipt", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
@@ -279,6 +304,33 @@ describe("pending receipts", () => {
 		await expect(
 			pendingReceipts.getPendingReceipt(token, USER_ID),
 		).resolves.toBeUndefined();
+	});
+
+	// A file can reach a pending row after first being recorded as a skipped
+	// near-duplicate ("Scan anyway") — `ingestReceiptFile` clears that record on
+	// a successful ingest, but that clear is itself best-effort, so a stale row
+	// can still be sitting there by the time this same blob is discarded. Found
+	// live: a real account had exactly this — a `skipped_uploads` row still
+	// naming a blob that discard had already deleted.
+	it("also releases a skipped-upload record still naming the discarded blob", async () => {
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "burger-king.jpg",
+			cloudinaryPublicId: "receipts/user-1/bk.jpg",
+			contentType: "image/jpeg",
+			extracted,
+		});
+		await db.insert(schema.skippedUploads).values({
+			id: "stale-skip",
+			userId: USER_ID,
+			cloudinaryPublicId: "receipts/user-1/bk.jpg",
+			createdAt: new Date(),
+			expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+		});
+
+		await pendingReceipts.discardPendingReceipt(token, USER_ID);
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
 	});
 
 	it("will not let one user discard another's review or file", async () => {

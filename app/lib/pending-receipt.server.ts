@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
 import { deleteReceiptFileBestEffort } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { clearSkippedUpload } from "~/lib/skipped-upload.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
@@ -51,6 +52,25 @@ export type PendingReceiptEntry = {
 
 type PendingRow = typeof pendingReceipts.$inferSelect;
 
+/**
+ * Deletes a row's Cloudinary blob and, in the same breath, releases any
+ * `skipped_uploads` tracking row that still names it.
+ *
+ * A file can reach a pending row after having been recorded as a skipped
+ * near-duplicate first ("Scan anyway"), and `ingestReceiptFile` clears that
+ * record once ingestion succeeds — but that clear is itself best-effort and
+ * not guaranteed to have already run by the time this row's own blob is
+ * deleted here. Without this, a stale tracking row survives pointing at a
+ * blob that no longer exists: harmless (the sweep's own defensive check
+ * skips a blob it can't find, and the row disappears at its own TTL either
+ * way), but exactly the kind of leftover this whole mechanism exists to
+ * avoid.
+ */
+async function releaseBlob(userId: string, cloudinaryPublicId: string) {
+	await deleteReceiptFileBestEffort(cloudinaryPublicId);
+	await clearSkippedUpload(userId, cloudinaryPublicId).catch(() => {});
+}
+
 function toEntry(row: PendingRow): PendingReceiptEntry {
 	return {
 		id: row.id,
@@ -88,7 +108,7 @@ async function cleanupExpired(userId: string): Promise<void> {
 		.returning();
 
 	await Promise.all(
-		expired.map((row) => deleteReceiptFileBestEffort(row.cloudinaryPublicId)),
+		expired.map((row) => releaseBlob(userId, row.cloudinaryPublicId)),
 	);
 }
 
@@ -229,6 +249,6 @@ export async function discardPendingReceipt(
 		.returning();
 
 	await Promise.all(
-		deleted.map((row) => deleteReceiptFileBestEffort(row.cloudinaryPublicId)),
+		deleted.map((row) => releaseBlob(userId, row.cloudinaryPublicId)),
 	);
 }

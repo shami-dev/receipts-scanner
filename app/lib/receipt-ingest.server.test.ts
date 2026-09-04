@@ -1010,6 +1010,20 @@ describe("when extraction fails", () => {
 		expect(cloudinary.stored.has(publicId)).toBe(false);
 	});
 
+	// "Scan anyway" retries a file this same near-duplicate check is still
+	// tracking — if the retry then fails, the blob it names is gone (asserted
+	// above), and the stale tracking row must go with it, not survive for
+	// another 30 days pointing at nothing.
+	it("also releases a skipped-upload record for the file it just deleted", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		await skippedUpload.recordSkippedUpload(USER_ID, publicId);
+		extractReceiptFromFile.mockRejectedValue(new Error("Model unavailable."));
+
+		await ingestOf(hash, fileType);
+
+		await expect(db.select().from(schema.skippedUploads)).resolves.toEqual([]);
+	});
+
 	// A failed extraction was still paid for, and its slot is not refunded —
 	// that would make "cause an error" the way around the daily cap. The slot
 	// is claimed by the caller before ingestion starts, so what this asserts

@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
 import { deleteReceiptFileBestEffort } from "~/lib/cloudinary.server";
-import { findPendingReceiptByPublicId } from "~/lib/pending-receipt.server";
 import { findReceiptBySourcePublicId } from "~/lib/receipts.server";
 import { db, schema } from "../../db";
 
-const { skippedUploads } = schema;
+const { skippedUploads, pendingReceipts } = schema;
 
 // Matches `PENDING_TTL_MS` (`pending-receipt.server.ts`): long enough that
 // "Scan anyway" is never blocked by a clock, short enough that an ignored
@@ -38,6 +37,13 @@ export const SKIPPED_UPLOAD_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
  * or a saved receipt can own this exact blob by the time the TTL expires.
  * Checked here rather than by making every writer race-proof, since this is
  * the one place a wrong answer is irreversible.
+ *
+ * The pending-review half of that check is a direct query against
+ * `pending_receipts` rather than a call to `findPendingReceiptByPublicId`
+ * (`~/lib/pending-receipt.server`): that module calls `clearSkippedUpload`
+ * below, and importing it from here as well would make the two modules
+ * circular. Existence is all this needs — whether that row is itself expired
+ * is that module's own TTL to enforce, not this one's to duplicate.
  */
 export async function sweepExpiredSkippedUploads(
 	userId: string,
@@ -55,7 +61,13 @@ export async function sweepExpiredSkippedUploads(
 	await Promise.all(
 		expired.map(async (row) => {
 			const [pending, saved] = await Promise.all([
-				findPendingReceiptByPublicId(userId, row.cloudinaryPublicId),
+				db.query.pendingReceipts.findFirst({
+					where: and(
+						eq(pendingReceipts.userId, userId),
+						eq(pendingReceipts.cloudinaryPublicId, row.cloudinaryPublicId),
+					),
+					columns: { id: true },
+				}),
 				findReceiptBySourcePublicId(userId, row.cloudinaryPublicId),
 			]);
 			if (pending || saved) return;
