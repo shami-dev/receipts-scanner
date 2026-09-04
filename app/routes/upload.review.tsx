@@ -6,6 +6,7 @@ import {
 	useNavigation,
 	useSubmit,
 } from "react-router";
+import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
@@ -38,6 +39,7 @@ import {
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
+import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
 import {
 	batchProgress,
@@ -364,6 +366,22 @@ function UploadReviewForm({
 		!reconciliation.matches &&
 		reconciliation.gapCents !== dismissedGapCents;
 
+	// A model misread that garbles the transaction date's year is otherwise
+	// invisible — the date field looks like any other. Re-run live, same shape
+	// as the reconciliation cue above: dismissing it is per exact date value, so
+	// editing the field re-arms the cue only if the new value is also
+	// implausible.
+	const datePlausibility = useMemo(
+		() => checkTransactionDatePlausibility(draft.transactionDate),
+		[draft.transactionDate],
+	);
+	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
+		string | null
+	>(null);
+	const showDateCue =
+		!datePlausibility.plausible &&
+		draft.transactionDate !== dismissedImplausibleDate;
+
 	const gapLabel = `${formatCurrency(
 		Math.abs(reconciliation.gapCents),
 		draft.currency,
@@ -568,6 +586,16 @@ function UploadReviewForm({
 										onAddLine={handleAddMissingLine}
 										onLeaveAsIs={() =>
 											setDismissedGapCents(reconciliation.gapCents)
+										}
+									/>
+								) : undefined
+							}
+							dateCue={
+								showDateCue ? (
+									<DatePlausibilityCue
+										transactionDate={draft.transactionDate}
+										onLeaveAsIs={() =>
+											setDismissedImplausibleDate(draft.transactionDate)
 										}
 									/>
 								) : undefined
