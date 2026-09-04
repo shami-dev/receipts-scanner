@@ -6,6 +6,9 @@ interface ReviewSaveBarProps {
 	/** Button label — "Save · next receipt" in a batch, "Save receipt" alone. */
 	saveLabel: string;
 	isSaving: boolean;
+	/** Hold Save for a reason other than an in-flight save (a duplicate notice
+	 *  is waiting on the user). Discard stays available. */
+	disabled?: boolean;
 	onDiscard: () => void;
 }
 
@@ -21,6 +24,7 @@ export function ReviewSaveBar({
 	detail,
 	saveLabel,
 	isSaving,
+	disabled,
 	onDiscard,
 }: ReviewSaveBarProps) {
 	return (
@@ -42,7 +46,7 @@ export function ReviewSaveBar({
 					id="save-receipt"
 					type="submit"
 					className="btn btn-primary btn-sm"
-					disabled={isSaving}
+					disabled={isSaving || disabled}
 				>
 					{isSaving && <span className="loading loading-spinner loading-xs" />}
 					{isSaving ? "Saving…" : saveLabel}

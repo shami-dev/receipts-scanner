@@ -13,6 +13,7 @@ import {
 	type LinesSum,
 	ReviewDetailsPanel,
 } from "~/components/review/review-details-panel";
+import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
@@ -31,7 +32,9 @@ import {
 } from "~/lib/pending-receipt.server";
 import { toExtractedReceipt, validateDraft } from "~/lib/receipt-draft";
 import {
+	findPossibleDuplicateReceipt,
 	listSubcategoryNamesByCategory,
+	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
@@ -48,9 +51,28 @@ import type { Route } from "./+types/upload.review";
 const ERROR_MESSAGE =
 	"Something went wrong. Nothing was saved. Please try again.";
 
-/** The action's only non-redirect outcome, typed once so callers need no cast. */
+/** One non-redirect action outcome: something went wrong, nothing was saved. */
 function actionError(status: number) {
 	return data({ error: ERROR_MESSAGE }, { status });
+}
+
+/**
+ * The other one: the save was held back because the receipt looks like one
+ * already in the library. Nothing is written — the client shows the warning and
+ * resubmits with `acknowledgedDuplicate` if the user wants both copies.
+ */
+function duplicateHold(match: PossibleDuplicateReceipt) {
+	return data({ duplicateWarning: match });
+}
+
+/** The fields a content-level duplicate is matched on, from an extraction. */
+function duplicateCriteria(extracted: ExtractedReceipt) {
+	return {
+		storeName: extracted.store.name,
+		transactionDate: new Date(extracted.receipt.transactionDate),
+		totalPaidCents: extracted.receipt.totalPaidCents,
+		currency: extracted.receipt.currency,
+	};
 }
 
 /**
@@ -123,7 +145,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
 	// taxonomy table, no user scoping — see the query's own comment.
-	const knownSubcategories = await listSubcategoryNamesByCategory();
+	//
+	// The duplicate check runs alongside it: same shop, date and total as a
+	// receipt already saved means this is probably the same purchase, whatever
+	// the two photos looked like. Advisory — the page shows it, the user decides.
+	const [knownSubcategories, possibleDuplicate] = await Promise.all([
+		listSubcategoryNamesByCategory(),
+		findPossibleDuplicateReceipt(user.id, duplicateCriteria(pending.extracted)),
+	]);
 
 	return {
 		token,
@@ -146,6 +175,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// component could not compose this URL even if it wanted to.
 		previewUrl: pending.previewUrl,
 		extracted: pending.extracted,
+		// A saved receipt this one looks like a second copy of, or null. Re-checked
+		// authoritatively in the action against the edited draft.
+		possibleDuplicate: possibleDuplicate ?? null,
 	};
 }
 
@@ -200,6 +232,22 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	const userId = user.id;
+
+	// Same shop, date and total as a receipt already saved: hold the save and
+	// let the client warn. The loader ran this too, but the draft may have been
+	// edited since — or a receipt saved from another tab in between — so the
+	// action is the authority. `acknowledgedDuplicateId` is the resubmit after
+	// the user has seen the warning for that exact receipt and wants both copies;
+	// scoped to the one id so editing the draft into a different match warns
+	// afresh rather than riding through on a stale acknowledgement.
+	const acknowledgedDuplicateId = formData.get("acknowledgedDuplicateId");
+	const duplicate = await findPossibleDuplicateReceipt(
+		userId,
+		duplicateCriteria(edited),
+	);
+	if (duplicate && duplicate.id !== acknowledgedDuplicateId) {
+		return duplicateHold(duplicate);
+	}
 
 	// The PDF is already in Cloudinary — it was stored, and checked against the
 	// user's existing receipts, before this review page was ever rendered. All
@@ -267,6 +315,7 @@ function UploadReviewForm({
 		knownSubcategories,
 		createdAt,
 		expiresAt,
+		possibleDuplicate,
 	} = loaderData;
 	const { draft, actions } = useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -276,7 +325,24 @@ function UploadReviewForm({
 	const submit = useSubmit();
 
 	const isSaving = navigation.state === "submitting";
-	const errorMessage = clientError ?? actionData?.error;
+	const errorMessage =
+		clientError ??
+		(actionData && "error" in actionData ? actionData.error : null);
+
+	// The receipt looks like one already saved: the loader's hit, or a fresher
+	// one the action found against the edited draft.
+	const duplicateMatch =
+		actionData && "duplicateWarning" in actionData
+			? actionData.duplicateWarning
+			: possibleDuplicate;
+	// The saved-receipt id the user has said this is not a duplicate of. Scoped
+	// to that id, not a plain boolean: edit the draft into a *different* match
+	// and the warning returns, because the new match's id won't be this one.
+	const [acknowledgedDuplicateId, setAcknowledgedDuplicateId] = useState<
+		string | null
+	>(null);
+	const showDuplicateNotice =
+		duplicateMatch != null && duplicateMatch.id !== acknowledgedDuplicateId;
 
 	const inBatch = queueLength > 1 && position > 0;
 
@@ -328,8 +394,13 @@ function UploadReviewForm({
 		});
 	}
 
-	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-		e.preventDefault();
+	/**
+	 * The one submit path — every save runs `validateDraft` first, including
+	 * "Save anyway". `acknowledgedDuplicateId` is the id of the saved receipt
+	 * whose duplicate warning the user has chosen to override; the action skips
+	 * its hold only for that exact receipt.
+	 */
+	function submitReview(acknowledgedDuplicateId: string | null) {
 		const problem = validateDraft(draft);
 		setClientError(problem);
 		if (problem) return;
@@ -337,7 +408,15 @@ function UploadReviewForm({
 		const fd = new FormData();
 		fd.set("token", token);
 		fd.set("payload", JSON.stringify(toExtractedReceipt(draft)));
+		if (acknowledgedDuplicateId) {
+			fd.set("acknowledgedDuplicateId", acknowledgedDuplicateId);
+		}
 		submit(fd, { method: "post" });
+	}
+
+	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+		e.preventDefault();
+		submitReview(acknowledgedDuplicateId);
 	}
 
 	/**
@@ -431,7 +510,10 @@ function UploadReviewForm({
 						<button
 							type="submit"
 							className="btn btn-primary btn-sm"
-							disabled={isSaving}
+							// While the duplicate notice is up, its own buttons are the
+							// only way forward — a plain Save here would just be held
+							// again and look inert.
+							disabled={isSaving || showDuplicateNotice}
 						>
 							{isSaving && (
 								<span className="loading loading-spinner loading-xs" />
@@ -445,6 +527,21 @@ function UploadReviewForm({
 					<Panel tone="warning">
 						<p className="px-5 py-4 text-sm">{errorMessage}</p>
 					</Panel>
+				)}
+
+				{showDuplicateNotice && (
+					<ReviewDuplicateNotice
+						store={duplicateMatch.store}
+						transactionDate={duplicateMatch.transactionDate}
+						totalPaidCents={duplicateMatch.totalPaidCents}
+						currency={duplicateMatch.currency}
+						onSaveAnyway={() => {
+							setAcknowledgedDuplicateId(duplicateMatch.id);
+							submitReview(duplicateMatch.id);
+						}}
+						onDismiss={() => setAcknowledgedDuplicateId(duplicateMatch.id)}
+						disabled={isSaving}
+					/>
 				)}
 
 				<ReviewRelevancePanel
@@ -536,6 +633,9 @@ function UploadReviewForm({
 							}
 							saveLabel={saveLabel}
 							isSaving={isSaving}
+							// See the header Save button: the duplicate notice owns the
+							// decision while it is up.
+							disabled={showDuplicateNotice}
 							onDiscard={handleDiscard}
 						/>
 					</div>

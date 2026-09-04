@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { monthKeyOf } from "~/lib/date-range";
 import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -913,6 +913,92 @@ export async function findReceiptBySourcePublicId(
 			eq(receipts.sourcePublicId, publicId),
 		),
 	});
+}
+
+/**
+ * How far the transaction date on the receipt under review may sit from a saved
+ * receipt's and still count as "the same day, read twice".
+ *
+ * The model reads the date at month granularity and gets the day wrong on
+ * roughly one receipt in seven (see the note on `getMonthlySpendForUserInRange`),
+ * so an exact-day match would let the same receipt, scanned again, fail to
+ * recognise itself. Three days each way absorbs that; it is still narrow enough
+ * that a genuine second trip to the same shop for the exact same amount is
+ * unlikely to land inside it — and if it does, the warning is only advisory.
+ */
+const DUPLICATE_DATE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+export type PossibleDuplicateReceipt = {
+	id: string;
+	store: string;
+	transactionDate: Date;
+	totalPaidCents: number;
+	currency: string;
+};
+
+/**
+ * A saved receipt that looks like the same purchase as the one being reviewed —
+ * same shop, same amount, same currency, within a few days — whatever the two
+ * source files looked like.
+ *
+ * This is the match the byte-hash check (`findReceiptBySourcePublicId`) cannot
+ * make: a receipt re-photographed, re-cropped, or re-encoded (HEIC vs JPEG) has
+ * different bytes and a different `sourcePublicId` but the same store, date and
+ * total. Matched on `stores.name`, not `storeId`, so two address variants of one
+ * shop fold together — the same reason `getSpendingByStoreForUserInRange` groups
+ * by name.
+ *
+ * Advisory only: the review screen shows the hit as a dismissable warning and
+ * the user decides. `.limit(1)`, newest first — one example is all the caller
+ * needs.
+ *
+ * Deliberately narrow, since a false positive costs the user a needless
+ * dismissal: the store name must match exactly (chain-name drift between two
+ * scans of one shop will miss), and the total to the cent. The date is the one
+ * fuzzy field — see `DUPLICATE_DATE_WINDOW_MS`. A date the model read at month
+ * granularity collapses to the 1st, which both over- and under-matches within
+ * that window; not worth special-casing for an advisory check.
+ */
+export async function findPossibleDuplicateReceipt(
+	userId: string,
+	criteria: {
+		storeName: string;
+		transactionDate: Date;
+		totalPaidCents: number;
+		currency: string;
+	},
+): Promise<PossibleDuplicateReceipt | undefined> {
+	const earliest = new Date(
+		criteria.transactionDate.getTime() - DUPLICATE_DATE_WINDOW_MS,
+	);
+	const latest = new Date(
+		criteria.transactionDate.getTime() + DUPLICATE_DATE_WINDOW_MS,
+	);
+
+	const [match] = await db
+		.select({
+			id: receipts.id,
+			store: stores.name,
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+			currency: receipts.currency,
+		})
+		.from(receipts)
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
+		.where(
+			and(
+				eq(receipts.userId, userId),
+				eq(stores.name, criteria.storeName),
+				gte(receipts.transactionDate, earliest),
+				lte(receipts.transactionDate, latest),
+				eq(receipts.totalPaidCents, criteria.totalPaidCents),
+				eq(receipts.currency, criteria.currency),
+			),
+		)
+		.orderBy(desc(receipts.transactionDate))
+		.limit(1);
+
+	return match;
 }
 
 /** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */

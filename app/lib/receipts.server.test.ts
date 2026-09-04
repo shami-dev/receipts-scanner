@@ -81,11 +81,12 @@ function receipt(
 	storeName: string,
 	items: Line[],
 	totalPaidCents = items.reduce((sum, item) => sum + item.totalPriceCents, 0),
+	transactionDate = "2026-08-20",
 ): ExtractedReceipt {
 	return {
 		store: { name: storeName, address: null },
 		receipt: {
-			transactionDate: "2026-08-20",
+			transactionDate,
 			totalPaidCents,
 			currency: "EUR",
 			receiptKind: "grocery",
@@ -928,6 +929,116 @@ describe("finding the receipt a duplicate file matches", () => {
 				source.publicId,
 			),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("flagging a receipt that looks already saved", () => {
+	const saved = {
+		storeName: "Continente",
+		transactionDate: new Date("2026-08-20"),
+		totalPaidCents: 4210,
+		currency: "EUR",
+	};
+
+	async function saveOne(): Promise<void> {
+		await confirm(
+			receipt(
+				"Continente",
+				[line({ rawName: "Banana", totalPriceCents: 4210 })],
+				4210,
+			),
+		);
+	}
+
+	it("matches the same shop, total and currency a few days apart", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				transactionDate: new Date("2026-08-22"),
+			}),
+		).resolves.toMatchObject({
+			store: "Continente",
+			totalPaidCents: 4210,
+			currency: "EUR",
+		});
+	});
+
+	it("matches on the exact day too", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
+		).resolves.toBeDefined();
+	});
+
+	it("does not match once the dates are more than three days apart", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				transactionDate: new Date("2026-08-24"),
+			}),
+		).resolves.toBeUndefined();
+	});
+
+	it("does not match a different total", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				totalPaidCents: 4200,
+			}),
+		).resolves.toBeUndefined();
+	});
+
+	it("does not match a different currency", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				currency: "USD",
+			}),
+		).resolves.toBeUndefined();
+	});
+
+	it("does not match a different shop", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				storeName: "Pingo Doce",
+			}),
+		).resolves.toBeUndefined();
+	});
+
+	it("stays scoped to the receipt's own user", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt("someone-else", saved),
+		).resolves.toBeUndefined();
+	});
+
+	it("folds two address variants of one shop onto its name", async () => {
+		const base = receipt(
+			"Continente",
+			[line({ rawName: "Banana", totalPriceCents: 4210 })],
+			4210,
+		);
+		await confirm({
+			...base,
+			store: { name: "Continente", address: "Rua das Flores 1" },
+		});
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
+		).resolves.toMatchObject({ store: "Continente" });
 	});
 });
 
