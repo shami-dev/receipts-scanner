@@ -201,6 +201,13 @@ async function uploadCount(): Promise<number> {
 		.reduce((sum, row) => sum + row.count, 0);
 }
 
+async function nearDuplicateCheckCount(): Promise<number> {
+	const rows = await db.select().from(schema.dailyUsage);
+	return rows
+		.filter((row) => row.kind === "near_duplicate_check")
+		.reduce((sum, row) => sum + row.count, 0);
+}
+
 beforeAll(async () => {
 	const client = createClient({ url: databaseUrl });
 	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
@@ -638,6 +645,212 @@ describe("classifying a stored file", () => {
 				currency: extracted.receipt.currency,
 			},
 		});
+	});
+});
+
+/** Saves a receipt whose source file is `publicId`, with a perceptual hash. */
+async function saveWithHash(
+	publicId: string,
+	perceptualHash: string,
+): Promise<void> {
+	await receiptsServer.persistExtractedReceipts(
+		[
+			{
+				data: extracted,
+				source: {
+					publicId,
+					filename: "receipt.jpg",
+					contentType: "image/jpeg",
+					perceptualHash,
+				},
+			},
+		],
+		USER_ID,
+	);
+}
+
+function refOf(
+	hash: string,
+	fileType: FileType,
+	overrides: { forceIngest?: boolean } = {},
+) {
+	return { hash, fileType, filename: "receipt.jpg", ...overrides };
+}
+
+describe("classifying a file by perceptual hash", () => {
+	it("skips Cloudinary entirely when there is nothing saved to compare against", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+
+		await expect(
+			ingest.classifyReceiptFileByPhash(publicId, []),
+		).resolves.toBeUndefined();
+		expect(cloudinary.receiptPhash).not.toHaveBeenCalled();
+	});
+
+	it("matches a candidate within the distance budget", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		const candidate = {
+			id: "r1",
+			store: "Loja A",
+			transactionDate: new Date("2026-08-01"),
+			totalPaidCents: 100,
+			currency: "EUR",
+			perceptualHash: PHASH,
+			sourcePublicId: null,
+		};
+
+		await expect(
+			ingest.classifyReceiptFileByPhash(publicId, [candidate]),
+		).resolves.toEqual(candidate);
+	});
+
+	it("does not match a candidate outside the distance budget", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		const candidate = {
+			id: "r1",
+			store: "Loja A",
+			transactionDate: new Date("2026-08-01"),
+			totalPaidCents: 100,
+			currency: "EUR",
+			perceptualHash: "ffffffffffffffff", // as far from PHASH as a hash gets
+			sourcePublicId: null,
+		};
+
+		await expect(
+			ingest.classifyReceiptFileByPhash(publicId, [candidate]),
+		).resolves.toBeUndefined();
+	});
+});
+
+describe("partitioning a batch by near-duplicate", () => {
+	it("scans everything when the user has no saved receipts yet", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+
+		await expect(
+			ingest.partitionByNearDuplicate(USER_ID, [refOf(hash, fileType)]),
+		).resolves.toEqual({ toScan: [refOf(hash, fileType)], skipped: [] });
+		expect(cloudinary.receiptPhash).not.toHaveBeenCalled();
+	});
+
+	it("charges nothing against its own quota when there is nothing to compare against", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+
+		await ingest.partitionByNearDuplicate(USER_ID, [refOf(hash, fileType)]);
+
+		await expect(nearDuplicateCheckCount()).resolves.toBe(0);
+	});
+
+	it("charges nothing for a file the user already chose to scan anyway", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType, { forceIngest: true });
+
+		await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+
+		// forceIngest never calls classifyReceiptFileByPhash, so it never spends
+		// an Admin API call — charging its own quota for one would bound a call
+		// that was never going to happen.
+		await expect(nearDuplicateCheckCount()).resolves.toBe(0);
+	});
+
+	it("skips a file whose photo matches one already saved", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+
+		const result = await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+
+		expect(result.toScan).toEqual([]);
+		expect(result.skipped).toMatchObject([
+			{ ref, exact: false, receipt: { store: "Loja A" } },
+		]);
+	});
+
+	it("labels an exact re-upload of the saved file as certain, not a guess", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		await saveWithHash(publicId, PHASH);
+		const ref = refOf(hash, fileType);
+
+		const result = await ingest.partitionByNearDuplicate(USER_ID, [ref]);
+
+		expect(result.skipped).toMatchObject([{ exact: true }]);
+	});
+
+	it("scans a file whose photo does not resemble anything saved", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, "ffffffffffffffff");
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+
+		await expect(
+			ingest.partitionByNearDuplicate(USER_ID, [ref]),
+		).resolves.toEqual({ toScan: [ref], skipped: [] });
+	});
+
+	it("lets forceIngest bypass the check for a file the user chose to scan anyway", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType, { forceIngest: true });
+
+		await expect(
+			ingest.partitionByNearDuplicate(USER_ID, [ref]),
+		).resolves.toEqual({ toScan: [ref], skipped: [] });
+	});
+
+	it("keeps the batch's original order across a mix of scanned and skipped files", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const matching1 = await upload(JPEG, "jpeg");
+		const clear = await upload(HEIC, "heic");
+		cloudinary.receiptPhash.mockResolvedValueOnce(PHASH); // matching1
+		cloudinary.receiptPhash.mockResolvedValueOnce(undefined); // clear
+		const matching2 = await upload(fileOf([0xff, 0xd8, 0xff], "b"), "jpeg");
+		cloudinary.receiptPhash.mockResolvedValueOnce(PHASH); // matching2
+
+		const refs = [
+			refOf(matching1.hash, "jpeg"),
+			refOf(clear.hash, "heic"),
+			refOf(matching2.hash, "jpeg"),
+		];
+
+		const result = await ingest.partitionByNearDuplicate(USER_ID, refs);
+
+		expect(result.toScan).toEqual([refs[1]]);
+		expect(result.skipped.map((s) => s.ref)).toEqual([refs[0], refs[2]]);
+	});
+
+	it("degrades to scanning everything when the phash lookup itself fails", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+		cloudinary.receiptPhash.mockRejectedValueOnce(new Error("rate limited"));
+
+		await expect(
+			ingest.partitionByNearDuplicate(USER_ID, [ref]),
+		).resolves.toEqual({ toScan: [ref], skipped: [] });
+	});
+
+	it("degrades to scanning everything once its own quota is spent", async () => {
+		const saved = await upload(PNG, "png");
+		await saveWithHash(saved.publicId, PHASH);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		const ref = refOf(hash, fileType);
+		const today = new Date().toISOString().slice(0, 10);
+		await db.insert(schema.dailyUsage).values({
+			userId: USER_ID,
+			day: today,
+			kind: "near_duplicate_check",
+			count: 60, // the daily limit — nothing left for this batch
+		});
+
+		await expect(
+			ingest.partitionByNearDuplicate(USER_ID, [ref]),
+		).resolves.toEqual({ toScan: [ref], skipped: [] });
+		expect(cloudinary.receiptPhash).not.toHaveBeenCalled();
 	});
 });
 

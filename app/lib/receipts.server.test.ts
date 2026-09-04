@@ -1072,6 +1072,75 @@ describe("persisting the source file's perceptual hash", () => {
 	});
 });
 
+describe("listing saved receipts by perceptual hash", () => {
+	async function confirmWithHash(
+		storeName: string,
+		perceptualHash: string | null,
+		transactionDate?: string,
+	): Promise<void> {
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: receipt(
+						storeName,
+						[line({ rawName: "Banana" })],
+						undefined,
+						transactionDate,
+					),
+					source: { ...source, perceptualHash },
+				},
+			],
+			USER_ID,
+		);
+	}
+
+	it("returns only receipts that have a hash", async () => {
+		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
+		await confirmWithHash("Pingo Doce", null);
+
+		await expect(receiptsServer.listReceiptPhashes(USER_ID)).resolves.toEqual([
+			expect.objectContaining({
+				store: "Continente",
+				perceptualHash: "d09d0f6b3a1c8e42",
+			}),
+		]);
+	});
+
+	it("carries the source public id, for spotting an exact re-upload", async () => {
+		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
+
+		await expect(
+			receiptsServer.listReceiptPhashes(USER_ID),
+		).resolves.toMatchObject([{ sourcePublicId: source.publicId }]);
+	});
+
+	it("orders newest first", async () => {
+		await confirmWithHash("Continente", "1111111111111111", "2026-08-01");
+		await confirmWithHash("Pingo Doce", "2222222222222222", "2026-08-20");
+
+		await expect(
+			receiptsServer.listReceiptPhashes(USER_ID),
+		).resolves.toMatchObject([
+			{ store: "Pingo Doce" },
+			{ store: "Continente" },
+		]);
+	});
+
+	it("stays scoped to the receipt's own user", async () => {
+		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
+
+		await expect(
+			receiptsServer.listReceiptPhashes("someone-else"),
+		).resolves.toEqual([]);
+	});
+
+	it("returns nothing for a user with no receipts", async () => {
+		await expect(receiptsServer.listReceiptPhashes(USER_ID)).resolves.toEqual(
+			[],
+		);
+	});
+});
+
 describe("getTotalsForUserInRange", () => {
 	it("counts line items across receipts, not just receipts", async () => {
 		await confirm(

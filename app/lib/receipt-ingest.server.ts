@@ -22,10 +22,21 @@ import {
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
 import {
+	NEAR_DUPLICATE_MAX_DISTANCE,
+	nearestPhashMatch,
+} from "~/lib/perceptual-hash";
+import { consumeDailyQuota } from "~/lib/rate-limit.server";
+import {
 	DUPLICATE_MESSAGE,
 	FILE_TOO_LARGE_MESSAGE,
+	type UploadedFileRef,
 } from "~/lib/receipt-upload";
-import { findReceiptBySourcePublicId } from "~/lib/receipts.server";
+import {
+	findReceiptBySourcePublicId,
+	listReceiptPhashes,
+	type PossibleDuplicateReceipt,
+	type ReceiptPhash,
+} from "~/lib/receipts.server";
 
 /**
  * Everything that happens to one receipt between "the browser finished
@@ -97,6 +108,138 @@ export async function classifyReceiptFile(
 	return (await receiptFileExists(publicId))
 		? { kind: "orphan" }
 		: { kind: "new" };
+}
+
+/**
+ * A saved receipt whose photo `publicId` looks the same as, or close to,
+ * `candidates` already lists — the near-duplicate counterpart to
+ * `classifyReceiptFile`'s exact-id lookup.
+ *
+ * Returns `undefined` without touching Cloudinary when there are no
+ * candidates at all (a user with nothing saved yet, or nothing with a
+ * perceptual hash) — the common case, and the one worth not spending an Admin
+ * API call on.
+ */
+export async function classifyReceiptFileByPhash(
+	publicId: string,
+	candidates: ReceiptPhash[],
+): Promise<ReceiptPhash | undefined> {
+	if (candidates.length === 0) return undefined;
+
+	const phash = await receiptPhash(publicId);
+	if (!phash) return undefined;
+
+	return nearestPhashMatch(phash, candidates, NEAR_DUPLICATE_MAX_DISTANCE);
+}
+
+/**
+ * One file a batch submission excluded from scanning because it looks like a
+ * receipt already saved.
+ *
+ * `exact` is `true` when the matched receipt's own source file *is* this
+ * upload — a plain re-upload of the same image, not just a visually similar
+ * one — which is worth labelling with certainty ("Already scanned") rather
+ * than as a guess ("Looks familiar"). Before this check existed, that case
+ * still reached `ingestReceiptFile`'s `classifyReceiptFile` and burned a
+ * quota slot on its way to the same "already saved" refusal — this is a
+ * quota-preserving version of it, not a new outcome.
+ */
+export type NearDuplicateMatch = {
+	ref: UploadedFileRef;
+	exact: boolean;
+	receipt: PossibleDuplicateReceipt;
+};
+
+/**
+ * Splits a batch's files into the ones worth scanning and the ones that look
+ * like a receipt already saved — before anything is charged.
+ *
+ * This has to live here, above `ingestReceiptFile`, and be called from the
+ * `/upload` action *before* `consumeDailyQuota` claims the batch's slots:
+ * `ingestReceiptFile` only runs after that claim (see its own doc comment on
+ * why quota isn't charged there), so a check placed inside it can flag a
+ * near-duplicate but can never avoid paying for one. This is the one thing
+ * `findPossibleDuplicateReceipt`'s review-time warning cannot do either — that
+ * one runs after the extraction it would have saved.
+ *
+ * `forceIngest` on a ref skips its check entirely: the user has already seen
+ * this exact match once (as a previous call's `skipped` entry) and chose to
+ * scan it anyway. Every other exact-hash check `ingestReceiptFile` runs is
+ * untouched by this — a forced file can still turn out to be an exact
+ * byte-for-byte duplicate and get refused there as it always has.
+ *
+ * Never fails the caller: an unexpected error (a Cloudinary hiccup, a database
+ * blip) degrades to "scan everything", the same as if nothing had matched.
+ * This is an advisory optimisation, and a broken batch upload would be a far
+ * worse outcome than an occasional missed near-duplicate.
+ *
+ * A limitation accepted on purpose: candidates are only *saved* receipts, so
+ * two near-identical, unsaved photos picked into the same fresh batch will
+ * not catch each other. `findPossibleDuplicateReceipt` has the same
+ * narrowness for the same reason — there is nothing to compare against until
+ * one of them is saved.
+ *
+ * A file this excludes keeps its Cloudinary blob deliberately: "Scan anyway"
+ * depends on it still being there, and nothing else in this codebase sweeps
+ * an orphaned upload before its pending-review TTL would have anyway.
+ */
+export async function partitionByNearDuplicate(
+	userId: string,
+	refs: UploadedFileRef[],
+): Promise<{ toScan: UploadedFileRef[]; skipped: NearDuplicateMatch[] }> {
+	try {
+		const candidates = await listReceiptPhashes(userId);
+		if (candidates.length === 0) {
+			return { toScan: refs, skipped: [] };
+		}
+
+		// Bounds the Admin API calls below, which cost the user nothing when
+		// they succeed and so would otherwise be free to loop. Charged only for
+		// the refs that will actually spend one: a `forceIngest` ref never calls
+		// `classifyReceiptFileByPhash` at all, and there is nothing to compare
+		// against once `candidates` is empty (handled above) — charging for
+		// either would bound a call that was never going to happen. A refusal
+		// here degrades to scanning everything rather than blocking the
+		// upload — this check is a bonus, not a gate the user can be locked
+		// out of.
+		const toCheck = refs.filter((ref) => !ref.forceIngest);
+		if (toCheck.length > 0) {
+			const quota = await consumeDailyQuota(userId, "near_duplicate_check", {
+				count: toCheck.length,
+			});
+			if (!quota.allowed) {
+				return { toScan: refs, skipped: [] };
+			}
+		}
+
+		// `Promise.all` over a `.map()` preserves `refs`' order in the result
+		// regardless of which check resolves first — load-bearing, since which
+		// review opens first and the batch-progress strip both depend on it.
+		const checked = await Promise.all(
+			refs.map(async (ref) => {
+				const publicId = receiptStoredPublicId(userId, ref.hash, ref.fileType);
+				const match = ref.forceIngest
+					? undefined
+					: await classifyReceiptFileByPhash(publicId, candidates);
+				return { ref, publicId, match };
+			}),
+		);
+
+		const toScan = checked.filter((c) => !c.match).map((c) => c.ref);
+		const skipped: NearDuplicateMatch[] = checked
+			.filter(
+				(c): c is typeof c & { match: ReceiptPhash } => c.match !== undefined,
+			)
+			.map((c) => ({
+				ref: c.ref,
+				exact: c.match.sourcePublicId === c.publicId,
+				receipt: c.match,
+			}));
+
+		return { toScan, skipped };
+	} catch {
+		return { toScan: refs, skipped: [] };
+	}
 }
 
 /**
