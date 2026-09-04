@@ -220,42 +220,6 @@ export async function receiptFileExists(publicId: string): Promise<boolean> {
 	return resourceExists(publicId, resourceTypeForPublicId(publicId));
 }
 
-/**
- * Cloudinary's perceptual hash of a stored image, or `undefined` when there
- * isn't one to be had.
- *
- * A 64-bit pHash as a hex string. The Admin API computes it on demand when
- * asked (`phash: true`) — no upload-time flag, so this works for any stored
- * image including ones saved before this existed. Unlike the SHA-256 that is
- * the dedupe identity, a pHash barely moves when the same photo is re-encoded
- * (HEIC vs JPEG, a share-sheet recompression), so a small Hamming distance
- * between two of them means the two files are the same receipt.
- *
- * `raw` PDFs have no pHash and are skipped without a call. Every other failure
- * is best-effort, like {@link storeReceiptPreview}: a hash we cannot read is
- * worth nothing next to an extraction already paid for, so it returns
- * `undefined` rather than throwing.
- */
-export async function receiptPhash(
-	publicId: string,
-): Promise<string | undefined> {
-	if (resourceTypeForPublicId(publicId) !== "image") return undefined;
-
-	try {
-		cloudinary.config(getConfig());
-		const resource = (await cloudinary.api.resource(publicId, {
-			resource_type: "image",
-			phash: true,
-		})) as { phash?: unknown };
-
-		return typeof resource.phash === "string" && resource.phash.length > 0
-			? resource.phash
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 /** One `upload_stream` call, promisified. Only the PDF preview copy uses it. */
 function uploadStream(
 	data: Buffer,

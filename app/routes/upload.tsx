@@ -38,10 +38,7 @@ import {
 	peekDailyQuota,
 	quotaResetLabel,
 } from "~/lib/rate-limit.server";
-import {
-	ingestReceiptFile,
-	partitionByNearDuplicate,
-} from "~/lib/receipt-ingest.server";
+import { ingestReceiptFile } from "~/lib/receipt-ingest.server";
 import {
 	ACCEPTED_EXTENSIONS,
 	ACCEPTED_MIME_TYPES,
@@ -58,10 +55,8 @@ import { requireUser } from "~/lib/require-user.server";
 import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
-	type BatchSkippedEntry,
 	dismissLastUploadBatch,
 	getLastUploadBatch,
-	markSkippedEntryScanned,
 	setLastUploadBatch,
 } from "~/lib/upload-batch.server";
 
@@ -147,7 +142,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 							: ("handled" as const)),
 				})),
 				failed: lastBatchRow.failed,
-				skipped: lastBatchRow.skipped,
 				version: lastBatchRow.version,
 			}
 		: null;
@@ -207,106 +201,58 @@ export async function action({ request }: Route.ActionArgs) {
 	// matter.
 	const unique = [...new Map(refs.map((ref) => [ref.hash, ref])).values()];
 
-	// A file whose photo looks like a receipt already saved is set aside here,
-	// before anything below is charged — the only point that can actually save
-	// the scan and the quota slot, since `ingestReceiptFile` only runs after
-	// the slot is spent (see its own doc comment). `forceIngest` is how "Scan
-	// anyway" opts a specific file back in.
-	const { toScan, skipped: skippedMatches } = await partitionByNearDuplicate(
-		user.id,
-		unique,
-	);
-	const skipped: BatchSkippedEntry[] = skippedMatches.map(
-		({ ref, exact, receipt }) => ({
-			filename: ref.filename,
-			hash: ref.hash,
-			fileType: ref.fileType,
-			exact,
-			matchedReceipt: {
-				store: receipt.store,
-				transactionDate: receipt.transactionDate.toISOString(),
-				totalPaidCents: receipt.totalPaidCents,
-				currency: receipt.currency,
+	// Every slot is claimed in one atomic statement before any extraction
+	// starts: a batch that does not fit is refused whole, rather than paying
+	// for four files and failing on the fifth with nothing able to refund it.
+	const quota = await consumeDailyQuota(user.id, "receipt_upload", {
+		count: unique.length,
+	});
+	if (!quota.allowed) {
+		return actionResult(
+			{
+				error: dailyLimitMessage(quota, "receipt_upload"),
+				quotaExhausted: true,
 			},
-		}),
+			429,
+		);
+	}
+
+	// Concurrent, not sequential: at a 20s p50 five files in series would be
+	// ~100s and could reach ~340s at p95, which no 300s ceiling survives.
+	// Together they cost about what the slowest one does.
+	const results = await Promise.all(
+		unique.map(async (ref) => ({
+			ref,
+			result: await ingestReceiptFile({ ...ref, userId: user.id }),
+		})),
 	);
 
 	const ok: BatchOkEntry[] = [];
 	const failed: BatchFailedEntry[] = [];
-
-	if (toScan.length > 0) {
-		// Every slot is claimed in one atomic statement before any extraction
-		// starts: a batch that does not fit is refused whole, rather than paying
-		// for four files and failing on the fifth with nothing able to refund it.
-		// Claimed for `toScan.length`, not `unique.length` — a skipped file was
-		// never going to be scanned, so it was never going to cost a slot either.
-		const quota = await consumeDailyQuota(user.id, "receipt_upload", {
-			count: toScan.length,
-		});
-		if (!quota.allowed) {
-			return actionResult(
-				{
-					error: dailyLimitMessage(quota, "receipt_upload"),
-					quotaExhausted: true,
-				},
-				429,
-			);
-		}
-
-		// Concurrent, not sequential: at a 20s p50 five files in series would be
-		// ~100s and could reach ~340s at p95, which no 300s ceiling survives.
-		// Together they cost about what the slowest one does.
-		const results = await Promise.all(
-			toScan.map(async (ref) => ({
-				ref,
-				result: await ingestReceiptFile({ ...ref, userId: user.id }),
-			})),
-		);
-
-		for (const { ref, result } of results) {
-			if (result.ok) {
-				ok.push({
-					filename: ref.filename,
-					token: result.token,
-					needsReviewCount: result.needsReviewCount,
-				});
-			} else {
-				failed.push({
-					filename: ref.filename,
-					message: result.message,
-					fix: result.fix,
-				});
-			}
+	for (const { ref, result } of results) {
+		if (result.ok) {
+			ok.push({
+				filename: ref.filename,
+				token: result.token,
+				needsReviewCount: result.needsReviewCount,
+			});
+		} else {
+			failed.push({
+				filename: ref.filename,
+				message: result.message,
+				fix: result.fix,
+			});
 		}
 	}
 
 	// Nothing worked and there is only one thing to say: say it as an error,
 	// so a single failed upload reads exactly as it did before batching. Not a
 	// "batch" this page ever showed a panel for, so nothing is persisted here.
-	if (ok.length === 0 && failed.length === 1 && skipped.length === 0) {
+	if (ok.length === 0 && failed.length === 1) {
 		return actionResult({ error: failed[0].message }, 400);
 	}
 
-	// "Scan anyway" on one previously-skipped file resubmits just that file —
-	// its own batch row already exists, with siblings that may still be open
-	// reviews. A plain `setLastUploadBatch` would *replace* that row, and
-	// `batchProgress`/`nextPendingBatchToken` read whatever row currently
-	// exists — so the moment one skipped file got scanned anyway, the rest of
-	// its batch would silently lose their "N of M" progress. Merging the result
-	// into the existing row instead keeps them intact. (A failure here is
-	// already caught by the early return above, since a lone `forceIngest`
-	// submission that fails is `ok.length === 0, failed.length === 1,
-	// skipped.length === 0` — so `ok[0]` below is always the success.)
-	const scanningAPreviouslySkippedFile =
-		unique.length === 1 && unique[0].forceIngest === true;
-
-	if (scanningAPreviouslySkippedFile) {
-		if (ok.length === 1) {
-			await markSkippedEntryScanned(user.id, unique[0].hash, ok[0]);
-		}
-	} else {
-		await setLastUploadBatch(user.id, { ok, failed, skipped });
-	}
+	await setLastUploadBatch(user.id, { ok, failed });
 
 	if (failed.length === 0 && ok.length > 0) {
 		// Straight into the first review, exactly as a single upload has always
@@ -459,19 +405,6 @@ function rowDetail(row: SelectedFile): string | null {
 	}
 }
 
-/** The secondary line for a file the batch set aside as a near-duplicate. */
-function skippedDetail(entry: BatchSkippedEntry): string {
-	const { store, transactionDate, totalPaidCents, currency } =
-		entry.matchedReceipt;
-	// Same `timeZone: "UTC"` convention as `rowDetail`'s "duplicate" case.
-	const when = formatDate(new Date(transactionDate), undefined, {
-		day: "numeric",
-		month: "short",
-		timeZone: "UTC",
-	});
-	return `${store} · ${when} · ${formatCurrency(totalPaidCents, currency)} is already in your library. Not scanned, so no scan was spent.`;
-}
-
 export default function Upload({
 	loaderData,
 	actionData,
@@ -503,7 +436,6 @@ export default function Upload({
 	const serverError = actionData?.error;
 	const okResults = lastBatch?.ok ?? [];
 	const failedResults = lastBatch?.failed ?? [];
-	const skippedResults = lastBatch?.skipped ?? [];
 	// The rows still worth landing on — the rest were already saved or
 	// discarded, so "Start reviewing" must not point at one of those.
 	const openOkResults = okResults.filter(
@@ -534,11 +466,11 @@ export default function Upload({
 	}, []);
 
 	// A redirect (the all-scanned case) never gets here — the page navigates
-	// away. Every other outcome (a failure, or now a skipped file) answers with
-	// a plain 200 and stays on this page, so nothing was ever resetting `phase`
-	// back to "idle" for them: the Scan button and every row's controls would
-	// stay disabled until the next full reload. `navigation.state` settling
-	// back to "idle" is the signal that the action has actually finished.
+	// away. A failure answers with a plain 200 and stays on this page, so
+	// nothing was ever resetting `phase` back to "idle" for it: the Scan button
+	// and every row's controls would stay disabled until the next full reload.
+	// `navigation.state` settling back to "idle" is the signal that the action
+	// has actually finished.
 	//
 	// A layout effect, not a plain one: the freshly-loaded `lastBatch` and this
 	// reset both land in the same commit as the response, but a plain `useEffect`
@@ -580,11 +512,11 @@ export default function Upload({
 	/**
 	 * Drops rows that have just been handed to the server, by key.
 	 *
-	 * Once a file is submitted, its outcome — scanned, skipped as a
-	 * near-duplicate, or failed — is told by the "This batch" panel above,
-	 * which the loader keeps in sync with the server. Leaving the row behind in
-	 * the live selection list left two answers on screen for the same file: a
-	 * stale "Ready" here and the real outcome up there.
+	 * Once a file is submitted, its outcome — scanned or failed — is told by
+	 * the "This batch" panel above, which the loader keeps in sync with the
+	 * server. Leaving the row behind in the live selection list left two
+	 * answers on screen for the same file: a stale "Ready" here and the real
+	 * outcome up there.
 	 */
 	function clearSubmittedRows(keys: readonly string[]) {
 		if (keys.length === 0) return;
@@ -739,11 +671,9 @@ export default function Upload({
 	 * `navigation.state` becoming "submitting", or a fast double-click could
 	 * fire the action twice.
 	 *
-	 * Both callers — `handleSubmit` and `scanAnyway` — already have `refs` as
-	 * the definitive list of what is being sent, so `submittingCount` is set
-	 * here rather than by each caller separately: `scanAnyway` calls this
-	 * directly, bypassing `handleSubmit`, and would otherwise leave the count
-	 * at whatever it last was (typically 0) while its own scan runs.
+	 * `submittingCount` is set here, from `refs` — the definitive list of what
+	 * is being sent — rather than by the caller, so it stays right even if the
+	 * live `selected` list has already been cleared by the time this runs.
 	 */
 	function submitUpload(refs: UploadedFileRef[]) {
 		setSubmittingCount(refs.length);
@@ -759,24 +689,6 @@ export default function Upload({
 			encType: "application/x-www-form-urlencoded",
 		});
 		setPhase("submitted");
-	}
-
-	/**
-	 * "Scan anyway" on a file the batch set aside as a near-duplicate. No
-	 * re-upload: its bytes are already in Cloudinary from the original
-	 * submission, so this is the same content-hash-and-name round trip
-	 * `submitUpload` always sends — just this one file, with `forceIngest` set
-	 * so the action's near-duplicate check lets it straight through.
-	 */
-	function scanAnyway(entry: BatchSkippedEntry) {
-		submitUpload([
-			{
-				hash: entry.hash,
-				fileType: entry.fileType,
-				filename: entry.filename,
-				forceIngest: true,
-			},
-		]);
 	}
 
 	/**
@@ -873,9 +785,9 @@ export default function Upload({
 		}
 
 		// These rows are the server's to report on now — via the redirect this
-		// triggers on a full success, or via "This batch" (scanned, skipped,
-		// failed) for anything else. Cleared here rather than left to keep
-		// showing whatever their pre-flight status happened to be.
+		// triggers on a full success, or via "This batch" (scanned, failed) for
+		// anything else. Cleared here rather than left to keep showing whatever
+		// their pre-flight status happened to be.
 		clearSubmittedRows(outcomes.map((outcome) => outcome.row.key));
 		submitUpload(refs);
 	}
@@ -883,38 +795,7 @@ export default function Upload({
 	const readyCount = submittableRows(selected).length;
 	const isBusy = phase !== "idle" || isSubmitting;
 	const isChecking = selected.some((row) => row.status === "checking");
-	const hasResults =
-		okResults.length > 0 ||
-		failedResults.length > 0 ||
-		skippedResults.length > 0;
-
-	// "This batch" panel's header line. Built from whichever counts are
-	// non-zero rather than a fixed "N scanned · M failed" — that fixed shape
-	// used to be fine because a batch always had at least one scanned or failed
-	// entry, which is no longer true now that a batch can be entirely skipped.
-	const batchMetaParts: string[] = [];
-	if (okResults.length > 0) batchMetaParts.push(`${okResults.length} scanned`);
-	if (failedResults.length > 0) {
-		batchMetaParts.push(`${failedResults.length} failed`);
-	}
-	if (skippedResults.length > 0) {
-		batchMetaParts.push(`${skippedResults.length} skipped`);
-	}
-	const batchMeta = batchMetaParts.join(" · ");
-
-	// The footer's "counted" total is only ever, and only ever was, the files
-	// that actually spent a scan — `skipped` never has, which is the point of
-	// this whole feature, so it gets a separate, explicit "not charged" clause
-	// rather than folding into the same count.
-	const chargedCount = okResults.length + failedResults.length;
-	const batchFooterText =
-		chargedCount > 0
-			? `${chargedCount} ${chargedCount === 1 ? "scan" : "scans"} counted${
-					skippedResults.length > 0
-						? ` · ${skippedResults.length} skipped, not charged`
-						: ""
-				}`
-			: "No scans counted — nothing here was new.";
+	const hasResults = okResults.length > 0 || failedResults.length > 0;
 
 	// Every selected row came back a duplicate: there is nothing to scan, and a
 	// disabled Scan button is a dead end — so the footer is replaced by a panel
@@ -1008,7 +889,7 @@ export default function Upload({
 					}
 					meta={
 						<span className="flex items-center gap-3">
-							{batchMeta}
+							{`${okResults.length} scanned · ${failedResults.length} failed`}
 							<dismissLastBatch.Form method="post">
 								<input type="hidden" name="intent" value="dismiss-last-batch" />
 								<input type="hidden" name="version" value={lastBatch.version} />
@@ -1026,7 +907,7 @@ export default function Upload({
 					footer={
 						<div className="flex flex-wrap items-center justify-between gap-4">
 							<p className="text-xs text-base-content/70">
-								{batchFooterText} ·{" "}
+								All {okResults.length + failedResults.length} scans counted ·{" "}
 								<span className="font-mono">
 									{scansLeftLabel(quota.remaining, quota.limit)}
 								</span>
@@ -1121,45 +1002,6 @@ export default function Upload({
 								>
 									{entry.fix === "replace" ? "Replace file" : "Try again"}
 								</label>
-							}
-						/>
-					))}
-					{skippedResults.map((entry) => (
-						<FileRow
-							key={entry.hash}
-							align="center"
-							dimmed
-							thumb={
-								<FileThumb size="md" label={fileLabel(entry.filename)} dimmed />
-							}
-							title={entry.filename}
-							badges={
-								<>
-									<StatusBadge tone="neutral">
-										{entry.exact ? "Already scanned" : "Looks familiar"}
-									</StatusBadge>
-									<span className="text-xs text-base-content/70">
-										{entry.exact
-											? "excluded · no charge"
-											: "skipped · no charge"}
-									</span>
-								</>
-							}
-							detail={skippedDetail(entry)}
-							action={
-								<div className="flex flex-col items-end gap-1">
-									<button
-										type="button"
-										className="btn btn-sm btn-outline"
-										disabled={isBusy}
-										onClick={() => scanAnyway(entry)}
-									>
-										Scan anyway
-									</button>
-									<span className="text-xs text-base-content/70">
-										spends 1 scan
-									</span>
-								</div>
 							}
 						/>
 					))}

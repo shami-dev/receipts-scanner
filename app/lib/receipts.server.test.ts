@@ -41,7 +41,6 @@ const source = {
 	publicId: "receipts/user-1/abc.pdf",
 	filename: "receipt.pdf",
 	contentType: "application/pdf",
-	perceptualHash: null,
 };
 
 type Line = ExtractedReceipt["receipt"]["items"][number];
@@ -1040,104 +1039,6 @@ describe("flagging a receipt that looks already saved", () => {
 		await expect(
 			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
 		).resolves.toMatchObject({ store: "Continente" });
-	});
-});
-
-describe("persisting the source file's perceptual hash", () => {
-	async function savedHashes(): Promise<(string | null)[]> {
-		const rows = await db
-			.select({ perceptualHash: schema.receipts.perceptualHash })
-			.from(schema.receipts);
-		return rows.map((row) => row.perceptualHash);
-	}
-
-	it("writes the hash from the source onto the receipt row", async () => {
-		await receiptsServer.persistExtractedReceipts(
-			[
-				{
-					data: receipt("Continente", [line({ rawName: "Banana" })]),
-					source: { ...source, perceptualHash: "d09d0f6b3a1c8e42" },
-				},
-			],
-			USER_ID,
-		);
-
-		await expect(savedHashes()).resolves.toEqual(["d09d0f6b3a1c8e42"]);
-	});
-
-	it("leaves it null when the source has none (a PDF, or none produced)", async () => {
-		await confirm(receipt("Continente", [line({ rawName: "Banana" })]));
-
-		await expect(savedHashes()).resolves.toEqual([null]);
-	});
-});
-
-describe("listing saved receipts by perceptual hash", () => {
-	async function confirmWithHash(
-		storeName: string,
-		perceptualHash: string | null,
-		transactionDate?: string,
-	): Promise<void> {
-		await receiptsServer.persistExtractedReceipts(
-			[
-				{
-					data: receipt(
-						storeName,
-						[line({ rawName: "Banana" })],
-						undefined,
-						transactionDate,
-					),
-					source: { ...source, perceptualHash },
-				},
-			],
-			USER_ID,
-		);
-	}
-
-	it("returns only receipts that have a hash", async () => {
-		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
-		await confirmWithHash("Pingo Doce", null);
-
-		await expect(receiptsServer.listReceiptPhashes(USER_ID)).resolves.toEqual([
-			expect.objectContaining({
-				store: "Continente",
-				perceptualHash: "d09d0f6b3a1c8e42",
-			}),
-		]);
-	});
-
-	it("carries the source public id, for spotting an exact re-upload", async () => {
-		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
-
-		await expect(
-			receiptsServer.listReceiptPhashes(USER_ID),
-		).resolves.toMatchObject([{ sourcePublicId: source.publicId }]);
-	});
-
-	it("orders newest first", async () => {
-		await confirmWithHash("Continente", "1111111111111111", "2026-08-01");
-		await confirmWithHash("Pingo Doce", "2222222222222222", "2026-08-20");
-
-		await expect(
-			receiptsServer.listReceiptPhashes(USER_ID),
-		).resolves.toMatchObject([
-			{ store: "Pingo Doce" },
-			{ store: "Continente" },
-		]);
-	});
-
-	it("stays scoped to the receipt's own user", async () => {
-		await confirmWithHash("Continente", "d09d0f6b3a1c8e42");
-
-		await expect(
-			receiptsServer.listReceiptPhashes("someone-else"),
-		).resolves.toEqual([]);
-	});
-
-	it("returns nothing for a user with no receipts", async () => {
-		await expect(receiptsServer.listReceiptPhashes(USER_ID)).resolves.toEqual(
-			[],
-		);
 	});
 });
 

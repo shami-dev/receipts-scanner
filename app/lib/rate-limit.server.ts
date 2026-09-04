@@ -31,15 +31,6 @@ export const DAILY_LIMITS = {
 	 * upload.
 	 */
 	duplicate_check: 60,
-	/**
-	 * Near-duplicate (perceptual-hash) checks, one per uploaded file per batch
-	 * submission — see `partitionByNearDuplicate` in `receipt-ingest.server.ts`.
-	 * A separate budget from `duplicate_check`: that one is the client's own
-	 * pre-upload pre-flight, and sharing a cap would let this check starve it.
-	 * Bounds the Cloudinary Admin API calls a user could otherwise loop for
-	 * free by resubmitting a batch of files that never cost a scan.
-	 */
-	near_duplicate_check: 60,
 } as const;
 
 export type UsageKind = keyof typeof DAILY_LIMITS;

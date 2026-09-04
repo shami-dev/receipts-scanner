@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import type { DetectableFileType } from "~/lib/file-type";
 import type { IngestFix } from "~/lib/receipt-ingest.server";
 import { db, schema } from "../../db";
 
@@ -40,37 +39,10 @@ export type BatchFailedEntry = {
 	fix: IngestFix;
 };
 
-/**
- * A file the batch action excluded from scanning because its photo looked
- * like a receipt already saved — see `partitionByNearDuplicate` in
- * `receipt-ingest.server.ts`. Nothing was charged for it.
- *
- * Carries `hash`/`fileType` (not just a token — there is no review, nothing
- * was scanned) so "Scan anyway" can resubmit the same file without asking the
- * user to pick it again: its bytes are already in Cloudinary from the
- * original submission. `matchedReceipt.transactionDate` is an ISO string, not
- * a `Date` — this whole entry round-trips through a JSON column.
- */
-export type BatchSkippedEntry = {
-	filename: string;
-	hash: string;
-	fileType: DetectableFileType;
-	/** Whether the match is certain (the exact same file, re-uploaded) or a
-	 *  perceptual guess — see `NearDuplicateMatch.exact`. */
-	exact: boolean;
-	matchedReceipt: {
-		store: string;
-		transactionDate: string;
-		totalPaidCents: number;
-		currency: string;
-	};
-};
-
 export type LastUploadBatch = {
 	createdAt: Date;
 	ok: BatchOkEntry[];
 	failed: BatchFailedEntry[];
-	skipped: BatchSkippedEntry[];
 	/** Opaque — pass back unchanged to `dismissLastUploadBatch`. */
 	version: string;
 };
@@ -78,23 +50,18 @@ export type LastUploadBatch = {
 /**
  * Upserts this user's last-batch row. Always clears any prior dismissal — a
  * fresh batch is never born already dismissed — and mints a fresh `version`.
- *
- * `skipped` defaults to `[]` so the many call sites (tests included) that
- * predate near-duplicate skipping don't all need updating to pass one.
  */
 export async function setLastUploadBatch(
 	userId: string,
 	batch: {
 		ok: BatchOkEntry[];
 		failed: BatchFailedEntry[];
-		skipped?: BatchSkippedEntry[];
 	},
 ): Promise<void> {
 	const values = {
 		createdAt: new Date(),
 		ok: batch.ok,
 		failed: batch.failed,
-		skipped: batch.skipped ?? [],
 		dismissedAt: null,
 		version: randomUUID(),
 	};
@@ -122,11 +89,9 @@ export async function getLastUploadBatch(
 		createdAt: row.createdAt,
 		// Written by `setLastUploadBatch` from these same types and read back by
 		// the same process family; the columns are opaque JSON to the driver,
-		// same convention as `pendingReceipts.extracted`. `?? []` covers a row
-		// written before `skipped` existed.
+		// same convention as `pendingReceipts.extracted`.
 		ok: row.ok as BatchOkEntry[],
 		failed: row.failed as BatchFailedEntry[],
-		skipped: (row.skipped as BatchSkippedEntry[] | null) ?? [],
 		version: row.version,
 	};
 }
@@ -271,55 +236,6 @@ export async function markBatchEntryOutcome(
 	await db
 		.update(lastUploadBatch)
 		.set({ ok: nextOk })
-		.where(
-			and(
-				eq(lastUploadBatch.userId, userId),
-				eq(lastUploadBatch.version, row.version),
-			),
-		);
-}
-
-/**
- * "Scan anyway" on one skipped file, without disturbing the rest of the
- * batch.
- *
- * A resubmission of that one file goes through the same `/upload` action as
- * any other, and a plain `setLastUploadBatch` would *replace* the whole row —
- * which is right for a fresh batch, but wrong here: a batch of three where one
- * was skipped and two are still open reviews would lose those two the moment
- * the third gets scanned, because `batchProgress`/`nextPendingBatchToken` read
- * `ok` off whatever row currently exists. This instead moves the file from
- * `skipped` to `ok` in place, guarded on `version` exactly like
- * {@link markBatchEntryOutcome} — a no-op if a fresher batch has already
- * replaced the row, or if `hash` names no entry currently sitting in
- * `skipped` (a stale page, or the same "scan anyway" click landing twice).
- *
- * The no-op costs nothing the user notices — `upload.tsx`'s action redirects
- * into the new review using the token it just got back from `ingestReceiptFile`
- * directly, never by reading this row back — but it does mean that scan
- * becomes invisible to "This batch"/`batchProgress`: not in the row it was
- * skipped from (already replaced or already scrubbed), not in a new one
- * either. Accepted: it is a real receipt with a real review, just one this
- * particular panel will not mention.
- */
-export async function markSkippedEntryScanned(
-	userId: string,
-	hash: string,
-	okEntry: BatchOkEntry,
-): Promise<void> {
-	const row = await db.query.lastUploadBatch.findFirst({
-		where: eq(lastUploadBatch.userId, userId),
-	});
-	if (!row) return;
-
-	const skipped = row.skipped as BatchSkippedEntry[] | null;
-	if (!skipped?.some((entry) => entry.hash === hash)) return;
-
-	const nextSkipped = skipped.filter((entry) => entry.hash !== hash);
-	const nextOk = [...(row.ok as BatchOkEntry[]), okEntry];
-	await db
-		.update(lastUploadBatch)
-		.set({ ok: nextOk, skipped: nextSkipped })
 		.where(
 			and(
 				eq(lastUploadBatch.userId, userId),

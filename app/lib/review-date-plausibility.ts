@@ -37,9 +37,8 @@ const MAX_FUTURE_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
  * symmetric: missing a genuinely bad date costs nothing — the receipt saves
  * exactly as it does today — while a false positive interrupts review over a
  * legitimate old receipt or a date read a few hours off across a timezone
- * boundary. Same reasoning as `NEAR_DUPLICATE_MAX_DISTANCE` in
- * `app/lib/perceptual-hash.ts`: pick the threshold that's cheap to miss and
- * expensive to false-positive on.
+ * boundary. Pick the threshold that's cheap to miss and expensive to
+ * false-positive on.
  */
 export function checkTransactionDatePlausibility(
 	isoDate: string,
