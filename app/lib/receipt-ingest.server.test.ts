@@ -31,9 +31,12 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
 
 const PREVIEW_URL = "https://res.cloudinary.test/image/upload/w_1200/x.jpg";
 
-const { cloudinary, extractReceiptFromFile } = vi.hoisted(() => {
+const { cloudinary, extractReceiptFromFile, PHASH } = vi.hoisted(() => {
 	const stored = new Map<string, Buffer>();
+	/** A stand-in for whatever hex string Cloudinary's phash would be. */
+	const PHASH = "d09d0f6b3a1c8e42";
 	return {
+		PHASH,
 		extractReceiptFromFile: vi.fn(),
 		cloudinary: {
 			stored,
@@ -49,6 +52,7 @@ const { cloudinary, extractReceiptFromFile } = vi.hoisted(() => {
 				stored.delete(publicId);
 			}),
 			storeReceiptPreview: vi.fn(async () => PREVIEW_URL),
+			receiptPhash: vi.fn(async (): Promise<string | undefined> => PHASH),
 			receiptJpegUrl: vi.fn(
 				(publicId: string) => `https://cdn.test/${publicId}`,
 			),
@@ -250,8 +254,24 @@ describe("ingesting a file the browser uploaded", () => {
 			cloudinaryPublicId: publicId,
 			contentType: "image/jpeg",
 			previewUrl: PREVIEW_URL,
+			// Captured from Cloudinary at ingest and kept on the pending row.
+			perceptualHash: PHASH,
 			extracted,
 		});
+		expect(cloudinary.receiptPhash).toHaveBeenCalledWith(publicId);
+	});
+
+	it("keeps the review even when Cloudinary produced no perceptual hash", async () => {
+		cloudinary.receiptPhash.mockResolvedValueOnce(undefined);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+
+		const result = await ingestOf(hash, fileType);
+
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		await expect(
+			pending.getPendingReceipt(result.token, USER_ID),
+		).resolves.toMatchObject({ perceptualHash: null });
 	});
 
 	it("reports how many items don't reconcile", async () => {
@@ -418,6 +438,7 @@ describe("a file that is already known", () => {
 						publicId,
 						filename: "receipt.jpg",
 						contentType: "image/jpeg",
+						perceptualHash: null,
 					},
 				},
 			],
@@ -597,6 +618,7 @@ describe("classifying a stored file", () => {
 						publicId,
 						filename: "receipt.jpg",
 						contentType: "image/jpeg",
+						perceptualHash: null,
 					},
 				},
 			],

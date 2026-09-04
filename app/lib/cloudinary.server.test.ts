@@ -1,11 +1,10 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { v2 as cloudinarySdk } from "cloudinary";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
- * Covers the two pure decisions in the Cloudinary layer: where a PDF's
- * previewable copy lives, and what URL a preview is delivered at. Both are
- * strings the app composes rather than reads back from an API response, so
- * nothing else would catch them going wrong until a review rendered a broken
- * image.
+ * Covers the pure decisions in the Cloudinary layer — where a PDF's previewable
+ * copy lives, what URL a preview is delivered at, what the signed upload ticket
+ * carries — plus `receiptPhash`, whose one Admin API call is stubbed.
  */
 
 // Set before the module is imported: `env.server` validates the Cloudinary
@@ -153,6 +152,61 @@ describe("signReceiptUpload", () => {
 		expect(cloudinary.receiptStoredPublicId("u", "h", "pdf")).toBe(
 			"receipts/u/h.pdf",
 		);
+	});
+});
+
+describe("receiptPhash", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	// A `raw` PDF id is answered without a network call — Cloudinary computes
+	// no perceptual hash for raw resources, so there is nothing to fetch.
+	it("returns undefined for a PDF without calling Cloudinary", async () => {
+		const spy = vi.spyOn(cloudinarySdk.api, "resource");
+
+		await expect(
+			cloudinary.receiptPhash("receipts/user-1/abc123.pdf"),
+		).resolves.toBeUndefined();
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it("returns the hex hash the Admin API reports for an image", async () => {
+		vi.spyOn(cloudinarySdk.api, "resource").mockResolvedValue({
+			phash: "c9215e71b8ef11e1",
+		} as never);
+
+		await expect(
+			cloudinary.receiptPhash("receipts/user-1/abc123"),
+		).resolves.toBe("c9215e71b8ef11e1");
+	});
+
+	// The Admin API omits `phash` for an image that has none rather than
+	// erroring, so the response shape — not just a thrown call — has to be
+	// guarded.
+	it("returns undefined when the response carries no usable hash", async () => {
+		const spy = vi
+			.spyOn(cloudinarySdk.api, "resource")
+			.mockResolvedValue({} as never);
+
+		await expect(
+			cloudinary.receiptPhash("receipts/user-1/abc123"),
+		).resolves.toBeUndefined();
+
+		spy.mockResolvedValue({ phash: "" } as never);
+		await expect(
+			cloudinary.receiptPhash("receipts/user-1/abc123"),
+		).resolves.toBeUndefined();
+	});
+
+	it("swallows an Admin API failure rather than failing the ingest", async () => {
+		vi.spyOn(cloudinarySdk.api, "resource").mockRejectedValue(
+			new Error("rate limited"),
+		);
+
+		await expect(
+			cloudinary.receiptPhash("receipts/user-1/abc123"),
+		).resolves.toBeUndefined();
 	});
 });
 

@@ -1007,6 +1007,9 @@ export type ReceiptSource = {
 	publicId: string;
 	filename: string;
 	contentType: string;
+	/** Cloudinary's perceptual hash of the source image, or `null` (PDF, or
+	 *  none produced). Carried from the pending row; see `receipts.perceptual_hash`. */
+	perceptualHash: string | null;
 };
 
 export async function persistExtractedReceipts(
@@ -1037,6 +1040,7 @@ export async function persistExtractedReceipts(
 					sourcePublicId: source.publicId,
 					sourceFilename: source.filename,
 					sourceContentType: source.contentType,
+					perceptualHash: source.perceptualHash,
 				})
 				.returning();
 

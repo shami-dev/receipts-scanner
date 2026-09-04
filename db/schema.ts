@@ -369,6 +369,21 @@ export const receipts = sqliteTable(
 		sourcePublicId: text("source_public_id"),
 		sourceFilename: text("source_filename"),
 		sourceContentType: text("source_content_type"),
+
+		/**
+		 * Cloudinary's perceptual hash of the source image, captured at ingest
+		 * (`receiptPhash`). A 64-bit pHash as hex — unlike `sourcePublicId`'s
+		 * SHA-256 it survives a re-encode, so the same receipt scanned once as
+		 * HEIC and once as JPEG lands within a few bits of the same value. Read
+		 * back to warn that a receipt looks like one already saved even though
+		 * its bytes differ.
+		 *
+		 * Nullable: a `raw` PDF has none, Cloudinary can fail to produce one, and
+		 * receipts saved before this column existed have not been backfilled (the
+		 * hash is computed on demand from the still-stored source, so they could
+		 * be).
+		 */
+		perceptualHash: text("perceptual_hash"),
 	},
 	(table) => [
 		// Every query in `receipts.server.ts` is scoped by user and most also
@@ -496,6 +511,13 @@ export const pendingReceipts = sqliteTable(
 		 * user their extraction.
 		 */
 		previewUrl: text("preview_url"),
+
+		/**
+		 * Cloudinary's perceptual hash of the uploaded image, captured at ingest
+		 * and carried to `receipts.perceptual_hash` when the receipt is saved.
+		 * See that column. Nullable for the same reasons.
+		 */
+		perceptualHash: text("perceptual_hash"),
 
 		createdAt: integer("created_at", { mode: "timestamp" })
 			.notNull()
