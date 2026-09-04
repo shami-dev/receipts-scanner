@@ -17,17 +17,13 @@ export async function sendResetEmail({
 	url: string;
 }): Promise<void> {
 	if (resend) {
-		try {
-			const result = await resend.emails.send({
-				from: FROM_EMAIL,
-				to: [to],
-				subject: "Reset your password - Receipts Scanner",
-				text: `Click the link to reset your password: ${url}`,
-				html: `<p>Click the link to reset your password: <a href="${url}">${url}</a></p>`,
-			});
-		} catch (e) {
-			throw e;
-		}
+		await resend.emails.send({
+			from: FROM_EMAIL,
+			to: [to],
+			subject: "Reset your password - Receipts Scanner",
+			text: `Click the link to reset your password: ${url}`,
+			html: `<p>Click the link to reset your password: <a href="${url}">${url}</a></p>`,
+		});
 	} else if (process.env.NODE_ENV !== "production") {
 		console.log("[Dev] Password reset link for", to, ":", url);
 	}
