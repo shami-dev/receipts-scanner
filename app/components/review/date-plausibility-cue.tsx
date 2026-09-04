@@ -29,11 +29,17 @@ export function DatePlausibilityCue({
 	// `transactionDateCalendarDay`'s own doc comment for why that would print
 	// the wrong day in some timezones, one day out from the Date field right
 	// above this cue.
+	//
+	// All-numeric, not a spelled-out month: this cue exists to be checked
+	// against the Date field sitting right above it, and the native
+	// `<input type="date">` renders in the browser's own numeric locale
+	// format — a written-out month name here ("19. March 2609") reads as a
+	// different fact instead of the same one restated for confirmation.
 	const calendarDay = transactionDateCalendarDay(transactionDate);
 	const when = calendarDay
 		? formatDate(calendarDay, undefined, {
-				day: "numeric",
-				month: "long",
+				day: "2-digit",
+				month: "2-digit",
 				year: "numeric",
 			})
 		: transactionDate;
