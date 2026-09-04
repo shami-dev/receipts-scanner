@@ -573,7 +573,7 @@ export const dailyUsage = sqliteTable(
 		day: text("day").notNull(),
 
 		kind: text("kind", {
-			enum: ["receipt_upload", "duplicate_check"],
+			enum: ["receipt_upload", "duplicate_check", "near_duplicate_check"],
 		}).notNull(),
 
 		count: integer("count").notNull().default(0),
@@ -610,6 +610,14 @@ export const lastUploadBatch = sqliteTable("last_upload_batch", {
 
 	/** `BatchFailedEntry[]` — see `app/lib/upload-batch.server.ts`. */
 	failed: text("failed", { mode: "json" }).notNull(),
+
+	/**
+	 * `BatchSkippedEntry[]` — see `app/lib/upload-batch.server.ts`. Files a
+	 * batch excluded from scanning because their photo looked like a receipt
+	 * already saved. Defaults to an empty list so the one row this table already
+	 * has per active user backfills cleanly.
+	 */
+	skipped: text("skipped", { mode: "json" }).notNull().default([]),
 
 	/** Set by an explicit dismiss; a fresh batch always clears it. */
 	dismissedAt: integer("dismissed_at", { mode: "timestamp" }),

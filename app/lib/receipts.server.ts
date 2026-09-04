@@ -1,5 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	isNotNull,
+	isNull,
+	lte,
+	or,
+	sql,
+} from "drizzle-orm";
 import { monthKeyOf } from "~/lib/date-range";
 import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -999,6 +1010,58 @@ export async function findPossibleDuplicateReceipt(
 		.limit(1);
 
 	return match;
+}
+
+/** One saved receipt's perceptual hash, as {@link listReceiptPhashes} returns it. */
+export type ReceiptPhash = PossibleDuplicateReceipt & {
+	perceptualHash: string;
+	/** For spotting the one case that isn't a guess: the upload is the exact
+	 *  same file as this receipt's source, re-encoded nowhere at all. */
+	sourcePublicId: string | null;
+};
+
+/**
+ * Every saved receipt of this user's that has a perceptual hash, newest first.
+ *
+ * Fetched whole rather than filtered in SQL because the comparison against a
+ * new upload is a Hamming *distance*, not an equality — nothing short of
+ * reading every candidate and comparing in application code
+ * (`nearestPhashMatch`) can answer "is anything close to this hash". Capped at
+ * 500: a near-duplicate re-upload is overwhelmingly a recent receipt, so the
+ * newest-first cap costs nothing in practice while bounding a pathological
+ * user's table scan.
+ *
+ * Only *saved* receipts are candidates — a receipt still pending review, or a
+ * PDF (no perceptual hash at all), is invisible here. That, and not every
+ * receipt having a hash yet (PR 2 shipped after receipts already existed), are
+ * accepted narrownesses of an advisory check, the same way
+ * {@link findPossibleDuplicateReceipt} accepts its own.
+ */
+export async function listReceiptPhashes(
+	userId: string,
+): Promise<ReceiptPhash[]> {
+	const rows = await db
+		.select({
+			id: receipts.id,
+			store: stores.name,
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+			currency: receipts.currency,
+			perceptualHash: receipts.perceptualHash,
+			sourcePublicId: receipts.sourcePublicId,
+		})
+		.from(receipts)
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
+		.where(and(eq(receipts.userId, userId), isNotNull(receipts.perceptualHash)))
+		.orderBy(desc(receipts.transactionDate))
+		.limit(500);
+
+	// `isNotNull` narrows the SQL, not Drizzle's inferred type, so the column
+	// still comes back as `string | null` — filtered here rather than cast.
+	return rows.filter(
+		(row): row is typeof row & { perceptualHash: string } =>
+			row.perceptualHash !== null,
+	);
 }
 
 /** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */

@@ -1,0 +1,1 @@
+ALTER TABLE `last_upload_batch` ADD `skipped` text DEFAULT '[]' NOT NULL;

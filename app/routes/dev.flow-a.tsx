@@ -52,7 +52,7 @@ const NOTES: Record<StateId, string> = {
 	quota:
 		'Three facts get equal weight: how much is used, when it resets in the user\'s own clock, and that this attempt cost nothing. Files stay selected and badged "On hold" so the refusal never looks like it ate the work. Nothing is promised back — quota is claimed for a whole batch or not at all, and never refunded.',
 	results:
-		"Successes stay clickable and lead straight into review; failures name a cause in plain words and offer the matching fix — retry for a timeout, replace for an unreadable photo. Each failure says plainly that its scan still counted and a retry spends another.",
+		'Successes stay clickable and lead straight into review; failures name a cause in plain words and offer the matching fix — retry for a timeout, replace for an unreadable photo. Each failure says plainly that its scan still counted and a retry spends another. The skipped row is the odd one out in the best way: its perceptual hash matched a saved receipt closely enough that it was never scanned at all — "no charge" is true here in a way it never was for a failure — and "Scan anyway" is one click away for the rare false positive, spending exactly the one scan it would have cost originally.',
 };
 
 function Frame({
@@ -467,14 +467,14 @@ function Results() {
 	return (
 		<div className="flex flex-col gap-6">
 			<Heading
-				title="3 of 5 receipts scanned"
-				sub="Two didn't make it through. Those scans still count against today's limit."
+				title="3 of 6 receipts scanned"
+				sub="One looked like a receipt already saved, so it was set aside for free. Two others didn't make it through — those scans still count against today's limit."
 			/>
 
 			<Panel
 				tone="neutral"
 				title="This batch · 27 Aug, 20:14"
-				meta="3 scanned · 2 failed · 76 items waiting for review"
+				meta="3 scanned · 1 skipped · 2 failed · 76 items waiting for review"
 				footer={
 					<div className="flex flex-wrap items-center justify-between gap-6">
 						<p className="text-xs text-base-content/70">
@@ -529,6 +529,31 @@ function Results() {
 							<a className="btn btn-sm btn-outline" href="/dashboard">
 								Review
 							</a>
+						}
+					/>
+					<FileRow
+						align="center"
+						dimmed
+						thumb={<FileThumb size="md" label="PNG" dimmed />}
+						title="froiz-2026-08-24.png"
+						badges={
+							<>
+								<StatusBadge tone="neutral">Looks familiar</StatusBadge>
+								<span className="text-xs text-base-content/70">
+									skipped · no charge
+								</span>
+							</>
+						}
+						detail="FROIZ · 22 Aug · €4.09 is already in your library. Not scanned, so no scan was spent."
+						action={
+							<div className="flex flex-col items-end gap-1">
+								<button type="button" className="btn btn-sm btn-outline">
+									Scan anyway
+								</button>
+								<span className="text-xs text-base-content/70">
+									spends 1 scan
+								</span>
+							</div>
 						}
 					/>
 					<FileRow
