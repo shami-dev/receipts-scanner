@@ -995,6 +995,17 @@ describe("flagging a receipt that looks already saved", () => {
 		).resolves.toBeUndefined();
 	});
 
+	it("bails on a date that will not parse rather than binding NaN", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				transactionDate: new Date("0309-26-09T19:08:39"),
+			}),
+		).resolves.toBeUndefined();
+	});
+
 	it("does not match a different currency", async () => {
 		await saveOne();
 
@@ -1039,6 +1050,21 @@ describe("flagging a receipt that looks already saved", () => {
 		await expect(
 			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
 		).resolves.toMatchObject({ store: "Continente" });
+	});
+});
+
+describe("persisting an extracted receipt", () => {
+	it("refuses a transaction date that will not parse", async () => {
+		await expect(
+			confirm(
+				receipt(
+					"Continente",
+					[line({ rawName: "Banana", totalPriceCents: 150 })],
+					150,
+					"0309-26-09T19:08:39",
+				),
+			),
+		).rejects.toThrow(/unparseable transaction date/);
 	});
 });
 

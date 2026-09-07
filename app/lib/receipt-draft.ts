@@ -463,5 +463,12 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 	if (!draft.store.name.trim()) return "Store name is required.";
 	if (draft.items.length === 0) return "At least one item is required.";
 	if (draft.totalPaidCents < 0) return "Total paid must be non-negative.";
+	// A garbled extracted date (month 26, say) that the date field couldn't
+	// render and the user never corrected. An implausible-but-real date still
+	// saves — that stays advisory (`review-date-plausibility.ts`) — but one
+	// that won't parse can't be stored at all.
+	if (Number.isNaN(new Date(draft.transactionDate).getTime())) {
+		return "Enter a valid transaction date.";
+	}
 	return null;
 }
