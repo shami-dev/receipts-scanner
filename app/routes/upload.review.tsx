@@ -228,7 +228,11 @@ export async function action({ request }: Route.ActionArgs) {
 	if (
 		!edited?.store?.name?.trim() ||
 		!Array.isArray(edited?.receipt?.items) ||
-		edited.receipt.items.length === 0
+		edited.receipt.items.length === 0 ||
+		// A date the client's own `validateDraft` would have caught — kept here
+		// too because the action trusts nothing from the payload, and an
+		// unparseable date crashes both the duplicate check and the insert.
+		Number.isNaN(new Date(edited.receipt.transactionDate).getTime())
 	) {
 		return actionError(400);
 	}

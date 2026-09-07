@@ -18,6 +18,7 @@ import {
 	updatePantryRelevant,
 	updateStore,
 	updateTotalPaidInput,
+	updateTransactionDate,
 	validateDraft,
 } from "~/lib/receipt-draft";
 import { toNetLine } from "~/lib/receipt-net-price";
@@ -299,6 +300,22 @@ describe("validateDraft", () => {
 		let draft = createReceiptDraft(makeExtracted());
 		draft = removeItem(removeItem(draft, 0), 1);
 		expect(validateDraft(draft)).toBe("At least one item is required.");
+	});
+
+	it("rejects a transaction date that will not parse", () => {
+		const draft = updateTransactionDate(
+			createReceiptDraft(makeExtracted()),
+			"0309-26-09T19:08:39",
+		);
+		expect(validateDraft(draft)).toBe("Enter a valid transaction date.");
+	});
+
+	it("still accepts an implausible but real date", () => {
+		const draft = updateTransactionDate(
+			createReceiptDraft(makeExtracted()),
+			"0309-01-01T00:00:00",
+		);
+		expect(validateDraft(draft)).toBeNull();
 	});
 });
 

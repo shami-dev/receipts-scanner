@@ -968,6 +968,16 @@ export async function findPossibleDuplicateReceipt(
 		currency: string;
 	},
 ): Promise<PossibleDuplicateReceipt | undefined> {
+	// A model can misread the date into something `new Date()` cannot parse at
+	// all — month 26, say (`review-date-plausibility.ts` has the full picture).
+	// The window maths below would then bind `NaN` into the query and libsql
+	// rejects that, 500-ing the review screen before the user can even fix the
+	// field. There is nothing to match a duplicate against without a usable
+	// date, and this check is advisory anyway, so bail.
+	if (Number.isNaN(criteria.transactionDate.getTime())) {
+		return undefined;
+	}
+
 	const earliest = new Date(
 		criteria.transactionDate.getTime() - DUPLICATE_DATE_WINDOW_MS,
 	);
@@ -1017,7 +1027,18 @@ export async function persistExtractedReceipts(
 		await db.transaction(async (tx) => {
 			const storeId = await findOrCreateStore(tx, receiptData.store);
 
+			// The review action already turns away a payload whose date won't
+			// parse, but this is the persistence boundary: an unparseable date
+			// binds NaN into the insert and corrupts the row's `transaction_date`
+			// (or fails the write), so enforce it here too regardless of caller.
 			const transactionDate = new Date(receiptData.receipt.transactionDate);
+			if (Number.isNaN(transactionDate.getTime())) {
+				throw new Error(
+					`Cannot persist receipt: unparseable transaction date ${JSON.stringify(
+						receiptData.receipt.transactionDate,
+					)}`,
+				);
+			}
 
 			const [receiptRow] = await tx
 				.insert(receipts)
