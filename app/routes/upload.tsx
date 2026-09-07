@@ -414,24 +414,30 @@ export default function Upload({
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
 	// Checking is per row, so it is a row's status rather than a page phase.
-	// "uploading" is the browser sending files to Cloudinary; "submitted" is
-	// between that and the action's redirect, where `navigation.state` has not
-	// caught up yet.
-	const [phase, setPhase] = useState<"idle" | "uploading" | "submitted">(
-		"idle",
-	);
-	// How many files the in-flight submission covers, kept only for display:
-	// `clearSubmittedRows` empties `selected` the moment those files are handed
-	// off (see its own doc comment), so by the time a single-file submission's
-	// extraction is still running there is nothing left in `selected` to read a
-	// count from. Without this, the wait for a redirect that can take up to a
-	// minute looked exactly like the page had reset to empty.
-	const [submittingCount, setSubmittingCount] = useState(0);
+	// "uploading" is the browser sending files to Cloudinary — the one stretch
+	// React Router can't see. Once the files are handed to the action, the
+	// in-flight `navigation` is the source of truth (see `scanning` below).
+	const [phase, setPhase] = useState<"idle" | "uploading">("idle");
+	// Keys of the rows handed to the in-flight scan. They stay on screen for the
+	// whole run — controls disabled, footer on "Scanning…" — rather than being
+	// pulled the moment they're submitted, which collapsed the list to a lone
+	// footer and made the page jump. Cleared once the scan lands back here (a
+	// full success redirects away instead); see the `useLayoutEffect` below.
+	const [scanningKeys, setScanningKeys] = useState<readonly string[]>([]);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	const navigation = useNavigation();
 	const submit = useSubmit();
-	const isSubmitting = navigation.state === "submitting";
+	// The action this page is running right now — not idle, and it's our scan
+	// (`intent`), not some other submission. `navigation.formData` stays set
+	// through both "submitting" and the "loading" redirect tail, so this holds
+	// for the whole ~minute the scan takes and flips off exactly when React
+	// Router says the navigation is done. `submitUpload` flushes the navigation
+	// update synchronously, so there's no frame where this reads false again
+	// between handing off the files and the action starting.
+	const scanning =
+		navigation.state !== "idle" &&
+		navigation.formData?.get("intent") === "scan";
 
 	const serverError = actionData?.error;
 	const okResults = lastBatch?.ok ?? [];
@@ -465,24 +471,34 @@ export default function Upload({
 		};
 	}, []);
 
-	// A redirect (the all-scanned case) never gets here — the page navigates
-	// away. A failure answers with a plain 200 and stays on this page, so
-	// nothing was ever resetting `phase` back to "idle" for it: the Scan button
-	// and every row's controls would stay disabled until the next full reload.
-	// `navigation.state` settling back to "idle" is the signal that the action
-	// has actually finished.
-	//
-	// A layout effect, not a plain one: the freshly-loaded `lastBatch` and this
-	// reset both land in the same commit as the response, but a plain `useEffect`
-	// runs after the browser paints — which would flash the "Scanning N
-	// receipts…" placeholder underneath the "This batch" panel for one frame
-	// once the real results are already in.
+	// Once the scan lands back on this page its outcome is in "This batch"
+	// above, so the rows still sitting below are the same files answered
+	// twice — drop them. Latched on `scanning` actually having been true so a
+	// bare "not scanning yet" (the object URLs are still local, nothing
+	// submitted) can't trip it. A full success redirects into the first review
+	// and never reaches this. `useLayoutEffect` so the rows are gone in the
+	// same paint the "This batch" panel arrives in, not a frame later.
+	const scanningKeysRef = useRef<readonly string[]>(scanningKeys);
+	scanningKeysRef.current = scanningKeys;
+	const scanStarted = useRef(false);
 	useLayoutEffect(() => {
-		if (phase === "submitted" && navigation.state === "idle") {
-			setPhase("idle");
-			setSubmittingCount(0);
+		if (scanning) {
+			scanStarted.current = true;
+			return;
 		}
-	}, [phase, navigation.state]);
+		if (!scanStarted.current) return;
+		scanStarted.current = false;
+		const done = scanningKeysRef.current;
+		setSelected((rows) => {
+			for (const row of rows) {
+				if (done.includes(row.key) && row.objectUrl) {
+					URL.revokeObjectURL(row.objectUrl);
+				}
+			}
+			return rows.filter((row) => !done.includes(row.key));
+		});
+		setScanningKeys([]);
+	}, [scanning]);
 
 	function updateRow(key: string, patch: Partial<SelectedFile>) {
 		setSelected((rows) =>
@@ -507,27 +523,6 @@ export default function Upload({
 			return [];
 		});
 		setClientError(null);
-	}
-
-	/**
-	 * Drops rows that have just been handed to the server, by key.
-	 *
-	 * Once a file is submitted, its outcome — scanned or failed — is told by
-	 * the "This batch" panel above, which the loader keeps in sync with the
-	 * server. Leaving the row behind in the live selection list left two
-	 * answers on screen for the same file: a stale "Ready" here and the real
-	 * outcome up there.
-	 */
-	function clearSubmittedRows(keys: readonly string[]) {
-		if (keys.length === 0) return;
-		setSelected((rows) => {
-			for (const row of rows) {
-				if (keys.includes(row.key) && row.objectUrl) {
-					URL.revokeObjectURL(row.objectUrl);
-				}
-			}
-			return rows.filter((row) => !keys.includes(row.key));
-		});
 	}
 
 	/**
@@ -666,29 +661,39 @@ export default function Upload({
 	/**
 	 * Hands the action a content hash and a name per file. The files are
 	 * already in Cloudinary — this POST is a few hundred bytes each whatever
-	 * the receipts weigh. Left in the "submitted" phase rather than "idle": the
-	 * button must stay disabled through the gap between this call returning and
-	 * `navigation.state` becoming "submitting", or a fast double-click could
-	 * fire the action twice.
+	 * the receipts weigh.
 	 *
-	 * `submittingCount` is set here, from `refs` — the definitive list of what
-	 * is being sent — rather than by the caller, so it stays right even if the
-	 * live `selected` list has already been cleared by the time this runs.
+	 * `flushSync` so the `navigation` update this triggers lands in the same
+	 * commit as the `phase`/`scanningKeys` updates around it, not a
+	 * `startTransition` frame later. `scanning` (derived from `navigation`) is
+	 * what keeps the Scan button disabled and the footer on "Scanning…"; a
+	 * frame where it read false again used to reset the page to empty, and left
+	 * a window for a double-click to fire the action twice.
+	 *
+	 * That the `navigation` update is applied synchronously here relies on the
+	 * route tree having no middleware / `getContext` — either adds an `await`
+	 * before the "submitting" state is committed (`startNavigation` in React
+	 * Router's `router.js`), which would reopen that one-frame gap.
+	 *
+	 * `intent` marks this as the scan submission so `scanning` can tell it from
+	 * any other POST to this route.
 	 */
 	function submitUpload(refs: UploadedFileRef[]) {
-		setSubmittingCount(refs.length);
 		const submitFormData = new FormData();
+		submitFormData.append("intent", "scan");
 		for (const ref of refs) {
 			submitFormData.append(
 				"files",
 				JSON.stringify({ ...ref, filename: ref.filename.slice(0, 255) }),
 			);
 		}
+		// `navigation` takes over from here; the Cloudinary-upload phase is done.
+		setPhase("idle");
 		submit(submitFormData, {
 			method: "post",
 			encType: "application/x-www-form-urlencoded",
+			flushSync: true,
 		});
-		setPhase("submitted");
 	}
 
 	/**
@@ -784,16 +789,16 @@ export default function Upload({
 			return;
 		}
 
-		// These rows are the server's to report on now — via the redirect this
-		// triggers on a full success, or via "This batch" (scanned, failed) for
-		// anything else. Cleared here rather than left to keep showing whatever
-		// their pre-flight status happened to be.
-		clearSubmittedRows(outcomes.map((outcome) => outcome.row.key));
+		// These rows are the server's to report on now — via the redirect a
+		// full success triggers, or via "This batch" (scanned, failed) for
+		// anything else. They stay on screen until then (see `scanningKeys`) so
+		// the list doesn't collapse to a lone footer and jump.
+		setScanningKeys(outcomes.map((outcome) => outcome.row.key));
 		submitUpload(refs);
 	}
 
 	const readyCount = submittableRows(selected).length;
-	const isBusy = phase !== "idle" || isSubmitting;
+	const isBusy = phase !== "idle" || scanning;
 	const isChecking = selected.some((row) => row.status === "checking");
 	const hasResults = okResults.length > 0 || failedResults.length > 0;
 
@@ -804,11 +809,7 @@ export default function Upload({
 		selected.length > 0 && selected.every((row) => row.status === "duplicate");
 
 	const scanState: "idle" | "uploading" | "scanning" =
-		phase === "uploading"
-			? "uploading"
-			: isSubmitting || phase === "submitted"
-				? "scanning"
-				: "idle";
+		phase === "uploading" ? "uploading" : scanning ? "scanning" : "idle";
 
 	const excludedCount = selected.filter(
 		(row) => row.status === "duplicate",
@@ -1106,9 +1107,7 @@ export default function Upload({
 					)}
 
 					<Dropzone
-						variant={
-							selected.length > 0 || phase === "submitted" ? "compact" : "hero"
-						}
+						variant={selected.length > 0 || scanning ? "compact" : "hero"}
 						isDragging={isDragging}
 						accept={ACCEPTED_MIME_TYPES.join(",")}
 						maxFiles={MAX_BATCH_FILES}
@@ -1257,33 +1256,26 @@ export default function Upload({
 							<BatchFooter
 								state={scanState}
 								readyCount={readyCount}
-								headline={`${readyCount} of ${selected.length} ${
-									selected.length === 1 ? "file" : "files"
-								} will be scanned`}
+								headline={
+									scanning
+										? `Scanning ${scanningKeys.length} ${
+												scanningKeys.length === 1 ? "receipt" : "receipts"
+											}…`
+										: `${readyCount} of ${selected.length} ${
+												selected.length === 1 ? "file" : "files"
+											} will be scanned`
+								}
 								detail={
-									footerParts.length > 0
-										? footerParts.join(" · ")
-										: "Nothing has been scanned yet."
+									scanning
+										? "This can take up to a minute — hang tight."
+										: footerParts.length > 0
+											? footerParts.join(" · ")
+											: "Nothing has been scanned yet."
 								}
 								disabled={isChecking}
 								onScan={() => void handleSubmit()}
 							/>
 						</>
-					) : phase === "submitted" ? (
-						// The rows just submitted are already gone from `selected` (see
-						// `clearSubmittedRows`), and for a single file there is no
-						// redirect yet to replace this page with — without this, the
-						// wait for an extraction that can take up to a minute looked
-						// exactly like the page had reset to empty.
-						<BatchFooter
-							state="scanning"
-							readyCount={0}
-							headline={`Scanning ${submittingCount} ${
-								submittingCount === 1 ? "receipt" : "receipts"
-							}…`}
-							detail="This can take up to a minute — hang tight."
-							disabled
-						/>
 					) : null}
 				</form>
 			)}
