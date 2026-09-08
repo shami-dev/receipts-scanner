@@ -6,6 +6,7 @@ import {
 	commitItemQuantity,
 	commitTotalPaid,
 	createReceiptDraft,
+	draftMatchesExtraction,
 	fromDateInputValue,
 	inputToCents,
 	type ReceiptDraft,
@@ -90,6 +91,90 @@ describe("createReceiptDraft", () => {
 		expect(toExtractedReceipt(createReceiptDraft(extracted))).toEqual(
 			extracted,
 		);
+	});
+});
+
+describe("draftMatchesExtraction", () => {
+	it("reports a freshly-created draft as matching its source", () => {
+		const extracted = makeExtracted();
+		expect(
+			draftMatchesExtraction(createReceiptDraft(extracted), extracted),
+		).toBe(true);
+	});
+
+	it("ignores extraction-time-only fields the form never round-trips", () => {
+		// The loader's extraction carries `reconciliation` and `isPurchase`;
+		// `toExtractedReceipt` emits neither, so a naive JSON compare would call
+		// every untouched review edited.
+		const base = makeExtracted();
+		const extracted: ExtractedReceipt = {
+			...base,
+			receipt: {
+				...base.receipt,
+				isPurchase: true,
+				reconciliation: { ok: true, failures: [] },
+			},
+		};
+		expect(
+			draftMatchesExtraction(createReceiptDraft(extracted), extracted),
+		).toBe(true);
+	});
+
+	it("reports a store edit as diverged", () => {
+		const extracted = makeExtracted();
+		const draft = updateStore(createReceiptDraft(extracted), "name", "Edeka");
+		expect(draftMatchesExtraction(draft, extracted)).toBe(false);
+	});
+
+	it("catches the relevance toggles, which the projection normalises", () => {
+		// Both sides run through `createReceiptDraft`, so its `!== false` collapse
+		// is exactly what could mask a relevance edit if the projection regressed.
+		const extracted = makeExtracted();
+		const base = createReceiptDraft(extracted);
+
+		expect(
+			draftMatchesExtraction(updatePantryRelevant(base, false), extracted),
+		).toBe(false);
+		expect(
+			draftMatchesExtraction(
+				updateItemField(base, 0, "pantryRelevant", false),
+				extracted,
+			),
+		).toBe(false);
+	});
+
+	it("catches item price edits and row add/remove", () => {
+		const extracted = makeExtracted();
+		const base = createReceiptDraft(extracted);
+
+		expect(
+			draftMatchesExtraction(
+				commitItemPrice(
+					updateItemPriceInput(base, 0, "total", "9.99"),
+					0,
+					"total",
+				),
+				extracted,
+			),
+		).toBe(false);
+		expect(draftMatchesExtraction(addItem(base), extracted)).toBe(false);
+		expect(draftMatchesExtraction(removeItem(base, 0), extracted)).toBe(false);
+	});
+
+	it("honours a relevance default on a row that predates the field", () => {
+		// `receipt.pantryRelevant` omitted: the projection defaults it to `true` on
+		// both sides, so toggling to `true` still matches and only `false` diverges.
+		const fresh = makeExtracted();
+		const { pantryRelevant: _p, ...legacyReceipt } = fresh.receipt;
+		const extracted = { ...fresh, receipt: legacyReceipt } as ExtractedReceipt;
+		const base = createReceiptDraft(extracted);
+
+		expect(
+			draftMatchesExtraction(updatePantryRelevant(base, true), extracted),
+		).toBe(true);
+		expect(
+			draftMatchesExtraction(updatePantryRelevant(base, false), extracted),
+		).toBe(false);
 	});
 });
 
