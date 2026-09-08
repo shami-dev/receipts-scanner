@@ -16,6 +16,7 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { NON_RECEIPT_MESSAGE } from "~/lib/receipt-purchase-check";
 
 /**
  * Ingestion is where the app stops trusting the browser.
@@ -140,6 +141,7 @@ const extracted: ExtractedReceipt = {
 		currency: "EUR",
 		receiptKind: "grocery",
 		pantryRelevant: true,
+		isPurchase: true,
 		items: [
 			{
 				rawName: "Banana",
@@ -629,6 +631,24 @@ describe("when extraction fails", () => {
 			message: "Model unavailable.",
 			status: 500,
 			fix: "retry",
+		});
+
+		expect(cloudinary.stored.has(publicId)).toBe(false);
+	});
+
+	// A coupon or information slip: Pass 2 said it is not a purchase and nothing
+	// was paid, so `extractReceiptFromFile` threw `NON_RECEIPT_MESSAGE`. Unlike a
+	// transient model error, the file itself is the problem — the row asks for a
+	// different one rather than a retry, and the blob is still reclaimed.
+	it("asks for a different file when the scan is not a purchase receipt", async () => {
+		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(new Error(NON_RECEIPT_MESSAGE));
+
+		await expect(ingestOf(hash, fileType)).resolves.toEqual({
+			ok: false,
+			message: NON_RECEIPT_MESSAGE,
+			status: 400,
+			fix: "replace",
 		});
 
 		expect(cloudinary.stored.has(publicId)).toBe(false);

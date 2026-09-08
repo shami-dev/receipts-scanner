@@ -17,6 +17,10 @@ import {
 	toReconciliationReceipt,
 } from "./extraction-schema";
 import {
+	NON_RECEIPT_MESSAGE,
+	shouldRefuseAsNonPurchase,
+} from "./receipt-purchase-check";
+import {
 	RECEIPT_KIND_DEFINITIONS,
 	RECEIPT_KINDS,
 	type ReceiptKind,
@@ -126,6 +130,14 @@ const ClassificationSchema = z
 	.object({
 		receiptKind: z.enum(RECEIPT_KINDS),
 		pantryRelevant: z.boolean(),
+		/**
+		 * Whether this is a purchase receipt at all. False for a coupon,
+		 * discount voucher, loyalty statement or marketing insert printed on
+		 * the same paper — see `receipt-purchase-check.ts`. Pass 1's `items` is
+		 * `.min(1)`, so a slip like that still arrives with a hallucinated line;
+		 * this is the field that catches it.
+		 */
+		isPurchase: z.boolean(),
 		items: z.array(ClassifiedItemSchema).min(1),
 	})
 	.strict();
@@ -136,6 +148,7 @@ type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
 export type ReceiptClassification = {
 	receiptKind: ReceiptKind;
 	pantryRelevant: boolean;
+	isPurchase: boolean;
 	items: ClassifiedItem[];
 };
 
@@ -170,6 +183,7 @@ function buildClassificationPrompt(
 {
   "receiptKind": "<one of the receipt kinds below>",
   "pantryRelevant": <true or false for the receipt as a whole>,
+  "isPurchase": <true or false — is this a purchase receipt at all>,
   "items": [
     {
       "category": "<one of: ${categoryList}>",
@@ -192,6 +206,7 @@ Rules:
 - subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short singular-or-plural noun phrase in the same style as the list.
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
 - receiptKind describes the shop, judged from the store name and the products together. Prefer the store name when the two disagree.
+- "isPurchase" is true when the receipt records goods or services actually bought — line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the products below read like real items.
 - The receipt's "pantryRelevant" is true when this is a shopping trip for food, drink or household provisions to take home — a grocery or variety store, and also a bakery or pharmacy run. It is false for a meal eaten or taken away, a fuel or fare receipt, and a shopping trip that bought no provisions at all.
 - An item's "pantryRelevant" is true when the product itself is food, drink, or a household or personal-care consumable. It is false for clothing, homeware, electronics, toys, stationery, tobacco, lottery tickets, gift cards, bags, deposits, and any non-purchase line. Judge every line on its own: a grocery receipt can hold a non-food item, and a restaurant receipt's lines are still food.
 - Return only the JSON object, no other text.
@@ -271,6 +286,18 @@ export type ExtractedReceipt = {
 		 * because "eating out vs cooking at home" is a feature that needs it.
 		 */
 		pantryRelevant: boolean;
+		/**
+		 * Whether Pass 2 read this as a purchase receipt at all, rather than a
+		 * coupon or information slip. The corroborated "no" (nothing paid) is
+		 * refused before it ever gets here — see `receipt-purchase-check.ts` —
+		 * so a `false` that reaches review is Pass 2's unaided suspicion about a
+		 * receipt with a real total, shown there as a dismissible cue. Stored on
+		 * the pending row (the whole `extracted` blob is), but — like
+		 * `reconciliation` below — dropped on save and never written to the
+		 * `receipts` table. Optional: a pending row written before this field
+		 * existed and replayed now has no value, so read it `=== false`.
+		 */
+		isPurchase?: boolean;
 		items: ExtractedReceiptItem[];
 		/**
 		 * An unattributable basket-level discount the receipt printed with no
@@ -465,6 +492,7 @@ async function classifyReceipt(
 	return {
 		receiptKind: parsed.receiptKind,
 		pantryRelevant: parsed.pantryRelevant,
+		isPurchase: parsed.isPurchase,
 		items: validateClassification(parsed.items, rawNames.length),
 	};
 }
@@ -503,6 +531,21 @@ export async function extractReceiptFromFile(
 			extraction.items.map((item) => item.rawName),
 		);
 
+		// A coupon or information slip forced through Pass 1's `.min(1)` items
+		// array, corroborated by nothing having been paid. Refused here the same
+		// way a non-EUR receipt is a few lines up in `extractOneReceipt` — the
+		// throw becomes a "replace the file" failure in `ingestReceiptFile`.
+		// An `isPurchase: false` that *did* have a total paid is left to reach
+		// review, where the cue is dismissible.
+		if (
+			shouldRefuseAsNonPurchase({
+				isPurchase: classification.isPurchase,
+				totalPaidCents: extraction.totalPaidCents,
+			})
+		) {
+			throw new Error(NON_RECEIPT_MESSAGE);
+		}
+
 		const items: ExtractedReceiptItem[] = extraction.items.map((item, i) => ({
 			...item,
 			...classification.items[i],
@@ -525,6 +568,7 @@ export async function extractReceiptFromFile(
 				// happened to print. Pass 2 is asked the question properly.
 				receiptKind: classification.receiptKind,
 				pantryRelevant: classification.pantryRelevant,
+				isPurchase: classification.isPurchase,
 				basketDiscountCents: extraction.basketDiscountCents,
 				items,
 				reconciliation,

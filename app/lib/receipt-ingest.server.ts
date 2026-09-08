@@ -20,6 +20,7 @@ import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
+import { NON_RECEIPT_MESSAGE } from "~/lib/receipt-purchase-check";
 import {
 	DUPLICATE_MESSAGE,
 	FILE_TOO_LARGE_MESSAGE,
@@ -297,6 +298,13 @@ export async function ingestReceiptFile({
 		await deleteReceiptFile(publicId).catch(() => {});
 		const message =
 			err instanceof Error ? err.message : "Receipt extraction failed.";
+		// Pass 2 read this as a coupon or information slip, not a purchase, and
+		// nothing was paid to say otherwise. The bytes are the problem, so a
+		// retry of the same file lands here again — ask for a different one,
+		// same as an unreadable or oversized upload.
+		if (message === NON_RECEIPT_MESSAGE) {
+			return failed(message, 400, "replace");
+		}
 		return failed(message, 500);
 	}
 
