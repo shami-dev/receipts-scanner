@@ -32,7 +32,11 @@ import {
 	getPendingReceipt,
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
-import { toExtractedReceipt, validateDraft } from "~/lib/receipt-draft";
+import {
+	draftMatchesExtraction,
+	toExtractedReceipt,
+	validateDraft,
+} from "~/lib/receipt-draft";
 import {
 	findPossibleDuplicateReceipt,
 	listSubcategoryNamesByCategory,
@@ -464,8 +468,7 @@ function UploadReviewForm({
 	 */
 	function handleSkip() {
 		if (!batch?.skipToToken) return;
-		const edited =
-			JSON.stringify(toExtractedReceipt(draft)) !== JSON.stringify(extracted);
+		const edited = !draftMatchesExtraction(draft, extracted);
 		if (
 			edited &&
 			!window.confirm(

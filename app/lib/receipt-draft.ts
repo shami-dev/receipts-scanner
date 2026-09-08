@@ -247,6 +247,32 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
 	};
 }
 
+/**
+ * Whether the draft still matches the extraction it was built from, judged only
+ * on what the review form can change (store, date, currency, total, relevance,
+ * items).
+ *
+ * Both sides are put through `toExtractedReceipt(createReceiptDraft(...))` first
+ * so the comparison sees the same projection: `toExtractedReceipt` never emits
+ * the extraction-time-only fields (`reconciliation`, `isPurchase`), and
+ * `createReceiptDraft` applies the same relevance-default normalisation to each
+ * side. Comparing a raw loader extraction against `toExtractedReceipt(draft)`
+ * would always differ — the extraction carries `reconciliation`, the projection
+ * drops it — and report every untouched review as edited.
+ *
+ * Intentionally conservative: it errs towards reporting an edit. Interacting
+ * with a field without semantically changing it can still trip it — blurring an
+ * unprinted quantity writes `1`, re-picking the same day rewrites the time to
+ * noon UTC — which only ever means an extra confirmation, never a lost edit.
+ */
+export function draftMatchesExtraction(
+	draft: ReceiptDraft,
+	extracted: ExtractedReceipt,
+): boolean {
+	const pristine = toExtractedReceipt(createReceiptDraft(extracted));
+	return JSON.stringify(toExtractedReceipt(draft)) === JSON.stringify(pristine);
+}
+
 /* ---------- Transitions (each returns a new draft) ---------- */
 
 export function updateStore(
