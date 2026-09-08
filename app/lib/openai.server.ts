@@ -203,6 +203,11 @@ ${vocabulary}
 Rules:
 - Return exactly ${rawNames.length} objects in "items", one per product below, in the same order.
 - category must be exactly one of: ${categoryList}.
+- Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
+  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PROD / Vegetables, not BEVERAGES / Juice.
+  - Names such as "cream crackers" (PANTRY / Snacks), "cream soda" (BEVERAGES / Soft Drinks), "coconut milk" and "peanut butter" (PANTRY) are named after a taste or texture; file them by what they are, not by the word.
+  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / Yogurt, "lemon cookies" are BAKERY / Cookies.
+- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to category OTHER, subcategory "Uncategorized".
 - subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short singular-or-plural noun phrase in the same style as the list.
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
 - receiptKind describes the shop, judged from the store name and the products together. Prefer the store name when the two disagree.
