@@ -8,6 +8,7 @@ import {
 } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
+import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
 import {
@@ -385,6 +386,16 @@ function UploadReviewForm({
 		!datePlausibility.plausible &&
 		draft.transactionDate !== dismissedImplausibleDate;
 
+	// Pass 2 read this as maybe not a purchase receipt at all — a coupon or
+	// information slip. The corroborated case (nothing was paid) is refused at
+	// ingest and never reaches review; what lands here is its unaided suspicion
+	// about a receipt with a real total, so it is a dismissible cue, not a
+	// block. `=== false`: a pending row written before the field existed, and
+	// replayed now, has no value for it.
+	const [dismissedNonPurchase, setDismissedNonPurchase] = useState(false);
+	const showNonPurchaseCue =
+		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
+
 	const gapLabel = `${formatCurrency(
 		Math.abs(reconciliation.gapCents),
 		draft.currency,
@@ -552,6 +563,13 @@ function UploadReviewForm({
 						transactionDate={duplicateMatch.transactionDate}
 						totalPaidCents={duplicateMatch.totalPaidCents}
 						currency={duplicateMatch.currency}
+					/>
+				)}
+
+				{showNonPurchaseCue && (
+					<NonPurchaseCue
+						onDiscard={handleDiscard}
+						onLeaveAsIs={() => setDismissedNonPurchase(true)}
 					/>
 				)}
 

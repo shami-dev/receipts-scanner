@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
+import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
 import {
@@ -48,6 +49,7 @@ const STATES = [
 	{ id: "small-screen", label: "7 · Small screen" },
 	{ id: "duplicate", label: "8 · Possible duplicate" },
 	{ id: "implausible-date", label: "9 · Date looks wrong" },
+	{ id: "non-purchase", label: "10 · Not a purchase" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -71,6 +73,8 @@ const NOTES: Record<StateId, string> = {
 		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
 	"implausible-date":
 		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button, because nothing here can guess the right date — only "Leave it, this is right" to dismiss a value that turns out to be a genuine edge case. Editing the field re-checks live and clears the cue the moment the date looks plausible again.',
+	"non-purchase":
+		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -159,6 +163,14 @@ const IMPLAUSIBLE_DATE_FIXTURE: ExtractedReceipt = {
 		...GROCERY_FIXTURE.receipt,
 		transactionDate: "0309-08-27T12:00:00",
 	},
+};
+
+/** Same receipt as `GROCERY_FIXTURE` — a real total that reconciles — but Pass 2
+ *  flagged it as maybe not a purchase. The corroborated case (nothing paid) is
+ *  refused at ingest, so the only shape that reaches this screen is this one. */
+const NON_PURCHASE_FIXTURE: ExtractedReceipt = {
+	...GROCERY_FIXTURE,
+	receipt: { ...GROCERY_FIXTURE.receipt, isPurchase: false },
 };
 
 const NON_GROCERY_FIXTURE: ExtractedReceipt = {
@@ -333,12 +345,14 @@ export default function DevFlowB() {
 	const nonGroceryDraft = useReceiptDraft(NON_GROCERY_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
+	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
 	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
 		null,
 	);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
 	>(null);
+	const [dismissedNonPurchase, setDismissedNonPurchase] = useState(false);
 
 	const isSaving = active === "saving";
 	const saveLabel =
@@ -350,7 +364,9 @@ export default function DevFlowB() {
 				? reconcileDraftState
 				: active === "implausible-date"
 					? implausibleDateDraft
-					: groceryDraft;
+					: active === "non-purchase"
+						? nonPurchaseDraft
+						: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -371,6 +387,11 @@ export default function DevFlowB() {
 		active === "implausible-date" &&
 		!datePlausibility.plausible &&
 		draft.transactionDate !== dismissedImplausibleDate;
+
+	const showNonPurchaseCue =
+		active === "non-purchase" &&
+		NON_PURCHASE_FIXTURE.receipt.isPurchase === false &&
+		!dismissedNonPurchase;
 
 	const gapLabel = formatCurrency(
 		Math.abs(reconciliation.gapCents),
@@ -491,6 +512,13 @@ export default function DevFlowB() {
 								transactionDate={new Date("2026-08-25T00:00:00Z")}
 								totalPaidCents={1345}
 								currency="EUR"
+							/>
+						)}
+
+						{showNonPurchaseCue && (
+							<NonPurchaseCue
+								onDiscard={noop}
+								onLeaveAsIs={() => setDismissedNonPurchase(true)}
 							/>
 						)}
 
