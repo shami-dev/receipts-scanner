@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -67,17 +68,23 @@ export function ReviewItemRow({
 	// existed carries nothing here, and "nobody judged" is not "not groceries".
 	const isFlagged = item.pantryRelevant === false;
 
-	// The select is driven by the *canonicalised* name — see the long note in the
-	// old `receipt-item-card.tsx`; the reasoning is unchanged.
+	// Canonicalised only to decide the proposed/warning state and to seed the
+	// datalist's suggestions — the input itself is bound to the raw stored
+	// value below. Canonicalising trims trailing whitespace, and doing that on
+	// every keystroke would erase a just-typed trailing space before the next
+	// word starts.
 	const resolved = canonicalizeSubcategory(item.category, item.subcategory);
-	const subcategoryValue = resolved?.name ?? "";
 	const isProposed = resolved?.canonical === false;
 
 	const options = subcategoryOptions(
 		item.category,
 		knownSubcategories[item.category] ?? [],
-		subcategoryValue,
+		item.subcategory,
 	);
+
+	// Each row needs its own datalist id — this component renders once per line
+	// item, unlike the single Store field on the details panel.
+	const subcategoryListId = useId();
 
 	return (
 		<li
@@ -149,28 +156,24 @@ export function ReviewItemRow({
 							<span className="text-sm font-medium text-base-content/70">
 								Subcategory
 							</span>
-							<select
+							<input
 								id={`item-${index}-subcategory`}
-								className={`select select-sm w-full ${
-									isProposed ? "select-warning" : "select-bordered"
+								type="text"
+								list={subcategoryListId}
+								className={`input input-sm w-full ${
+									isProposed ? "input-warning" : "input-bordered"
 								}`}
-								value={subcategoryValue}
+								placeholder="Type or pick a subcategory"
+								value={item.subcategory}
 								onChange={(e) =>
 									onFieldChange(id, "subcategory", e.target.value)
 								}
-							>
-								{resolved === null && (
-									<option value="" disabled>
-										Select a subcategory
-									</option>
-								)}
+							/>
+							<datalist id={subcategoryListId}>
 								{options.map((option) => (
-									<option key={option.name} value={option.name}>
-										{option.name}
-										{option.canonical ? "" : " — proposed"}
-									</option>
+									<option key={option.name} value={option.name} />
 								))}
-							</select>
+							</datalist>
 						</label>
 					</div>
 
@@ -305,10 +308,11 @@ export function ReviewItemRow({
 								Proposed
 							</span>
 							<p className="text-xs text-base-content/85">
-								<span className="font-mono">{subcategoryValue}</span> isn't a
-								subcategory we've used before — the model suggested it for this
-								item. Leave it and we'll offer it from now on, or pick one that
-								already exists from the list.
+								"{item.subcategory}" isn't a subcategory we've used before.
+								Leave it and we'll offer it from now on, or pick one that
+								already exists from the list. Match the style of the existing
+								list, e.g. "Frozen Meals" — the spelling you save is the one
+								everyone sees from now on.
 							</p>
 						</div>
 					)}
