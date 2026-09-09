@@ -11,6 +11,7 @@ import {
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import type { StoreSpendInput } from "~/lib/store-chain";
+import { normalizeStoreName } from "~/lib/store-name";
 import { db, schema } from "../../db";
 
 const {
@@ -559,17 +560,41 @@ async function findOrCreateStore(
 	tx: Tx,
 	store: ExtractedReceipt["store"],
 ): Promise<string> {
-	const { name, address } = store;
+	const name = store.name.trim();
+	const { address } = store;
 
-	const where =
-		address === null
-			? and(eq(stores.name, name), isNull(stores.address))
-			: and(eq(stores.name, name), eq(stores.address, address));
+	// Match the name case- and accent-insensitively (see `normalizeStoreName`):
+	// a receipt header is printed in all caps and the model title-cases it
+	// inconsistently between scans, so "MERCADONA" / "Mercadona" and "MINIPREÇO"
+	// / "Minipreço" must each resolve to one store row — two rows for one shop
+	// split the dashboard's spend-by-store and defeat
+	// `findPossibleDuplicateReceipt`. The address, when the model read one, still
+	// has to match exactly. Filtered in JS rather than SQL because SQLite's
+	// `lower()` cannot fold "Ç"; the candidate set is one address's rows, or the
+	// addressless ones, which stays small at this app's volume.
+	//
+	// An empty key (a name that is all punctuation — the schema admits a blank
+	// one) matches nothing: better a stray extra row than every blank-named
+	// receipt folded together. `stores` has no ordering column, so when a shop
+	// already has two rows that normalise equal — only possible from data
+	// written before this check existed — which spelling wins is down to SQLite's
+	// row order; a one-off merge is the fix for those, not this lookup. There is
+	// still no unique constraint on the name, so two concurrent transactions can
+	// both miss and both insert; harmless at single-user volume and no worse than
+	// before, just a slightly wider SELECT→INSERT window.
+	const key = normalizeStoreName(name);
+	const candidates = await tx
+		.select()
+		.from(stores)
+		.where(
+			address === null ? isNull(stores.address) : eq(stores.address, address),
+		);
+	const existing = key
+		? candidates.find((row) => normalizeStoreName(row.name) === key)
+		: undefined;
 
-	const existing = await tx.select().from(stores).where(where).limit(1);
-
-	if (existing.length > 0) {
-		return existing[0].id;
+	if (existing) {
+		return existing.id;
 	}
 
 	const [inserted] = await tx
@@ -944,20 +969,26 @@ export type PossibleDuplicateReceipt = {
  * This is the match the byte-hash check (`findReceiptBySourcePublicId`) cannot
  * make: a receipt re-photographed, re-cropped, or re-encoded (HEIC vs JPEG) has
  * different bytes and a different `sourcePublicId` but the same store, date and
- * total. Matched on `stores.name`, not `storeId`, so two address variants of one
- * shop fold together — the same reason `getSpendingByStoreForUserInRange` groups
- * by name.
+ * total. Matched on the store name, not `storeId`, so two address variants of
+ * one shop fold together (as `getSpendingByStoreForUserInRange` does by grouping
+ * on the name). The name is folded for case and accents here;
+ * `getSpendingByStoreForUserInRange` still groups on the raw column, so a pair
+ * of `stores` rows differing only in case — possible only from data written
+ * before this check existed — stays split in that view until it is merged.
  *
  * Advisory only: the review screen shows the hit as a dismissable warning and
- * the user decides. `.limit(1)`, newest first — one example is all the caller
- * needs.
+ * the user decides. Newest first, first match wins — one example is all the
+ * caller needs.
  *
  * Deliberately narrow, since a false positive costs the user a needless
- * dismissal: the store name must match exactly (chain-name drift between two
- * scans of one shop will miss), and the total to the cent. The date is the one
- * fuzzy field — see `DUPLICATE_DATE_WINDOW_MS`. A date the model read at month
- * granularity collapses to the 1st, which both over- and under-matches within
- * that window; not worth special-casing for an advisory check.
+ * dismissal: the store name must match once case, accents and surrounding
+ * whitespace are folded (`normalizeStoreName`) — so a re-scan the model
+ * title-cases or de-accents differently still recognises itself, while
+ * chain-name drift like a branch suffix still misses — and the total to the
+ * cent. The date is the one fuzzy field — see `DUPLICATE_DATE_WINDOW_MS`. A date
+ * the model read at month granularity collapses to the 1st, which both over- and
+ * under-matches within that window; not worth special-casing for an advisory
+ * check.
  */
 export async function findPossibleDuplicateReceipt(
 	userId: string,
@@ -985,7 +1016,7 @@ export async function findPossibleDuplicateReceipt(
 		criteria.transactionDate.getTime() + DUPLICATE_DATE_WINDOW_MS,
 	);
 
-	const [match] = await db
+	const rows = await db
 		.select({
 			id: receipts.id,
 			store: stores.name,
@@ -998,17 +1029,24 @@ export async function findPossibleDuplicateReceipt(
 		.where(
 			and(
 				eq(receipts.userId, userId),
-				eq(stores.name, criteria.storeName),
 				gte(receipts.transactionDate, earliest),
 				lte(receipts.transactionDate, latest),
 				eq(receipts.totalPaidCents, criteria.totalPaidCents),
 				eq(receipts.currency, criteria.currency),
 			),
 		)
-		.orderBy(desc(receipts.transactionDate))
-		.limit(1);
+		.orderBy(desc(receipts.transactionDate));
 
-	return match;
+	// The store name is folded for case and accents (`normalizeStoreName`),
+	// which SQLite cannot do in the query, so that predicate is applied here.
+	// The rest — an exact total, an exact currency, a few days of date — is
+	// selective enough that `rows` is a handful at most in all but pathological
+	// cases (a shop visited for the identical amount several times in a week).
+	// An empty key (an all-punctuation name) has nothing to match on, so it
+	// never raises the advisory.
+	const key = normalizeStoreName(criteria.storeName);
+	if (!key) return undefined;
+	return rows.find((row) => normalizeStoreName(row.store) === key);
 }
 
 /** Where a confirmed receipt's source file lives, for `persistExtractedReceipts`. */

@@ -1036,6 +1036,70 @@ describe("flagging a receipt that looks already saved", () => {
 		).resolves.toBeUndefined();
 	});
 
+	it("matches despite a difference in store-name casing", async () => {
+		// The receipt header is all caps; the model title-cased it on the first
+		// scan and left it alone on the re-scan. Same purchase all the same.
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				storeName: "CONTINENTE",
+			}),
+		).resolves.toMatchObject({ store: "Continente" });
+	});
+
+	it("matches despite surrounding whitespace on the store name", async () => {
+		await saveOne();
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				storeName: "  Continente ",
+			}),
+		).resolves.toMatchObject({ store: "Continente" });
+	});
+
+	it("matches across an accented-letter case difference", async () => {
+		// The header prints "MINIPREÇO"; the model title-cased it to "Minipreço"
+		// on the re-scan. SQLite's `lower()` cannot fold the "Ç", so the match
+		// happens in JS via `normalizeStoreName`.
+		await confirm(
+			receipt(
+				"MINIPREÇO",
+				[line({ rawName: "Pão", totalPriceCents: 4210 })],
+				4210,
+			),
+		);
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				storeName: "Minipreço",
+			}),
+		).resolves.toMatchObject({ store: "MINIPREÇO" });
+	});
+
+	it("still misses genuine chain-name drift like a branch suffix", async () => {
+		// The boundary the fold does not cross: "Pingo Doce" and
+		// "Pingo Doce - Loja 421" stay distinct here — folding those onto one
+		// chain is `chainOf`'s job, not this check's.
+		await confirm(
+			receipt(
+				"Pingo Doce - Loja 421",
+				[line({ rawName: "Pão", totalPriceCents: 4210 })],
+				4210,
+			),
+		);
+
+		await expect(
+			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
+				...saved,
+				storeName: "Pingo Doce",
+			}),
+		).resolves.toBeUndefined();
+	});
+
 	it("folds two address variants of one shop onto its name", async () => {
 		const base = receipt(
 			"Continente",
@@ -1054,6 +1118,52 @@ describe("flagging a receipt that looks already saved", () => {
 });
 
 describe("persisting an extracted receipt", () => {
+	it("reuses one store row across a difference in name casing", async () => {
+		await confirm(
+			receipt("MERCADONA", [line({ rawName: "Banana", totalPriceCents: 150 })]),
+			receipt("Mercadona", [line({ rawName: "Apple", totalPriceCents: 200 })]),
+		);
+
+		const rows = await db.select().from(schema.stores);
+		expect(rows).toHaveLength(1);
+		// The first spelling to arrive is the one kept.
+		expect(rows[0].name).toBe("MERCADONA");
+	});
+
+	it("reuses one store row across an accent difference", async () => {
+		await confirm(
+			receipt("MINIPREÇO", [line({ rawName: "Pão", totalPriceCents: 150 })]),
+			receipt("Minipreço", [line({ rawName: "Leite", totalPriceCents: 200 })]),
+		);
+
+		const rows = await db.select().from(schema.stores);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].name).toBe("MINIPREÇO");
+	});
+
+	it("trims whitespace off a store name before storing it", async () => {
+		await confirm(
+			receipt("  Pingo Doce  ", [
+				line({ rawName: "Banana", totalPriceCents: 150 }),
+			]),
+		);
+
+		const [row] = await db.select().from(schema.stores);
+		expect(row.name).toBe("Pingo Doce");
+	});
+
+	it("does not fold two receipts under one blank store name", async () => {
+		// `normalizeStoreName` reduces an all-punctuation name to "", which must
+		// not match another empty key — a stray extra row beats merging unrelated
+		// shops.
+		await confirm(
+			receipt("  ", [line({ rawName: "Banana", totalPriceCents: 150 })]),
+			receipt("--", [line({ rawName: "Apple", totalPriceCents: 200 })]),
+		);
+
+		expect(await db.select().from(schema.stores)).toHaveLength(2);
+	});
+
 	it("refuses a transaction date that will not parse", async () => {
 		await expect(
 			confirm(
