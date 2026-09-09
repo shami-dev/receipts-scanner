@@ -20,6 +20,8 @@ import "@fontsource/ibm-plex-sans/latin-ext-400.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "@fontsource/ibm-plex-mono/latin-600.css";
+// Loaded before app.css so the `.rdp-root` token overrides there win on source order.
+import "react-day-picker/style.css";
 import "./app.css";
 
 export function Layout({ children }: { children: React.ReactNode }) {

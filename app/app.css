@@ -118,6 +118,17 @@
 }
 
 /* -------------------------------------------------------------------------- */
+/* Sticky layout — the app nav and the dashboard header both pin on scroll.   */
+/*                                                                            */
+/* The nav is a fixed `h-14` (3.5rem) at every width, so this is a plain      */
+/* constant, not a measured value. The dashboard header sticks at            */
+/* `top-[var(--app-nav-h)]`. z-order: nav z-40, header z-30, popover z-50.    */
+/* -------------------------------------------------------------------------- */
+:root {
+	--app-nav-h: 3.5rem;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Chart ramp — the one ordinal scale Nord cannot supply itself.             */
 /*                                                                            */
 /* Every non-status Nord hue is under the 0.10 chroma floor, so series        */
@@ -256,4 +267,53 @@ input[type="number"]::-webkit-outer-spin-button {
 	:where(.fieldset, .fieldset-legend, .fieldset-label) {
 		font-size: var(--text-xs);
 	}
+}
+
+/* -------------------------------------------------------------------------- */
+/* react-day-picker — pulled onto the Nord tokens and the type scale.         */
+/*                                                                            */
+/* `react-day-picker/style.css` is imported ahead of this file in root.tsx,   */
+/* so these unlayered rules win by source order. Only the calendar inside the */
+/* date-range popover uses it. Cells are tightened from the library's 44px to */
+/* fit a two-month view in the popover; the accent is the primary token so    */
+/* selection reads the same as the rest of the app.                           */
+/* -------------------------------------------------------------------------- */
+.rdp-root {
+	--rdp-accent-color: var(--color-primary);
+	--rdp-accent-background-color: color-mix(
+		in oklch,
+		var(--color-primary) 12%,
+		var(--color-base-100)
+	);
+	--rdp-day-height: 2.25rem;
+	--rdp-day-width: 2.25rem;
+	--rdp-day_button-height: 2.25rem;
+	--rdp-day_button-width: 2.25rem;
+	--rdp-day_button-border-radius: var(--radius-field);
+	--rdp-day_button-border: 1px solid transparent;
+	--rdp-selected-border: 1px solid var(--color-primary);
+	--rdp-range_middle-color: var(--color-base-content);
+	--rdp-disabled-opacity: 0.3;
+	--rdp-nav_button-height: 1.75rem;
+	--rdp-nav_button-width: 1.75rem;
+	--rdp-nav-height: 2rem;
+	margin: 0 auto;
+	font-size: var(--text-sm);
+}
+/* Hover only plain days grey — a selected endpoint keeps its primary fill (grey
+ * under white text made the number nearly invisible), a mid-range day deepens
+ * its own tint. */
+.rdp-root .rdp-day:not(.rdp-selected):not(.rdp-range_middle)
+	.rdp-day_button:hover:not([disabled]) {
+	background-color: var(--color-base-200);
+}
+.rdp-root .rdp-range_middle .rdp-day_button:hover:not([disabled]) {
+	background-color: color-mix(
+		in oklch,
+		var(--color-primary) 22%,
+		var(--color-base-100)
+	);
+}
+.rdp-root .rdp-month_caption {
+	font-weight: 500;
 }

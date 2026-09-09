@@ -146,3 +146,11 @@ deliberately **not** adopted.
 `shadow-sm` / `shadow-md` / `shadow-lg`, offsetY == blur (4 / 8 / 16px), tinted
 with `base-content`. daisyUI's own `--depth` is 0 (flat), so reach for these
 explicitly when a surface needs to lift.
+
+## Sticky layout
+
+The app nav (`app/routes/app/layout.tsx`) is `sticky top-0` with a fixed `h-14`
+at every width, so `--app-nav-h` (`:root`, `app.css`) is just `3.5rem` — no
+measuring. The dashboard header pins directly below it at
+`top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
+date-range popover `z-50`**.
