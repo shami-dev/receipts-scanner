@@ -33,16 +33,17 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 
 	return (
 		<div className="min-h-screen">
-			{/* Wraps rather than overflows: the four items need ~460px and a phone
-			 * gives the nav 343px, so below `sm` the identity group drops to a
-			 * second line instead of pushing every page sideways. `ml-auto` rather
-			 * than `justify-between` so that group stays right-aligned once it is
-			 * alone on its own row. */}
-			<nav className="flex flex-wrap items-center gap-x-4 gap-y-2 border-base-300 border-b bg-base-100 px-4 py-3">
+			{/* One fixed-height row at every width, so the sticky dashboard header
+			 * can pin at a constant `--app-nav-h` below it (no measuring). Below
+			 * `sm` the wordmark is dropped — it points at `/dashboard`, the same
+			 * as the Dashboard link right beside it — so the links and the quota
+			 * chip (which must stay visible at every width) fit one line on a
+			 * ~343px phone. `ml-auto` keeps the identity group right-aligned. */}
+			<nav className="sticky top-0 z-40 flex h-14 items-center gap-x-4 border-base-300 border-b bg-base-100 px-4">
 				<div className="flex items-baseline gap-4 sm:gap-8">
 					<NavLink
 						to="/dashboard"
-						className="whitespace-nowrap font-semibold tracking-tight"
+						className="hidden whitespace-nowrap font-semibold tracking-tight sm:block"
 					>
 						Receipts Scanner
 					</NavLink>

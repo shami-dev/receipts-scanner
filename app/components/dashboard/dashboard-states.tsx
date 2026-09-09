@@ -76,23 +76,3 @@ export function DashboardEmptyState() {
 		</main>
 	);
 }
-
-/**
- * An advisory `sm:hidden` banner — the dashboard's take on Flow B's
- * `ReviewSmallScreenNote`. The page lays a breakdown, a trend and several
- * comparisons out side by side, which collapse to a long scroll on a phone.
- * It states the constraint and gets out of the way: the dashboard still
- * renders in full below it, so this is an advisory, not a stop.
- */
-export function DashboardSmallScreenNote() {
-	return (
-		<section className="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5 sm:hidden">
-			<p className="font-medium text-base">Works best on a larger screen</p>
-			<p className="text-base-content/70 text-sm">
-				The dashboard puts a breakdown, a trend and a set of comparisons side by
-				side — on a phone they stack into a column you'll scroll for a while.
-				Everything still works here; it's just easier on a laptop.
-			</p>
-		</section>
-	);
-}

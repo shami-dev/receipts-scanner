@@ -3,10 +3,8 @@ import { type ComponentProps, useEffect, useState } from "react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
-import {
-	DashboardEmptyState,
-	DashboardSmallScreenNote,
-} from "~/components/dashboard/dashboard-states";
+import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
+import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import {
@@ -18,8 +16,9 @@ import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import {
+	describeAverageMonth,
 	getAllTimeRange,
-	monthsInRange,
+	RANGE_IDS,
 	resolveDateRange,
 } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
@@ -69,15 +68,6 @@ import {
 } from "~/lib/store-chain";
 
 import type { Route } from "./+types/dashboard";
-
-const PERIOD_TABS = [
-	{ id: "current-month", label: "Current month" },
-	{ id: "3months", label: "3 months" },
-	{ id: "6months", label: "6 months" },
-	{ id: "12months", label: "12 months" },
-	{ id: "all-time", label: "All time" },
-	{ id: "custom", label: "Custom" },
-] as const;
 
 interface DrilldownRow {
 	id: string;
@@ -382,7 +372,10 @@ async function loadOpportunity(
 	if (monthsObserved < MIN_MONTHS_FOR_PROJECTION) {
 		return {
 			state: "locked",
-			monthsObserved,
+			// Display only — the gate above already used the real (possibly
+			// fractional, for custom ranges) value. Floored so the progress bar
+			// never reads full while still locked.
+			monthsObserved: Math.floor(monthsObserved),
 			monthsNeeded: MIN_MONTHS_FOR_PROJECTION,
 		};
 	}
@@ -449,7 +442,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
 	const url = new URL(request.url);
-	const rangeParam = url.searchParams.get("range") ?? "current-month";
+	const rawRange = url.searchParams.get("range") ?? "current-month";
+	// A hand-edited `?range=` must not leak into `activeId` / `periodKey`.
+	const rangeParam = RANGE_IDS.has(rawRange) ? rawRange : "current-month";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
 	const catParam = url.searchParams.get("cat");
@@ -466,23 +461,17 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return { ready: false as const };
 	}
 
-	let from: Date;
-	let to: Date;
-	let rangeLabel: string;
-	if (rangeParam === "all-time") {
-		({ from, to, label: rangeLabel } = getAllTimeRange(firstReceiptDate, now));
-	} else {
-		({
-			from,
-			to,
-			label: rangeLabel,
-		} = resolveDateRange(rangeParam, fromParam, toParam, now));
-	}
-
-	// The period's own span, not a fixed year-to-date divisor — so the average
-	// moves with the tabs like everything else on the page. Pure, so
-	// `loadOpportunity` (its only consumer) can join the parallel batch below.
-	const periodMonths = monthsInRange(from, to);
+	// `periodMonths` is the "Average month" divisor: a whole number for every
+	// preset (the count it promises — "Last 3 months" is 3), possibly fractional
+	// for a custom range. It also feeds `loadOpportunity` as `monthsObserved`.
+	const {
+		from,
+		to,
+		label: rangeLabel,
+		periodMonths,
+	} = rangeParam === "all-time"
+		? getAllTimeRange(firstReceiptDate, now)
+		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
 	// None of these six depend on each other: the KPI totals, the Mirror, the
 	// relevance-split inputs, the monthly trend, the store rows and the
@@ -527,7 +516,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 	);
 	const spendByChain = loadSpendByChain(storeRows);
 
-	const avgMonthlySpentCents = totals.totalSpentCents / periodMonths;
+	// Rounded back to whole cents at the boundary — `periodMonths` is often
+	// fractional now (custom ranges), so the raw quotient rarely is.
+	const avgMonthlySpentCents = Math.round(
+		totals.totalSpentCents / periodMonths,
+	);
 
 	return {
 		ready: true as const,
@@ -535,7 +528,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		receiptCount: totals.receiptCount,
 		itemCount: totals.itemCount,
 		avgMonthlySpentCents,
-		periodMonths,
+		avgMonthCaption: describeAverageMonth(rangeParam, periodMonths),
 		drilldown,
 		mirror,
 		relevanceSplit,
@@ -544,6 +537,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		opportunity,
 		rangeLabel,
 		rangeParam,
+		// The all-time label ("First receipt … — N months") is too long for a
+		// button face; every other range's label is already button-sized.
+		rangeButtonLabel: rangeParam === "all-time" ? "All time" : rangeLabel,
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
@@ -864,6 +860,7 @@ function DashboardReady({
 }) {
 	const {
 		rangeLabel,
+		rangeButtonLabel,
 		rangeParam,
 		customFrom,
 		customTo,
@@ -929,350 +926,300 @@ function DashboardReady({
 		setSearchParams(next, { replace: true });
 	}
 
-	function handleCustomApply(e: React.FormEvent<HTMLFormElement>) {
-		e.preventDefault();
-		const formData = new FormData(e.currentTarget);
-		const from = (formData.get("customFrom") as string | null)?.trim();
-		const to = (formData.get("customTo") as string | null)?.trim();
-		if (from && to) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.set("range", "custom");
-					next.set("from", from);
-					next.set("to", to);
-					return next;
-				},
-				{ replace: true },
-			);
-		}
+	function applyCustomRange(from: string, to: string) {
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.set("range", "custom");
+				next.set("from", from);
+				next.set("to", to);
+				return next;
+			},
+			{ replace: true },
+		);
 	}
 
 	return (
-		<main
-			aria-busy={isReloading}
-			className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity${
-				isReloading ? " opacity-60" : ""
-			}`}
-		>
-			<DashboardSmallScreenNote />
-			{banner}
-
-			<div className="flex flex-wrap items-end justify-between gap-6">
-				<div>
+		<>
+			{/* Pinned directly below the (also sticky) app nav. Breaks out of the
+			 * layout's `p-4` with `-mx-4 -mt-4` so the border spans the viewport
+			 * like the nav's; the inner block stays aligned with `<main>`. */}
+			<header className="-mx-4 -mt-4 sticky top-[var(--app-nav-h)] z-30 mb-4 border-base-300 border-b bg-base-100 px-4">
+				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 py-3">
 					<h1 className="font-semibold text-2xl tracking-tight">
 						What you bought
 					</h1>
-					<p className="mt-1 text-base-content/70 text-base">
-						{rangeLabel} · every figure below is the sum of confirmed line
-						items, not an estimate
-					</p>
+					<DateRangePicker
+						activeId={rangeParam}
+						buttonLabel={rangeButtonLabel}
+						customFrom={customFrom}
+						customTo={customTo}
+						onApplyPreset={setRange}
+						onApplyCustom={applyCustomRange}
+					/>
 				</div>
+			</header>
+			<main
+				aria-busy={isReloading}
+				className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity${
+					isReloading ? " opacity-60" : ""
+				}`}
+			>
+				{banner}
 
-				<div className="flex flex-col items-end gap-2">
-					<div role="tablist" className="tabs tabs-box tabs-sm bg-base-200">
-						{PERIOD_TABS.map((t) => (
-							<button
-								key={t.id}
-								type="button"
-								role="tab"
-								className={`tab ${rangeParam === t.id ? "tab-active" : ""}`}
-								onClick={() => setRange(t.id)}
-							>
-								{t.label}
-							</button>
-						))}
-					</div>
+				<section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+					<StatTile
+						label="Total spent"
+						value={formatCurrency(data.totalSpentCents)}
+						sub={`Across ${data.receiptCount} receipt${data.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
+					/>
+					<StatTile
+						label="Receipts"
+						value={data.receiptCount}
+						sub={`${data.itemCount.toLocaleString("en-IE")} line item${data.itemCount === 1 ? "" : "s"}, all confirmed by you`}
+					/>
+					<StatTile
+						label="Average month"
+						value={formatCurrency(data.avgMonthlySpentCents)}
+						sub={data.avgMonthCaption}
+					/>
+				</section>
 
-					{rangeParam === "custom" && (
-						<form
-							onSubmit={handleCustomApply}
-							className="flex flex-wrap items-end gap-2"
-						>
-							<label className="flex flex-col gap-1">
-								<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
-									From
-								</span>
-								<input
-									type="date"
-									name="customFrom"
-									className="input input-xs input-bordered w-32"
-									defaultValue={customFrom}
-								/>
-							</label>
-							<label className="flex flex-col gap-1">
-								<span className="font-mono text-xs text-base-content/70 uppercase tracking-wide">
-									To
-								</span>
-								<input
-									type="date"
-									name="customTo"
-									className="input input-xs input-bordered w-32"
-									defaultValue={customTo}
-								/>
-							</label>
-							<button type="submit" className="btn btn-primary btn-xs">
-								Apply
-							</button>
-						</form>
-					)}
-				</div>
-			</div>
-
-			<section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-				<StatTile
-					label="Total spent"
-					value={formatCurrency(data.totalSpentCents)}
-					sub={`Across ${data.receiptCount} receipt${data.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
-				/>
-				<StatTile
-					label="Receipts"
-					value={data.receiptCount}
-					sub={`${data.itemCount.toLocaleString("en-IE")} line item${data.itemCount === 1 ? "" : "s"}, all confirmed by you`}
-				/>
-				<StatTile
-					label="Average month"
-					value={formatCurrency(data.avgMonthlySpentCents)}
-					sub={
-						data.periodMonths === 1
-							? "This month so far"
-							: `Over ${data.periodMonths} months`
-					}
-				/>
-			</section>
-
-			{/* Two columns from `lg`: each tall interactive panel is paired with a
-			 * short one, so the page reads as four bands rather than seven stacked
-			 * blocks. `items-start` keeps every panel its own height — stretching a
-			 * 260px card to match a 600px neighbour is what made them look alike. */}
-			<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-				<PanelCard
-					className="lg:col-span-7"
-					emphasis="lead"
-					title="Spend breakdown"
-					meta={
-						<span className="text-xs text-base-content/70">
-							{drilldown.drillHint}
-						</span>
-					}
-					footer={
-						<div className="flex flex-wrap items-center justify-between gap-4">
-							<div className="flex flex-col gap-0.5">
-								<span className="font-mono text-xs text-base-content/70">
-									{drilldown.reconcileLine}
-								</span>
-								<span className="text-xs text-base-content/70">
-									{drilldown.drillFooter}
-								</span>
+				{/* Two columns from `lg`: each tall interactive panel is paired with a
+				 * short one, so the page reads as four bands rather than seven stacked
+				 * blocks. `items-start` keeps every panel its own height — stretching a
+				 * 260px card to match a 600px neighbour is what made them look alike. */}
+				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+					<PanelCard
+						className="lg:col-span-7"
+						emphasis="lead"
+						title="Spend breakdown"
+						meta={
+							<span className="text-xs text-base-content/70">
+								{drilldown.drillHint}
+							</span>
+						}
+						footer={
+							<div className="flex flex-wrap items-center justify-between gap-4">
+								<div className="flex flex-col gap-0.5">
+									<span className="font-mono text-xs text-base-content/70">
+										{drilldown.reconcileLine}
+									</span>
+									<span className="text-xs text-base-content/70">
+										{drilldown.drillFooter}
+									</span>
+								</div>
+								{drilldown.level > 0 && (
+									<button
+										type="button"
+										className="btn btn-outline btn-xs"
+										onClick={goUp}
+									>
+										Back up one level
+									</button>
+								)}
 							</div>
-							{drilldown.level > 0 && (
-								<button
-									type="button"
-									className="btn btn-outline btn-xs"
-									onClick={goUp}
-								>
-									Back up one level
-								</button>
+						}
+					>
+						<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
+							<button
+								type="button"
+								className={`btn btn-xs ${
+									drilldown.level === 0
+										? "btn-ghost no-animation pointer-events-none font-medium"
+										: "btn-outline"
+								}`}
+								onClick={goToRoot}
+							>
+								All categories
+							</button>
+							{drilldown.categoryId && (
+								<>
+									<span className="text-base-content/35">/</span>
+									<button
+										type="button"
+										className={`btn btn-xs ${
+											drilldown.level === 1
+												? "btn-ghost no-animation pointer-events-none font-medium"
+												: "btn-outline"
+										}`}
+										onClick={goToCategory}
+									>
+										{drilldown.categoryLabel}
+									</button>
+								</>
+							)}
+							{drilldown.subcategoryId && (
+								<>
+									<span className="text-base-content/35">/</span>
+									<button
+										type="button"
+										className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
+									>
+										{drilldown.subcategoryLabel}
+									</button>
+								</>
+							)}
+							<span className="grow" />
+							<span className="font-mono text-xs text-base-content/70">
+								{drilldown.levelSummary}
+							</span>
+						</div>
+
+						<div className="px-5 py-4">
+							{drilldown.rows.length > 0 ? (
+								<CappedBarList
+									key={`${periodKey}-${drilldown.level}-${drilldown.categoryId ?? ""}-${drilldown.subcategoryId ?? ""}`}
+									cap={SPEND_BREAKDOWN_CAP}
+									noun={DRILL_LEVEL_NOUNS[drilldown.level]}
+									rows={drilldown.rows.map(
+										(row): BarListRow => ({
+											id: row.id,
+											label: row.label,
+											amount: formatCurrency(row.totalCents),
+											value: row.totalCents,
+											meta: row.meta,
+										}),
+									)}
+									onSelect={drilldown.level < 2 ? drillInto : undefined}
+								/>
+							) : (
+								<p className="text-base text-base-content/70">
+									{drilldown.emptyMessage}
+								</p>
 							)}
 						</div>
-					}
-				>
-					<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
-						<button
-							type="button"
-							className={`btn btn-xs ${
-								drilldown.level === 0
-									? "btn-ghost no-animation pointer-events-none font-medium"
-									: "btn-outline"
-							}`}
-							onClick={goToRoot}
+					</PanelCard>
+
+					{/* The two short panels share the column beside Spend breakdown, which
+					 * is twice their height — side by side they left it half empty. */}
+					<div className="flex flex-col gap-5 lg:col-span-5">
+						<OpportunityPanel view={opportunity} />
+						<PanelCard
+							emphasis="quiet"
+							title="Groceries vs the rest"
+							meta={
+								<span className="text-xs text-base-content/70">
+									{rangeLabel}
+								</span>
+							}
+							footer={
+								<p className="max-w-3xl text-xs text-base-content/70">
+									Relevance buckets, not categories: Household gathers the
+									Cleaning and Personal categories; Food service and Other are
+									whole receipts you marked non-grocery at review. Anything you
+									kept counting sits in Groceries.
+								</p>
+							}
 						>
-							All categories
-						</button>
-						{drilldown.categoryId && (
-							<>
-								<span className="text-base-content/35">/</span>
-								<button
-									type="button"
-									className={`btn btn-xs ${
-										drilldown.level === 1
-											? "btn-ghost no-animation pointer-events-none font-medium"
-											: "btn-outline"
-									}`}
-									onClick={goToCategory}
-								>
-									{drilldown.categoryLabel}
-								</button>
-							</>
-						)}
-						{drilldown.subcategoryId && (
-							<>
-								<span className="text-base-content/35">/</span>
-								<button
-									type="button"
-									className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
-								>
-									{drilldown.subcategoryLabel}
-								</button>
-							</>
-						)}
-						<span className="grow" />
-						<span className="font-mono text-xs text-base-content/70">
-							{drilldown.levelSummary}
-						</span>
+							{relevanceSplit.totalCents > 0 ? (
+								<div className="flex flex-col gap-4 px-4 py-3">
+									<StackedBar segments={relevanceSplit.segments} />
+									<StackedBarLegend segments={relevanceSplit.segments} />
+								</div>
+							) : (
+								<p className="px-5 py-6 text-base text-base-content/70">
+									No spend in this period to split.
+								</p>
+							)}
+						</PanelCard>
 					</div>
 
-					<div className="px-5 py-4">
-						{drilldown.rows.length > 0 ? (
-							<CappedBarList
-								key={`${periodKey}-${drilldown.level}-${drilldown.categoryId ?? ""}-${drilldown.subcategoryId ?? ""}`}
-								cap={SPEND_BREAKDOWN_CAP}
-								noun={DRILL_LEVEL_NOUNS[drilldown.level]}
-								rows={drilldown.rows.map(
-									(row): BarListRow => ({
-										id: row.id,
-										label: row.label,
-										amount: formatCurrency(row.totalCents),
-										value: row.totalCents,
-										meta: row.meta,
-									}),
-								)}
-								onSelect={drilldown.level < 2 ? drillInto : undefined}
-							/>
-						) : (
-							<p className="text-base text-base-content/70">
-								{drilldown.emptyMessage}
-							</p>
-						)}
-					</div>
-				</PanelCard>
-
-				{/* The two short panels share the column beside Spend breakdown, which
-				 * is twice their height — side by side they left it half empty. */}
-				<div className="flex flex-col gap-5 lg:col-span-5">
-					<OpportunityPanel view={opportunity} />
 					<PanelCard
-						emphasis="quiet"
-						title="Groceries vs the rest"
+						className="lg:col-span-7"
+						title="The Mirror"
 						meta={
-							<span className="text-xs text-base-content/70">{rangeLabel}</span>
+							<span className="text-xs text-base-content/70">
+								How much of each subcategory is one product
+							</span>
+						}
+						footer={
+							!mirror.thin && (
+								<span className="text-xs text-base-content/70">
+									"Kinds by spend" is an effective count (inverse-Simpson) — 1.5
+									of 3 means three products exist, but spend behaves like about
+									1.5 of them.
+								</span>
+							)
+						}
+					>
+						{mirror.thin ? (
+							<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
+								<p className="text-base">
+									Not enough repeat purchases yet to reflect anything back.
+								</p>
+								<p className="text-xs text-base-content/70">
+									The Mirror asks how much of a subcategory goes to one product
+									— which needs a subcategory you've bought from more than once
+									or twice. Scanning more receipts will fill it in.
+								</p>
+							</div>
+						) : (
+							<>
+								<div className="flex flex-col gap-1.5 px-5 pt-3.5">
+									<p className="max-w-3xl text-xs text-base-content/70">
+										One row per subcategory, ranked by how concentrated it is. A
+										high share isn't better or worse than a low one — it just
+										says you buy the same thing.
+									</p>
+									<p className="max-w-3xl text-xs text-base-content/70">
+										Groceries only — receipts and items marked non-grocery
+										during review are left out here.
+									</p>
+								</div>
+								<div className="px-5 py-4">
+									<CappedBarList
+										key={periodKey}
+										rows={mirror.rows}
+										cap={MIRROR_CAP}
+										noun="subcategories"
+										scale="ratio"
+									/>
+								</div>
+							</>
+						)}
+					</PanelCard>
+
+					<PanelCard
+						className="lg:col-span-5"
+						emphasis="quiet"
+						title="Spend by chain"
+						meta={
+							<span className="text-xs text-base-content/70">
+								{spendByChain.countText}
+							</span>
 						}
 						footer={
 							<p className="max-w-3xl text-xs text-base-content/70">
-								Relevance buckets, not categories: Household gathers the
-								Cleaning and Personal categories; Food service and Other are
-								whole receipts you marked non-grocery at review. Anything you
-								kept counting sits in Groceries.
+								Chains come from the store name you confirmed at review, so
+								branches of one chain fold together. Independent shops and
+								market stalls are grouped and muted — they're one row by
+								necessity, not by size.
 							</p>
 						}
 					>
-						{relevanceSplit.totalCents > 0 ? (
-							<div className="flex flex-col gap-4 px-4 py-3">
-								<StackedBar segments={relevanceSplit.segments} />
-								<StackedBarLegend segments={relevanceSplit.segments} />
+						{spendByChain.hasData ? (
+							<div className="px-4 py-3">
+								<CappedBarList
+									key={periodKey}
+									rows={spendByChain.rows}
+									cap={CHAIN_CAP}
+									noun="chains"
+								/>
 							</div>
 						) : (
-							<p className="px-5 py-6 text-base text-base-content/70">
-								No spend in this period to split.
+							<p className="px-4 py-3 text-base text-base-content/70">
+								No receipts in this period to group.
 							</p>
 						)}
 					</PanelCard>
+
+					{/* Full width at the foot: twelve months of columns need the room, and
+					 * it is the one panel read left-to-right rather than as a ranked list. */}
+					<MonthlyTrendPanel trend={monthlyTrend} className="lg:col-span-12" />
 				</div>
-
-				<PanelCard
-					className="lg:col-span-7"
-					title="The Mirror"
-					meta={
-						<span className="text-xs text-base-content/70">
-							How much of each subcategory is one product
-						</span>
-					}
-					footer={
-						!mirror.thin && (
-							<span className="text-xs text-base-content/70">
-								"Kinds by spend" is an effective count (inverse-Simpson) — 1.5
-								of 3 means three products exist, but spend behaves like about
-								1.5 of them.
-							</span>
-						)
-					}
-				>
-					{mirror.thin ? (
-						<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-							<p className="text-base">
-								Not enough repeat purchases yet to reflect anything back.
-							</p>
-							<p className="text-xs text-base-content/70">
-								The Mirror asks how much of a subcategory goes to one product —
-								which needs a subcategory you've bought from more than once or
-								twice. Scanning more receipts will fill it in.
-							</p>
-						</div>
-					) : (
-						<>
-							<div className="flex flex-col gap-1.5 px-5 pt-3.5">
-								<p className="max-w-3xl text-xs text-base-content/70">
-									One row per subcategory, ranked by how concentrated it is. A
-									high share isn't better or worse than a low one — it just says
-									you buy the same thing.
-								</p>
-								<p className="max-w-3xl text-xs text-base-content/70">
-									Groceries only — receipts and items marked non-grocery during
-									review are left out here.
-								</p>
-							</div>
-							<div className="px-5 py-4">
-								<CappedBarList
-									key={periodKey}
-									rows={mirror.rows}
-									cap={MIRROR_CAP}
-									noun="subcategories"
-									scale="ratio"
-								/>
-							</div>
-						</>
-					)}
-				</PanelCard>
-
-				<PanelCard
-					className="lg:col-span-5"
-					emphasis="quiet"
-					title="Spend by chain"
-					meta={
-						<span className="text-xs text-base-content/70">
-							{spendByChain.countText}
-						</span>
-					}
-					footer={
-						<p className="max-w-3xl text-xs text-base-content/70">
-							Chains come from the store name you confirmed at review, so
-							branches of one chain fold together. Independent shops and market
-							stalls are grouped and muted — they're one row by necessity, not
-							by size.
-						</p>
-					}
-				>
-					{spendByChain.hasData ? (
-						<div className="px-4 py-3">
-							<CappedBarList
-								key={periodKey}
-								rows={spendByChain.rows}
-								cap={CHAIN_CAP}
-								noun="chains"
-							/>
-						</div>
-					) : (
-						<p className="px-4 py-3 text-base text-base-content/70">
-							No receipts in this period to group.
-						</p>
-					)}
-				</PanelCard>
-
-				{/* Full width at the foot: twelve months of columns need the room, and
-				 * it is the one panel read left-to-right rather than as a ranked list. */}
-				<MonthlyTrendPanel trend={monthlyTrend} className="lg:col-span-12" />
-			</div>
-		</main>
+			</main>
+		</>
 	);
 }
 

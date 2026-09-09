@@ -4,6 +4,50 @@ export interface DateRange {
 	label: string;
 }
 
+/**
+ * A resolved dashboard period: a `DateRange` plus the divisor the "Average
+ * month" KPI divides the period total by. `periodMonths` is a whole number for
+ * every built-in preset (it carries the count the preset promises — "Last 3
+ * months" is 3) and can be fractional for a custom range, where it is the
+ * elapsed span expressed in average months.
+ */
+export interface ResolvedRange extends DateRange {
+	periodMonths: number;
+}
+
+/** The `?range=` values the dashboard understands. */
+export type RangeId =
+	| "current-month"
+	| "last-month"
+	| "last-30-days"
+	| "3months"
+	| "6months"
+	| "12months"
+	| "year-to-date"
+	| "all-time"
+	| "custom";
+
+export const RANGE_IDS: ReadonlySet<string> = new Set<RangeId>([
+	"current-month",
+	"last-month",
+	"last-30-days",
+	"3months",
+	"6months",
+	"12months",
+	"year-to-date",
+	"all-time",
+	"custom",
+]);
+
+/**
+ * Days in an average calendar month (365.2425 / 12). The custom-range "Average
+ * month" divisor: a picked span of N days is N / this months of elapsed time.
+ */
+const AVG_MONTH_DAYS = 30.436_875;
+
+/** The rolling window the "Last 30 days" preset covers. */
+export const LAST_30_DAYS = 30;
+
 export function startOfDay(d: Date): Date {
 	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
 }
@@ -43,11 +87,56 @@ export function getTrailingMonthsRange(
 	return { from, to, label };
 }
 
-export function getYearToDateRange(now: Date): { from: Date; to: Date } {
+/**
+ * The previous whole calendar month — the "Last month" preset. September's
+ * "Last month" is all of August, 1st 00:00 to 31st 23:59:59.999.
+ */
+export function getLastMonthRange(now: Date): DateRange {
+	const firstOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+	// Day 0 of this month is the last day of the previous one.
+	const lastOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+	return {
+		from: startOfDay(firstOfLastMonth),
+		to: endOfDay(lastOfLastMonth),
+		label: firstOfLastMonth.toLocaleDateString("en-US", {
+			month: "long",
+			year: "numeric",
+		}),
+	};
+}
+
+/**
+ * A rolling window of the last `days` days, ending at the end of today — the
+ * "Last 30 days" preset. Unlike `getTrailingMonthsRange` this is not
+ * calendar-aligned; it can start mid-month.
+ */
+export function getTrailingDaysRange(
+	now: Date,
+	days: number,
+	label: string,
+): DateRange {
+	const start = new Date(
+		now.getFullYear(),
+		now.getMonth(),
+		now.getDate() - (days - 1),
+	);
+	return { from: startOfDay(start), to: endOfDay(now), label };
+}
+
+export function getYearToDateRange(now: Date): DateRange {
 	const firstOfJan = new Date(now.getFullYear(), 0, 1);
-	const from = startOfDay(firstOfJan);
-	const to = endOfDay(now);
-	return { from, to };
+	return {
+		from: startOfDay(firstOfJan),
+		to: endOfDay(now),
+		label: "Year to date",
+	};
+}
+
+/** A `Date` as a local `YYYY-MM-DD` string — the shape the `?from`/`?to` params take. */
+export function toDateParam(d: Date): string {
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+		d.getDate(),
+	).padStart(2, "0")}`;
 }
 
 /**
@@ -72,9 +161,14 @@ export function monthsInRange(from: Date, to: Date): number {
 export function getAllTimeRange(
 	firstReceiptDate: Date | null,
 	now: Date,
-): DateRange {
+): ResolvedRange {
 	if (firstReceiptDate === null) {
-		return { from: startOfDay(now), to: endOfDay(now), label: "All time" };
+		return {
+			from: startOfDay(now),
+			to: endOfDay(now),
+			label: "All time",
+			periodMonths: 1,
+		};
 	}
 	const from = startOfDay(firstReceiptDate);
 	const to = endOfDay(now);
@@ -85,7 +179,7 @@ export function getAllTimeRange(
 		year: "numeric",
 	});
 	const label = `First receipt ${fromLabel} — ${months} month${months === 1 ? "" : "s"}`;
-	return { from, to, label };
+	return { from, to, label, periodMonths: months };
 }
 
 /**
@@ -119,16 +213,36 @@ export function resolveDateRange(
 	fromParam: string,
 	toParam: string,
 	now: Date,
-): DateRange {
+): ResolvedRange {
 	switch (rangeParam) {
 		case "current-month":
-			return getCurrentMonthRange(now);
+			return { ...getCurrentMonthRange(now), periodMonths: 1 };
+		case "last-month":
+			return { ...getLastMonthRange(now), periodMonths: 1 };
+		case "last-30-days":
+			return {
+				...getTrailingDaysRange(now, LAST_30_DAYS, "Last 30 days"),
+				periodMonths: 1,
+			};
 		case "3months":
-			return getTrailingMonthsRange(now, 3, "Last 3 months");
+			return {
+				...getTrailingMonthsRange(now, 3, "Last 3 months"),
+				periodMonths: 3,
+			};
 		case "6months":
-			return getTrailingMonthsRange(now, 6, "Last 6 months");
+			return {
+				...getTrailingMonthsRange(now, 6, "Last 6 months"),
+				periodMonths: 6,
+			};
 		case "12months":
-			return getTrailingMonthsRange(now, 12, "Last 12 months");
+			return {
+				...getTrailingMonthsRange(now, 12, "Last 12 months"),
+				periodMonths: 12,
+			};
+		case "year-to-date": {
+			const range = getYearToDateRange(now);
+			return { ...range, periodMonths: monthsInRange(range.from, range.to) };
+		}
 		case "custom": {
 			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
 			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
@@ -137,14 +251,52 @@ export function resolveDateRange(
 				Number.isNaN(toParsed) ||
 				fromParsed > toParsed
 			) {
-				return getCurrentMonthRange(now);
+				return { ...getCurrentMonthRange(now), periodMonths: 1 };
 			}
 			const from = startOfDay(new Date(fromParsed));
 			const to = endOfDay(new Date(toParsed));
 			const label = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-			return { from, to, label };
+			// Elapsed span in average months, not calendar months the window
+			// touches — so a 30-day pick that straddles a month boundary is ~1,
+			// not 2. Floored at 1 so a sub-month pick shows the raw total rather
+			// than a blown-up extrapolation.
+			const elapsedDays = (to.getTime() - from.getTime()) / 86_400_000;
+			return {
+				from,
+				to,
+				label,
+				periodMonths: Math.max(1, elapsedDays / AVG_MONTH_DAYS),
+			};
 		}
+		// "all-time" is resolved by the loader via `getAllTimeRange` (it needs the
+		// first-receipt date), so it never reaches here; a stray value lands on
+		// the current month.
 		default:
-			return getCurrentMonthRange(now);
+			return { ...getCurrentMonthRange(now), periodMonths: 1 };
+	}
+}
+
+/**
+ * The "Average month" tile's sub-line. Preset windows read as a whole-month
+ * span; a custom window keeps one decimal so the caption matches the divisor
+ * the average is actually computed with ("Over 1.4 months", not "1 month").
+ */
+export function describeAverageMonth(
+	rangeId: string,
+	periodMonths: number,
+): string {
+	switch (rangeId) {
+		case "current-month":
+			return "This month so far";
+		case "last-month":
+			return "Across last month";
+		case "last-30-days":
+			return "Across the last 30 days";
+		default: {
+			const n = Number.isInteger(periodMonths)
+				? String(periodMonths)
+				: periodMonths.toFixed(1);
+			return `Over ${n} month${periodMonths === 1 ? "" : "s"}`;
+		}
 	}
 }
