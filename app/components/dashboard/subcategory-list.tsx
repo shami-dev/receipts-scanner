@@ -76,19 +76,26 @@ export function SubcategoryList({
 								aria-expanded={open}
 								aria-controls={regionId}
 								onClick={() => onToggle(row.id)}
-								className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-base-200/70"
+								// A grid, not a flex row: with a flexible name column every
+								// pixel of a wide desktop's slack piled up between short
+								// names ("Eggs") and the bar, pushing the bar to the far
+								// right of the panel. Capping the name column at 15rem
+								// parks the bar just past the longest name instead, and
+								// hands the leftover to the value gutter on the right.
+								className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-base-200/70 sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_5rem_3rem_1rem]"
 							>
 								{/* Reserves the glyph column whether or not there is a
 								 * glyph: `SubcategoryImage` renders nothing for a name it
 								 * cannot place, and an unreserved column would step that
 								 * row's text left out of line with every other row. */}
-								<span className="flex size-5 shrink-0 items-center justify-center">
+								<span className="flex size-7 items-center justify-center">
 									<SubcategoryImage
 										subcategory={row.name}
 										categoryId={row.glyphCategoryId}
+										size={28}
 									/>
 								</span>
-								<span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+								<span className="flex min-w-0 flex-col items-start gap-1">
 									<span className="max-w-full truncate text-base leading-tight">
 										{row.name}
 									</span>
@@ -96,22 +103,24 @@ export function SubcategoryList({
 										{row.categoryLabel}
 									</span>
 								</span>
-								{/* Dropped below sm: at that width the bar would be shorter
-								 * than the gap between the two figures it sits between. */}
-								<span className="hidden w-1/4 shrink-0 sm:block">
+								{/* Dropped below sm — where it would be shorter than the gap
+								 * between the two figures it sits between — and capped, so a
+								 * wide panel grows the gutter before the amounts rather than
+								 * stretching one row's bar across half the page. */}
+								<span className="hidden max-w-xl sm:block">
 									<MetricBar
 										fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
 									/>
 								</span>
-								<span className="w-20 shrink-0 text-right font-mono text-sm tabular-nums">
+								<span className="text-right font-mono text-sm tabular-nums">
 									{formatCurrency(row.totalCents)}
 								</span>
-								<span className="w-12 shrink-0 text-right font-mono text-base-content/70 text-sm tabular-nums">
+								<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
 									{row.sharePercent.toFixed(1)}%
 								</span>
 								<Caret
 									aria-hidden="true"
-									className="h-4 w-4 shrink-0 text-base-content/70"
+									className="h-4 w-4 text-base-content/70"
 								/>
 							</button>
 							{open && expansion !== null && (
@@ -121,7 +130,7 @@ export function SubcategoryList({
 									// network, after the click that asked for them, with no
 									// focus move to announce them.
 									aria-live="polite"
-									className="border-base-300/60 border-t bg-base-200 py-3 pr-4 pl-12"
+									className="border-base-300/60 border-t bg-base-200 py-3 pr-4 pl-14"
 								>
 									<ItemList expansion={expansion} />
 								</div>
