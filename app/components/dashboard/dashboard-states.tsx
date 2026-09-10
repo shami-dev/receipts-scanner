@@ -7,7 +7,7 @@ const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 const UNLOCKS_AT = [
 	{
 		when: "One receipt",
-		what: "the shops you bought from, and how your spend splits between them.",
+		what: "where the money went, category by category, and the shops you bought from.",
 	},
 	{
 		when: "Three months",
