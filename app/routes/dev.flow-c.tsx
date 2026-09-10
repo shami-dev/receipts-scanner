@@ -187,10 +187,7 @@ function Block({
 
 export default function DevFlowC() {
 	return (
-		<div
-			data-theme="winter"
-			className="min-h-screen bg-base-200 text-base-content"
-		>
+		<div className="min-h-screen bg-base-200 text-base-content">
 			<div className="sticky top-0 z-30 border-base-300 border-b bg-base-100">
 				<div className="mx-auto flex max-w-7xl flex-col px-6 py-3 leading-tight">
 					<span className="font-semibold text-sm">

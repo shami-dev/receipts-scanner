@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from "react-router";
+import { ThemeToggle } from "~/components/theme-toggle";
 import { QuotaChip } from "~/components/upload/quota";
 import { authClient } from "~/lib/auth-client";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
@@ -80,6 +81,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 				</div>
 				<div className="flex flex-none items-center ml-auto gap-3 md:gap-4">
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
+					<ThemeToggle />
 					<span
 						className="hidden h-4 w-px bg-base-300 md:block"
 						aria-hidden="true"

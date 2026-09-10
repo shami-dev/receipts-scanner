@@ -578,10 +578,7 @@ export default function DevFlowA() {
 	const Body = RENDER[active];
 
 	return (
-		<div
-			data-theme="winter"
-			className="min-h-screen bg-base-200 text-base-content"
-		>
+		<div className="min-h-screen bg-base-200 text-base-content">
 			<div className="sticky top-0 z-30 border-b border-base-300 bg-base-100">
 				<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3">
 					<div className="flex flex-col leading-tight">

@@ -59,6 +59,31 @@ tint — **use `/80`** (5.6:1 on `base-300`). `/60` and below (≈3.6:1 on `base
 and under, anywhere) are for large text, decorative separators, or non-text marks
 only — never for something a reader needs to read at 13–16px.
 
+## Dark theme — daisyUI `night`
+
+`winter` pairs with daisyUI `night`, also pinned by value in a second
+`@plugin "daisyui/theme"` block (`prefersdark: true`). It applies two ways:
+
+- **Explicit choice** — the nav toggle (winter → night → system) writes a
+  `theme` cookie; the root loader reads it and server-renders
+  `<html data-theme="night">`, so there is no flash. `"system"` clears the cookie.
+- **OS-follow** — with no cookie, daisyUI's generated
+  `@media (prefers-color-scheme: dark) { :root:not([data-theme]) { … } }` applies
+  `night` on its own, no attribute and no blocking script. `@plugin "daisyui"`
+  carries `themes: false` so daisyUI's own `dark` theme is not also emitted here.
+
+**No colour deviations.** Unlike winter, every stock `night` value clears WCAG AA
+on the dark ground, so the block is stock daisyUI plus the same geometry hold as
+winter (flat, tight corners). Measured 2026-09-10: `text-primary` as a link on
+`base-100` 8.3:1, `btn-primary` label 9.2:1, the four status roles as 1px cue
+borders / `text-error` 6–11:1.
+
+**Muted text floor (night).** `text-base-content/70` is **5.9:1** on `base-100`
+(6.0 on `base-200`, 6.1 on `base-300`) — night's light `base-content` keeps muted
+tints high-contrast, so `/70` is comfortable everywhere and even `/60` still
+clears 4.7:1 on `base-100`. Keep `/70` as the convention; `/50` and below
+(≈3.7:1) stay decorative-only.
+
 ## Chart ramp — `--spend-1..4`
 
 Series identity is deliberately kept off hue in this app's charts — the brand
@@ -69,18 +94,20 @@ using them that way would tie chart colour to the UI's action colour, so the
 choice stands regardless of theme.)
 
 The one exception is the dashboard's "Groceries vs the rest" split, an **ordinal**
-ramp on `primary`'s own hue (257.57°):
+ramp on `primary`'s own hue — 257.57° in winter, 232.661° in night:
 
-| Token | Contrast on `base-100` |
-| --- | --- |
-| `--spend-1` | 6.83:1 |
-| `--spend-2` | 5.04:1 |
-| `--spend-3` | 3.76:1 |
-| `--spend-4` | 2.84:1 |
+| Token | winter, on `base-100` | night, on `base-100` |
+| --- | --- | --- |
+| `--spend-1` | 6.83:1 | 9.68:1 |
+| `--spend-2` | 5.04:1 | 6.33:1 |
+| `--spend-3` | 3.76:1 | 3.92:1 |
+| `--spend-4` | 2.84:1 | 2.56:1 |
 
 Validated with the `dataviz` skill's `validate_palette.js --ordinal` (monotone L,
-adjacent ΔL ≥ 0.06, light end above the tool's 2.0:1 floor, single hue). Applied
-only as
+adjacent ΔL ≥ 0.06, light end above the tool's 2.0:1 floor, single hue). The night
+ramp inverts direction — light→dark — so every step stays lighter than the dark
+surface; its `[data-theme="night"]` / prefers-dark overrides sit next to the base
+`:root` values in `app/app.css`. Applied only as
 `style={{ background: "var(--spend-1)" }}` in the stacked-bar component — not
 general surface/text colours, no `bg-*` utility.
 
@@ -161,9 +188,12 @@ deliberately **not** adopted.
 
 ## Elevation — 3 steps
 
-`shadow-sm` / `shadow-md` / `shadow-lg`, offsetY == blur (4 / 8 / 16px), tinted
-with `base-content`. daisyUI's own `--depth` is 0 (flat), so reach for these
-explicitly when a surface needs to lift.
+`shadow-sm` / `shadow-md` / `shadow-lg`, offsetY == blur (4 / 8 / 16px). daisyUI's
+own `--depth` is 0 (flat), so reach for these explicitly when a surface needs to
+lift. The tint is a runtime var (`--shadow-tint-*`), not a literal, because
+Tailwind inlines `@theme` values into each utility: winter tints with the
+`base-content` navy at low alpha, night with near-black at a stronger alpha (a
+hue-tinted shadow disappears on the dark ground). Set per theme in `app.css`.
 
 ## Sticky layout
 
