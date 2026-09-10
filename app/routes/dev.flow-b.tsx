@@ -422,7 +422,7 @@ export default function DevFlowB() {
 
 	return (
 		<div
-			data-theme="nord"
+			data-theme="winter"
 			className="min-h-screen bg-base-200 text-base-content"
 		>
 			<div className="sticky top-0 z-30 border-b border-base-300 bg-base-100">

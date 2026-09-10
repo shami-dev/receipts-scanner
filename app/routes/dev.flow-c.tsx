@@ -188,7 +188,7 @@ function Block({
 export default function DevFlowC() {
 	return (
 		<div
-			data-theme="nord"
+			data-theme="winter"
 			className="min-h-screen bg-base-200 text-base-content"
 		>
 			<div className="sticky top-0 z-30 border-base-300 border-b bg-base-100">
