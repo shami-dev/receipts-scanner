@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useFetcher, useRouteLoaderData } from "react-router";
+import { type Icon, MonitorIcon, MoonIcon, SunIcon } from "~/components/icons";
 import {
 	isSetting,
 	NEXT_SETTING,
@@ -22,8 +23,6 @@ import type { loader as rootLoader } from "~/root";
  * resolved setting in an effect rather than a one-shot submit handler: while the
  * fetcher is in flight `current` is the optimistic choice, and if the write
  * fails it falls back to the cookie value and the effect reverts the DOM.
- *
- * Icons are temporary inline SVGs — PR 4 swaps in Phosphor `Sun`/`Moon`/`Monitor`.
  */
 function applyTheme(setting: Setting) {
 	const el = document.documentElement;
@@ -67,43 +66,14 @@ export function ThemeToggle() {
 	);
 }
 
-// Decorative — the button's `aria-label` carries the meaning. `aria-hidden` plus
-// an inert `<title>` matches the existing inline-svg pattern in `marketing.tsx`
-// and keeps Biome's noSvgWithoutTitle happy.
-const ICON_TITLE: Record<Setting, string> = {
-	winter: "Light theme",
-	night: "Dark theme",
-	system: "System theme",
+// Decorative — the button's `aria-label` carries the meaning.
+const THEME_ICON: Record<Setting, Icon> = {
+	winter: SunIcon,
+	night: MoonIcon,
+	system: MonitorIcon,
 };
 
 function ThemeIcon({ setting }: { setting: Setting }) {
-	return (
-		<svg
-			aria-hidden
-			className="h-4 w-4"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth={2}
-			strokeLinecap="round"
-			strokeLinejoin="round"
-			viewBox="0 0 24 24"
-		>
-			<title>{ICON_TITLE[setting]}</title>
-			{setting === "winter" && (
-				<>
-					<circle cx="12" cy="12" r="4" />
-					<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-				</>
-			)}
-			{setting === "night" && (
-				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-			)}
-			{setting === "system" && (
-				<>
-					<rect x="2" y="4" width="20" height="14" rx="2" />
-					<path d="M8 22h8M12 18v4" />
-				</>
-			)}
-		</svg>
-	);
+	const Glyph = THEME_ICON[setting];
+	return <Glyph aria-hidden className="h-4 w-4" />;
 }

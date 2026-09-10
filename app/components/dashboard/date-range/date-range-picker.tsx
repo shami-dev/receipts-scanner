@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { CaretDownIcon } from "~/components/icons";
 import { CustomRangePanel } from "./custom-range-panel";
 import { PresetMenu } from "./preset-menu";
 
@@ -145,7 +146,7 @@ export function DateRangePicker({
 				<span aria-hidden="true">📅</span>
 				<span className="sr-only">Date range: </span>
 				{buttonLabel}
-				<span aria-hidden="true">▾</span>
+				<CaretDownIcon aria-hidden className="h-3.5 w-3.5 opacity-60" />
 			</button>
 
 			{open && (

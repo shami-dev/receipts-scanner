@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { XIcon } from "~/components/icons";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -287,7 +288,7 @@ export function ReviewItemRow({
 							disabled={!canRemove}
 							aria-label={`Remove item ${index + 1}`}
 						>
-							✕
+							<XIcon aria-hidden className="h-4 w-4" />
 						</button>
 					</div>
 
@@ -298,7 +299,7 @@ export function ReviewItemRow({
 					{isFlagged && (
 						<p className="col-span-full text-sm text-base-content/85">
 							Kept on the receipt and in its total, but left out of the grocery
-							insights. Remove it with ✕ if it should not be here at all.
+							insights. Use the ✕ button if it should not be here at all.
 						</p>
 					)}
 

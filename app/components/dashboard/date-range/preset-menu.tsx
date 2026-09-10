@@ -1,3 +1,4 @@
+import { CaretRightIcon } from "~/components/icons";
 import { RANGE_PRESETS } from "./presets";
 
 /**
@@ -48,7 +49,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 				onClick={onCustom}
 			>
 				Custom range…
-				<span aria-hidden="true">›</span>
+				<CaretRightIcon aria-hidden className="h-3.5 w-3.5 opacity-60" />
 			</button>
 		</div>
 	);
