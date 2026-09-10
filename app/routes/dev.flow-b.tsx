@@ -433,7 +433,7 @@ export default function DevFlowB() {
 		});
 	}
 
-	const noop = () => {};
+	const noop = () => undefined;
 
 	return (
 		<div className="min-h-screen bg-base-200 text-base-content">

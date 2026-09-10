@@ -494,6 +494,6 @@ export async function deleteReceiptFile(publicId: string): Promise<void> {
 				resource_type: "image",
 				invalidate: true,
 			})
-			.catch(() => {});
+			.catch(() => undefined);
 	}
 }

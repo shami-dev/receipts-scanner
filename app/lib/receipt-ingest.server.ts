@@ -254,7 +254,7 @@ export async function ingestReceiptFile({
 		// 5xx, a network blip) should leave the file for the next attempt to
 		// read, not erase it out from under a retry.
 		if (message === FILE_TOO_LARGE_MESSAGE) {
-			await deleteReceiptFile(publicId).catch(() => {});
+			await deleteReceiptFile(publicId).catch(() => undefined);
 			return failed(message, 400, "replace");
 		}
 		return failed(message, 502);
@@ -266,7 +266,7 @@ export async function ingestReceiptFile({
 	// its own content does not produce.
 	const fileType = detectFileType(data);
 	if (!fileType) {
-		await deleteReceiptFile(publicId).catch(() => {});
+		await deleteReceiptFile(publicId).catch(() => undefined);
 		return failed(NOT_SUPPORTED_MESSAGE, 400, "replace");
 	}
 
@@ -275,7 +275,7 @@ export async function ingestReceiptFile({
 	// comparison covers both a client that lied about the hash and one that
 	// declared the wrong format to get a different extension.
 	if (receiptPublicId(data, userId, fileType) !== publicId) {
-		await deleteReceiptFile(publicId).catch(() => {});
+		await deleteReceiptFile(publicId).catch(() => undefined);
 		return failed(
 			"That upload does not match the file it was checked against. Please try again.",
 			400,
@@ -295,7 +295,7 @@ export async function ingestReceiptFile({
 		// Nothing references this file, so leaving it behind would be an orphan
 		// — recoverable, since `classifyReceiptFile` now reads one correctly,
 		// but still storage nobody asked for.
-		await deleteReceiptFile(publicId).catch(() => {});
+		await deleteReceiptFile(publicId).catch(() => undefined);
 		const message =
 			err instanceof Error ? err.message : "Receipt extraction failed.";
 		// Pass 2 read this as a coupon or information slip, not a purchase, and
@@ -338,7 +338,7 @@ export async function ingestReceiptFile({
 					wonByAnother.extracted.receipt.reconciliation?.failures.length ?? 0,
 			};
 		}
-		await deleteReceiptFile(publicId).catch(() => {});
+		await deleteReceiptFile(publicId).catch(() => undefined);
 		return failed("Could not store your receipt. Please try again.", 500);
 	}
 }

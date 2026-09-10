@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("uploadToCloudinary", () => {
 	it("logs the image host's own reason and throws a plain-language message", async () => {
-		const err = vi.spyOn(console, "error").mockImplementation(() => {});
+		const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			new Response(
 				JSON.stringify({
@@ -48,7 +48,7 @@ describe("uploadToCloudinary", () => {
 	});
 
 	it("still throws the plain-language message when the body is not JSON", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			new Response("not json", { status: 500 }),
 		);
