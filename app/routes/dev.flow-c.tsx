@@ -13,7 +13,14 @@ import {
 	type StackedSegment,
 } from "~/components/dashboard/stacked-bar";
 import { StatTile } from "~/components/dashboard/stat-tile";
+import { SubcategoryImage } from "~/components/subcategory-image";
 import { formatCurrency } from "~/lib/format";
+import {
+	CATEGORY_DISPLAY_NAMES,
+	CATEGORY_IDS,
+	type CategoryId,
+	SUBCATEGORIES_BY_CATEGORY,
+} from "~/lib/receipt-taxonomy";
 import {
 	buildChainBreakdown,
 	chainBreakdownToBarRows,
@@ -397,6 +404,52 @@ export default function DevFlowC() {
 					<div className="max-h-128 overflow-y-auto rounded-box border border-base-300 bg-base-100">
 						<DashboardEmptyState />
 					</div>
+				</Block>
+
+				<Block
+					title="SubcategoryImage"
+					note="One decorative OpenMoji colour SVG per canonical subcategory (app/lib/subcategory-emoji.ts, ~20px, empty alt). The row text carries the meaning; a subcategory with no mapped glyph falls back to its category's, then to nothing. Consumed by the By subcategory panel and its expanded item lists."
+				>
+					<PanelCard title="By subcategory glyph">
+						<div className="flex flex-col gap-5 px-5 py-5">
+							{CATEGORY_IDS.map((id: CategoryId) => (
+								<div key={id} className="flex flex-col gap-2">
+									<h3 className="font-mono text-xs uppercase tracking-widest text-base-content/70">
+										{CATEGORY_DISPLAY_NAMES[id]}
+									</h3>
+									<ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+										{SUBCATEGORIES_BY_CATEGORY[id].map((name) => (
+											<li
+												key={name}
+												className="flex items-center gap-1.5 text-sm text-base-content/80"
+											>
+												<SubcategoryImage subcategory={name} categoryId={id} />
+												{name}
+											</li>
+										))}
+									</ul>
+								</div>
+							))}
+							<div className="flex flex-col gap-2">
+								<h3 className="font-mono text-xs uppercase tracking-widest text-base-content/70">
+									Fallbacks
+								</h3>
+								<ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+									<li className="flex items-center gap-1.5 text-sm text-base-content/80">
+										<SubcategoryImage
+											subcategory="Artisanal Kimchi"
+											categoryId="PANTRY"
+										/>
+										off-vocabulary proposal → category glyph
+									</li>
+									<li className="flex items-center gap-1.5 text-sm text-base-content/80">
+										<SubcategoryImage subcategory="Artisanal Kimchi" />
+										no glyph, no category → renders nothing
+									</li>
+								</ul>
+							</div>
+						</div>
+					</PanelCard>
 				</Block>
 
 				<Block

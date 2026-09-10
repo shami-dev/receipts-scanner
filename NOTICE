@@ -1,0 +1,20 @@
+This project bundles third-party assets that carry their own licences.
+
+## OpenMoji
+
+The food glyphs in `public/openmoji/` are from the OpenMoji project
+(https://openmoji.org) — the open-source emoji and icon set of HfG Schwäbisch
+Gmünd.
+
+  Copyright © OpenMoji contributors
+  Release: OpenMoji 17.0.0 (colour set)
+  Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+
+The SVG files are used unmodified, each downloaded from
+`https://openmoji.org/data/color/svg/<CODE>.svg` and named by its Unicode
+codepoint. Only the subset referenced by `app/lib/subcategory-emoji.ts` is
+included.
+
+Because these assets are CC BY-SA 4.0, any redistribution of the files in
+`public/openmoji/` — on their own or as part of this project — must keep this
+attribution and licence the files themselves under the same terms.
