@@ -25,6 +25,6 @@ export async function sendResetEmail({
 			html: `<p>Click the link to reset your password: <a href="${url}">${url}</a></p>`,
 		});
 	} else if (process.env.NODE_ENV !== "production") {
-		console.log("[Dev] Password reset link for", to, ":", url);
+		console.warn("[Dev] Password reset link for", to, ":", url);
 	}
 }
