@@ -13,8 +13,7 @@ Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) an
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
 before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`PanelCard`, `StatTile`, `MetricBar`, `BarList`,
-`StackedBar`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
+`app/components/dashboard/` (`PanelCard`, `MetricBar`, `BarList`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
 
 ## Color — daisyUI `winter`
 
@@ -93,8 +92,9 @@ for a categorical palette — `primary`/`secondary`/`accent` are all ≥ 0.16 �
 using them that way would tie chart colour to the UI's action colour, so the
 choice stands regardless of theme.)
 
-The one exception is the dashboard's "Groceries vs the rest" split, an **ordinal**
-ramp on `primary`'s own hue — 257.57° in winter, 232.661° in night:
+The ramp is an **ordinal** scale on `primary`'s own hue — 257.57° in winter,
+232.661° in night — kept defined for the multi-part marks the dashboard rebuild
+brings back:
 
 | Token | winter, on `base-100` | night, on `base-100` |
 | --- | --- | --- |
@@ -108,16 +108,16 @@ adjacent ΔL ≥ 0.06, light end above the tool's 2.0:1 floor, single hue). The 
 ramp inverts direction — light→dark — so every step stays lighter than the dark
 surface; its `[data-theme="night"]` / prefers-dark overrides sit next to the base
 `:root` values in `app/app.css`. Applied only as
-`style={{ background: "var(--spend-1)" }}` in the stacked-bar component — not
-general surface/text colours, no `bg-*` utility.
+`style={{ background: "var(--spend-N)" }}` — never as general surface/text
+colours, and there is no `bg-*` utility for it.
 
-**Only the two ends are in use.** The `StackedBar` first rendered all four buckets
-as adjacent segments; at a realistic split (~84% Groceries, three slivers) the
-inner ramp steps were indistinguishable and the legend dots read as one colour.
-The bar is now genuinely two-part — `--spend-1` (Groceries) vs `--spend-4` (the
-summed rest), the ramp's most-separated pair — and the four-way breakdown is
-carried by the legend rows alone. `--spend-2` / `--spend-3` are kept defined for a
-future chart that needs a mid-ramp step.
+**Nothing consumes the ramp today.** Its only consumer was the "Groceries vs the
+rest" `StackedBar`, removed with the dashboard teardown. That bar was also the
+evidence for how far apart two ramp steps have to be: rendering all four buckets
+as adjacent segments at a realistic split (~84% Groceries, three slivers) left
+the inner steps indistinguishable and the legend dots reading as one colour, so
+it ended up using only `--spend-1` and `--spend-4`, the most-separated pair. Any
+new multi-part mark should assume the same — two steps read, four do not.
 
 ## Typography — IBM Plex
 

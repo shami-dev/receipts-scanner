@@ -5,47 +5,16 @@ import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
-import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
-import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
-import {
-	describeAverageMonth,
-	getAllTimeRange,
-	RANGE_IDS,
-	resolveDateRange,
-} from "~/lib/date-range";
+import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
-import {
-	describeConcentrationKinds,
-	describeConcentrationShare,
-	describeOpportunityCost,
-	describeReceiptBasis,
-	discretionaryAnnualCents,
-	formatConcentrationSharePercent,
-	formatSharePercent,
-	MIN_MONTHS_FOR_PROJECTION,
-	opportunityCost,
-	subcategoryDiversity,
-} from "~/lib/insights";
 import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
-import {
-	CATEGORY_DISPLAY_NAMES,
-	type CategoryId,
-	isValidCategoryId,
-} from "~/lib/receipt-taxonomy";
 import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
-	getProductSpendWithinSubcategoryForUserInRange,
-	getReceiptCountForSubcategoryInRange,
 	getSpendingByStoreForUserInRange,
-	getSpendingsByCategoryForUserInRange,
-	getSpendingsByProductForUserInRange,
-	getSpendingsBySubcategoryForUserInRange,
-	getSubcategoryLabel,
-	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 import {
@@ -58,224 +27,6 @@ import {
 
 import type { Route } from "./+types/dashboard";
 
-interface DrilldownRow {
-	id: string;
-	label: string;
-	totalCents: number;
-	meta: string;
-}
-
-interface Drilldown {
-	level: 0 | 1 | 2;
-	categoryId: string | null;
-	categoryLabel: string;
-	subcategoryId: string | null;
-	subcategoryLabel: string;
-	rows: DrilldownRow[];
-	levelTotalCents: number;
-	/**
-	 * What this level is worth, and how much of its parent that is — the
-	 * question drilling in actually asks. At the root there is no parent, so it
-	 * falls back to the level total alone.
-	 */
-	levelSummary: string;
-	drillHint: string;
-	drillFooter: string;
-	reconcileLine: string;
-	emptyMessage: string;
-}
-
-async function loadDrilldown(
-	userId: string,
-	from: Date | undefined,
-	to: Date | undefined,
-	periodTotalCents: number,
-	categoryIdParam: string | null,
-	subcategoryIdParam: string | null,
-): Promise<Drilldown> {
-	if (subcategoryIdParam !== null) {
-		const label = await getSubcategoryLabel(subcategoryIdParam);
-		const categoryId = label?.categoryId ?? categoryIdParam;
-		const categoryLabel = categoryId
-			? (CATEGORY_DISPLAY_NAMES[categoryId as CategoryId] ?? categoryId)
-			: "";
-		const subcategoryLabel = label?.name ?? subcategoryIdParam;
-
-		// The sibling rows are fetched for one number: the parent category total,
-		// which is what turns "2,37 €" into "58% of Produce".
-		const [productRows, receiptCount, siblingRows] = await Promise.all([
-			getSpendingsByProductForUserInRange(userId, from, to, {
-				subcategoryId: subcategoryIdParam,
-			}),
-			getReceiptCountForSubcategoryInRange(
-				userId,
-				subcategoryIdParam,
-				from,
-				to,
-			),
-			categoryId
-				? getSpendingsBySubcategoryForUserInRange(userId, from, to, {
-						categoryId,
-					})
-				: Promise.resolve([]),
-		]);
-
-		const rows = [...productRows]
-			.sort((a, b) => b.totalCents - a.totalCents)
-			.map((p) => ({
-				id: p.id,
-				label: p.name,
-				totalCents: p.totalCents,
-				meta: `${p.purchaseCount} ${p.purchaseCount === 1 ? "purchase" : "purchases"}`,
-			}));
-		const levelTotalCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
-		const parentTotalCents = siblingRows.reduce(
-			(sum, r) => sum + r.totalCents,
-			0,
-		);
-
-		return {
-			level: 2,
-			categoryId,
-			categoryLabel,
-			subcategoryId: subcategoryIdParam,
-			subcategoryLabel,
-			rows,
-			levelTotalCents,
-			levelSummary:
-				parentTotalCents > 0 && categoryLabel
-					? `${formatCurrency(levelTotalCents)} · ${formatSharePercent(levelTotalCents, parentTotalCents)}% of ${categoryLabel}`
-					: `${formatCurrency(levelTotalCents)} at this level`,
-			drillHint: "Deepest level",
-			drillFooter: [
-				`Products inside ${subcategoryLabel}, sorted by spend.`,
-				describeReceiptBasis(receiptCount),
-			]
-				.filter(Boolean)
-				.join(" "),
-			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
-			emptyMessage: "No product purchases here in this period.",
-		};
-	}
-
-	if (categoryIdParam !== null) {
-		const subcategoryRows = await getSpendingsBySubcategoryForUserInRange(
-			userId,
-			from,
-			to,
-			{ categoryId: categoryIdParam },
-		);
-		const rows = [...subcategoryRows]
-			.sort((a, b) => b.totalCents - a.totalCents)
-			.map((s) => ({
-				id: s.subcategoryId,
-				label: s.subcategoryName,
-				totalCents: s.totalCents,
-				meta: `${s.productCount} product${s.productCount === 1 ? "" : "s"}`,
-			}));
-		const levelTotalCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
-		const categoryLabel =
-			CATEGORY_DISPLAY_NAMES[categoryIdParam as CategoryId] ?? categoryIdParam;
-
-		return {
-			level: 1,
-			categoryId: categoryIdParam,
-			categoryLabel,
-			subcategoryId: null,
-			subcategoryLabel: "",
-			rows,
-			levelTotalCents,
-			// The parent here is the period itself, so the share is of all spend.
-			levelSummary:
-				periodTotalCents > 0
-					? `${formatCurrency(levelTotalCents)} · ${formatSharePercent(levelTotalCents, periodTotalCents)}% of all spend`
-					: `${formatCurrency(levelTotalCents)} at this level`,
-			drillHint: "Click a bar again for products",
-			drillFooter: `Subcategories inside ${categoryLabel}, sorted by spend.`,
-			reconcileLine: `Covers ${formatCurrency(levelTotalCents)} of ${formatCurrency(periodTotalCents)} at this level`,
-			emptyMessage: "No subcategory spending here in this period.",
-		};
-	}
-
-	const categoryRows = await getSpendingsByCategoryForUserInRange(
-		userId,
-		from,
-		to,
-	);
-	const rows = [...categoryRows]
-		.sort((a, b) => b.totalCents - a.totalCents)
-		.map((c) => ({
-			id: c.categoryId,
-			label:
-				CATEGORY_DISPLAY_NAMES[c.categoryId as CategoryId] ?? c.categoryName,
-			totalCents: c.totalCents,
-			meta: `${c.subcategoryCount} subcategor${c.subcategoryCount === 1 ? "y" : "ies"}`,
-		}));
-	const coveredCents = rows.reduce((sum, r) => sum + r.totalCents, 0);
-	const uncategorisedCents = Math.max(0, periodTotalCents - coveredCents);
-
-	return {
-		level: 0,
-		categoryId: null,
-		categoryLabel: "",
-		subcategoryId: null,
-		subcategoryLabel: "",
-		rows,
-		levelTotalCents: coveredCents,
-		levelSummary: `${formatCurrency(coveredCents)} at this level`,
-		drillHint: "Click a bar to see its subcategories",
-		drillFooter: "Ten fixed categories, sorted by spend.",
-		reconcileLine: `Covers ${formatCurrency(coveredCents)} of ${formatCurrency(periodTotalCents)} · ${formatCurrency(uncategorisedCents)} uncategorised`,
-		emptyMessage: "No categorized spending in this period.",
-	};
-}
-
-interface Mirror {
-	rows: BarListRow[];
-	thin: boolean;
-}
-
-/**
- * One row per subcategory with more than one product bought, ranked by how
- * concentrated it is (most one-sided first) rather than by spend — the
- * question the Mirror answers is "how much of this is one thing", not "how
- * much did this cost". A subcategory with only one product ever bought has
- * nothing to compare it against, so it never reaches the list.
- */
-async function loadMirror(
-	userId: string,
-	from: Date | undefined,
-	to: Date | undefined,
-): Promise<Mirror> {
-	const productRows = await getProductSpendWithinSubcategoryForUserInRange(
-		userId,
-		from,
-		to,
-	);
-	const groups = subcategoryDiversity(productRows).filter(
-		(g) => g.concentration.memberCount >= 2,
-	);
-	groups.sort((a, b) => b.concentration.topShare - a.concentration.topShare);
-
-	const rows = groups.map(
-		(g): BarListRow => ({
-			id: g.id,
-			label: g.name,
-			value: g.concentration.topShare,
-			amount: `${formatConcentrationSharePercent(g.concentration)}%`,
-			meta: [
-				describeConcentrationShare(g.concentration),
-				describeConcentrationKinds(g.concentration),
-			]
-				.filter(Boolean)
-				.join(" · "),
-			tone: "neutral",
-		}),
-	);
-
-	return { rows, thin: rows.length === 0 };
-}
-
 interface SpendByChain {
 	rows: ChainBarRow[];
 	countText: string;
@@ -285,10 +36,9 @@ interface SpendByChain {
 /**
  * "Spend by chain" — the period's store rows folded onto chains
  * (`app/lib/store-chain.ts`) and rendered through the shared `BarList`.
- * `getSpendingByStoreForUserInRange` sums the same column as the KPI and
- * `buildChainBreakdown` drops no cents, so the rows sum back to "Total spent".
- * Widths are max-relative — a ranking, with the tail collapsed, not a claim
- * about the whole.
+ * `buildChainBreakdown` drops no cents, so the rows sum back to the period's
+ * confirmed spend. Widths are max-relative — a ranking, with the tail
+ * collapsed, not a claim about the whole.
  */
 function loadSpendByChain(storeRows: StoreSpendInput[]): SpendByChain {
 	const breakdown = buildChainBreakdown(storeRows);
@@ -296,104 +46,6 @@ function loadSpendByChain(storeRows: StoreSpendInput[]): SpendByChain {
 		rows: chainBreakdownToBarRows(breakdown, formatCurrency),
 		countText: describeChainCount(breakdown.rows),
 		hasData: breakdown.rows.length > 0,
-	};
-}
-
-type OpportunityView =
-	| { state: "locked"; monthsObserved: number; monthsNeeded: number }
-	| { state: "empty"; hasSpend: boolean }
-	| {
-			state: "ready";
-			subcategoryName: string;
-			headline: string;
-			reference: string;
-			body: string;
-			meterFraction: number;
-			meterCaption: string;
-			meterValue: string;
-			method: string;
-	  };
-
-/**
- * "One thing worth knowing" — the page's single emphasised card. It states the
- * largest discretionary grocery subcategory as an annualised figure priced in
- * Claude Pro. Groceries-only and deliberately outside the reconciliation
- * contract (see `docs/dashboard-design-audit.md` §4); the maths is all in
- * `insights.ts`. Locked until the selected window spans enough months for an
- * annualised projection to mean anything.
- */
-async function loadOpportunity(
-	userId: string,
-	from: Date | undefined,
-	to: Date | undefined,
-	monthsObserved: number,
-): Promise<OpportunityView> {
-	if (monthsObserved < MIN_MONTHS_FOR_PROJECTION) {
-		return {
-			state: "locked",
-			// Display only — the gate above already used the real (possibly
-			// fractional, for custom ranges) value. Floored so the progress bar
-			// never reads full while still locked.
-			monthsObserved: Math.floor(monthsObserved),
-			monthsNeeded: MIN_MONTHS_FOR_PROJECTION,
-		};
-	}
-
-	const subcategorySpend = await getSpendingsBySubcategoryForUserInRange(
-		userId,
-		from,
-		to,
-		{ pantryOnly: true },
-	);
-	const denominatorCents = discretionaryAnnualCents(
-		subcategorySpend,
-		monthsObserved,
-	);
-	const opportunity = opportunityCost(subcategorySpend, monthsObserved);
-	// `opportunityCost` returns null both when nothing discretionary was bought
-	// and when a year of it is too small to price — different messages.
-	if (opportunity === null) {
-		return { state: "empty", hasSpend: denominatorCents > 0 };
-	}
-
-	// No two categories share a discretionary subcategory name (see
-	// `DISCRETIONARY_SUBCATEGORIES` in insights.ts), so matching by name lands
-	// on the one row `opportunityCost` picked.
-	const topRow = subcategorySpend.find(
-		(r) => r.subcategoryName === opportunity.subcategoryName,
-	);
-	const receiptCount = topRow
-		? await getReceiptCountForSubcategoryInRange(
-				userId,
-				topRow.subcategoryId,
-				from,
-				to,
-				{ pantryOnly: true },
-			)
-		: 0;
-
-	const meterFraction =
-		denominatorCents > 0 ? opportunity.annualCents / denominatorCents : 0;
-	const refMonthly = opportunity.reference.monthlyCents;
-
-	return {
-		state: "ready",
-		subcategoryName: opportunity.subcategoryName,
-		headline: `${formatCurrency(opportunity.annualCents)} a year on ${opportunity.subcategoryName}`,
-		reference: describeOpportunityCost(opportunity),
-		body: `${opportunity.subcategoryName} is your largest discretionary subcategory across ${receiptCount} receipt${
-			receiptCount === 1 ? "" : "s"
-		} in this period. Nothing wrong with it — this is just that spend stated as a year.`,
-		meterFraction,
-		meterCaption: `${Math.round(meterFraction * 100)}% of your ${formatCurrency(
-			denominatorCents,
-		)} annual discretionary spend`,
-		meterValue: `${formatCurrency(opportunity.annualCents)} / ${formatCurrency(denominatorCents)}`,
-		method: `${opportunity.reference.label} ${formatCurrency(refMonthly)}/month · ${formatCurrency(
-			opportunity.annualCents,
-		)} ÷ ${formatCurrency(refMonthly)} ≈ ${opportunity.referenceMonths} month${
-			opportunity.referenceMonths === 1 ? "" : "s"
-		}`,
 	};
 }
 
@@ -406,9 +58,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const rangeParam = RANGE_IDS.has(rawRange) ? rawRange : "current-month";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
-	const catParam = url.searchParams.get("cat");
-	const categoryId = catParam && isValidCategoryId(catParam) ? catParam : null;
-	const subcategoryId = url.searchParams.get("sub");
 
 	const now = new Date();
 
@@ -420,41 +69,20 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return { ready: false as const };
 	}
 
-	// `periodMonths` is the "Average month" divisor: a whole number for every
-	// preset (the count it promises — "Last 3 months" is 3), possibly fractional
-	// for a custom range. It also feeds `loadOpportunity` as `monthsObserved`.
 	const {
 		from,
 		to,
 		label: rangeLabel,
-		periodMonths,
 	} = rangeParam === "all-time"
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// None of these five depend on each other: the KPI totals, the Mirror, the
-	// monthly trend, the store rows and the opportunity card each hit the DB
-	// independently. Run them concurrently rather than one `await` at a time.
-	// The breakdown stays sequential only because its reconcile-line strings
-	// need the resolved period total — its own queries don't, so there is more
-	// to overlap here if it ever matters.
-	const [totals, mirror, monthlySpendRows, storeRows, opportunity] =
-		await Promise.all([
-			getTotalsForUserInRange(user.id, from, to),
-			loadMirror(user.id, from, to),
-			getMonthlySpendForUserInRange(user.id, from, to),
-			getSpendingByStoreForUserInRange(user.id, from, to),
-			loadOpportunity(user.id, from, to, periodMonths),
-		]);
+	// Neither query depends on the other, so they run concurrently.
+	const [monthlySpendRows, storeRows] = await Promise.all([
+		getMonthlySpendForUserInRange(user.id, from, to),
+		getSpendingByStoreForUserInRange(user.id, from, to),
+	]);
 
-	const drilldown = await loadDrilldown(
-		user.id,
-		from,
-		to,
-		totals.totalSpentCents,
-		categoryId,
-		subcategoryId,
-	);
 	const monthlyTrend = buildMonthlyTrend(
 		monthlySpendRows,
 		from,
@@ -464,24 +92,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 	);
 	const spendByChain = loadSpendByChain(storeRows);
 
-	// Rounded back to whole cents at the boundary — `periodMonths` is often
-	// fractional now (custom ranges), so the raw quotient rarely is.
-	const avgMonthlySpentCents = Math.round(
-		totals.totalSpentCents / periodMonths,
-	);
-
 	return {
 		ready: true as const,
-		totalSpentCents: totals.totalSpentCents,
-		receiptCount: totals.receiptCount,
-		itemCount: totals.itemCount,
-		avgMonthlySpentCents,
-		avgMonthCaption: describeAverageMonth(rangeParam, periodMonths),
-		drilldown,
-		mirror,
 		monthlyTrend,
 		spendByChain,
-		opportunity,
 		rangeLabel,
 		rangeParam,
 		// The all-time label ("First receipt … — N months") is too long for a
@@ -492,29 +106,19 @@ export async function loader({ request }: Route.LoaderArgs) {
 	};
 }
 
-/**
- * How many rows each long list shows before asking. The page used to render all
- * ten categories, every Mirror row and every chain at once, which is most of
- * what made it a single long scroll.
- */
-const SPEND_BREAKDOWN_CAP = 6;
-const MIRROR_CAP = 5;
+/** How many chains the list shows before asking. */
 const CHAIN_CAP = 5;
-
-/** What the drill-down's rows are at each level, for its "show all" toggle. */
-const DRILL_LEVEL_NOUNS = ["categories", "subcategories", "products"] as const;
 
 /**
  * A `BarList` that shows `cap` rows and keeps the rest behind a toggle.
  *
  * The expanded flag is deliberately component state rather than a search param:
- * every `setSearchParams` on this route re-runs the whole loader — all six
- * period queries plus the drill-down's — so routing a disclosure toggle through
- * the URL would pay a full round trip to reveal rows the client already has.
+ * every `setSearchParams` on this route re-runs the whole loader, so routing a
+ * disclosure toggle through the URL would pay a full round trip to reveal rows
+ * the client already has.
  *
- * State is per-instance, so a caller whose rows change identity (the drill-down,
- * which swaps categories for subcategories for products) should pass a `key` to
- * remount it, or an expanded list will carry over into the next level.
+ * State is per-instance, so a caller whose rows change identity should pass a
+ * `key` to remount it, or an expanded list will carry over into the next set.
  */
 function CappedBarList({
 	rows,
@@ -525,7 +129,7 @@ function CappedBarList({
 }: {
 	rows: BarListRow[];
 	cap: number;
-	/** Plural, for the toggle: "Show all 10 categories". */
+	/** Plural, for the toggle: "Show all 8 chains". */
 	noun: string;
 	scale?: ComponentProps<typeof BarList>["scale"];
 	onSelect?: (id: string) => void;
@@ -638,114 +242,6 @@ function MonthlyTrendPanel({
 	);
 }
 
-function OpportunityPanel({
-	view,
-	className,
-}: {
-	view: OpportunityView;
-	className?: string;
-}) {
-	if (view.state === "ready") {
-		return (
-			<PanelCard
-				className={className}
-				tone="primary"
-				emphasis="lead"
-				title="One thing worth knowing"
-				meta={
-					// This card sits on the `bg-primary/10` tint, where /70 is a
-					// marginal AA fail — its muted text uses /80.
-					<span className="text-xs text-base-content/80">
-						Annualised · {view.subcategoryName} subcategory
-					</span>
-				}
-			>
-				<div className="flex flex-col gap-4 px-5 py-5">
-					<p className="font-semibold text-2xl leading-snug tracking-tight">
-						{view.headline}
-						<br />
-						<span className="font-medium text-base-content/80 text-xl">
-							{view.reference}
-						</span>
-					</p>
-					<p className="text-base text-base-content/80">{view.body}</p>
-					<div className="flex flex-col gap-2">
-						<MetricBar fraction={view.meterFraction} />
-						<div className="flex items-baseline justify-between gap-4">
-							<span className="text-xs text-base-content/80">
-								{view.meterCaption}
-							</span>
-							<span className="font-mono text-xs text-base-content/80">
-								{view.meterValue}
-							</span>
-						</div>
-					</div>
-					<p className="font-mono text-xs text-base-content/80">
-						{view.method}
-					</p>
-				</div>
-			</PanelCard>
-		);
-	}
-
-	if (view.state === "empty") {
-		return (
-			<PanelCard
-				className={className}
-				tone="dashed"
-				title="One thing worth knowing"
-			>
-				<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-					<p className="text-base">
-						{view.hasSpend
-							? "Your discretionary grocery spend is too small this period to state as a year."
-							: "No discretionary grocery spend to annualise this period."}
-					</p>
-					<p className="text-xs text-base-content/70">
-						This card states your largest treat subcategory — Snacks, Cookies,
-						Soft Drinks and the like — as a yearly figure, once a year of it
-						adds up to something worth naming.
-					</p>
-				</div>
-			</PanelCard>
-		);
-	}
-
-	return (
-		<PanelCard
-			className={className}
-			tone="dashed"
-			title="One thing worth knowing"
-			meta={
-				<span className="badge badge-neutral badge-soft badge-sm">
-					Needs {view.monthsNeeded} months
-				</span>
-			}
-		>
-			<div className="flex max-w-2xl flex-col gap-4 px-5 py-6">
-				<p className="text-base">
-					This one needs at least {view.monthsNeeded} months in view.
-				</p>
-				<p className="text-xs text-base-content/70">
-					It states your largest discretionary subcategory as a yearly figure
-					next to a price you'd recognise. Annualising a few weeks of shopping
-					would mostly measure the weeks you happened to scan, so it waits for a
-					wider window. Pick a longer period above — everything else on this
-					page works now.
-				</p>
-				<div className="flex flex-col gap-2">
-					<div className="flex items-baseline justify-between gap-4">
-						<span className="font-medium text-xs">
-							{view.monthsObserved} of {view.monthsNeeded} months in view
-						</span>
-					</div>
-					<MetricBar fraction={view.monthsObserved / view.monthsNeeded} />
-				</div>
-			</div>
-		</PanelCard>
-	);
-}
-
 type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
@@ -755,14 +251,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	// the first render rather than read from `searchParams` on every one: the
 	// effect below strips the param right back off the URL, and left in place
 	// it would reappear on a plain refresh and get cloned into every other
-	// query-string navigation this page does (`drillInto`, `setRange`, ...),
-	// pinning a stale confirmation to the dashboard indefinitely.
+	// query-string navigation this page does (`setRange`, ...), pinning a stale
+	// confirmation to the dashboard indefinitely.
 	const [showDiscardedBanner] = useState(
 		() => searchParams.get("discarded") === "1",
 	);
 	// Runs once, off the URL this route mounted with — not on every
-	// `searchParams`/`setSearchParams` identity change a later drill or range
-	// switch produces.
+	// `searchParams`/`setSearchParams` identity change a later range switch
+	// produces.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
 		if (searchParams.has("discarded")) {
@@ -810,18 +306,15 @@ function DashboardReady({
 		rangeParam,
 		customFrom,
 		customTo,
-		drilldown,
-		mirror,
 		monthlyTrend,
 		spendByChain,
-		opportunity,
 	} = data;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const navigation = useNavigation();
 	const location = useLocation();
-	// A period switch or a drill is a same-route reload: hold the current
-	// render at reduced opacity while the next loader runs rather than flashing
-	// a skeleton (audit doc §2.6). Same-path check so navigating away doesn't dim.
+	// A period switch is a same-route reload: hold the current render at reduced
+	// opacity while the next loader runs rather than flashing a skeleton (audit
+	// doc §2.6). Same-path check so navigating away doesn't dim.
 	const isReloading =
 		navigation.state === "loading" &&
 		navigation.location?.pathname === location.pathname;
@@ -831,37 +324,6 @@ function DashboardReady({
 	// "Show fewer" state for a period with fewer rows than the cap. Keying the
 	// capped lists on the period collapses them with it.
 	const periodKey = `${rangeParam}-${customFrom}-${customTo}`;
-
-	function drillInto(id: string) {
-		const next = new URLSearchParams(searchParams);
-		if (drilldown.level === 0) next.set("cat", id);
-		else if (drilldown.level === 1) next.set("sub", id);
-		setSearchParams(next, { preventScrollReset: true });
-	}
-
-	function goToRoot() {
-		const next = new URLSearchParams(searchParams);
-		next.delete("cat");
-		next.delete("sub");
-		setSearchParams(next, { preventScrollReset: true });
-	}
-
-	function goToCategory() {
-		const next = new URLSearchParams(searchParams);
-		next.delete("sub");
-		// A bookmarked `?sub=` URL carries no `cat` of its own — the loader
-		// still derives one (from the subcategory's own parent) to land on
-		// level 1 rather than level 2, so the URL has to catch up to it here
-		// or this button would drop straight to level 0 instead.
-		if (drilldown.categoryId) next.set("cat", drilldown.categoryId);
-		else next.delete("cat");
-		setSearchParams(next, { preventScrollReset: true });
-	}
-
-	function goUp() {
-		if (drilldown.level === 2) goToCategory();
-		else if (drilldown.level === 1) goToRoot();
-	}
 
 	function setRange(range: string) {
 		const next = new URLSearchParams(searchParams);
@@ -912,189 +374,10 @@ function DashboardReady({
 			>
 				{banner}
 
-				<section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-					<StatTile
-						label="Total spent"
-						value={formatCurrency(data.totalSpentCents)}
-						sub={`Across ${data.receiptCount} receipt${data.receiptCount === 1 ? "" : "s"} you reviewed and saved`}
-					/>
-					<StatTile
-						label="Receipts"
-						value={data.receiptCount}
-						sub={`${data.itemCount.toLocaleString("en-IE")} line item${data.itemCount === 1 ? "" : "s"}, all confirmed by you`}
-					/>
-					<StatTile
-						label="Average month"
-						value={formatCurrency(data.avgMonthlySpentCents)}
-						sub={data.avgMonthCaption}
-					/>
-				</section>
-
-				{/* Two columns from `lg`: each tall interactive panel is paired with a
-				 * short one, so the page reads as four bands rather than seven stacked
-				 * blocks. `items-start` keeps every panel its own height — stretching a
-				 * 260px card to match a 600px neighbour is what made them look alike. */}
+				{/* Deliberately sparse: the panels that answered "what" and "where"
+				 * have been removed, and the ones that replace them land in their own
+				 * changes. `items-start` keeps every panel its own height. */}
 				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-					<PanelCard
-						className="lg:col-span-7"
-						emphasis="lead"
-						title="Spend breakdown"
-						meta={
-							<span className="text-xs text-base-content/70">
-								{drilldown.drillHint}
-							</span>
-						}
-						footer={
-							<div className="flex flex-wrap items-center justify-between gap-4">
-								<div className="flex flex-col gap-0.5">
-									<span className="font-mono text-xs text-base-content/70">
-										{drilldown.reconcileLine}
-									</span>
-									<span className="text-xs text-base-content/70">
-										{drilldown.drillFooter}
-									</span>
-								</div>
-								{drilldown.level > 0 && (
-									<button
-										type="button"
-										className="btn btn-outline btn-xs"
-										onClick={goUp}
-									>
-										Back up one level
-									</button>
-								)}
-							</div>
-						}
-					>
-						<div className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs">
-							<button
-								type="button"
-								className={`btn btn-xs ${
-									drilldown.level === 0
-										? "btn-ghost no-animation pointer-events-none font-medium"
-										: "btn-outline"
-								}`}
-								onClick={goToRoot}
-							>
-								All categories
-							</button>
-							{drilldown.categoryId && (
-								<>
-									<span className="text-base-content/35">/</span>
-									<button
-										type="button"
-										className={`btn btn-xs ${
-											drilldown.level === 1
-												? "btn-ghost no-animation pointer-events-none font-medium"
-												: "btn-outline"
-										}`}
-										onClick={goToCategory}
-									>
-										{drilldown.categoryLabel}
-									</button>
-								</>
-							)}
-							{drilldown.subcategoryId && (
-								<>
-									<span className="text-base-content/35">/</span>
-									<button
-										type="button"
-										className="btn btn-ghost no-animation pointer-events-none btn-xs font-medium"
-									>
-										{drilldown.subcategoryLabel}
-									</button>
-								</>
-							)}
-							<span className="grow" />
-							<span className="font-mono text-xs text-base-content/70">
-								{drilldown.levelSummary}
-							</span>
-						</div>
-
-						<div className="px-5 py-4">
-							{drilldown.rows.length > 0 ? (
-								<CappedBarList
-									key={`${periodKey}-${drilldown.level}-${drilldown.categoryId ?? ""}-${drilldown.subcategoryId ?? ""}`}
-									cap={SPEND_BREAKDOWN_CAP}
-									noun={DRILL_LEVEL_NOUNS[drilldown.level]}
-									rows={drilldown.rows.map(
-										(row): BarListRow => ({
-											id: row.id,
-											label: row.label,
-											amount: formatCurrency(row.totalCents),
-											value: row.totalCents,
-											meta: row.meta,
-										}),
-									)}
-									onSelect={drilldown.level < 2 ? drillInto : undefined}
-								/>
-							) : (
-								<p className="text-base text-base-content/70">
-									{drilldown.emptyMessage}
-								</p>
-							)}
-						</div>
-					</PanelCard>
-
-					<div className="flex flex-col gap-5 lg:col-span-5">
-						<OpportunityPanel view={opportunity} />
-					</div>
-
-					<PanelCard
-						className="lg:col-span-7"
-						title="The Mirror"
-						meta={
-							<span className="text-xs text-base-content/70">
-								How much of each subcategory is one product
-							</span>
-						}
-						footer={
-							!mirror.thin && (
-								<span className="text-xs text-base-content/70">
-									"Kinds by spend" is an effective count (inverse-Simpson) — 1.5
-									of 3 means three products exist, but spend behaves like about
-									1.5 of them.
-								</span>
-							)
-						}
-					>
-						{mirror.thin ? (
-							<div className="flex max-w-2xl flex-col gap-2 px-5 py-6">
-								<p className="text-base">
-									Not enough repeat purchases yet to reflect anything back.
-								</p>
-								<p className="text-xs text-base-content/70">
-									The Mirror asks how much of a subcategory goes to one product
-									— which needs a subcategory you've bought from more than once
-									or twice. Scanning more receipts will fill it in.
-								</p>
-							</div>
-						) : (
-							<>
-								<div className="flex flex-col gap-1.5 px-5 pt-3.5">
-									<p className="max-w-3xl text-xs text-base-content/70">
-										One row per subcategory, ranked by how concentrated it is. A
-										high share isn't better or worse than a low one — it just
-										says you buy the same thing.
-									</p>
-									<p className="max-w-3xl text-xs text-base-content/70">
-										Groceries only — receipts and items marked non-grocery
-										during review are left out here.
-									</p>
-								</div>
-								<div className="px-5 py-4">
-									<CappedBarList
-										key={periodKey}
-										rows={mirror.rows}
-										cap={MIRROR_CAP}
-										noun="subcategories"
-										scale="ratio"
-									/>
-								</div>
-							</>
-						)}
-					</PanelCard>
-
 					<PanelCard
 						className="lg:col-span-5"
 						emphasis="quiet"

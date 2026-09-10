@@ -22,6 +22,14 @@ review against one document instead of re-reading the canvas each time.
 > brief was drafted in a chat and never landed in the repo (`git log --all` has
 > no record of it); its conclusions that still hold are folded in below.
 
+> **Historical from the teardown onward.** The page this audits — the stat-tile
+> row, the "Spend breakdown" drill-down, "One thing worth knowing", "The Mirror"
+> and the relevance split — has since been removed, along with `insights.ts`,
+> `StatTile` and `StackedBar`. Read the sections below as the record of what was
+> measured and why, not as a description of the current route. Its measurements
+> (contrast floors, panel emphasis, the reconciliation contract, the empty-state
+> reasoning) still apply to what replaces it.
+
 ---
 
 ## 1. The shape of the change

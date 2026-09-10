@@ -12,9 +12,10 @@
  */
 export type MetricBarTone = "primary" | "neutral" | "muted";
 
-/** The one bar track — 10px, fully rounded, `base-300/70`. Shared with
- *  `StackedBar` so "the one bar style" has a single definition. */
-export const BAR_TRACK = "h-2.5 overflow-hidden rounded-full bg-base-300/70";
+/** The one bar track — 10px, fully rounded, `base-300/70`. Was exported while
+ *  a second bar component shared it; local again now that this is the only
+ *  bar on the page. */
+const BAR_TRACK = "h-2.5 overflow-hidden rounded-full bg-base-300/70";
 
 const FILL: Record<MetricBarTone, string> = {
 	primary: "bg-primary",

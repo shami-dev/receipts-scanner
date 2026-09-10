@@ -7,12 +7,6 @@ import {
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
-import {
-	StackedBar,
-	StackedBarLegend,
-	type StackedSegment,
-} from "~/components/dashboard/stacked-bar";
-import { StatTile } from "~/components/dashboard/stat-tile";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import { formatCurrency } from "~/lib/format";
 import {
@@ -72,37 +66,6 @@ const categoryRows: BarListRow[] = CATEGORIES.map(([label, value, subs]) => ({
 	value,
 	amount: eur(value),
 	meta: `${subs} subcategories`,
-}));
-
-const SPLIT: StackedSegment[] = (
-	[
-		["groceries", "Groceries", 409_605],
-		["food-service", "Food service", 21_460],
-		["household", "Household", 44_050],
-		["other", "Other", 14_925],
-	] as [string, string, number][]
-).map(([id, label, value]) => ({
-	id,
-	label,
-	value,
-	amount: eur(value),
-	percent: `${((value / PERIOD_TOTAL) * 100).toFixed(1)}%`,
-}));
-
-const MIRROR: BarListRow[] = [
-	["Yogurt", "Iogurte Natural 4x125g", 80, 1.5, 3],
-	["Milk", "Leite Meio-Gordo 1L", 72, 1.8, 3],
-	["Bread", "Pão de Forma Integral", 69, 1.9, 3],
-	["Chicken", "Peito de Frango", 62, 2.2, 3],
-	["Snacks", "Batata Frita Lisa 150g", 46, 3.0, 4],
-	["Fruits", "Banana", 34, 4.3, 6],
-].map(([sub, product, share, effective, kinds]) => ({
-	id: sub as string,
-	label: sub as string,
-	value: (share as number) / 100,
-	amount: `${share}%`,
-	meta: `${share}% ${product} · ${effective} of ${kinds} kinds by spend`,
-	tone: "neutral" as const,
 }));
 
 const MONTH_LABELS = [
@@ -232,10 +195,10 @@ export default function DevFlowC() {
 						</PanelCard>
 						<PanelCard
 							tone="primary"
-							title="One thing worth knowing"
+							title="Emphasised panel"
 							meta={
 								<span className="text-xs text-base-content/70">
-									Annualised · Snacks
+									tone="primary"
 								</span>
 							}
 						>
@@ -245,7 +208,7 @@ export default function DevFlowC() {
 						</PanelCard>
 						<PanelCard
 							tone="dashed"
-							title="One thing worth knowing"
+							title="Locked panel"
 							meta={
 								<span className="badge badge-neutral badge-soft badge-sm">
 									Needs 3 months
@@ -317,31 +280,8 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="StatTile"
-					note="One KPI in the three-tile row. Mono uppercase label, display-size value in sans (equal-width digits read loose at 33px), muted sub-line."
-				>
-					<div className="grid gap-4 sm:grid-cols-3">
-						<StatTile
-							label="Total spent"
-							value={eur(PERIOD_TOTAL)}
-							sub="Across 128 receipts you reviewed and saved"
-						/>
-						<StatTile
-							label="Receipts"
-							value={128}
-							sub="1 792 line items, all confirmed by you"
-						/>
-						<StatTile
-							label="Average month"
-							value={eur(Math.round(PERIOD_TOTAL / 12))}
-							sub="Over 12 months"
-						/>
-					</div>
-				</Block>
-
-				<Block
 					title="MetricBar"
-					note="The one bar style page-wide: a 10px fully-rounded base-300 track with a single fill. primary = spend, neutral = the Mirror's grey, muted = the grouped chain row."
+					note="The one bar style page-wide: a 10px fully-rounded base-300 track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
 				>
 					<div className="flex max-w-md flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-5">
 						<MetricBar fraction={0.82} />
@@ -357,18 +297,6 @@ export default function DevFlowC() {
 					<PanelCard title="Spend breakdown">
 						<div className="px-5 py-4">
 							<BarList rows={categoryRows} onSelect={() => undefined} />
-						</div>
-					</PanelCard>
-				</Block>
-
-				<Block
-					title="StackedBar + StackedBarLegend"
-					note="Two-part: Groceries (--spend-1) vs the summed rest (--spend-4), split by a 2px surface gap. The four-way breakdown is the legend's job — the bar does not try to hold four low-chroma segments apart."
-				>
-					<PanelCard title="Groceries vs the rest">
-						<div className="flex flex-col gap-4 px-5 py-5">
-							<StackedBar segments={SPLIT} />
-							<StackedBarLegend segments={SPLIT} />
 						</div>
 					</PanelCard>
 				</Block>
@@ -448,17 +376,6 @@ export default function DevFlowC() {
 									</li>
 								</ul>
 							</div>
-						</div>
-					</PanelCard>
-				</Block>
-
-				<Block
-					title="BarList — the Mirror"
-					note="One column of concentration bars in neutral grey — concentration is descriptive, so it does not wear the money colour. The route caps the list and keeps the rest behind a toggle; it dropped its old two-column split when the panel moved into a 7-of-12 grid slot."
-				>
-					<PanelCard title="The Mirror">
-						<div className="px-5 py-4">
-							<BarList rows={MIRROR.slice(0, 5)} scale="ratio" />
 						</div>
 					</PanelCard>
 				</Block>
