@@ -20,6 +20,10 @@ interface ReviewDuplicateNoticeProps {
  * the page already has: **Discard** if it's the same receipt, **Save anyway**
  * (the primary button relabels itself while this is up) to keep both. An
  * `<output>`, so it is announced when it appears.
+ *
+ * `error` colour, not `warning`: alongside `NonPurchaseCue` this is one of the
+ * two cues where the likely right move is not to save, so it reads louder than
+ * the "check this" amber cues.
  */
 export function ReviewDuplicateNotice({
 	store,
@@ -37,7 +41,7 @@ export function ReviewDuplicateNotice({
 	});
 
 	return (
-		<output className="block rounded-box border border-warning/40 bg-warning/10 px-5 py-4">
+		<output className="block rounded-box border border-error bg-error/10 px-5 py-4">
 			<p className="text-sm font-medium">
 				You may have already saved this receipt
 			</p>

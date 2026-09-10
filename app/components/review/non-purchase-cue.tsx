@@ -16,6 +16,11 @@ interface NonPurchaseCueProps {
  * `gpt-4o-mini` misread would otherwise be an unrecoverable loss. So this
  * offers a way out (Discard) and a way past (Leave it), and never blocks Save
  * — same footing as `ReviewDuplicateNotice` and the relevance panel.
+ *
+ * `error` rather than `warning`: this and `ReviewDuplicateNotice` are the two
+ * cues where the likely right move is *not* to save. The amber cues
+ * (`ReconciliationCue`, `DatePlausibilityCue`) say "check this"; these say
+ * "you probably shouldn't keep this", so they get the stronger colour.
  */
 export function NonPurchaseCue({
 	onDiscard,
@@ -24,7 +29,7 @@ export function NonPurchaseCue({
 	return (
 		// Same `<output>` convention as the other review cues — announced when it
 		// appears, since it is the result of a check.
-		<output className="block rounded-box border border-warning/40 bg-warning/10 px-5 py-4">
+		<output className="block rounded-box border border-error bg-error/10 px-5 py-4">
 			<p className="text-sm font-medium">
 				This doesn&apos;t look like a purchase receipt
 			</p>

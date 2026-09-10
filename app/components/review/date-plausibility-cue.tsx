@@ -1,4 +1,4 @@
-import { formatDate } from "~/lib/format";
+import { toDateInputValue } from "~/lib/receipt-draft";
 import { transactionDateCalendarDay } from "~/lib/review-date-plausibility";
 
 interface DatePlausibilityCueProps {
@@ -25,23 +25,20 @@ export function DatePlausibilityCue({
 	transactionDate,
 	onLeaveAsIs,
 }: DatePlausibilityCueProps) {
-	// Built from the calendar digits, not parsed-then-reformatted-in-UTC — see
-	// `transactionDateCalendarDay`'s own doc comment for why that would print
-	// the wrong day in some timezones, one day out from the Date field right
-	// above this cue.
+	// Reformat the ISO calendar digits straight to `dd.mm.yyyy` — no parse, no
+	// timezone, no `Intl` (which drops the leading zeros on a year below 1000,
+	// printing "27.08.309" for the very misread this cue exists to surface,
+	// one character off from the zero-padded "0309" the native
+	// `<input type="date">` shows right above it). `transactionDateCalendarDay`
+	// stays as the validity guard.
 	//
 	// All-numeric, not a spelled-out month: this cue exists to be checked
-	// against the Date field sitting right above it, and the native
-	// `<input type="date">` renders in the browser's own numeric locale
-	// format — a written-out month name here ("19. March 2609") reads as a
-	// different fact instead of the same one restated for confirmation.
+	// against the Date field sitting right above it — a written-out month name
+	// here ("19. March 2609") reads as a different fact instead of the same one
+	// restated for confirmation.
 	const calendarDay = transactionDateCalendarDay(transactionDate);
 	const when = calendarDay
-		? formatDate(calendarDay, undefined, {
-				day: "2-digit",
-				month: "2-digit",
-				year: "numeric",
-			})
+		? toDateInputValue(transactionDate).split("-").reverse().join(".")
 		: transactionDate;
 
 	return (
