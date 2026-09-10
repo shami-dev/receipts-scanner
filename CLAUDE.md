@@ -5,7 +5,8 @@
 - Tabs for indentation, Biome for lint/format (`npm run lint`, `npm run lint:fix`).
 - Lint policy: `npm run lint` must be clean — the config runs stricter-than-recommended rules.
   No `any` (`noExplicitAny`), no non-null `!` (`noNonNullAssertion`), no parameter reassignment
-  (`noParameterAssign`), throw only `new Error(...)` (`useThrowNewError` / `useThrowOnlyError`).
+  (`noParameterAssign`), throw only `new Error(...)` (`useThrowNewError` / `useThrowOnlyError`),
+  no empty blocks (`noEmptyBlockStatements` — write a deliberate no-op as `() => undefined`).
   `console` is an error in app code — only `console.warn` / `console.error` are allowed;
   `scripts/**`, `bench/**` and `*.test.ts(x)` are exempt. Prefer a real fix over
   `// biome-ignore <rule>: <reason>`, and always give the reason.

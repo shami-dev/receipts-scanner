@@ -22,7 +22,7 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
  */
 
 const { deleteReceiptFile } = vi.hoisted(() => ({
-	deleteReceiptFile: vi.fn(async (_publicId: string) => {}),
+	deleteReceiptFile: vi.fn(async (_publicId: string) => undefined),
 }));
 
 vi.mock("~/lib/cloudinary.server", () => ({ deleteReceiptFile }));

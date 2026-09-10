@@ -684,7 +684,7 @@ describe("an extraction that never comes back", () => {
 	it("gives up on the file instead of holding the batch open", async () => {
 		const { hash, fileType } = await upload(JPEG, "jpeg");
 		// Never settles — the shape of a request that hangs rather than fails.
-		extractReceiptFromFile.mockReturnValue(new Promise(() => {}));
+		extractReceiptFromFile.mockReturnValue(new Promise(() => undefined));
 
 		const ingestion = ingestOf(hash, fileType);
 		await vi.advanceTimersByTimeAsync(120_000);
@@ -697,7 +697,7 @@ describe("an extraction that never comes back", () => {
 
 	it("is still running before its timeout is up", async () => {
 		const { hash, fileType } = await upload(JPEG, "jpeg");
-		extractReceiptFromFile.mockReturnValue(new Promise(() => {}));
+		extractReceiptFromFile.mockReturnValue(new Promise(() => undefined));
 
 		const settled = vi.fn();
 		void ingestOf(hash, fileType).then(settled);

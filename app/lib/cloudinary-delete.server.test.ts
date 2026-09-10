@@ -56,7 +56,7 @@ describe("deleteReceiptFile", () => {
 	});
 
 	it("retries a pre-migration suffixed image id on the bare hash once Cloudinary reports it missing", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		destroy
 			.mockResolvedValueOnce({ result: "not found" })
 			.mockResolvedValueOnce({ result: "ok" });
@@ -76,7 +76,7 @@ describe("deleteReceiptFile", () => {
 	});
 
 	it("warns instead of throwing when the legacy retry also comes back unconfirmed", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		destroy
 			.mockResolvedValueOnce({ result: "not found" })
 			.mockResolvedValueOnce({ result: "not found" });
@@ -91,7 +91,7 @@ describe("deleteReceiptFile", () => {
 	});
 
 	it("warns without retrying when a 'not found' id does not match the legacy suffix shape", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		destroy.mockResolvedValueOnce({ result: "not found" });
 
 		await cloudinary.deleteReceiptFile(`receipts/user-1/${HASH}`);
@@ -102,7 +102,7 @@ describe("deleteReceiptFile", () => {
 	});
 
 	it("warns on a result that is neither 'ok' nor 'not found', without treating it as a legacy id", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		destroy.mockResolvedValueOnce({ result: "error" });
 
 		await cloudinary.deleteReceiptFile(`receipts/user-1/${HASH}`);

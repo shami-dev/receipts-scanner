@@ -42,6 +42,7 @@
 					"level": "error",
 					"options": { "allow": ["warn", "error"] }
 				},
+				"noEmptyBlockStatements": "error",
 				"noExplicitAny": "error"
 			}
 		}

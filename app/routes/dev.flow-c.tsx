@@ -356,7 +356,7 @@ export default function DevFlowC() {
 				>
 					<PanelCard title="Spend breakdown">
 						<div className="px-5 py-4">
-							<BarList rows={categoryRows} onSelect={() => {}} />
+							<BarList rows={categoryRows} onSelect={() => undefined} />
 						</div>
 					</PanelCard>
 				</Block>
