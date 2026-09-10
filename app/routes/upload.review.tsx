@@ -428,7 +428,7 @@ function UploadReviewForm({
 		});
 	}
 
-	function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
 		const problem = validateDraft(draft);
 		setClientError(problem);

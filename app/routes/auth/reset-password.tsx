@@ -55,7 +55,7 @@ export default function ResetPassword() {
 		);
 	}
 
-	async function handleSubmit(e: React.FormEvent) {
+	async function handleSubmit(e: React.SyntheticEvent) {
 		e.preventDefault();
 		setError(null);
 
