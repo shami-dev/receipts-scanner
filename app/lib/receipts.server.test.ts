@@ -47,8 +47,8 @@ type Line = ExtractedReceipt["receipt"]["items"][number];
 
 function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
 	return {
-		category: "PROD",
-		subcategory: "Fruits",
+		category: "FRUIT_VEG",
+		subcategory: "Fruit",
 		productType: "Banana",
 		quantity: 1,
 		unit: "pieces",
@@ -64,17 +64,16 @@ function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
 }
 
 /**
- * A confirm payload as a tab opened before relevance shipped would send it:
- * no `receiptKind`, no `pantryRelevant`, at either level. The review payload
- * is client JSON, so this shape can genuinely still arrive, and the fields it
- * omits are named here rather than cast away.
+ * A confirm payload as a tab opened before the per-line food flag shipped would
+ * send it: no `pantryRelevant` on any line. The review payload is client JSON,
+ * so this shape can genuinely still arrive, and the field it omits is named
+ * here rather than cast away.
  */
 type LegacyExtracted = {
 	store: ExtractedReceipt["store"];
-	receipt: Omit<
-		ExtractedReceipt["receipt"],
-		"receiptKind" | "pantryRelevant" | "items"
-	> & { items: Omit<Line, "pantryRelevant">[] };
+	receipt: Omit<ExtractedReceipt["receipt"], "items"> & {
+		items: Omit<Line, "pantryRelevant">[];
+	};
 };
 
 function receipt(
@@ -89,8 +88,6 @@ function receipt(
 			transactionDate,
 			totalPaidCents,
 			currency: "EUR",
-			receiptKind: "grocery",
-			pantryRelevant: true,
 			items,
 		},
 	};
@@ -148,7 +145,7 @@ describe("subcategory canonicalisation", () => {
 		const rows = await db.select().from(schema.subcategories);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
-			id: "PROD:vegetables",
+			id: "FRUIT_VEG:vegetables",
 			name: "Vegetables",
 		});
 	});
@@ -157,15 +154,15 @@ describe("subcategory canonicalisation", () => {
 		await confirm(
 			receipt("Loja A", [
 				line({
-					rawName: "Gelado",
+					rawName: "Lasanha Congelada",
 					category: "FROZEN",
-					subcategory: "ice cream",
+					subcategory: "frozen meals",
 				}),
 			]),
 		);
 
 		const [row] = await db.select().from(schema.subcategories);
-		expect(row.name).toBe("Ice Cream");
+		expect(row.name).toBe("Frozen Meals");
 	});
 
 	it("keeps an off-vocabulary subcategory as the proposal it is", async () => {
@@ -403,8 +400,8 @@ describe("product resolution", () => {
 			receipt("Loja A", [
 				line({
 					rawName: "BANANA KG",
-					category: "PROD",
-					subcategory: "Fruits",
+					category: "FRUIT_VEG",
+					subcategory: "Fruit",
 					productType: "Banana",
 				}),
 			]),
@@ -449,13 +446,13 @@ describe("product resolution", () => {
 			receipt("Loja A", [
 				line({
 					rawName: "BANANA KG",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					productType: "Banana",
 					totalPriceCents: 900,
 				}),
 				line({
 					rawName: "MACA GALA",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					productType: "Apple",
 					totalPriceCents: 100,
 				}),
@@ -475,15 +472,15 @@ describe("product resolution", () => {
 			);
 
 		const fruits = rows
-			.filter((r) => r.subcategoryName === "Fruits")
+			.filter((r) => r.subcategoryName === "Fruit")
 			.sort((a, b) => b.totalCents - a.totalCents);
 		expect(fruits.map((r) => [r.productName, r.totalCents])).toEqual([
 			["BANANA KG", 900],
 			["MACA GALA", 100],
 		]);
-		// Two subcategories, kept apart even though both roll up under PROD.
+		// Two subcategories, kept apart even though both roll up under FRUIT_VEG.
 		expect(new Set(rows.map((r) => r.subcategoryName))).toEqual(
-			new Set(["Fruits", "Cheese"]),
+			new Set(["Fruit", "Cheese"]),
 		);
 
 		const cheese = rows.filter((r) => r.subcategoryName === "Cheese");
@@ -509,34 +506,33 @@ describe("product resolution", () => {
 	});
 });
 
-describe("relevance", () => {
-	it("stores the receipt's kind and both flags", async () => {
-		await confirm({
-			store: { name: "Burger Palace", address: null },
-			receipt: {
-				transactionDate: "2026-08-20",
-				totalPaidCents: 1200,
-				currency: "EUR",
-				receiptKind: "food-service",
-				pantryRelevant: false,
-				items: [line({ rawName: "Cheeseburger", totalPriceCents: 1200 })],
-			},
-		});
+describe("the per-line food flag", () => {
+	it("stores each line's food flag as sent", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({ rawName: "Banana", totalPriceCents: 300 }),
+				line({
+					rawName: "Detergent",
+					category: "OTHER",
+					subcategory: "Uncategorized",
+					productType: "Washing-up liquid",
+					totalPriceCents: 200,
+					pantryRelevant: false,
+				}),
+			]),
+		);
 
-		const [receipt] = await db.select().from(schema.receipts);
-		expect(receipt.receiptKind).toBe("food-service");
-		expect(receipt.pantryRelevant).toBe(false);
-
-		const [item] = await db.select().from(schema.receiptItems);
-		// The line itself is food, so it stays relevant — the receipt is what
-		// was excluded, not the burger.
-		expect(item.pantryRelevant).toBe(true);
+		const items = await db
+			.select()
+			.from(schema.receiptItems)
+			.orderBy(schema.receiptItems.totalPriceCents);
+		expect(items.map((i) => i.pantryRelevant)).toEqual([false, true]);
 	});
 
-	it("counts a payload that carries no flags at all", async () => {
+	it("defaults a line that carries no flag to food", async () => {
 		// The review payload is client JSON: an older tab still holding the
-		// pre-relevance draft shape must not have its receipt silently dropped
-		// out of every insight.
+		// pre-flag draft shape must not have its line silently dropped out of
+		// every food insight.
 		const { pantryRelevant: _flag, ...legacyLine } = line({
 			rawName: "Banana",
 		});
@@ -552,71 +548,25 @@ describe("relevance", () => {
 		// The one cast, at the boundary the production code casts at too:
 		// `upload.review.tsx` does `JSON.parse(payload) as ExtractedReceipt`
 		// over whatever the browser sent. `LegacyExtracted` above states in
-		// types exactly which fields are missing, rather than erasing them.
+		// types exactly which field is missing, rather than erasing it.
 		await confirm(legacy as ExtractedReceipt);
 
-		const [receipt] = await db.select().from(schema.receipts);
-		expect(receipt.pantryRelevant).toBe(true);
-		expect(receipt.receiptKind).toBeNull();
 		const [item] = await db.select().from(schema.receiptItems);
 		expect(item.pantryRelevant).toBe(true);
 	});
 
-	it("keeps a non-grocery receipt out of the Mirror but in the database", async () => {
-		await confirm(
-			receipt("Mercearia", [
-				line({
-					rawName: "Banana",
-					subcategory: "Fruits",
-					totalPriceCents: 300,
-				}),
-			]),
-			{
-				store: { name: "Burger Palace", address: null },
-				receipt: {
-					transactionDate: "2026-08-20",
-					totalPaidCents: 1200,
-					currency: "EUR",
-					receiptKind: "food-service",
-					pantryRelevant: false,
-					items: [
-						line({
-							rawName: "Cheeseburger",
-							subcategory: "Fruits",
-							totalPriceCents: 1200,
-						}),
-					],
-				},
-			},
-		);
-
-		// Still stored in full — this is the receipt "eating out vs cooking at
-		// home" will need, so it is flagged rather than refused.
-		expect(await db.select().from(schema.receipts)).toHaveLength(2);
-		expect(
-			(await receiptsServer.getTotalsForUser(USER_ID)).totalSpentCents,
-		).toBe(1500);
-
-		const mirror =
-			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
-				USER_ID,
-			);
-		expect(mirror.map((row) => row.productName)).toEqual(["Banana"]);
-		expect(mirror[0].totalCents).toBe(300);
-	});
-
-	it("keeps a non-grocery line out of the Mirror but in its receipt", async () => {
+	it("keeps a non-food line out of the food-only aggregates but in its receipt", async () => {
 		await confirm(
 			receipt("Lidl", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 300,
 				}),
 				line({
 					rawName: "Sweater",
 					category: "OTHER",
-					subcategory: "Miscellaneous",
+					subcategory: "Uncategorized",
 					productType: "Sweater",
 					totalPriceCents: 1999,
 					pantryRelevant: false,
@@ -625,35 +575,29 @@ describe("relevance", () => {
 		);
 
 		// The sweater is a real purchase at a real price and stays on the
-		// receipt; it is simply not one of the "kinds" the Mirror counts.
+		// receipt; it is simply left out of the food-only readings.
 		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
 
-		const mirror =
+		const foodOnly =
 			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
 				USER_ID,
 			);
-		expect(mirror.map((row) => row.productName)).toEqual(["Banana"]);
+		expect(foodOnly.map((row) => row.productName)).toEqual(["Banana"]);
 	});
 
 	it("filters the subcategory breakdown only when asked", async () => {
-		await confirm({
-			store: { name: "Burger Palace", address: null },
-			receipt: {
-				transactionDate: "2026-08-20",
-				totalPaidCents: 1200,
-				currency: "EUR",
-				receiptKind: "food-service",
-				pantryRelevant: false,
-				items: [
-					line({
-						rawName: "Cheeseburger",
-						category: "PANTRY",
-						subcategory: "Snacks",
-						totalPriceCents: 1200,
-					}),
-				],
-			},
-		});
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Toilet paper",
+					category: "OTHER",
+					subcategory: "Uncategorized",
+					productType: "Toilet paper",
+					totalPriceCents: 1200,
+					pantryRelevant: false,
+				}),
+			]),
+		);
 
 		// The Subcategories tab is a spend breakdown and shows everything, so
 		// it keeps adding up to the Total spent stat beside it...
@@ -664,15 +608,15 @@ describe("relevance", () => {
 		);
 		expect(all.map((row) => row.totalCents)).toEqual([1200]);
 
-		// ...while the opportunity cost, which asks what a household spends on
-		// grocery treats, does not annualise a burger into a year of Snacks.
-		const pantry = await receiptsServer.getSpendingsBySubcategoryForUserInRange(
-			USER_ID,
-			undefined,
-			undefined,
-			{ pantryOnly: true },
-		);
-		expect(pantry).toEqual([]);
+		// ...while a food-only reading leaves the flagged non-food line out.
+		const foodOnly =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ pantryOnly: true },
+			);
+		expect(foodOnly).toEqual([]);
 	});
 });
 
@@ -682,17 +626,17 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
 					rawName: "Maçã",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 120,
 				}),
 				line({
 					rawName: "Alface",
-					subcategory: "Salad",
+					subcategory: "Salads & Fresh Herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -701,7 +645,7 @@ describe("dashboard drill-down", () => {
 		const [produce] =
 			await receiptsServer.getSpendingsByCategoryForUserInRange(USER_ID);
 		expect(produce).toMatchObject({
-			categoryId: "PROD",
+			categoryId: "FRUIT_VEG",
 			totalCents: 360,
 			subcategoryCount: 2,
 		});
@@ -711,15 +655,15 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "PROD" },
+				{ categoryId: "FRUIT_VEG" },
 			);
 		expect(fruits).toMatchObject({
-			subcategoryName: "Fruits",
+			subcategoryName: "Fruit",
 			totalCents: 270,
 			productCount: 2,
 		});
 		expect(salad).toMatchObject({
-			subcategoryName: "Salad",
+			subcategoryName: "Salads & Fresh Herbs",
 			totalCents: 90,
 			productCount: 1,
 		});
@@ -730,7 +674,7 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
@@ -748,9 +692,9 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "PROD" },
+				{ categoryId: "FRUIT_VEG" },
 			);
-		expect(produceSubs.map((r) => r.subcategoryName)).toEqual(["Fruits"]);
+		expect(produceSubs.map((r) => r.subcategoryName)).toEqual(["Fruit"]);
 
 		const dairySubs =
 			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
@@ -767,12 +711,12 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
 					rawName: "Alface",
-					subcategory: "Salad",
+					subcategory: "Salads & Fresh Herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -783,7 +727,7 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "PROD" },
+				{ categoryId: "FRUIT_VEG" },
 			);
 
 		const products = await receiptsServer.getSpendingsByProductForUserInRange(
@@ -800,12 +744,12 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 150,
 				}),
 			]),
 			receipt("Lidl", [
-				line({ rawName: "Maçã", subcategory: "Fruits", totalPriceCents: 120 }),
+				line({ rawName: "Maçã", subcategory: "Fruit", totalPriceCents: 120 }),
 			]),
 		);
 
@@ -814,7 +758,7 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "PROD" },
+				{ categoryId: "FRUIT_VEG" },
 			);
 
 		await expect(
@@ -830,7 +774,7 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 150,
 				}),
 			]),
@@ -840,12 +784,12 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "PROD" },
+				{ categoryId: "FRUIT_VEG" },
 			);
 
 		await expect(
 			receiptsServer.getSubcategoryLabel(fruits.subcategoryId),
-		).resolves.toMatchObject({ name: "Fruits", categoryId: "PROD" });
+		).resolves.toMatchObject({ name: "Fruit", categoryId: "FRUIT_VEG" });
 
 		await expect(
 			receiptsServer.getSubcategoryLabel("does-not-exist"),
@@ -857,18 +801,18 @@ describe("dashboard drill-down", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 900,
 				}),
 				line({
 					rawName: "Maçã",
-					subcategory: "Fruits",
+					subcategory: "Fruit",
 					totalPriceCents: 100,
 				}),
 				line({
 					rawName: "Toalhas",
-					category: "CLEANING",
-					subcategory: "Paper goods",
+					category: "OTHER",
+					subcategory: "Uncategorized",
 					productType: "Paper towels",
 					pantryRelevant: false,
 					totalPriceCents: 300,
@@ -881,12 +825,12 @@ describe("dashboard drill-down", () => {
 				USER_ID,
 			);
 
-		// Non-grocery lines are left out — the Mirror is a groceries-only reading.
+		// Non-food lines are left out — this is a food-only reading.
 		expect(rows.map((r) => r.productName).sort()).toEqual(["Banana", "Maçã"]);
 
 		const bananaRow = rows.find((r) => r.productName === "Banana");
 		expect(bananaRow).toMatchObject({
-			subcategoryName: "Fruits",
+			subcategoryName: "Fruit",
 			totalCents: 900,
 		});
 	});
@@ -1213,8 +1157,6 @@ describe("getSpendingByStoreForUserInRange", () => {
 							transactionDate: "2026-08-20",
 							totalPaidCents: 1200,
 							currency: "EUR",
-							receiptKind: "grocery",
-							pantryRelevant: true,
 							items: [line({ rawName: "Banana", totalPriceCents: 1200 })],
 						},
 					},
@@ -1227,8 +1169,6 @@ describe("getSpendingByStoreForUserInRange", () => {
 							transactionDate: "2026-08-21",
 							totalPaidCents: 800,
 							currency: "EUR",
-							receiptKind: "grocery",
-							pantryRelevant: true,
 							items: [line({ rawName: "Apple", totalPriceCents: 800 })],
 						},
 					},
@@ -1281,8 +1221,6 @@ describe("getFirstReceiptDateForUser", () => {
 					transactionDate: "2026-08-20",
 					totalPaidCents: 150,
 					currency: "EUR",
-					receiptKind: "grocery",
-					pantryRelevant: true,
 					items: [line({ rawName: "Banana", totalPriceCents: 150 })],
 				},
 			},
@@ -1292,8 +1230,6 @@ describe("getFirstReceiptDateForUser", () => {
 					transactionDate: "2026-03-01",
 					totalPaidCents: 200,
 					currency: "EUR",
-					receiptKind: "grocery",
-					pantryRelevant: true,
 					items: [line({ rawName: "Apple", totalPriceCents: 200 })],
 				},
 			},

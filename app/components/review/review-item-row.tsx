@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { XIcon } from "~/components/icons";
+import { NonFoodLineCue } from "~/components/review/non-food-cue";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -39,7 +40,7 @@ interface ReviewItemRowProps {
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that
  * makes a 40-line receipt scannable. Carries every field the old card did,
- * including `productType` and the per-item groceries flag; the category select
+ * including `productType` and the per-item food flag; the category select
  * renders `CATEGORY_DISPLAY_NAMES` rather than the raw ids the old card showed.
  *
  * Fields split into two stacks — what it is, and how much — so nothing is ever
@@ -65,8 +66,8 @@ export function ReviewItemRow({
 	onRemove,
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
-	// Only an explicit `false` flags a line: a draft written before relevance
-	// existed carries nothing here, and "nobody judged" is not "not groceries".
+	// Only an explicit `false` flags a line as non-food: a draft written before
+	// this existed carries nothing here, and "nobody judged" is not "non-food".
 	const isFlagged = item.pantryRelevant === false;
 
 	// Canonicalised only to decide the proposed/warning state and to seed the
@@ -259,7 +260,8 @@ export function ReviewItemRow({
 					    which fields above it grew (e.g. the flagged explainer). */}
 					<div className="col-span-full flex items-center justify-between gap-3">
 						{/* Per line, because a grocery receipt routinely carries
-						    something that is not food. Flag, never drop — see #65. */}
+						    something that is not food. This app tracks food only —
+						    flag, never force a removal. */}
 						<label className="flex cursor-pointer flex-wrap items-center gap-2.5">
 							<input
 								id={`item-${index}-pantryRelevant`}
@@ -271,12 +273,10 @@ export function ReviewItemRow({
 								}
 							/>
 							<span className="text-sm text-base-content/70">
-								Counts as groceries
+								This is food or drink
 							</span>
 							{isFlagged && (
-								<span className="badge badge-warning badge-sm">
-									Not groceries
-								</span>
+								<span className="badge badge-warning badge-sm">Non-food</span>
 							)}
 						</label>
 
@@ -292,15 +292,11 @@ export function ReviewItemRow({
 						</button>
 					</div>
 
-					{/* 14px, not the 13px the ambient method notes elsewhere use: this
-					 * appears only in response to the user flagging the item, explains
-					 * what that flag just did, and reads as a pair with the 14px
-					 * "Counts as groceries" label directly above it. */}
 					{isFlagged && (
-						<p className="col-span-full text-sm text-base-content/85">
-							Kept on the receipt and in its total, but left out of the grocery
-							insights. Use the ✕ button if it should not be here at all.
-						</p>
+						<NonFoodLineCue
+							onRemove={() => onRemove(id)}
+							disabled={!canRemove}
+						/>
 					)}
 
 					{isProposed && (

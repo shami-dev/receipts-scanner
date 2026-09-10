@@ -139,14 +139,12 @@ const extracted: ExtractedReceipt = {
 		transactionDate: "2026-08-20",
 		totalPaidCents: 100,
 		currency: "EUR",
-		receiptKind: "grocery",
-		pantryRelevant: true,
 		isPurchase: true,
 		items: [
 			{
 				rawName: "Banana",
-				category: "PROD",
-				subcategory: "Fruits",
+				category: "FRUIT_VEG",
+				subcategory: "Fruit",
 				productType: "Banana",
 				quantity: 1,
 				unit: "pieces",

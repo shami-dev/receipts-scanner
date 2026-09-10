@@ -6,8 +6,8 @@
  * The vocabulary is *canonical*, not locked. Pass 2 may propose a name outside
  * it — that is the roadmap's entity-resolution layer 3, and a taxonomy that
  * could never grow would quietly file every unanticipated product under
- * "Miscellaneous". What it may not do is drift: `produce` and `Produce` are one
- * subcategory, and `Snacks` typed twice must not become two rows that split
+ * "Uncategorized". What it may not do is drift: `chicken` and `Chicken` are one
+ * subcategory, and `Chocolate` typed twice must not become two rows that split
  * every total between them.
  *
  * `subcategoryKey` is what makes that true, and it is deliberately the *same*
@@ -19,31 +19,38 @@
  */
 
 export const CATEGORY_IDS = [
-	"PROD", // Produce
+	"FRUIT_VEG",
+	"MEAT",
+	"FISH",
 	"DAIRY",
 	"BAKERY",
-	"MEAT",
-	"FROZEN",
-	"BEVERAGES",
+	"GRAINS",
 	"PANTRY",
-	"CLEANING",
-	"PERSONAL",
+	"FROZEN",
+	"SNACKS",
+	"DRINKS",
 	"OTHER",
 ] as const;
 
 export type CategoryId = (typeof CATEGORY_IDS)[number];
 
-/** Display names for categories (UI labels). */
+/**
+ * Display names for categories (UI labels), in British English. This app tracks
+ * food only — there is no Cleaning or Personal-care home for a non-food line;
+ * review nudges those out instead (see `non-food-cue.tsx`), and one the user
+ * keeps anyway lands in `OTHER`.
+ */
 export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
-	PROD: "Produce",
-	DAIRY: "Dairy",
+	FRUIT_VEG: "Fruit & Vegetables",
+	MEAT: "Meat & Poultry",
+	FISH: "Fish & Seafood",
+	DAIRY: "Dairy & Eggs",
 	BAKERY: "Bakery",
-	MEAT: "Meat",
-	FROZEN: "Frozen",
-	BEVERAGES: "Beverages",
-	PANTRY: "Pantry",
-	CLEANING: "Cleaning",
-	PERSONAL: "Personal",
+	GRAINS: "Grains, Pasta & Cereals",
+	PANTRY: "Pantry & Cooking",
+	FROZEN: "Frozen Foods",
+	SNACKS: "Snacks & Sweets",
+	DRINKS: "Drinks",
 	OTHER: "Other",
 };
 
@@ -52,27 +59,106 @@ export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
  * plain `readonly string[]` so that `SubcategoryName` below is the literal
  * union — which is what lets `DISCRETIONARY_SUBCATEGORIES` be checked against
  * this list at compile time instead of hoping the two stay in step.
+ *
+ * British English throughout ("Savoury", not "Savory"). Two rules resolve the
+ * overlaps a shopper would otherwise hit: everything frozen files under
+ * `FROZEN` (so there is no "Frozen Fish" here under `FISH`), and canned fish is
+ * `FISH / Canned Fish` while everything else canned is
+ * `PANTRY / Canned & Jarred Foods`.
  */
 export const SUBCATEGORIES_BY_CATEGORY = {
-	PROD: ["Vegetables", "Fruits", "Herbs", "Salad", "Organic"],
-	DAIRY: ["Milk", "Cheese", "Yogurt", "Butter", "Cream", "Eggs"],
-	BAKERY: ["Bread", "Pastries", "Cakes", "Cookies", "Breakfast"],
-	MEAT: ["Beef", "Pork", "Poultry", "Fish", "Deli", "Seafood"],
-	FROZEN: ["Ice Cream", "Frozen Meals", "Frozen Vegetables", "Frozen Fruits"],
-	BEVERAGES: ["Water", "Juice", "Soft Drinks", "Coffee", "Tea", "Alcohol"],
-	PANTRY: [
-		"Pasta",
-		"Rice",
-		"Canned",
-		"Sauces",
-		"Oils",
-		"Spices",
-		"Snacks",
-		"Nuts",
+	FRUIT_VEG: [
+		"Fruit",
+		"Vegetables",
+		"Salads & Fresh Herbs",
+		"Prepared Fruit & Vegetables",
+		"Dried Fruit",
 	],
-	CLEANING: ["Detergent", "Soap", "Paper", "Bags", "Household"],
-	PERSONAL: ["Cosmetics", "Hygiene", "Pharmacy"],
-	OTHER: ["Miscellaneous", "Uncategorized"],
+	MEAT: [
+		"Chicken",
+		"Turkey",
+		"Beef",
+		"Veal",
+		"Lamb & Mutton",
+		"Other Meat",
+		"Processed Meat",
+	],
+	FISH: [
+		"Fresh Fish",
+		"Smoked & Cured Fish",
+		"Canned Fish",
+		"Shellfish & Seafood",
+		"Prepared Fish & Seafood",
+	],
+	DAIRY: [
+		"Milk",
+		"Yogurt",
+		"Cheese",
+		"Butter & Margarine",
+		"Cream",
+		"Eggs",
+		"Dairy Alternatives",
+	],
+	BAKERY: [
+		"Bread",
+		"Rolls & Baguettes",
+		"Cakes & Pastries",
+		"Biscuits",
+		"Other Bakery",
+	],
+	GRAINS: [
+		"Rice",
+		"Pasta",
+		"Noodles",
+		"Oats & Breakfast Cereals",
+		"Flour & Baking",
+		"Grains & Seeds",
+	],
+	PANTRY: [
+		"Canned & Jarred Foods",
+		"Beans & Legumes",
+		"Sauces & Condiments",
+		"Oils & Vinegars",
+		"Spices & Seasonings",
+		"Soup & Broth",
+		"Spreads",
+	],
+	FROZEN: [
+		"Frozen Vegetables",
+		"Frozen Fruit",
+		"Frozen Meat & Poultry",
+		"Frozen Fish & Seafood",
+		"Frozen Meals",
+		"Ice Cream & Frozen Desserts",
+	],
+	SNACKS: [
+		"Chocolate",
+		"Sweets & Candy",
+		"Crisps & Savoury Snacks",
+		"Nuts & Seeds",
+		"Snack Bars",
+		"Popcorn",
+		"Other Snacks",
+	],
+	DRINKS: [
+		"Water",
+		"Coffee",
+		"Tea & Infusions",
+		"Juice",
+		"Soft Drinks",
+		"Energy & Sports Drinks",
+		"Other Drinks",
+	],
+	OTHER: [
+		"Baby Food",
+		"Infant Formula",
+		"Dietary & Sports Nutrition",
+		"Plant-Based Foods",
+		"Ready Meals",
+		"Food Supplements",
+		"Other Edible Products",
+		"Uncategorized",
+	],
 } as const satisfies Record<CategoryId, readonly string[]>;
 
 /** Every name in the canonical vocabulary, as a literal union. */
@@ -153,7 +239,7 @@ const CANONICAL_BY_KEY: Map<CategoryId, Map<string, string>> = new Map(
  *
  * `canonical: false` is not an error and not a rejection — it is a *proposal*,
  * carried through to the review screen where a human either keeps it or picks
- * a canonical name instead. Coercing it to "Miscellaneous" here would throw
+ * a canonical name instead. Coercing it to "Uncategorized" here would throw
  * away the one piece of information that says the vocabulary has a gap.
  */
 export interface CanonicalSubcategory {
@@ -166,8 +252,8 @@ export interface CanonicalSubcategory {
 /**
  * Resolve a subcategory name against a category's canonical vocabulary.
  *
- * A canonical match returns the vocabulary's own spelling, so `produce` and
- * `PRODUCE` both come back as `Produce` and only one of them can ever reach
+ * A canonical match returns the vocabulary's own spelling, so `chicken` and
+ * `CHICKEN` both come back as `Chicken` and only one of them can ever reach
  * the database. Anything else comes back as the caller's own text — trimmed
  * and space-collapsed, but never re-cased, because inventing a capitalisation
  * is just a second kind of drift.

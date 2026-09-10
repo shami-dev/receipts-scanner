@@ -2,11 +2,11 @@
  * Whether a scan is a purchase receipt at all, or a coupon / information slip
  * printed on the same paper.
  *
- * Pass 2 (`app/lib/openai.server.ts`) judges this — `isPurchase` is one of its
- * receipt-level outputs, alongside `receiptKind` and `pantryRelevant`. It sees
- * the store name and every `rawName` Pass 1 read, which is the whole evidence
- * the call needs: a slip whose "items" are `VÁ AOS AÇORES` and `15% DESCONTO`
- * is not a shopping trip.
+ * Pass 2 (`app/lib/openai.server.ts`) judges this — `isPurchase` is its one
+ * receipt-level output, alongside the per-line classifications. It sees the
+ * store name and every `rawName` Pass 1 read, which is the whole evidence the
+ * call needs: a slip whose "items" are `VÁ AOS AÇORES` and `15% DESCONTO` is
+ * not a shopping trip.
  *
  * Pass 1's own prompt cannot make this call — it is frozen and hash-versioned
  * (shared with the bench), its first rule is "read only what is printed, never

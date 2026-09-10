@@ -21,11 +21,6 @@ import {
 	shouldRefuseAsNonPurchase,
 } from "./receipt-purchase-check";
 import {
-	RECEIPT_KIND_DEFINITIONS,
-	RECEIPT_KINDS,
-	type ReceiptKind,
-} from "./receipt-relevance";
-import {
 	CATEGORY_IDS,
 	type CategoryId,
 	canonicalizeSubcategory,
@@ -111,25 +106,25 @@ const ClassifiedItemSchema = z
 		subcategory: z.string().min(1),
 		productType: z.string().min(1),
 		/**
-		 * Whether this line is the kind of thing the grocery insights are
-		 * about. A sweater on a Lidl receipt is a real purchase on a real
-		 * grocery receipt, and it is not food — flagged here so it can be
-		 * shown at review and left out of the Mirror, never dropped.
+		 * Whether this line is food or drink. This app tracks food only, so a
+		 * sweater or a bottle of detergent on a grocery receipt is marked
+		 * `false` here — the review screen then flags it for removal
+		 * (`non-food-cue.tsx`). A line the user keeps anyway stays in the
+		 * receipt total but out of every food insight; it is never dropped.
 		 */
 		pantryRelevant: z.boolean(),
 	})
 	.strict();
 
 /**
- * Relevance sits alongside the per-item classifications rather than in a call
- * of its own: Pass 2 is already reading every product name on the receipt,
- * which — with the store name — is the whole evidence a kind judgement has.
- * So this costs no extra call and no extra latency.
+ * Pass 2's whole answer: whether this is a purchase at all, plus one
+ * classification row per line. It rides alongside the per-item work rather than
+ * in a call of its own — Pass 2 is already reading every product name with the
+ * store name, which is the whole evidence the `isPurchase` judgement has — so
+ * it costs no extra call and no extra latency.
  */
 const ClassificationSchema = z
 	.object({
-		receiptKind: z.enum(RECEIPT_KINDS),
-		pantryRelevant: z.boolean(),
 		/**
 		 * Whether this is a purchase receipt at all. False for a coupon,
 		 * discount voucher, loyalty statement or marketing insert printed on
@@ -144,10 +139,8 @@ const ClassificationSchema = z
 
 type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
 
-/** Pass 2's whole answer: the receipt's own relevance plus one row per line. */
+/** Pass 2's whole answer: the purchase verdict plus one row per line. */
 export type ReceiptClassification = {
-	receiptKind: ReceiptKind;
-	pantryRelevant: boolean;
 	isPurchase: boolean;
 	items: ClassifiedItem[];
 };
@@ -170,32 +163,23 @@ function buildClassificationPrompt(
 			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId).join(", ")}`,
 	).join("\n");
 
-	const kindList = RECEIPT_KINDS.map(
-		(kind) => `- ${kind}: ${RECEIPT_KIND_DEFINITIONS[kind]}`,
-	).join("\n");
-
 	const numberedItems = rawNames
 		.map((name, i) => `${i + 1}. ${name}`)
 		.join("\n");
 
-	return `You are a grocery receipt classification assistant. Classify the receipt below, and each of its product names, into the store taxonomy. Return a single JSON object with this exact structure (no markdown, no code fence):
+	return `You are a grocery receipt classification assistant. This app tracks food and drink only. Classify the receipt below, and each of its product names, into the store taxonomy. Return a single JSON object with this exact structure (no markdown, no code fence):
 
 {
-  "receiptKind": "<one of the receipt kinds below>",
-  "pantryRelevant": <true or false for the receipt as a whole>,
   "isPurchase": <true or false — is this a purchase receipt at all>,
   "items": [
     {
       "category": "<one of: ${categoryList}>",
       "subcategory": "<a subcategory name from the vocabulary for that category>",
       "productType": "<short human-readable product type>",
-      "pantryRelevant": <true or false for this line>
+      "pantryRelevant": <true or false — is this line food or drink>
     }
   ]
 }
-
-Receipt kinds:
-${kindList}
 
 Subcategory vocabulary, by category:
 ${vocabulary}
@@ -204,16 +188,18 @@ Rules:
 - Return exactly ${rawNames.length} objects in "items", one per product below, in the same order.
 - category must be exactly one of: ${categoryList}.
 - Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
-  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PROD / Vegetables, not BEVERAGES / Juice.
-  - Names such as "cream crackers" (PANTRY / Snacks), "cream soda" (BEVERAGES / Soft Drinks), "coconut milk" and "peanut butter" (PANTRY) are named after a taste or texture; file them by what they are, not by the word.
-  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / Yogurt, "lemon cookies" are BAKERY / Cookies.
+  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — FRUIT_VEG / Vegetables, not DRINKS / Juice.
+  - Names such as "cream crackers" (SNACKS / Crisps & Savoury Snacks), "cream soda" (DRINKS / Soft Drinks), "coconut milk" (DAIRY / Dairy Alternatives) and "peanut butter" (PANTRY / Spreads) are named after a taste or texture; file them by what they are, not by the word.
+  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / Yogurt, "lemon biscuits" are BAKERY / Biscuits.
 - Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to category OTHER, subcategory "Uncategorized".
-- subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short singular-or-plural noun phrase in the same style as the list.
+- subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short British-English noun phrase in the same style as the list.
+- Disambiguation rules for the overlaps:
+  - Anything frozen goes under FROZEN, whatever it is: frozen peas are FROZEN / Frozen Vegetables, frozen cod is FROZEN / Frozen Fish & Seafood, a frozen lasagne is FROZEN / Frozen Meals.
+  - Canned or tinned fish (tuna, sardines, anchovies) is FISH / Canned Fish. Everything else canned or jarred is PANTRY / Canned & Jarred Foods.
+  - A chilled ready meal is OTHER / Ready Meals; a frozen one is FROZEN / Frozen Meals.
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
-- receiptKind describes the shop, judged from the store name and the products together. Prefer the store name when the two disagree.
 - "isPurchase" is true when the receipt records goods or services actually bought — line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the products below read like real items.
-- The receipt's "pantryRelevant" is true when this is a shopping trip for food, drink or household provisions to take home — a grocery or variety store, and also a bakery or pharmacy run. It is false for a meal eaten or taken away, a fuel or fare receipt, and a shopping trip that bought no provisions at all.
-- An item's "pantryRelevant" is true when the product itself is food, drink, or a household or personal-care consumable. It is false for clothing, homeware, electronics, toys, stationery, tobacco, lottery tickets, gift cards, bags, deposits, and any non-purchase line. Judge every line on its own: a grocery receipt can hold a non-food item, and a restaurant receipt's lines are still food.
+- An item's "pantryRelevant" is true when the product itself is food or drink a household consumes. It is false for cleaning products, toiletries and personal care, homeware, clothing, electronics, toys, stationery, tobacco, pet food, lottery tickets, gift cards, bags, deposits, and any non-purchase line — this app tracks food only, so review uses this flag to offer those lines for removal. A non-food line still needs a category and subcategory: use OTHER with the closest subcategory, or "Uncategorized". Judge every line on its own: a grocery receipt routinely carries a non-food item.
 - Return only the JSON object, no other text.
 
 Store: ${storeName}
@@ -283,14 +269,6 @@ export type ExtractedReceipt = {
 		transactionDate: string;
 		totalPaidCents: number;
 		currency: string;
-		/** What kind of shop this receipt is from — Pass 2's judgement. */
-		receiptKind: ReceiptKind;
-		/**
-		 * Whether the receipt as a whole belongs in the grocery insights.
-		 * A flag, never a gate: a restaurant receipt is still saved in full,
-		 * because "eating out vs cooking at home" is a feature that needs it.
-		 */
-		pantryRelevant: boolean;
 		/**
 		 * Whether Pass 2 read this as a purchase receipt at all, rather than a
 		 * coupon or information slip. The corroborated "no" (nothing paid) is
@@ -495,8 +473,6 @@ async function classifyReceipt(
 	}
 
 	return {
-		receiptKind: parsed.receiptKind,
-		pantryRelevant: parsed.pantryRelevant,
 		isPurchase: parsed.isPurchase,
 		items: validateClassification(parsed.items, rawNames.length),
 	};
@@ -506,10 +482,10 @@ async function classifyReceipt(
  * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
  * using OpenAI. Two passes per file: Pass 1 reads the file for what's
  * literally printed (store, items, prices, date, total); Pass 2 classifies
- * each item's raw name into the taxonomy over text only — and judges what kind
- * of receipt it is and whether it belongs in the grocery insights — so all of
- * that can later be improved and re-run without re-reading any file. Processes files
- * sequentially.
+ * each item's raw name into the taxonomy over text only — flagging any line
+ * that is not food — and judges whether the slip is a purchase at all, so all
+ * of that can later be improved and re-run without re-reading any file.
+ * Processes files sequentially.
  * @param files - Array of { filename, data, mimeType } for each file. HEIC
  *   is not accepted here — callers convert it to JPEG first, since OpenAI's
  *   vision API doesn't read HEIC.
@@ -570,9 +546,8 @@ export async function extractReceiptFromFile(
 				// contract and the bench scores them, but the extraction prompt
 				// never mentions them and its first rule forbids inferring
 				// anything — so what comes back is whatever phrase the paper
-				// happened to print. Pass 2 is asked the question properly.
-				receiptKind: classification.receiptKind,
-				pantryRelevant: classification.pantryRelevant,
+				// happened to print. The app does not use them: this is a
+				// food-only tracker, and non-food is handled per line.
 				isPurchase: classification.isPurchase,
 				basketDiscountCents: extraction.basketDiscountCents,
 				items,
