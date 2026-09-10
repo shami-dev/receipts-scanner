@@ -12,9 +12,8 @@ export const auth = betterAuth({
 		sendResetPassword: async ({ user, url }) => {
 			await sendResetEmail({ to: user.email, url });
 		},
-		onPasswordReset: async ({ user }) => {
-			// Optional: log or run side effects after password reset
-			console.log(`Password reset completed for ${user.email}`);
+		onPasswordReset: async () => {
+			// Hook point for post-reset side effects (audit log, notification).
 		},
 	},
 	session: {

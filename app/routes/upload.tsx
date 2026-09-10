@@ -714,7 +714,7 @@ export default function Upload({
 		);
 	}
 
-	async function handleSubmit(e?: React.FormEvent<HTMLFormElement>) {
+	async function handleSubmit(e?: React.SyntheticEvent<HTMLFormElement>) {
 		e?.preventDefault();
 		setClientError(null);
 

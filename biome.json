@@ -16,7 +16,34 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true
+			"recommended": true,
+			"complexity": {
+				"noUselessStringConcat": "error",
+				"useDateNow": "error"
+			},
+			"correctness": {
+				"noUnusedFunctionParameters": "error",
+				"noUnusedImports": "error",
+				"noUnusedPrivateClassMembers": "error",
+				"noUnusedVariables": "error",
+				"useExhaustiveDependencies": "error"
+			},
+			"style": {
+				"noNonNullAssertion": "error",
+				"noParameterAssign": "error",
+				"useCollapsedElseIf": "error",
+				"useConsistentArrayType": "error",
+				"useShorthandFunctionType": "error",
+				"useThrowNewError": "error",
+				"useThrowOnlyError": "error"
+			},
+			"suspicious": {
+				"noConsole": {
+					"level": "error",
+					"options": { "allow": ["warn", "error"] }
+				},
+				"noExplicitAny": "error"
+			}
 		}
 	},
 	"javascript": {
@@ -37,5 +64,18 @@
 		"parser": {
 			"tailwindDirectives": true
 		}
-	}
+	},
+
+	"overrides": [
+		{
+			"includes": ["scripts/**", "bench/**", "**/*.test.ts", "**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		}
+	]
 }

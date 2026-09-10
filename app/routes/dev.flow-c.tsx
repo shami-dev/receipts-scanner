@@ -43,7 +43,7 @@ const eur = (cents: number) => formatCurrency(cents);
 
 // ---- seed (integer cents) --------------------------------------------------
 
-const CATEGORIES: Array<[string, number, number]> = [
+const CATEGORIES: [string, number, number][] = [
 	["Produce", 98_620, 3],
 	["Dairy", 74_255, 5],
 	["Meat", 69_840, 4],
@@ -73,7 +73,7 @@ const SPLIT: StackedSegment[] = (
 		["food-service", "Food service", 21_460],
 		["household", "Household", 44_050],
 		["other", "Other", 14_925],
-	] as Array<[string, string, number]>
+	] as [string, string, number][]
 ).map(([id, label, value]) => ({
 	id,
 	label,
@@ -397,7 +397,7 @@ export default function DevFlowC() {
 				>
 					{/* The empty state fills the viewport by design; cap it here so
 					    the gallery stays scannable. */}
-					<div className="max-h-[32rem] overflow-y-auto rounded-box border border-base-300 bg-base-100">
+					<div className="max-h-128 overflow-y-auto rounded-box border border-base-300 bg-base-100">
 						<DashboardEmptyState />
 					</div>
 				</Block>

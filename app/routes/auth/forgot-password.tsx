@@ -23,7 +23,7 @@ export default function ForgotPassword() {
 		return null;
 	}
 
-	async function handleSubmit(e: React.FormEvent) {
+	async function handleSubmit(e: React.SyntheticEvent) {
 		e.preventDefault();
 		setIsLoading(true);
 

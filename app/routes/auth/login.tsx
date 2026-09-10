@@ -13,7 +13,7 @@ export default function Login() {
 	// Redirect when already logged in is handled by auth layout loader (server-side).
 	// We avoid client-side useSession() + navigate() to prevent redirect loops.
 
-	async function handleSubmit(e: React.FormEvent) {
+	async function handleSubmit(e: React.SyntheticEvent) {
 		e.preventDefault();
 		setError(null);
 		setIsLoading(true);
