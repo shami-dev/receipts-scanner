@@ -131,11 +131,11 @@ export async function getMonthlySpendForUserInRange(
 }
 
 /**
- * Receipt spend grouped by the store name the user confirmed at review — the
- * raw material for "Spend by chain" (`app/lib/store-chain.ts` folds the branch
- * strings onto chains). Sums `receipts.totalPaidCents`, the same column
- * `getTotalsForUserInRange` sums, so the chain rows reconcile exactly with
- * "Total spent".
+ * Receipt spend, trips and scanned lines grouped by the store name the user
+ * confirmed at review — the raw material for "By store"
+ * (`app/lib/store-chain.ts` folds the branch strings onto chains). Sums
+ * `receipts.totalPaidCents`, the same column `getTotalsForUserInRange` sums, so
+ * the store rows reconcile exactly with the period's total spend.
  *
  * A `leftJoin` with a `coalesce`d name, not an inner join: the `storeId`
  * foreign key means every receipt has a store today, but the reconciliation is
@@ -143,6 +143,12 @@ export async function getMonthlySpendForUserInRange(
  * stops being true rather than letting it vanish silently. Grouped by
  * `stores.name`, not `stores.id`: two rows for one chain that differ only by
  * address (`findOrCreateStore` dedupes on the pair) fold here already.
+ *
+ * Item counts come from a second aggregate rather than a join onto the first:
+ * counting lines and summing receipt totals in one query would multiply each
+ * total by its line count. `getTotalsForUserInRange` splits the same pair for
+ * the same reason. A store with no scanned lines simply has no row in the
+ * second result and keeps `itemCount: 0`.
  */
 export async function getSpendingByStoreForUserInRange(
 	userId: string,
@@ -154,21 +160,35 @@ export async function getSpendingByStoreForUserInRange(
 	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
 
 	const storeName = sql<string>`coalesce(${stores.name}, '(unknown store)')`;
-	const rows = await db
-		.select({
-			storeName,
-			totalCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
-			receiptCount: sql<number>`count(*)`,
-		})
-		.from(receipts)
-		.leftJoin(stores, eq(receipts.storeId, stores.id))
-		.where(and(...conditions))
-		.groupBy(storeName);
+	const [rows, itemRows] = await Promise.all([
+		db
+			.select({
+				storeName,
+				totalCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
+				receiptCount: sql<number>`count(*)`,
+			})
+			.from(receipts)
+			.leftJoin(stores, eq(receipts.storeId, stores.id))
+			.where(and(...conditions))
+			.groupBy(storeName),
+		db
+			.select({ storeName, itemCount: sql<number>`count(*)` })
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.leftJoin(stores, eq(receipts.storeId, stores.id))
+			.where(and(...conditions))
+			.groupBy(storeName),
+	]);
+
+	const itemCountByStore = new Map(
+		itemRows.map((row) => [row.storeName, Number(row.itemCount ?? 0)]),
+	);
 
 	return rows.map((row) => ({
 		storeName: row.storeName,
 		totalCents: Number(row.totalCents ?? 0),
 		receiptCount: Number(row.receiptCount ?? 0),
+		itemCount: itemCountByStore.get(row.storeName) ?? 0,
 	}));
 }
 

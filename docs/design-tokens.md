@@ -13,7 +13,8 @@ Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) an
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
 before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`PanelCard`, `MetricBar`, `BarList`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
+`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryDonut`, `SubcategoryList`,
+`StoreTable`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
 
 ## Color — daisyUI `winter`
 
