@@ -1,5 +1,4 @@
 import { type ReactNode, useState } from "react";
-import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import {
 	CategoryDonut,
 	type DonutSlice,
@@ -11,6 +10,7 @@ import {
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
+import { StoreTable } from "~/components/dashboard/store-table";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import {
@@ -27,7 +27,7 @@ import {
 } from "~/lib/receipt-taxonomy";
 import {
 	buildChainBreakdown,
-	chainBreakdownToBarRows,
+	buildStoreTableRows,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
 import {
@@ -73,14 +73,6 @@ const CATEGORIES: [string, number, number][] = [
 const CATEGORY_SUM = CATEGORIES.reduce((sum, [, v]) => sum + v, 0); // 483_855
 const PERIOD_TOTAL = 490_040;
 const UNCATEGORISED_CENTS = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
-
-const categoryRows: BarListRow[] = CATEGORIES.map(([label, value, subs]) => ({
-	id: label,
-	label,
-	value,
-	amount: eur(value),
-	meta: `${subs} subcategories`,
-}));
 
 // One cents figure per category, in taxonomy order, plus the uncategorised
 // remainder — enough to show every `--cat-*` token at a realistic spread
@@ -148,35 +140,74 @@ const monthColumns: ColumnChartColumn[] = MONTH_VALUES.map((value, i) => {
 	};
 });
 
-// Store-level cents run through the real folder and the real row formatter, so
-// the gallery cannot drift from the route: the branch strings collapse onto
-// chains and the five independents below the share threshold group into one
-// muted tail row.
+// Store-level rows run through the real folder and the real per-trip
+// arithmetic, so the gallery cannot drift from the route: the branch strings
+// collapse onto chains and the five independents below the share threshold
+// group into one muted tail row.
 const STORE_SPEND: StoreSpendInput[] = [
-	{ storeName: "Continente Colombo", totalCents: 121_140, receiptCount: 31 },
+	{
+		storeName: "Continente Colombo",
+		totalCents: 121_140,
+		receiptCount: 31,
+		itemCount: 604,
+	},
 	{
 		storeName: "CONTINENTE BOM DIA BENFICA",
 		totalCents: 80_756,
 		receiptCount: 21,
+		itemCount: 252,
 	},
 	{
 		storeName: "PINGO DOCE - LOJA 0421",
 		totalCents: 131_331,
 		receiptCount: 34,
+		itemCount: 714,
 	},
-	{ storeName: "Lidl Alvalade", totalCents: 85_267, receiptCount: 22 },
-	{ storeName: "Auchan de Alfragide", totalCents: 45_574, receiptCount: 13 },
-	{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
-	{ storeName: "Talho do Bairro", totalCents: 6_910, receiptCount: 2 },
-	{ storeName: "Mercearia São Bento", totalCents: 5_240, receiptCount: 1 },
+	{
+		storeName: "Lidl Alvalade",
+		totalCents: 85_267,
+		receiptCount: 22,
+		itemCount: 396,
+	},
+	{
+		storeName: "Auchan de Alfragide",
+		totalCents: 45_574,
+		receiptCount: 13,
+		itemCount: 221,
+	},
+	{
+		storeName: "Frutaria Central",
+		totalCents: 8_420,
+		receiptCount: 2,
+		itemCount: 14,
+	},
+	{
+		storeName: "Talho do Bairro",
+		totalCents: 6_910,
+		receiptCount: 2,
+		itemCount: 5,
+	},
+	{
+		storeName: "Mercearia São Bento",
+		totalCents: 5_240,
+		receiptCount: 1,
+		itemCount: 9,
+	},
 	{
 		storeName: "Padaria Portuguesa Saldanha",
 		totalCents: 3_180,
 		receiptCount: 1,
+		itemCount: 3,
 	},
-	{ storeName: "Feira de Carcavelos", totalCents: 2_222, receiptCount: 1 },
+	// No lines on record — its `Per trip` cell shows no basket size.
+	{
+		storeName: "Feira de Carcavelos",
+		totalCents: 2_222,
+		receiptCount: 1,
+		itemCount: 0,
+	},
 ];
-const CHAINS = chainBreakdownToBarRows(buildChainBreakdown(STORE_SPEND), eur);
+const STORES = buildStoreTableRows(buildChainBreakdown(STORE_SPEND));
 
 // Subcategory cents run through the real builder, so the gallery shows the
 // route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
@@ -397,17 +428,6 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="BarList"
-					note="Label + amount + bar + optional meta line — no hover state. max-relative here (widest row fills the bar). Pass onSelect to make rows drill-down buttons with a hover tint."
-				>
-					<PanelCard title="Spend breakdown">
-						<div className="px-5 py-4">
-							<BarList rows={categoryRows} onSelect={() => undefined} />
-						</div>
-					</PanelCard>
-				</Block>
-
-				<Block
 					title="ColumnChart"
 					note="Monthly spend. One colour; the in-progress month is hatched, not tinted. From md up every column is labelled — tallest and current at full weight, the rest muted; below md the labels drop (no room for twelve) and the table view carries the figures. No hover state."
 				>
@@ -419,12 +439,12 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="BarList — muted tail"
-					note="Spend by chain. The grouped Independent / other row is dimmed and italic with a base-content/45 bar; it always sits next to a visible label."
+					title="StoreTable"
+					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. The spend bar is drawn behind the figure in its own cell rather than taking a column — max-relative, like every bar here. The grouped Independent / other tail is dimmed and italic with a base-content/10 bar. Share drops below sm; the last store has no scanned lines, so its Per trip cell shows no basket size."
 				>
-					<PanelCard title="Spend by chain">
-						<div className="px-5 py-5">
-							<BarList rows={CHAINS} />
+					<PanelCard emphasis="quiet" title="By store">
+						<div className="px-4 py-3">
+							<StoreTable rows={STORES} />
 						</div>
 					</PanelCard>
 				</Block>

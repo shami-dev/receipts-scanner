@@ -1,17 +1,17 @@
 import type React from "react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	useFetcher,
 	useLocation,
 	useNavigation,
 	useSearchParams,
 } from "react-router";
-import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { CategoryDonut } from "~/components/dashboard/category-donut";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { PanelCard } from "~/components/dashboard/panel-card";
+import { StoreTable } from "~/components/dashboard/store-table";
 import {
 	type SubcategoryExpansion,
 	SubcategoryList,
@@ -20,7 +20,6 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
-import { formatCurrency } from "~/lib/format";
 import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
 import {
 	getFirstReceiptDateForUser,
@@ -33,10 +32,10 @@ import {
 import { requireUser } from "~/lib/require-user.server";
 import {
 	buildChainBreakdown,
-	type ChainBarRow,
-	chainBreakdownToBarRows,
+	buildStoreTableRows,
 	describeChainCount,
 	type StoreSpendInput,
+	type StoreTableRow,
 } from "~/lib/store-chain";
 import {
 	buildSubcategoryBreakdown,
@@ -49,23 +48,22 @@ import {
 
 import type { Route } from "./+types/dashboard";
 
-interface SpendByChain {
-	rows: ChainBarRow[];
+interface ByStore {
+	rows: StoreTableRow[];
 	countText: string;
 	hasData: boolean;
 }
 
 /**
- * "Spend by chain" — the period's store rows folded onto chains
- * (`app/lib/store-chain.ts`) and rendered through the shared `BarList`.
+ * "By store" — the period's store rows folded onto chains
+ * (`app/lib/store-chain.ts`), with the per-trip averages the table is for.
  * `buildChainBreakdown` drops no cents, so the rows sum back to the period's
- * confirmed spend. Widths are max-relative — a ranking, with the tail
- * collapsed, not a claim about the whole.
+ * confirmed spend and a share here means what a share means in the donut.
  */
-function loadSpendByChain(storeRows: StoreSpendInput[]): SpendByChain {
+function loadByStore(storeRows: StoreSpendInput[]): ByStore {
 	const breakdown = buildChainBreakdown(storeRows);
 	return {
-		rows: chainBreakdownToBarRows(breakdown, formatCurrency),
+		rows: buildStoreTableRows(breakdown),
 		countText: describeChainCount(breakdown.rows),
 		hasData: breakdown.rows.length > 0,
 	};
@@ -116,7 +114,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		rangeParam === "all-time",
 		now,
 	);
-	const spendByChain = loadSpendByChain(storeRows);
+	const byStore = loadByStore(storeRows);
 	const byCategory = buildCategoryBreakdown(
 		categoryRows,
 		totals.totalSpentCents,
@@ -130,7 +128,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	return {
 		ready: true as const,
 		monthlyTrend,
-		spendByChain,
+		byStore,
 		byCategory,
 		bySubcategory,
 		// The resolved window, for the expansion endpoint — see
@@ -149,9 +147,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 	};
 }
 
-/** How many chains the list shows before asking. */
-const CHAIN_CAP = 5;
-
 /**
  * The one-line basis under the donut's title — what the ring was computed from.
  * This is all that survives of the three stat tiles: "Total spent" is the
@@ -162,55 +157,6 @@ function describeBasis(receiptCount: number, itemCount: number): string {
 	const receipts = `${receiptCount} ${receiptCount === 1 ? "receipt" : "receipts"}`;
 	const items = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
 	return `${receipts} · ${items}`;
-}
-
-/**
- * A `BarList` that shows `cap` rows and keeps the rest behind a toggle.
- *
- * The expanded flag is deliberately component state rather than a search param:
- * every `setSearchParams` on this route re-runs the whole loader, so routing a
- * disclosure toggle through the URL would pay a full round trip to reveal rows
- * the client already has.
- *
- * State is per-instance, so a caller whose rows change identity should pass a
- * `key` to remount it, or an expanded list will carry over into the next set.
- */
-function CappedBarList({
-	rows,
-	cap,
-	noun,
-	scale,
-	onSelect,
-}: {
-	rows: BarListRow[];
-	cap: number;
-	/** Plural, for the toggle: "Show all 8 chains". */
-	noun: string;
-	scale?: ComponentProps<typeof BarList>["scale"];
-	onSelect?: (id: string) => void;
-}) {
-	const [expanded, setExpanded] = useState(false);
-	const hidden = rows.length - cap;
-
-	return (
-		<div className="flex flex-col gap-3">
-			<BarList
-				rows={expanded ? rows : rows.slice(0, cap)}
-				scale={scale}
-				onSelect={onSelect}
-			/>
-			{hidden > 0 && (
-				<button
-					type="button"
-					className="btn btn-ghost btn-xs self-start"
-					aria-expanded={expanded}
-					onClick={() => setExpanded((v) => !v)}
-				>
-					{expanded ? "Show fewer" : `Show all ${rows.length} ${noun}`}
-				</button>
-			)}
-		</div>
-	);
 }
 
 /** How many subcategories the list shows before asking. */
@@ -482,7 +428,7 @@ function DashboardReady({
 		customFrom,
 		customTo,
 		monthlyTrend,
-		spendByChain,
+		byStore,
 		byCategory,
 		bySubcategory,
 		fromIso,
@@ -553,9 +499,8 @@ function DashboardReady({
 			>
 				{banner}
 
-				{/* Still missing the store table and the fixed-frame monthly chart;
-				 * they land in their own changes. `items-start` keeps every panel its
-				 * own height. */}
+				{/* Still missing the fixed-frame monthly chart; it lands in its own
+				 * change. `items-start` keeps every panel its own height. */}
 				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
 					{/* The donut is the page's opening statement — it is the old "Total
 					 * spent" tile decomposed, which is why the three stat numbers it
@@ -595,29 +540,24 @@ function DashboardReady({
 					<PanelCard
 						className="lg:col-span-5"
 						emphasis="quiet"
-						title="Spend by chain"
+						title="By store"
 						meta={
 							<span className="text-xs text-base-content/70">
-								{spendByChain.countText}
+								{byStore.countText}
 							</span>
 						}
 						footer={
 							<p className="max-w-3xl text-xs text-base-content/70">
-								Chains come from the store name you confirmed at review, so
-								branches of one chain fold together. Independent shops and
-								market stalls are grouped and muted — they're one row by
-								necessity, not by size.
+								Stores come from the name you confirmed at review, so branches
+								of one chain fold together. Independent shops and market stalls
+								are grouped and muted — they're one row by necessity, not by
+								size. Per trip is this period's spend over its receipts.
 							</p>
 						}
 					>
-						{spendByChain.hasData ? (
+						{byStore.hasData ? (
 							<div className="px-4 py-3">
-								<CappedBarList
-									key={periodKey}
-									rows={spendByChain.rows}
-									cap={CHAIN_CAP}
-									noun="chains"
-								/>
+								<StoreTable rows={byStore.rows} />
 							</div>
 						) : (
 							<p className="px-4 py-3 text-base text-base-content/70">

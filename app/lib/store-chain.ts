@@ -1,6 +1,6 @@
 /**
- * "Spend by chain" — folding a period's store rows onto the retail chain behind
- * each one.
+ * "By store" — folding a period's store rows onto the retail chain behind each
+ * one, and the trip economics that fall out of it.
  *
  * The store name is a field the user confirms at review (`review-details-panel`),
  * so five Lidl branches are already five `stores` rows carrying one name and
@@ -102,6 +102,9 @@ export interface StoreSpendInput {
 	storeName: string;
 	totalCents: number;
 	receiptCount: number;
+	/** Scanned lines across those receipts — 0 for a store whose receipts have
+	 *  no itemised lines on record. */
+	itemCount: number;
 }
 
 export interface ChainRow {
@@ -110,6 +113,7 @@ export interface ChainRow {
 	name: string;
 	totalCents: number;
 	receiptCount: number;
+	itemCount: number;
 	/** Distinct store names folded into this row. */
 	shopCount: number;
 	/** The muted, grouped tail row — dimmed and italic in the list. */
@@ -131,7 +135,7 @@ export const DEFAULT_TAIL_SHARE_THRESHOLD = 0.05;
  *
  * Every input cent lands in exactly one output row — recognised chains, named
  * independents above the threshold, and the grouped tail together sum back to
- * the input total, so "Spend by chain" reconciles with "Total spent".
+ * the input total, so "By store" reconciles with the period's total spend.
  */
 export function buildChainBreakdown(
 	inputs: StoreSpendInput[],
@@ -141,17 +145,24 @@ export function buildChainBreakdown(
 
 	const folded = new Map<
 		string,
-		{ totalCents: number; receiptCount: number; shops: Set<string> }
+		{
+			totalCents: number;
+			receiptCount: number;
+			itemCount: number;
+			shops: Set<string>;
+		}
 	>();
 	for (const input of inputs) {
 		const key = chainOf(input.storeName);
 		const entry = folded.get(key) ?? {
 			totalCents: 0,
 			receiptCount: 0,
+			itemCount: 0,
 			shops: new Set<string>(),
 		};
 		entry.totalCents += input.totalCents;
 		entry.receiptCount += input.receiptCount;
+		entry.itemCount += input.itemCount;
 		entry.shops.add(input.storeName);
 		folded.set(key, entry);
 	}
@@ -162,11 +173,12 @@ export function buildChainBreakdown(
 	);
 
 	const kept: ChainRow[] = [];
-	const tail: Array<{
+	const tail: {
 		totalCents: number;
 		receiptCount: number;
+		itemCount: number;
 		shops: Set<string>;
-	}> = [];
+	}[] = [];
 
 	for (const [name, entry] of folded) {
 		const share = totalCents > 0 ? entry.totalCents / totalCents : 0;
@@ -175,6 +187,7 @@ export function buildChainBreakdown(
 				name,
 				totalCents: entry.totalCents,
 				receiptCount: entry.receiptCount,
+				itemCount: entry.itemCount,
 				shopCount: entry.shops.size,
 				grouped: false,
 			});
@@ -194,6 +207,7 @@ export function buildChainBreakdown(
 			name: [...only.shops][0],
 			totalCents: only.totalCents,
 			receiptCount: only.receiptCount,
+			itemCount: only.itemCount,
 			shopCount: 1,
 			grouped: false,
 		});
@@ -203,6 +217,7 @@ export function buildChainBreakdown(
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: tail.reduce((sum, e) => sum + e.totalCents, 0),
 			receiptCount: tail.reduce((sum, e) => sum + e.receiptCount, 0),
+			itemCount: tail.reduce((sum, e) => sum + e.itemCount, 0),
 			shopCount: tail.reduce((sum, e) => sum + e.shops.size, 0),
 			grouped: true,
 		});
@@ -227,42 +242,43 @@ export function describeChainCount(rows: ChainRow[]): string {
 	return hasIndependents ? `${chains} + independents` : chains;
 }
 
-/** A `BarList` row, structurally — kept as its own shape so this pure module
- *  does not depend on the component. */
-export interface ChainBarRow {
-	id: string;
-	label: string;
-	value: number;
-	amount: string;
-	meta: string;
-	muted: boolean;
+/** One row of the "By store" table: a folded chain plus the trip arithmetic
+ *  the table is for. */
+export interface StoreTableRow extends ChainRow {
+	/** `totalCents / receiptCount`, rounded to the cent — the figure a bank
+	 *  statement cannot produce. */
+	perTripCents: number;
+	/** Scanned lines per trip, or `null` when this row has no lines on record
+	 *  (pre-itemisation receipts) and an average would be a made-up 0. */
+	itemsPerTrip: number | null;
+	/** Share of the period's store spend, 0–100. */
+	sharePercent: number;
 }
 
 /**
- * The single `ChainRow → BarList` mapping, shared by the real dashboard loader
- * and the `/dev/flow-c` gallery so the two cannot drift on wording. `format` is
- * injected rather than imported to keep the module free of app dependencies.
+ * `ChainRow → StoreTableRow` — the per-trip averages, shared by the real
+ * dashboard loader and the `/dev/flow-c` gallery so the two cannot drift.
+ *
+ * Row order is `buildChainBreakdown`'s (spend, tail last) and is kept as-is:
+ * the table is first a ranking by spend, with `Per trip` read across a row
+ * rather than down the column. Sorting by the average would bury the chain most
+ * of the money went to under a single expensive trip somewhere else.
  */
-export function chainBreakdownToBarRows(
-	breakdown: { rows: ChainRow[]; totalCents: number },
-	format: (cents: number) => string,
-): ChainBarRow[] {
-	return breakdown.rows.map((row) => {
-		const receipts = `${row.receiptCount} receipt${
-			row.receiptCount === 1 ? "" : "s"
-		}`;
-		const meta = row.grouped
-			? `${receipts} · ${row.shopCount} shops`
-			: row.shopCount > 1
-				? `${receipts} · ${row.shopCount} branches`
-				: receipts;
-		return {
-			id: row.name,
-			label: row.name,
-			value: row.totalCents,
-			amount: format(row.totalCents),
-			meta,
-			muted: row.grouped,
-		};
-	});
+export function buildStoreTableRows(breakdown: {
+	rows: ChainRow[];
+	totalCents: number;
+}): StoreTableRow[] {
+	return breakdown.rows.map((row) => ({
+		...row,
+		perTripCents:
+			row.receiptCount > 0 ? Math.round(row.totalCents / row.receiptCount) : 0,
+		itemsPerTrip:
+			row.receiptCount > 0 && row.itemCount > 0
+				? row.itemCount / row.receiptCount
+				: null,
+		sharePercent:
+			breakdown.totalCents > 0
+				? (row.totalCents / breakdown.totalCents) * 100
+				: 0,
+	}));
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildChainBreakdown,
-	chainBreakdownToBarRows,
+	buildStoreTableRows,
 	chainOf,
 	describeChainCount,
 	INDEPENDENT_ROW_LABEL,
@@ -42,6 +42,13 @@ describe("chainOf", () => {
 	});
 });
 
+const input = (
+	storeName: string,
+	totalCents: number,
+	receiptCount: number,
+	itemCount = 0,
+): StoreSpendInput => ({ storeName, totalCents, receiptCount, itemCount });
+
 describe("KNOWN_CHAIN_NAMES", () => {
 	it("is sorted and self-consistent with isKnownChain", () => {
 		const sorted = [...KNOWN_CHAIN_NAMES].sort((a, b) => a.localeCompare(b));
@@ -55,18 +62,12 @@ describe("KNOWN_CHAIN_NAMES", () => {
 });
 
 describe("buildChainBreakdown", () => {
-	const input = (
-		storeName: string,
-		totalCents: number,
-		receiptCount: number,
-	): StoreSpendInput => ({ storeName, totalCents, receiptCount });
-
 	it("folds branches, ranks by spend, and reconciles to the input total", () => {
 		const { rows, totalCents } = buildChainBreakdown([
-			input("PINGO DOCE - LOJA 1", 3000, 3),
-			input("Pingo Doce Almada", 2000, 2),
-			input("Continente Colombo", 6000, 4),
-			input("Lidl Braga", 1500, 2),
+			input("PINGO DOCE - LOJA 1", 3000, 3, 21),
+			input("Pingo Doce Almada", 2000, 2, 14),
+			input("Continente Colombo", 6000, 4, 52),
+			input("Lidl Braga", 1500, 2, 9),
 		]);
 
 		expect(totalCents).toBe(12_500);
@@ -79,6 +80,7 @@ describe("buildChainBreakdown", () => {
 		expect(pingoDoce).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,
+			itemCount: 35,
 			shopCount: 2,
 			grouped: false,
 		});
@@ -98,9 +100,9 @@ describe("buildChainBreakdown", () => {
 	it("collapses two or more sub-threshold independents into the grouped row", () => {
 		const { rows, totalCents } = buildChainBreakdown([
 			input("Continente Colombo", 80_000, 30),
-			input("Frutaria A", 1000, 1),
-			input("Talho B", 1200, 1),
-			input("Padaria C", 800, 1),
+			input("Frutaria A", 1000, 1, 3),
+			input("Talho B", 1200, 1, 2),
+			input("Padaria C", 800, 1, 4),
 		]);
 
 		const grouped = rows.find((r) => r.grouped);
@@ -108,6 +110,7 @@ describe("buildChainBreakdown", () => {
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: 3000,
 			receiptCount: 3,
+			itemCount: 9,
 			shopCount: 3,
 		});
 		expect(rows[rows.length - 1]).toBe(grouped);
@@ -147,63 +150,83 @@ describe("buildChainBreakdown", () => {
 describe("describeChainCount", () => {
 	it("names independents alongside the chain count", () => {
 		const { rows } = buildChainBreakdown([
-			{ storeName: "Continente C", totalCents: 6000, receiptCount: 4 },
-			{ storeName: "Lidl B", totalCents: 4000, receiptCount: 3 },
-			{ storeName: "Frutaria A", totalCents: 200, receiptCount: 1 },
-			{ storeName: "Talho B", totalCents: 200, receiptCount: 1 },
+			input("Continente C", 6000, 4),
+			input("Lidl B", 4000, 3),
+			input("Frutaria A", 200, 1),
+			input("Talho B", 200, 1),
 		]);
 		expect(describeChainCount(rows)).toBe("2 chains + independents");
 	});
 
 	it("drops the plural and the independents clause when neither applies", () => {
-		const { rows } = buildChainBreakdown([
-			{ storeName: "Lidl B", totalCents: 4000, receiptCount: 3 },
-		]);
+		const { rows } = buildChainBreakdown([input("Lidl B", 4000, 3)]);
 		expect(describeChainCount(rows)).toBe("1 chain");
 	});
 
 	it("says so when there are no recognised chains at all", () => {
 		const { rows } = buildChainBreakdown([
-			{ storeName: "Frutaria A", totalCents: 500, receiptCount: 1 },
-			{ storeName: "Talho B", totalCents: 500, receiptCount: 1 },
+			input("Frutaria A", 500, 1),
+			input("Talho B", 500, 1),
 		]);
 		expect(describeChainCount(rows)).toBe("independent shops only");
 	});
 });
 
-describe("chainBreakdownToBarRows", () => {
-	const fmt = (cents: number) => `${(cents / 100).toFixed(2)}`;
-
-	it("shows the branch count once a chain folds more than one store", () => {
-		const bars = chainBreakdownToBarRows(
+describe("buildStoreTableRows", () => {
+	it("derives per-trip spend, basket size and share, keeping spend order", () => {
+		const rows = buildStoreTableRows(
 			buildChainBreakdown([
-				{ storeName: "PINGO DOCE - LOJA 1", totalCents: 3000, receiptCount: 3 },
-				{ storeName: "Pingo Doce Almada", totalCents: 2000, receiptCount: 2 },
-				{ storeName: "Lidl Braga", totalCents: 1000, receiptCount: 1 },
+				input("PINGO DOCE - LOJA 1", 3000, 3, 30),
+				input("Pingo Doce Almada", 2000, 2, 15),
+				input("Lidl Braga", 1000, 1, 7),
 			]),
-			fmt,
 		);
 
-		expect(bars.find((r) => r.label === "Pingo Doce")?.meta).toBe(
-			"5 receipts · 2 branches",
-		);
-		expect(bars.find((r) => r.label === "Lidl")?.meta).toBe("1 receipt");
+		expect(rows.map((r) => r.name)).toEqual(["Pingo Doce", "Lidl"]);
+		expect(rows[0]).toMatchObject({
+			totalCents: 5000,
+			receiptCount: 5,
+			perTripCents: 1000,
+			itemsPerTrip: 9,
+		});
+		expect(rows[1].perTripCents).toBe(1000);
+		// Shares are of the period's store spend, which is the period's total.
+		expect(rows.reduce((sum, r) => sum + r.sharePercent, 0)).toBeCloseTo(100);
 	});
 
-	it("labels the grouped tail with its shop count and dims it", () => {
-		const bars = chainBreakdownToBarRows(
+	it("rounds an uneven per-trip average to the cent", () => {
+		const [row] = buildStoreTableRows(
+			buildChainBreakdown([input("Lidl Braga", 1000, 3, 9)]),
+		);
+		expect(row.perTripCents).toBe(333);
+	});
+
+	it("leaves basket size null when no lines are on record", () => {
+		const [row] = buildStoreTableRows(
+			buildChainBreakdown([input("Lidl Braga", 1000, 2)]),
+		);
+		expect(row.itemsPerTrip).toBeNull();
+	});
+
+	it("carries the grouped tail through with its own averages", () => {
+		const rows = buildStoreTableRows(
 			buildChainBreakdown([
-				{ storeName: "Continente C", totalCents: 90_000, receiptCount: 30 },
-				{ storeName: "Frutaria A", totalCents: 900, receiptCount: 1 },
-				{ storeName: "Talho B", totalCents: 800, receiptCount: 1 },
+				input("Continente C", 90_000, 30, 600),
+				input("Frutaria A", 900, 1, 3),
+				input("Talho B", 800, 1, 1),
 			]),
-			fmt,
 		);
 
-		const grouped = bars.find((r) => r.label === INDEPENDENT_ROW_LABEL);
+		const grouped = rows.find((r) => r.grouped);
 		expect(grouped).toMatchObject({
-			meta: "2 receipts · 2 shops",
-			muted: true,
+			name: INDEPENDENT_ROW_LABEL,
+			shopCount: 2,
+			perTripCents: 850,
+			itemsPerTrip: 2,
 		});
+	});
+
+	it("returns nothing for an empty breakdown", () => {
+		expect(buildStoreTableRows({ rows: [], totalCents: 0 })).toEqual([]);
 	});
 });
