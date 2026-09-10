@@ -7,15 +7,11 @@ const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 const UNLOCKS_AT = [
 	{
 		when: "One receipt",
-		what: "totals, the category breakdown, the grocery split, and drilling all the way down to the products on it.",
-	},
-	{
-		when: "A few per subcategory",
-		what: "the Mirror, which shows how much of a subcategory goes to one repeat-bought product.",
+		what: "the shops you bought from, and how your spend splits between them.",
 	},
 	{
 		when: "Three months",
-		what: "the monthly trend and the annualised figure.",
+		what: "the monthly trend, with each month's spend beside the last.",
 	},
 ];
 

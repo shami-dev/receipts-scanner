@@ -441,57 +441,6 @@ describe("product resolution", () => {
 		expect(await db.select().from(schema.productAliases)).toHaveLength(0);
 	});
 
-	it("groups product spend within its subcategory for the Mirror", async () => {
-		await confirm(
-			receipt("Loja A", [
-				line({
-					rawName: "BANANA KG",
-					subcategory: "Fruit",
-					productType: "Banana",
-					totalPriceCents: 900,
-				}),
-				line({
-					rawName: "MACA GALA",
-					subcategory: "Fruit",
-					productType: "Apple",
-					totalPriceCents: 100,
-				}),
-				line({
-					rawName: "QUEIJO FLAMENGO",
-					category: "DAIRY",
-					subcategory: "Cheese",
-					productType: "Cheese",
-					totalPriceCents: 300,
-				}),
-			]),
-		);
-
-		const rows =
-			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
-				USER_ID,
-			);
-
-		const fruits = rows
-			.filter((r) => r.subcategoryName === "Fruit")
-			.sort((a, b) => b.totalCents - a.totalCents);
-		expect(fruits.map((r) => [r.productName, r.totalCents])).toEqual([
-			["BANANA KG", 900],
-			["MACA GALA", 100],
-		]);
-		// Two subcategories, kept apart even though both roll up under FRUIT_VEG.
-		expect(new Set(rows.map((r) => r.subcategoryName))).toEqual(
-			new Set(["Fruit", "Cheese"]),
-		);
-
-		const cheese = rows.filter((r) => r.subcategoryName === "Cheese");
-		expect(cheese).toEqual([
-			expect.objectContaining({
-				productName: "QUEIJO FLAMENGO",
-				totalCents: 300,
-			}),
-		]);
-	});
-
 	it("stays correct when the same receipt is confirmed twice", async () => {
 		const only = receipt("Loja A", [line({ rawName: "PERA ROCHA 1KG" })]);
 
@@ -579,10 +528,13 @@ describe("the per-line food flag", () => {
 		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
 
 		const foodOnly =
-			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
 				USER_ID,
+				undefined,
+				undefined,
+				{ pantryOnly: true },
 			);
-		expect(foodOnly.map((row) => row.productName)).toEqual(["Banana"]);
+		expect(foodOnly.map((row) => row.subcategoryName)).toEqual(["Fruit"]);
 	});
 
 	it("filters the subcategory breakdown only when asked", async () => {
@@ -620,7 +572,7 @@ describe("the per-line food flag", () => {
 	});
 });
 
-describe("dashboard drill-down", () => {
+describe("dashboard breakdowns", () => {
 	it("counts distinct subcategories and products per category", async () => {
 		await confirm(
 			receipt("Continente", [
@@ -737,102 +689,6 @@ describe("dashboard drill-down", () => {
 			{ subcategoryId: fruits.subcategoryId },
 		);
 		expect(products.map((p) => p.name)).toEqual(["Banana"]);
-	});
-
-	it("counts the distinct receipts a subcategory appears on", async () => {
-		await confirm(
-			receipt("Continente", [
-				line({
-					rawName: "Banana",
-					subcategory: "Fruit",
-					totalPriceCents: 150,
-				}),
-			]),
-			receipt("Lidl", [
-				line({ rawName: "Maçã", subcategory: "Fruit", totalPriceCents: 120 }),
-			]),
-		);
-
-		const [fruits] =
-			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
-				USER_ID,
-				undefined,
-				undefined,
-				{ categoryId: "FRUIT_VEG" },
-			);
-
-		await expect(
-			receiptsServer.getReceiptCountForSubcategoryInRange(
-				USER_ID,
-				fruits.subcategoryId,
-			),
-		).resolves.toBe(2);
-	});
-
-	it("labels a subcategory by id, independent of any spend", async () => {
-		await confirm(
-			receipt("Continente", [
-				line({
-					rawName: "Banana",
-					subcategory: "Fruit",
-					totalPriceCents: 150,
-				}),
-			]),
-		);
-		const [fruits] =
-			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
-				USER_ID,
-				undefined,
-				undefined,
-				{ categoryId: "FRUIT_VEG" },
-			);
-
-		await expect(
-			receiptsServer.getSubcategoryLabel(fruits.subcategoryId),
-		).resolves.toMatchObject({ name: "Fruit", categoryId: "FRUIT_VEG" });
-
-		await expect(
-			receiptsServer.getSubcategoryLabel("does-not-exist"),
-		).resolves.toBeUndefined();
-	});
-
-	it("groups per-product spend by its parent subcategory for the Mirror", async () => {
-		await confirm(
-			receipt("Continente", [
-				line({
-					rawName: "Banana",
-					subcategory: "Fruit",
-					totalPriceCents: 900,
-				}),
-				line({
-					rawName: "Maçã",
-					subcategory: "Fruit",
-					totalPriceCents: 100,
-				}),
-				line({
-					rawName: "Toalhas",
-					category: "OTHER",
-					subcategory: "Uncategorized",
-					productType: "Paper towels",
-					pantryRelevant: false,
-					totalPriceCents: 300,
-				}),
-			]),
-		);
-
-		const rows =
-			await receiptsServer.getProductSpendWithinSubcategoryForUserInRange(
-				USER_ID,
-			);
-
-		// Non-food lines are left out — this is a food-only reading.
-		expect(rows.map((r) => r.productName).sort()).toEqual(["Banana", "Maçã"]);
-
-		const bananaRow = rows.find((r) => r.productName === "Banana");
-		expect(bananaRow).toMatchObject({
-			subcategoryName: "Fruit",
-			totalCents: 900,
-		});
 	});
 });
 
