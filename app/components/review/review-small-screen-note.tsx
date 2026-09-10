@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { XIcon } from "~/components/icons";
 import { formatDate } from "~/lib/format";
 
 interface ReviewSmallScreenNoteProps {
@@ -113,7 +114,7 @@ export function ReviewSmallScreenNote({
 					onClick={handleDismiss}
 					aria-label="Dismiss"
 				>
-					✕
+					<XIcon aria-hidden className="h-4 w-4" />
 				</button>
 			</div>
 			<div className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,10 @@
 import { Link } from "react-router";
 
+import {
+	ChartBarIcon,
+	CloudArrowUpIcon,
+	SparkleIcon,
+} from "~/components/icons";
 import type { Route } from "./+types/marketing";
 
 export function meta(_: Route.MetaArgs) {
@@ -18,67 +23,19 @@ const benefits = [
 		title: "Upload & scan",
 		description:
 			"Drop in receipts—PDFs or photos, one at a time or five at once. We handle the rest with secure cloud storage.",
-		icon: (
-			<svg
-				className="w-8 h-8"
-				fill="none"
-				stroke="currentColor"
-				viewBox="0 0 24 24"
-				aria-hidden
-			>
-				<title>Upload</title>
-				<path
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					strokeWidth={2}
-					d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-				/>
-			</svg>
-		),
+		icon: <CloudArrowUpIcon className="w-8 h-8" aria-hidden />,
 	},
 	{
 		title: "AI extraction",
 		description:
 			"Totals, dates, and merchant info are extracted automatically so you don’t type a thing.",
-		icon: (
-			<svg
-				className="w-8 h-8"
-				fill="none"
-				stroke="currentColor"
-				viewBox="0 0 24 24"
-				aria-hidden
-			>
-				<title>AI extraction</title>
-				<path
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					strokeWidth={2}
-					d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
-				/>
-			</svg>
-		),
+		icon: <SparkleIcon className="w-8 h-8" aria-hidden />,
 	},
 	{
 		title: "Spend overview",
 		description:
 			"See total spent and receipt count at a glance. Spot duplicates and keep records in one place.",
-		icon: (
-			<svg
-				className="w-8 h-8"
-				fill="none"
-				stroke="currentColor"
-				viewBox="0 0 24 24"
-				aria-hidden
-			>
-				<title>Spend overview</title>
-				<path
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					strokeWidth={2}
-					d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-				/>
-			</svg>
-		),
+		icon: <ChartBarIcon className="w-8 h-8" aria-hidden />,
 	},
 ];
 
