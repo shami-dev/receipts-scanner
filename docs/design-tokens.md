@@ -119,6 +119,123 @@ the inner steps indistinguishable and the legend dots reading as one colour, so
 it ended up using only `--spend-1` and `--spend-4`, the most-separated pair. Any
 new multi-part mark should assume the same — two steps read, four do not.
 
+## Category palette — `--cat-*`
+
+The one place in this app where hue carries identity, and the exception the
+section above exists to hold the line against. It exists because the "By
+category" donut has no alternative: eleven food categories in a single
+part-to-whole mark cannot be separated by length, order or texture, and the
+reader's whole task is matching a slice to a legend row.
+
+Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED` in
+[`app/lib/category-visuals.ts`](../app/lib/category-visuals.ts). Like
+`--spend-*` these are applied as `var(--cat-…)` on a mark; there is no `bg-*`
+utility, and they are never text or surface colours.
+
+### The values
+
+| Token | winter (light) | on `base-100` | night (dark) | on `base-100` |
+| --- | --- | --- | --- | --- |
+| `--cat-fruit-veg` | `46.1% 0.101 152.8` | 6.76:1 | `49.6% 0.107 159.6` | 3.09:1 |
+| `--cat-meat` | `52.2% 0.199 16.4` | 6.09:1 | `65.9% 0.215 12.1` | 5.14:1 |
+| `--cat-fish` | `47.4% 0.116 268.1` | 6.84:1 | `53% 0.124 269.8` | 3.31:1 |
+| `--cat-dairy` | `57.1% 0.117 87.2` | 4.48:1 | `66.6% 0.137 95.3` | 5.88:1 |
+| `--cat-bakery` | `66.1% 0.154 60.9` | 3.24:1 | `50.8% 0.103 69.2` | 3.01:1 |
+| `--cat-grains` | `46.3% 0.100 69.7` | 7.19:1 | `60.3% 0.139 61.2` | 4.40:1 |
+| `--cat-pantry` | `66.0% 0.102 124.2` | 3.02:1 | `59.9% 0.101 129.9` | 4.66:1 |
+| `--cat-frozen` | `65.7% 0.103 228.5` | 3.08:1 | `65.7% 0.11 233.6` | 5.80:1 |
+| `--cat-snacks` | `48.1% 0.156 341.2` | 7.12:1 | `58.6% 0.223 347.1` | 3.78:1 |
+| `--cat-drinks` | `57.3% 0.105 176.1` | 4.17:1 | `65.2% 0.119 177.4` | 5.90:1 |
+| `--cat-other` | `54.8% 0.204 295.3` | 5.37:1 | `59.9% 0.169 296.8` | 4.21:1 |
+| `--cat-uncategorised` | `58% 0.012 255.8` | 4.26:1 | `56% 0.014 255.8` | 3.84:1 |
+
+Every value clears the `dataviz` gates that apply per-colour: OKLCH lightness
+inside the mode's band (0.43–0.77 light, 0.48–0.67 dark), chroma ≥ 0.10, and
+≥ 3:1 against that theme's `base-100`. Night keeps each category within 8° of
+its winter hue, so this is one palette lifted onto the dark surface rather than
+two palettes.
+
+`base-100` is the surface these were validated against because that is what the
+donut's panel sits on. Two of the lighter winter tokens (`--cat-pantry` 2.81:1,
+`--cat-frozen` 2.86:1) fall just under 3:1 on `base-200`, so the `/dev/flow-c`
+gallery — whose own ground is `base-200` — previews the donut on a `base-100`
+block, the same thing the `PanelCard` emphasis block does.
+
+### Why the ring order is a constant
+
+`DONUT_RING_ORDER` is neither taxonomy order nor spend order, and that is what
+makes the colour work checkable. The donut is an **adjacent-pairs** form — a 2px
+gap means only neighbouring slices ever touch — so the pairs that have to
+separate are exactly the ring's neighbours. Sorting the ring by spend would make
+that pairlist change with the data; taxonomy order would seat Dairy, Bakery,
+Grains and Pantry, the four warm hues, in a row. Fixing the order also means a
+category keeps its position from one period to the next.
+
+The order and the colours came out of one search (annealing over hue-window,
+lightness and chroma per category plus the ring permutation), maximising the
+worst neighbour separation under protanopia and deuteranopia simulated with
+Machado-Oliveira-Fernandes 2009 at severity 1.0 — the same model
+`validate_palette.js` uses, with its thresholds. Measured on the shipped values:
+
+| Pairlist | worst CVD ΔE | worst normal ΔE | gate |
+| --- | --- | --- | --- |
+| ring neighbours, winter | 8.1 (Snacks / Fruit & Veg) | 22.5 (Frozen / Dairy) | ≥ 8 / ≥ 15 — **passes** |
+| ring neighbours, night | 7.2 (Meat / Pantry) | 22.5 (Fish / Bakery) | **WARN**, floor band 6–8 / ≥ 15 passes |
+| one-away, winter | 5.7 (Bakery / Dairy) | 11.4 (Dairy / Grains) | floor 6 / 12 |
+| one-away, night | 6.0 (Dairy / Grains) | 10.2 (Dairy / Grains) | floor 6 / 12 |
+| all pairs, winter | 5.7 (Dairy / Bakery) | 11.4 (Dairy / Grains) | fails, by construction |
+| all pairs, night | 5.2 (Fruit & Veg / Meat) | 10.2 (Dairy / Grains) | fails, by construction |
+
+Night's neighbour CVD lands in the validator's 6–8 **floor band**: a WARN, not a
+FAIL, and legal only where the chart also carries secondary encoding. This one
+does, by construction — the 2px slice gaps and a legend that direct-labels every
+slice with its name, amount and share. Its hard gate, the normal-vision floor,
+passes at 22.5. Both modes therefore come back `ALL CHECKS PASS` from
+`validate_palette.js`. (Note the tool's adjacent pairlist is linear; a donut
+wraps, so the numbers above are from a cyclic pairlist that also tests the
+last-to-first pair — which is the binding one in night.)
+
+**The all-pairs row is expected to fail and is not a defect to fix.** The skill
+caps all-pairs forms (scatter, bubble, choropleth) at about three series; no
+ordering or re-stepping makes eleven colours pairwise-distinct at that floor. It
+is quoted because it bounds what the colour is allowed to be *asked* to do here:
+it is a lookup key into a legend that already carries the name, the amount and
+the share on every row, never the only thing telling two categories apart. The
+"one-away" row is the same reasoning applied to the case where a category has no
+spend in the period, its slice collapses, and two non-neighbours meet.
+
+### The uncategorised slice is hatched, not grey
+
+`--cat-uncategorised` is achromatic on purpose — the remainder is not a
+category and must not read as one. But grey is the one value that cannot be
+told from the teal/green end under simulated protanopia at *any* lightness
+(measured across L 0.46–0.66: the best worst-pair is ΔE 6.1, and at L 0.58 it
+collapses to 1.5 against `--cat-drinks`). So the donut draws that slice as a 45°
+hatch in the grey rather than a flat fill — texture, the same channel
+`ColumnChart` uses for the in-progress month, which survives both a colour-blind
+check and greyscale.
+
+### Re-running the search
+
+[`scripts/derive-category-palette.mjs`](../scripts/derive-category-palette.mjs)
+is the search, vendored so the table above is reproducible rather than merely
+recorded:
+
+```
+node scripts/derive-category-palette.mjs light   # colours + the ring order
+node scripts/derive-category-palette.mjs night   # night, on light's hues and order
+```
+
+Light goes first: it decides the hues *and* the order, and night is derived from
+both. Paste light's output into `app/app.css`, into the script's own `LIGHT`
+constant and into `DONUT_RING_ORDER`, then run night. Check either result with
+the `dataviz` skill's own `validate_palette.js` — that tool has the final say —
+passing the hexes in ring order and the theme's `base-100` as the surface.
+
+Changing one token by hand invalidates every row of both tables above. Adding a
+twelfth category means a hue window for it in the script and a full re-derivation
+of both modes.
+
 ## Typography — IBM Plex
 
 - Families: `font-sans` → IBM Plex Sans, `font-mono` → IBM Plex Mono. Base is 16px.

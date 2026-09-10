@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import {
+	CategoryDonut,
+	type DonutSlice,
+} from "~/components/dashboard/category-donut";
+import {
 	ColumnChart,
 	type ColumnChartColumn,
 } from "~/components/dashboard/column-chart";
@@ -8,6 +12,11 @@ import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { SubcategoryImage } from "~/components/subcategory-image";
+import {
+	CATEGORY_COLOR_VAR,
+	DONUT_RING_ORDER,
+	UNCATEGORISED,
+} from "~/lib/category-visuals";
 import { formatCurrency } from "~/lib/format";
 import {
 	CATEGORY_DISPLAY_NAMES,
@@ -58,7 +67,7 @@ const CATEGORIES: [string, number, number][] = [
 ];
 const CATEGORY_SUM = CATEGORIES.reduce((sum, [, v]) => sum + v, 0); // 483_855
 const PERIOD_TOTAL = 490_040;
-const UNCATEGORISED = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
+const UNCATEGORISED_CENTS = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
 
 const categoryRows: BarListRow[] = CATEGORIES.map(([label, value, subs]) => ({
 	id: label,
@@ -67,6 +76,39 @@ const categoryRows: BarListRow[] = CATEGORIES.map(([label, value, subs]) => ({
 	amount: eur(value),
 	meta: `${subs} subcategories`,
 }));
+
+// One cents figure per category, in taxonomy order, plus the uncategorised
+// remainder — enough to show every `--cat-*` token at a realistic spread
+// (a fat leader, a long tail, one slice under the visible minimum).
+const CATEGORY_CENTS: Record<CategoryId, number> = {
+	FRUIT_VEG: 98_620,
+	MEAT: 74_255,
+	DAIRY: 69_840,
+	PANTRY: 65_130,
+	BAKERY: 41_285,
+	DRINKS: 35_860,
+	SNACKS: 30_200,
+	FROZEN: 26_840,
+	GRAINS: 24_615,
+	FISH: 17_210,
+	OTHER: 1_100,
+};
+const donutSlices: DonutSlice[] = [
+	...DONUT_RING_ORDER.map((id) => ({
+		id,
+		label: CATEGORY_DISPLAY_NAMES[id],
+		cents: CATEGORY_CENTS[id],
+		colorVar: CATEGORY_COLOR_VAR[id],
+	})),
+	{
+		id: UNCATEGORISED.id,
+		label: UNCATEGORISED.label,
+		cents:
+			PERIOD_TOTAL - Object.values(CATEGORY_CENTS).reduce((a, b) => a + b, 0),
+		colorVar: UNCATEGORISED.colorVar,
+		hatched: true,
+	},
+];
 
 const MONTH_LABELS = [
 	"Sep",
@@ -185,7 +227,7 @@ export default function DevFlowC() {
 							footer={
 								<span className="font-mono text-xs text-base-content/70">
 									Covers {eur(CATEGORY_SUM)} of {eur(PERIOD_TOTAL)} ·{" "}
-									{eur(UNCATEGORISED)} uncategorised
+									{eur(UNCATEGORISED_CENTS)} uncategorised
 								</span>
 							}
 						>
@@ -331,6 +373,27 @@ export default function DevFlowC() {
 					    the gallery stays scannable. */}
 					<div className="max-h-128 overflow-y-auto rounded-box border border-base-300 bg-base-100">
 						<DashboardEmptyState />
+					</div>
+				</Block>
+
+				<Block
+					title="CategoryDonut"
+					note="By category. Eleven categories plus the uncategorised remainder, which is hatched rather than filled — the app's one place where hue carries identity (app/lib/category-visuals.ts). The ring is drawn in a fixed order chosen so neighbouring slices stay apart under simulated colour blindness; the legend is ranked by spend and carries name, amount and share, so colour is only ever the lookup key. A 2px gap means no two fills touch. Previewed on base-100 — the palette is validated against that ground, which is what the dashboard renders it on, and two of the lighter tokens sit just under 3:1 on this catalogue's base-200."
+				>
+					<div className="rounded-box bg-base-100 p-4">
+						<PanelCard
+							emphasis="lead"
+							title="By category"
+							meta={
+								<span className="font-mono text-xs text-base-content/70">
+									128 receipts · 641 items
+								</span>
+							}
+						>
+							<div className="px-5 py-5">
+								<CategoryDonut slices={donutSlices} totalCents={PERIOD_TOTAL} />
+							</div>
+						</PanelCard>
 					</div>
 				</Block>
 

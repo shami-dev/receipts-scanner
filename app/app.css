@@ -276,6 +276,83 @@
 }
 
 /* -------------------------------------------------------------------------- */
+/* Category palette — `--cat-*`, the one place hue carries identity.          */
+/*                                                                            */
+/* Everywhere else in this app series identity is kept off hue (see the chart  */
+/* ramp above). The "By category" donut is the exception, and it is an         */
+/* exception because there is no alternative: eleven food categories in one    */
+/* part-to-whole mark cannot be told apart by length, order or texture, and    */
+/* the reader's task is to match a slice to a legend row.                      */
+/*                                                                            */
+/* Not hand-picked. Each category has a semantic hue window (fruit & veg       */
+/* green, meat crimson, fish blue, dairy gold, bakery orange, grains brown,    */
+/* pantry olive, frozen ice-blue, snacks magenta, drinks teal, other violet)   */
+/* and the lightness/chroma inside it — together with the ring order in        */
+/* `app/lib/category-visuals.ts` — came out of a search that maximised the     */
+/* worst neighbouring-slice separation under simulated protanopia and          */
+/* deuteranopia (Machado-Oliveira-Fernandes 2009, severity 1.0). Measured      */
+/* numbers and how to re-run it: docs/design-tokens.md § "Category palette".   */
+/*                                                                            */
+/* Constraints every value clears: OKLCH L inside the mode's band, chroma      */
+/* >= 0.10, and >= 3:1 against that theme's base-100 (the panel's ground).     */
+/* Night keeps each category's hue within 8 deg of its winter one — the same   */
+/* palette lifted onto the dark ground, not a second palette.                  */
+/*                                                                            */
+/* `--cat-uncategorised` is deliberately achromatic: it is the remainder, not  */
+/* a category. Grey is also the one value that cannot be separated from the    */
+/* teal/green end under protanopia at any lightness, which is why the donut    */
+/* draws that slice as a 45-degree hatch rather than a flat fill.              */
+/*                                                                            */
+/* Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED`; as with       */
+/* `--spend-*` there is no `bg-*` utility, and these are never text or surface */
+/* colours.                                                                    */
+/* -------------------------------------------------------------------------- */
+:root {
+	--cat-fruit-veg: oklch(46.1% 0.101 152.8); /* 6.76:1 on base-100 */
+	--cat-meat: oklch(52.2% 0.199 16.4); /* 6.09:1 */
+	--cat-fish: oklch(47.4% 0.116 268.1); /* 6.84:1 */
+	--cat-dairy: oklch(57.1% 0.117 87.2); /* 4.48:1 */
+	--cat-bakery: oklch(66.1% 0.154 60.9); /* 3.24:1 */
+	--cat-grains: oklch(46.3% 0.1 69.7); /* 7.19:1 */
+	--cat-pantry: oklch(66% 0.102 124.2); /* 3.02:1 */
+	--cat-frozen: oklch(65.7% 0.103 228.5); /* 3.08:1 */
+	--cat-snacks: oklch(48.1% 0.156 341.2); /* 7.12:1 */
+	--cat-drinks: oklch(57.3% 0.105 176.1); /* 4.17:1 */
+	--cat-other: oklch(54.8% 0.204 295.3); /* 5.37:1 */
+	--cat-uncategorised: oklch(58% 0.012 255.8); /* 4.26:1 */
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		--cat-fruit-veg: oklch(49.6% 0.107 159.6); /* 3.09:1 on night base-100 */
+		--cat-meat: oklch(65.9% 0.215 12.1); /* 5.14:1 on night base-100 */
+		--cat-fish: oklch(53% 0.124 269.8); /* 3.31:1 on night base-100 */
+		--cat-dairy: oklch(66.6% 0.137 95.3); /* 5.88:1 on night base-100 */
+		--cat-bakery: oklch(50.8% 0.103 69.2); /* 3.01:1 on night base-100 */
+		--cat-grains: oklch(60.3% 0.139 61.2); /* 4.40:1 on night base-100 */
+		--cat-pantry: oklch(59.9% 0.101 129.9); /* 4.66:1 on night base-100 */
+		--cat-frozen: oklch(65.7% 0.11 233.6); /* 5.80:1 on night base-100 */
+		--cat-snacks: oklch(58.6% 0.223 347.1); /* 3.78:1 on night base-100 */
+		--cat-drinks: oklch(65.2% 0.119 177.4); /* 5.90:1 on night base-100 */
+		--cat-other: oklch(59.9% 0.169 296.8); /* 4.21:1 on night base-100 */
+		--cat-uncategorised: oklch(56% 0.014 255.8); /* 3.84:1 on night base-100 */
+	}
+}
+[data-theme="night"] {
+	--cat-fruit-veg: oklch(49.6% 0.107 159.6); /* 3.09:1 on night base-100 */
+	--cat-meat: oklch(65.9% 0.215 12.1); /* 5.14:1 on night base-100 */
+	--cat-fish: oklch(53% 0.124 269.8); /* 3.31:1 on night base-100 */
+	--cat-dairy: oklch(66.6% 0.137 95.3); /* 5.88:1 on night base-100 */
+	--cat-bakery: oklch(50.8% 0.103 69.2); /* 3.01:1 on night base-100 */
+	--cat-grains: oklch(60.3% 0.139 61.2); /* 4.40:1 on night base-100 */
+	--cat-pantry: oklch(59.9% 0.101 129.9); /* 4.66:1 on night base-100 */
+	--cat-frozen: oklch(65.7% 0.11 233.6); /* 5.80:1 on night base-100 */
+	--cat-snacks: oklch(58.6% 0.223 347.1); /* 3.78:1 on night base-100 */
+	--cat-drinks: oklch(65.2% 0.119 177.4); /* 5.90:1 on night base-100 */
+	--cat-other: oklch(59.9% 0.169 296.8); /* 4.21:1 on night base-100 */
+	--cat-uncategorised: oklch(56% 0.014 255.8); /* 3.84:1 on night base-100 */
+}
+
+/* -------------------------------------------------------------------------- */
 /* Number inputs — always typed here (quantities, money), never stepped, so   */
 /* the native spinner only costs width a narrow field can't spare.            */
 /* -------------------------------------------------------------------------- */

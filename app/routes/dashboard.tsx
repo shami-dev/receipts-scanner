@@ -2,12 +2,14 @@ import type React from "react";
 import { type ComponentProps, useEffect, useState } from "react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
+import { CategoryDonut } from "~/components/dashboard/category-donut";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
+import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
@@ -15,6 +17,8 @@ import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
 	getSpendingByStoreForUserInRange,
+	getSpendingsByCategoryForUserInRange,
+	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
 import {
@@ -77,11 +81,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// Neither query depends on the other, so they run concurrently.
-	const [monthlySpendRows, storeRows] = await Promise.all([
-		getMonthlySpendForUserInRange(user.id, from, to),
-		getSpendingByStoreForUserInRange(user.id, from, to),
-	]);
+	// No query depends on another, so they all run concurrently.
+	const [monthlySpendRows, storeRows, categoryRows, totals] = await Promise.all(
+		[
+			getMonthlySpendForUserInRange(user.id, from, to),
+			getSpendingByStoreForUserInRange(user.id, from, to),
+			getSpendingsByCategoryForUserInRange(user.id, from, to),
+			getTotalsForUserInRange(user.id, from, to),
+		],
+	);
 
 	const monthlyTrend = buildMonthlyTrend(
 		monthlySpendRows,
@@ -91,11 +99,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 		now,
 	);
 	const spendByChain = loadSpendByChain(storeRows);
+	const byCategory = buildCategoryBreakdown(
+		categoryRows,
+		totals.totalSpentCents,
+	);
 
 	return {
 		ready: true as const,
 		monthlyTrend,
 		spendByChain,
+		byCategory,
+		receiptCount: totals.receiptCount,
+		itemCount: totals.itemCount,
 		rangeLabel,
 		rangeParam,
 		// The all-time label ("First receipt … — N months") is too long for a
@@ -108,6 +123,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 /** How many chains the list shows before asking. */
 const CHAIN_CAP = 5;
+
+/**
+ * The one-line basis under the donut's title — what the ring was computed from.
+ * This is all that survives of the three stat tiles: "Total spent" is the
+ * donut's own centre, and the counts are context for it rather than figures in
+ * their own right.
+ */
+function describeBasis(receiptCount: number, itemCount: number): string {
+	const receipts = `${receiptCount} ${receiptCount === 1 ? "receipt" : "receipts"}`;
+	const items = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
+	return `${receipts} · ${items}`;
+}
 
 /**
  * A `BarList` that shows `cap` rows and keeps the rest behind a toggle.
@@ -308,6 +335,9 @@ function DashboardReady({
 		customTo,
 		monthlyTrend,
 		spendByChain,
+		byCategory,
+		receiptCount,
+		itemCount,
 	} = data;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const navigation = useNavigation();
@@ -353,9 +383,7 @@ function DashboardReady({
 			 * like the nav's; the inner block stays aligned with `<main>`. */}
 			<header className="-mx-4 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-base-300 border-b bg-base-100 px-4">
 				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 py-3">
-					<h1 className="font-semibold text-2xl tracking-tight">
-						What you bought
-					</h1>
+					<h1 className="font-semibold text-2xl tracking-tight">Spending</h1>
 					<DateRangePicker
 						activeId={rangeParam}
 						buttonLabel={rangeButtonLabel}
@@ -374,10 +402,44 @@ function DashboardReady({
 			>
 				{banner}
 
-				{/* Deliberately sparse: the panels that answered "what" and "where"
-				 * have been removed, and the ones that replace them land in their own
-				 * changes. `items-start` keeps every panel its own height. */}
+				{/* Still missing the panels that answer "what" in detail; they land in
+				 * their own changes. `items-start` keeps every panel its own height. */}
 				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+					{/* The donut is the page's opening statement — it is the old "Total
+					 * spent" tile decomposed, which is why the three stat numbers it
+					 * replaced are down to a one-line meta here. */}
+					<PanelCard
+						className="lg:col-span-7"
+						emphasis="lead"
+						title="By category"
+						meta={
+							<span className="font-mono text-xs text-base-content/70">
+								{describeBasis(receiptCount, itemCount)}
+							</span>
+						}
+						footer={
+							<p className="max-w-3xl text-xs text-base-content/70">
+								Every category with spend in this period, plus what the receipt
+								totals cover but no categorised line does — unscanned lines,
+								discounts taken off the total, and rounding. The ring adds up to
+								the figure in its middle.
+							</p>
+						}
+					>
+						{byCategory.hasData ? (
+							<div className="px-5 py-5">
+								<CategoryDonut
+									slices={byCategory.slices}
+									totalCents={byCategory.totalCents}
+								/>
+							</div>
+						) : (
+							<p className="px-5 py-4 text-base text-base-content/70">
+								No spend in this period to break down.
+							</p>
+						)}
+					</PanelCard>
+
 					<PanelCard
 						className="lg:col-span-5"
 						emphasis="quiet"
