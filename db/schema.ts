@@ -334,30 +334,6 @@ export const receipts = sqliteTable(
 		currency: text("currency").notNull().default("EUR"),
 
 		/**
-		 * What kind of shop this receipt is from, as Pass 2 judged it and the
-		 * user confirmed at review — one of `RECEIPT_KINDS`
-		 * (`app/lib/receipt-relevance.ts`). Nullable because receipts saved
-		 * before relevance existed have no judgement to backfill.
-		 */
-		receiptKind: text("receipt_kind"),
-
-		/**
-		 * Whether this receipt belongs in the grocery insights.
-		 *
-		 * A flag, never a gate. A restaurant receipt is saved whole — every
-		 * line, every price — and simply left out of the Mirror and the
-		 * opportunity-cost stat. Filtering at ingestion instead would
-		 * permanently foreclose "eating out vs cooking at home", which needs
-		 * exactly the receipts this excludes.
-		 *
-		 * Defaults to true so the receipts saved before this column existed
-		 * keep counting, which is what they did yesterday.
-		 */
-		pantryRelevant: integer("pantry_relevant", { mode: "boolean" })
-			.notNull()
-			.default(true),
-
-		/**
 		 * Cloudinary `public_id` of the source file this receipt was extracted
 		 * from. Confirming a receipt used to drop this even though the blob
 		 * survives in Cloudinary — kept so a confirmed receipt can be traced back
@@ -416,13 +392,13 @@ export const receiptItems = sqliteTable(
 		totalPriceCents: integer("total_price_cents").notNull(),
 
 		/**
-		 * Whether this line is the kind of thing the grocery insights are
-		 * about. A sweater bought on a grocery run is a real purchase at a
-		 * real price and belongs in the receipt's total; it is not a food a
-		 * household eats, so it does not belong in the Mirror.
+		 * Whether this line is food or drink. This app tracks food only, so a
+		 * non-food line (cleaning products, toiletries, homeware) is flagged
+		 * `false` — the review screen offers it for removal, and a line the
+		 * user keeps anyway stays in the receipt total but out of every food
+		 * insight (`pantryOnlyConditions` in `receipts.server.ts`).
 		 *
-		 * Same rule as {@link receipts.pantryRelevant}: flag, don't drop, and
-		 * default to true so existing rows keep counting.
+		 * Flag, don't drop; defaults to true so existing rows keep counting.
 		 */
 		pantryRelevant: integer("pantry_relevant", { mode: "boolean" })
 			.notNull()

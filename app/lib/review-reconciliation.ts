@@ -52,13 +52,16 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 	// totals, the basket discount, and each line's money — all of which the
 	// draft carries. `satisfies` documents the shape; it is not parse-valid
 	// (an empty `items` list or a noon-UTC `transactionDate` would fail the
-	// schema at runtime), but nothing here calls `.parse()`.
+	// schema at runtime), but nothing here calls `.parse()`. `receiptKind` /
+	// `pantryRelevant` are required by the shared extraction contract but the
+	// app does not carry them on the draft (food-only tracker), so inert
+	// placeholders stand in — `toReconciliationReceipt` never reads them.
 	const canonical = {
 		store: { name: draft.store.name, address: draft.store.address ?? "" },
 		transactionDate: draft.transactionDate,
 		currency: draft.currency,
-		receiptKind: draft.receiptKind,
-		pantryRelevant: draft.pantryRelevant,
+		receiptKind: "receipt",
+		pantryRelevant: true,
 		totalPaidCents: draft.totalPaidCents,
 		basketDiscountCents: draft.basketDiscountCents,
 		items: draft.items.map((entry) => entry.item),

@@ -53,8 +53,6 @@ const extracted: ExtractedReceipt = {
 		transactionDate: "2026-08-20",
 		totalPaidCents: 1234,
 		currency: "EUR",
-		receiptKind: "grocery",
-		pantryRelevant: true,
 		items: [
 			{
 				rawName: "Milch 1L",

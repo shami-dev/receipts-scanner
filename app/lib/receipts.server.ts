@@ -215,24 +215,21 @@ export async function getSpendingsByCategoryForUserInRange(
 }
 
 /**
- * Restricts an aggregate to spend the grocery insights are about: a receipt
- * the user did not exclude at review, and a line that is food, drink or a
- * household consumable rather than the sweater bought alongside it.
+ * Restricts an aggregate to food and drink: a line the user did not flag as
+ * non-food at review (see `non-food-cue.tsx`). This app tracks food only, so a
+ * kept non-food line stays in the receipt total but is left out of the figures
+ * that are *about* what a household eats.
  *
- * Both flags default to `true` in the schema, so nothing saved before
- * relevance existed is quietly dropped from a figure it used to be in.
+ * The flag defaults to `true` in the schema, so nothing saved before it
+ * existed is quietly dropped from a figure it used to be in.
  *
  * This is deliberately *not* applied to the spend breakdowns or to the totals
  * stat. Those answer "where did my money go", and a Categories tab that
- * silently omitted a restaurant meal would stop adding up to the Total spent
- * beside it. The Mirror and the opportunity cost are the two readings that
- * are *about* groceries, and those are the two that filter.
+ * silently omitted a kept non-food line would stop adding up to the Total spent
+ * beside it.
  */
 function pantryOnlyConditions() {
-	return [
-		eq(receipts.pantryRelevant, true),
-		eq(receiptItems.pantryRelevant, true),
-	];
+	return [eq(receiptItems.pantryRelevant, true)];
 }
 
 export type SpendingBySubcategoryRow = {
@@ -467,91 +464,6 @@ export async function getProductSpendWithinSubcategoryForUserInRange(
 		productName: row.productName,
 		totalCents: Number(row.totalCents ?? 0),
 	}));
-}
-
-/**
- * The raw material for "Groceries vs the rest" (`app/lib/relevance-buckets.ts`):
- * every receipt in the range with the two facts that decide its bucket
- * (`pantryRelevant`, `receiptKind`) and its paid total, plus line-item spend
- * grouped by the facts that split a *kept* receipt (`pantryRelevant`, category).
- *
- * Two queries rather than one join: the receipt list has to include receipts
- * with no stored line items — those still carry a total that must land in a
- * bucket — and an inner join would drop them. Bucketing itself is pure and
- * lives in `relevance-buckets.ts` so it can be tested without a database.
- *
- * Deliberately unfiltered: unlike the Mirror this reading is *about* the
- * non-grocery spend, so `pantryOnlyConditions()` would remove its whole point.
- */
-export async function getRelevanceSplitInputsForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-): Promise<{
-	receipts: Array<{
-		id: string;
-		pantryRelevant: boolean;
-		receiptKind: string | null;
-		totalPaidCents: number;
-	}>;
-	lines: Array<{
-		receiptId: string;
-		pantryRelevant: boolean;
-		categoryId: string;
-		totalCents: number;
-	}>;
-}> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const [receiptRows, lineRows] = await Promise.all([
-		db
-			.select({
-				id: receipts.id,
-				pantryRelevant: receipts.pantryRelevant,
-				receiptKind: receipts.receiptKind,
-				totalPaidCents: receipts.totalPaidCents,
-			})
-			.from(receipts)
-			.where(and(...conditions)),
-		db
-			.select({
-				receiptId: receiptItems.receiptId,
-				pantryRelevant: receiptItems.pantryRelevant,
-				categoryId: subcategories.categoryId,
-				totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
-			})
-			.from(receiptItems)
-			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-			.innerJoin(products, eq(receiptItems.productId, products.id))
-			.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-			.innerJoin(
-				subcategories,
-				eq(productTypes.subcategoryId, subcategories.id),
-			)
-			.where(and(...conditions))
-			.groupBy(
-				receiptItems.receiptId,
-				receiptItems.pantryRelevant,
-				subcategories.categoryId,
-			),
-	]);
-
-	return {
-		receipts: receiptRows.map((row) => ({
-			id: row.id,
-			pantryRelevant: row.pantryRelevant,
-			receiptKind: row.receiptKind,
-			totalPaidCents: Number(row.totalPaidCents ?? 0),
-		})),
-		lines: lineRows.map((row) => ({
-			receiptId: row.receiptId,
-			pantryRelevant: row.pantryRelevant,
-			categoryId: row.categoryId,
-			totalCents: Number(row.totalCents ?? 0),
-		})),
-	};
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -1087,12 +999,6 @@ export async function persistExtractedReceipts(
 					transactionDate,
 					totalPaidCents: receiptData.receipt.totalPaidCents,
 					currency: receiptData.receipt.currency,
-					receiptKind: receiptData.receipt.receiptKind ?? null,
-					// The review payload is client JSON, so the flags are read
-					// defensively here as well as when the draft is built: only
-					// an explicit `false` excludes a receipt or a line, and an
-					// older draft that carries neither field keeps counting.
-					pantryRelevant: receiptData.receipt.pantryRelevant !== false,
 					sourcePublicId: source.publicId,
 					sourceFilename: source.filename,
 					sourceContentType: source.contentType,

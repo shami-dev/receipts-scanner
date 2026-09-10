@@ -7,11 +7,6 @@ import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
-import {
-	StackedBar,
-	StackedBarLegend,
-	type StackedSegment,
-} from "~/components/dashboard/stacked-bar";
 import { StatTile } from "~/components/dashboard/stat-tile";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
@@ -45,7 +40,6 @@ import {
 	getMonthlySpendForUserInRange,
 	getProductSpendWithinSubcategoryForUserInRange,
 	getReceiptCountForSubcategoryInRange,
-	getRelevanceSplitInputsForUserInRange,
 	getSpendingByStoreForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInRange,
@@ -53,11 +47,6 @@ import {
 	getSubcategoryLabel,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
-import {
-	RELEVANCE_BUCKET_LABELS,
-	RELEVANCE_BUCKETS,
-	splitByRelevance,
-} from "~/lib/relevance-buckets";
 import { requireUser } from "~/lib/require-user.server";
 import {
 	buildChainBreakdown,
@@ -287,36 +276,6 @@ async function loadMirror(
 	return { rows, thin: rows.length === 0 };
 }
 
-/**
- * "Groceries vs the rest" — the four relevance buckets as legend segments, in
- * relevance order (Groceries first, so `StackedBar` can split it from the rest).
- * Each percentage is a share of the period total (which the buckets reconcile
- * to, bar the breakdown's known overshoot) rather than of the bucket sum, so any
- * gap from 100% stays visible.
- */
-function loadRelevanceSplit(
-	inputs: Awaited<ReturnType<typeof getRelevanceSplitInputsForUserInRange>>,
-	periodTotalCents: number,
-): { segments: StackedSegment[]; totalCents: number } {
-	const totals = splitByRelevance(inputs.receipts, inputs.lines);
-	const totalCents = RELEVANCE_BUCKETS.reduce((sum, b) => sum + totals[b], 0);
-
-	const segments = RELEVANCE_BUCKETS.map(
-		(bucket): StackedSegment => ({
-			id: bucket,
-			label: RELEVANCE_BUCKET_LABELS[bucket],
-			value: totals[bucket],
-			amount: formatCurrency(totals[bucket]),
-			percent:
-				periodTotalCents > 0
-					? `${((totals[bucket] / periodTotalCents) * 100).toFixed(1)}%`
-					: "0%",
-		}),
-	);
-
-	return { segments, totalCents };
-}
-
 interface SpendByChain {
 	rows: ChainBarRow[];
 	countText: string;
@@ -473,27 +432,20 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// None of these six depend on each other: the KPI totals, the Mirror, the
-	// relevance-split inputs, the monthly trend, the store rows and the
-	// opportunity card each hit the DB independently. Run them concurrently
-	// rather than one `await` at a time. The breakdown stays sequential only
-	// because its reconcile-line strings need the resolved period total — its
-	// own queries don't, so there is more to overlap here if it ever matters.
-	const [
-		totals,
-		mirror,
-		relevanceInputs,
-		monthlySpendRows,
-		storeRows,
-		opportunity,
-	] = await Promise.all([
-		getTotalsForUserInRange(user.id, from, to),
-		loadMirror(user.id, from, to),
-		getRelevanceSplitInputsForUserInRange(user.id, from, to),
-		getMonthlySpendForUserInRange(user.id, from, to),
-		getSpendingByStoreForUserInRange(user.id, from, to),
-		loadOpportunity(user.id, from, to, periodMonths),
-	]);
+	// None of these five depend on each other: the KPI totals, the Mirror, the
+	// monthly trend, the store rows and the opportunity card each hit the DB
+	// independently. Run them concurrently rather than one `await` at a time.
+	// The breakdown stays sequential only because its reconcile-line strings
+	// need the resolved period total — its own queries don't, so there is more
+	// to overlap here if it ever matters.
+	const [totals, mirror, monthlySpendRows, storeRows, opportunity] =
+		await Promise.all([
+			getTotalsForUserInRange(user.id, from, to),
+			loadMirror(user.id, from, to),
+			getMonthlySpendForUserInRange(user.id, from, to),
+			getSpendingByStoreForUserInRange(user.id, from, to),
+			loadOpportunity(user.id, from, to, periodMonths),
+		]);
 
 	const drilldown = await loadDrilldown(
 		user.id,
@@ -502,10 +454,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		totals.totalSpentCents,
 		categoryId,
 		subcategoryId,
-	);
-	const relevanceSplit = loadRelevanceSplit(
-		relevanceInputs,
-		totals.totalSpentCents,
 	);
 	const monthlyTrend = buildMonthlyTrend(
 		monthlySpendRows,
@@ -531,7 +479,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		avgMonthCaption: describeAverageMonth(rangeParam, periodMonths),
 		drilldown,
 		mirror,
-		relevanceSplit,
 		monthlyTrend,
 		spendByChain,
 		opportunity,
@@ -859,14 +806,12 @@ function DashboardReady({
 	banner: React.ReactNode;
 }) {
 	const {
-		rangeLabel,
 		rangeButtonLabel,
 		rangeParam,
 		customFrom,
 		customTo,
 		drilldown,
 		mirror,
-		relevanceSplit,
 		monthlyTrend,
 		spendByChain,
 		opportunity,
@@ -1091,38 +1036,8 @@ function DashboardReady({
 						</div>
 					</PanelCard>
 
-					{/* The two short panels share the column beside Spend breakdown, which
-					 * is twice their height — side by side they left it half empty. */}
 					<div className="flex flex-col gap-5 lg:col-span-5">
 						<OpportunityPanel view={opportunity} />
-						<PanelCard
-							emphasis="quiet"
-							title="Groceries vs the rest"
-							meta={
-								<span className="text-xs text-base-content/70">
-									{rangeLabel}
-								</span>
-							}
-							footer={
-								<p className="max-w-3xl text-xs text-base-content/70">
-									Relevance buckets, not categories: Household gathers the
-									Cleaning and Personal categories; Food service and Other are
-									whole receipts you marked non-grocery at review. Anything you
-									kept counting sits in Groceries.
-								</p>
-							}
-						>
-							{relevanceSplit.totalCents > 0 ? (
-								<div className="flex flex-col gap-4 px-4 py-3">
-									<StackedBar segments={relevanceSplit.segments} />
-									<StackedBarLegend segments={relevanceSplit.segments} />
-								</div>
-							) : (
-								<p className="px-5 py-6 text-base text-base-content/70">
-									No spend in this period to split.
-								</p>
-							)}
-						</PanelCard>
 					</div>
 
 					<PanelCard

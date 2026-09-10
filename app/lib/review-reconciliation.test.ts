@@ -16,7 +16,7 @@ function item(
 	return {
 		rawName: "Item",
 		category: "OTHER",
-		subcategory: "Miscellaneous",
+		subcategory: "Uncategorized",
 		productType: "thing",
 		quantity: 1,
 		unit: "pieces",
@@ -40,8 +40,6 @@ function extracted(
 			transactionDate: "2026-03-15T12:00:00.000Z",
 			totalPaidCents: 200,
 			currency: "EUR",
-			receiptKind: "grocery",
-			pantryRelevant: true,
 			items: [item({ totalPriceCents: 100 }), item({ totalPriceCents: 100 })],
 			...overrides,
 		},

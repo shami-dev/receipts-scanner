@@ -2,7 +2,6 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
-import { type ReceiptKind, toReceiptKind } from "~/lib/receipt-relevance";
 import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
 
 /**
@@ -34,13 +33,6 @@ export type ReceiptDraft = {
 	currency: ExtractedReceipt["receipt"]["currency"];
 	totalPaidCents: number;
 	totalPaidInput: string;
-	/** What kind of shop Pass 2 thinks this is. Not editable at review — the
-	 * decision a user actually needs to make is the flag below. */
-	receiptKind: ReceiptKind;
-	/** Whether this receipt counts towards the grocery insights. The user has
-	 * the last word: the model is guessing from a store name and a product
-	 * list, and a corner shop that sells both is a genuine judgement call. */
-	pantryRelevant: boolean;
 	/**
 	 * A basket-level discount with no line to attribute it to. Carried through
 	 * untouched — there is no editor for it — so the live reconciliation check
@@ -204,12 +196,12 @@ export function fromDateInputValue(value: string): string {
 /**
  * Builds the review form's state from an extraction.
  *
- * The relevance fields are read defensively even though the type says they are
- * always there: a draft is stored as JSON in `pending_receipts` and replayed
- * days later, so a review opened after this shipped may be reading a row
- * written before it. Missing means "nobody judged", which is `true` — the
- * behaviour every receipt had yesterday — rather than an exclusion the user
- * never asked for.
+ * The per-line `pantryRelevant` flag is read defensively even though the type
+ * says it is always there: a draft is stored as JSON in `pending_receipts` and
+ * replayed days later, so a review opened after this shipped may be reading a
+ * row written before it. Missing means "nobody judged", which is `true` — the
+ * line is assumed to be food — rather than a non-food flag the user never
+ * asked for.
  */
 export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 	return {
@@ -218,8 +210,6 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		currency: extracted.receipt.currency,
 		totalPaidCents: extracted.receipt.totalPaidCents,
 		totalPaidInput: centsToInput(extracted.receipt.totalPaidCents),
-		receiptKind: toReceiptKind(extracted.receipt.receiptKind),
-		pantryRelevant: extracted.receipt.pantryRelevant !== false,
 		basketDiscountCents: extracted.receipt.basketDiscountCents,
 		items: extracted.receipt.items.map((item, index) => ({
 			id: index,
@@ -239,8 +229,6 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
 			transactionDate: draft.transactionDate,
 			totalPaidCents: draft.totalPaidCents,
 			currency: draft.currency,
-			receiptKind: draft.receiptKind,
-			pantryRelevant: draft.pantryRelevant,
 			basketDiscountCents: draft.basketDiscountCents,
 			items: draft.items.map((entry) => entry.item),
 		},
@@ -255,8 +243,8 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
  * Both sides are put through `toExtractedReceipt(createReceiptDraft(...))` first
  * so the comparison sees the same projection: `toExtractedReceipt` never emits
  * the extraction-time-only fields (`reconciliation`, `isPurchase`), and
- * `createReceiptDraft` applies the same relevance-default normalisation to each
- * side. Comparing a raw loader extraction against `toExtractedReceipt(draft)`
+ * `createReceiptDraft` applies the same per-line `pantryRelevant` default to
+ * each side. Comparing a raw loader extraction against `toExtractedReceipt(draft)`
  * would always differ — the extraction carries `reconciliation`, the projection
  * drops it — and report every untouched review as edited.
  *
@@ -294,19 +282,6 @@ export function updateTransactionDate(
 	isoDate: string,
 ): ReceiptDraft {
 	return { ...draft, transactionDate: isoDate };
-}
-
-/**
- * The user's verdict on whether this receipt counts towards the grocery
- * insights, overriding Pass 2's. `receiptKind` is deliberately left alone: it
- * records what the model thought, and rewriting it to match a corrected flag
- * would erase the only evidence of the disagreement.
- */
-export function updatePantryRelevant(
-	draft: ReceiptDraft,
-	pantryRelevant: boolean,
-): ReceiptDraft {
-	return { ...draft, pantryRelevant };
 }
 
 /** Keystroke on the total field: keep the raw text, track the parsed cents. */

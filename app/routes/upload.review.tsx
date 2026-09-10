@@ -8,6 +8,7 @@ import {
 } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
+import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
@@ -18,7 +19,6 @@ import {
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
-import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -208,8 +208,8 @@ export async function action({ request }: Route.ActionArgs) {
 		return redirect("/upload?expired=1");
 	}
 
-	// "This is not a receipt I want to keep" — the way out the relevance
-	// warning offers. Unlike saving, this takes the Cloudinary blob with it:
+	// "This is not a receipt I want to keep" — the Discard button in the header.
+	// Unlike saving, this takes the Cloudinary blob with it:
 	// nothing else references it, and leaving it would reserve that file's
 	// content hash as a false duplicate for the rest of the TTL.
 	if (intent === "discard") {
@@ -576,14 +576,9 @@ function UploadReviewForm({
 					/>
 				)}
 
-				<ReviewRelevancePanel
-					receiptKind={draft.receiptKind}
-					pantryRelevant={draft.pantryRelevant}
-					flaggedItemCount={flaggedItemCount}
+				<NonFoodReceiptRollup
+					flaggedCount={flaggedItemCount}
 					itemCount={draft.items.length}
-					onPantryRelevantChange={actions.setPantryRelevant}
-					onDiscard={handleDiscard}
-					disabled={isSaving}
 				/>
 
 				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">

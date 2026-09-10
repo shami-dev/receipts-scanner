@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
+import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import { ReviewBatchStrip } from "~/components/review/review-batch-strip";
@@ -11,7 +12,6 @@ import {
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
-import { ReviewRelevancePanel } from "~/components/review/review-relevance-panel";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
@@ -41,7 +41,7 @@ export async function loader(_: Route.LoaderArgs) {
 
 const STATES = [
 	{ id: "review", label: "1 · Review a receipt" },
-	{ id: "non-grocery", label: "2 · Non-grocery" },
+	{ id: "non-food", label: "2 · Non-food lines" },
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
@@ -56,9 +56,9 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item groceries flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
-	"non-grocery":
-		"Warning tint, not error styling — the receipt is fine, only its category is in question. The panel separates two things the user could confuse: the receipt is saved either way, and the checkbox only controls whether it counts towards grocery totals. The same panel is present in a quiet neutral tone for a grocery receipt, because the checkbox is the only way to set the flag in either direction. Discard sits here as a small outlier action, not a peer of Save.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item food flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
+	"non-food":
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…) and the review screen rolls the count up above the items, then cues each flagged line for removal — advice, never a save gate. A line kept anyway stays in the receipt total but is left out of every food insight. Warning tint, not error styling: nothing here is wrong, it just may not belong.",
 	reconcile:
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
@@ -87,8 +87,6 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 		// 474 + 283 + 399 + 189 — the lines reconcile against the total.
 		totalPaidCents: 1345,
 		currency: "EUR",
-		receiptKind: "grocery",
-		pantryRelevant: true,
 		items: [
 			{
 				rawName: "Leite Meio-Gordo 1L",
@@ -115,8 +113,8 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				totalPriceCents: 283,
 				taxClass: "B",
 				taxRatePercent: 6,
-				category: "PROD",
-				subcategory: "Fruits",
+				category: "FRUIT_VEG",
+				subcategory: "Fruit",
 				productType: "Apples",
 				pantryRelevant: true,
 			},
@@ -131,23 +129,100 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "MEAT",
-				subcategory: "Cured sausage",
+				subcategory: "Cured Sausage",
 				productType: "Chorizo",
 				pantryRelevant: true,
 			},
 			{
-				rawName: "T-shirt Algodão",
+				rawName: "Iogurte Grego Natural 4x",
 				quantity: 1,
 				unit: "pieces",
 				unitPriceCents: 189,
 				grossPriceCents: 189,
 				discountCents: 0,
 				totalPriceCents: 189,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "DAIRY",
+				subcategory: "Yogurt",
+				productType: "Greek Yogurt",
+				pantryRelevant: true,
+			},
+		],
+	},
+};
+
+/** A grocery run that also picked up a couple of non-food items. Pass 2 marks
+ *  them `pantryRelevant: false`; the review screen rolls that up and cues each
+ *  line for removal. This app tracks food only. */
+const NON_FOOD_FIXTURE: ExtractedReceipt = {
+	store: {
+		name: "Pingo Doce Saldanha",
+		address: "Av. da República 45, Lisboa",
+	},
+	receipt: {
+		transactionDate: "2026-08-27T12:00:00",
+		totalPaidCents: 1290,
+		currency: "EUR",
+		items: [
+			{
+				rawName: "Leite Meio-Gordo 1L",
+				quantity: 4,
+				unit: "pieces",
+				unitPriceCents: 79,
+				grossPriceCents: 316,
+				discountCents: 0,
+				totalPriceCents: 316,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "DAIRY",
+				subcategory: "Milk",
+				productType: "Milk",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Banana Madeira kg",
+				quantity: 0.94,
+				unit: "kg",
+				unitPriceCents: 129,
+				grossPriceCents: 121,
+				discountCents: 0,
+				totalPriceCents: 121,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "FRUIT_VEG",
+				subcategory: "Fruit",
+				productType: "Bananas",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Detergente Loiça Limão",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 219,
+				grossPriceCents: 219,
+				discountCents: 0,
+				totalPriceCents: 219,
 				taxClass: "A",
 				taxRatePercent: 23,
 				category: "OTHER",
-				subcategory: "Miscellaneous",
-				productType: "T-shirt",
+				subcategory: "Uncategorized",
+				productType: "Washing-up liquid",
+				pantryRelevant: false,
+			},
+			{
+				rawName: "Pasta Dentes Menta",
+				quantity: 2,
+				unit: "pieces",
+				unitPriceCents: 317,
+				grossPriceCents: 634,
+				discountCents: 0,
+				totalPriceCents: 634,
+				taxClass: "A",
+				taxRatePercent: 23,
+				category: "OTHER",
+				subcategory: "Uncategorized",
+				productType: "Toothpaste",
 				pantryRelevant: false,
 			},
 		],
@@ -173,64 +248,6 @@ const NON_PURCHASE_FIXTURE: ExtractedReceipt = {
 	receipt: { ...GROCERY_FIXTURE.receipt, isPurchase: false },
 };
 
-const NON_GROCERY_FIXTURE: ExtractedReceipt = {
-	store: { name: "Cervejaria Ramiro", address: "Av. Almirante Reis 1, Lisboa" },
-	receipt: {
-		transactionDate: "2026-08-27T12:00:00",
-		totalPaidCents: 4260,
-		currency: "EUR",
-		receiptKind: "food-service",
-		pantryRelevant: false,
-		items: [
-			{
-				rawName: "Gambas ao Alhinho",
-				quantity: 1,
-				unit: "pieces",
-				unitPriceCents: 1650,
-				grossPriceCents: 1650,
-				discountCents: 0,
-				totalPriceCents: 1650,
-				taxClass: "C",
-				taxRatePercent: 13,
-				category: "OTHER",
-				subcategory: "Miscellaneous",
-				productType: "Prepared seafood",
-				pantryRelevant: false,
-			},
-			{
-				rawName: "Prego no Pão",
-				quantity: 2,
-				unit: "pieces",
-				unitPriceCents: 850,
-				grossPriceCents: 1700,
-				discountCents: 0,
-				totalPriceCents: 1700,
-				taxClass: "C",
-				taxRatePercent: 13,
-				category: "OTHER",
-				subcategory: "Miscellaneous",
-				productType: "Sandwich",
-				pantryRelevant: false,
-			},
-			{
-				rawName: "Água 0,5L",
-				quantity: 2,
-				unit: "pieces",
-				unitPriceCents: 455,
-				grossPriceCents: 910,
-				discountCents: 0,
-				totalPriceCents: 910,
-				taxClass: "C",
-				taxRatePercent: 13,
-				category: "BEVERAGES",
-				subcategory: "Water",
-				productType: "Still water",
-				pantryRelevant: true,
-			},
-		],
-	},
-};
-
 /**
  * The lines total 13,45 € but the receipt was for 16,55 € — the `total`
  * reconciliation oracle fails and the cue appears. A missing line is the usual
@@ -245,8 +262,6 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 		transactionDate: "2026-08-27T12:00:00",
 		totalPaidCents: 1655,
 		currency: "EUR",
-		receiptKind: "grocery",
-		pantryRelevant: true,
 		items: [
 			{
 				rawName: "Leite Meio-Gordo 1L",
@@ -273,8 +288,8 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				totalPriceCents: 283,
 				taxClass: "B",
 				taxRatePercent: 6,
-				category: "PROD",
-				subcategory: "Fruits",
+				category: "FRUIT_VEG",
+				subcategory: "Fruit",
 				productType: "Apples",
 				pantryRelevant: true,
 			},
@@ -289,7 +304,7 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "MEAT",
-				subcategory: "Cured sausage",
+				subcategory: "Cured Sausage",
 				productType: "Chorizo",
 				pantryRelevant: true,
 			},
@@ -303,7 +318,7 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				totalPriceCents: 189,
 				taxClass: "B",
 				taxRatePercent: 6,
-				category: "BEVERAGES",
+				category: "DRINKS",
 				subcategory: "Water",
 				productType: "Still water",
 				pantryRelevant: true,
@@ -342,7 +357,7 @@ function Frame({ children }: { children: ReactNode }) {
 export default function DevFlowB() {
 	const [active, setActive] = useState<StateId>("review");
 	const groceryDraft = useReceiptDraft(GROCERY_FIXTURE);
-	const nonGroceryDraft = useReceiptDraft(NON_GROCERY_FIXTURE);
+	const nonFoodDraft = useReceiptDraft(NON_FOOD_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
@@ -358,8 +373,8 @@ export default function DevFlowB() {
 	const saveLabel =
 		active === "duplicate" ? "Save anyway" : "Save · next receipt";
 	const { draft, actions } =
-		active === "non-grocery"
-			? nonGroceryDraft
+		active === "non-food"
+			? nonFoodDraft
 			: active === "reconcile"
 				? reconcileDraftState
 				: active === "implausible-date"
@@ -519,14 +534,9 @@ export default function DevFlowB() {
 							/>
 						)}
 
-						<ReviewRelevancePanel
-							receiptKind={draft.receiptKind}
-							pantryRelevant={draft.pantryRelevant}
-							flaggedItemCount={flaggedItemCount}
+						<NonFoodReceiptRollup
+							flaggedCount={flaggedItemCount}
 							itemCount={draft.items.length}
-							onPantryRelevantChange={actions.setPantryRelevant}
-							onDiscard={noop}
-							disabled={isSaving}
 						/>
 
 						<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">

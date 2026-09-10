@@ -160,13 +160,16 @@ export function subcategoryDiversity(
  * so a stored name and a listed one agree here exactly when they are one row.
  */
 export const DISCRETIONARY_SUBCATEGORIES: readonly SubcategoryName[] = [
-	"Snacks",
-	"Cookies",
-	"Pastries",
-	"Cakes",
-	"Ice Cream",
+	"Chocolate",
+	"Sweets & Candy",
+	"Crisps & Savoury Snacks",
+	"Snack Bars",
+	"Popcorn",
+	"Biscuits",
+	"Cakes & Pastries",
+	"Ice Cream & Frozen Desserts",
 	"Soft Drinks",
-	"Alcohol",
+	"Energy & Sports Drinks",
 ];
 
 export interface RecurringReference {

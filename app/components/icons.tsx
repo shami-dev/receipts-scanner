@@ -34,4 +34,5 @@ export { MonitorIcon } from "@phosphor-icons/react/dist/ssr/Monitor";
 export { MoonIcon } from "@phosphor-icons/react/dist/ssr/Moon";
 export { SparkleIcon } from "@phosphor-icons/react/dist/ssr/Sparkle";
 export { SunIcon } from "@phosphor-icons/react/dist/ssr/Sun";
+export { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
 export { XIcon } from "@phosphor-icons/react/dist/ssr/X";

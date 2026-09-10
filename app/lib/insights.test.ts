@@ -158,7 +158,7 @@ describe("subcategoryDiversity", () => {
 		const groups = subcategoryDiversity([
 			{
 				subcategoryId: "PANTRY:snacks",
-				subcategoryName: "Snacks",
+				subcategoryName: "Crisps & Savoury Snacks",
 				productId: "p9",
 				productName: "FREE BAR",
 				totalCents: 0,
@@ -281,14 +281,14 @@ describe("annualizeCents", () => {
 describe("opportunityCost", () => {
 	const spend = [
 		{ subcategoryName: "Vegetables", totalCents: 50000 },
-		{ subcategoryName: "Snacks", totalCents: 8000 },
-		{ subcategoryName: "Cookies", totalCents: 12000 },
+		{ subcategoryName: "Crisps & Savoury Snacks", totalCents: 8000 },
+		{ subcategoryName: "Biscuits", totalCents: 12000 },
 	];
 
 	it("annualises the biggest discretionary subcategory and prices it", () => {
 		const o = opportunityCost(spend, 6);
 		expect(o).not.toBeNull();
-		expect(o?.subcategoryName).toBe("Cookies");
+		expect(o?.subcategoryName).toBe("Biscuits");
 		// 12000 / 6 * 12 = 24000; 24000 / 1800 = 13.3 -> 13
 		expect(o?.annualCents).toBe(24000);
 		expect(o?.referenceMonths).toBe(13);
@@ -329,13 +329,19 @@ describe("opportunityCost", () => {
 
 	it("returns null when a year of spend can't cover one reference month", () => {
 		expect(
-			opportunityCost([{ subcategoryName: "Snacks", totalCents: 400 }], 12),
+			opportunityCost(
+				[{ subcategoryName: "Crisps & Savoury Snacks", totalCents: 400 }],
+				12,
+			),
 		).toBeNull();
 	});
 
 	it("skips non-positive spend", () => {
 		expect(
-			opportunityCost([{ subcategoryName: "Alcohol", totalCents: -500 }], 6),
+			opportunityCost(
+				[{ subcategoryName: "Energy & Sports Drinks", totalCents: -500 }],
+				6,
+			),
 		).toBeNull();
 	});
 });
@@ -343,9 +349,9 @@ describe("opportunityCost", () => {
 describe("discretionaryAnnualCents", () => {
 	const spend = [
 		{ subcategoryName: "Vegetables", totalCents: 50000 },
-		{ subcategoryName: "Snacks", totalCents: 8000 },
-		{ subcategoryName: "Cookies", totalCents: 12000 },
-		{ subcategoryName: "Alcohol", totalCents: -500 },
+		{ subcategoryName: "Crisps & Savoury Snacks", totalCents: 8000 },
+		{ subcategoryName: "Biscuits", totalCents: 12000 },
+		{ subcategoryName: "Energy & Sports Drinks", totalCents: -500 },
 	];
 
 	it("annualises every discretionary subcategory and ignores staples", () => {
@@ -363,7 +369,7 @@ describe("discretionaryAnnualCents", () => {
 	it("equals the top subcategory's figure when it's the only discretionary one", () => {
 		const oneOnly = [
 			{ subcategoryName: "Vegetables", totalCents: 50000 },
-			{ subcategoryName: "Snacks", totalCents: 9000 },
+			{ subcategoryName: "Crisps & Savoury Snacks", totalCents: 9000 },
 		];
 		const o = opportunityCost(oneOnly, 6);
 		expect(discretionaryAnnualCents(oneOnly, 6)).toBe(o?.annualCents);
@@ -384,7 +390,7 @@ describe("describeOpportunityCost", () => {
 	it("pluralises the month count", () => {
 		expect(
 			describeOpportunityCost({
-				subcategoryName: "Cookies",
+				subcategoryName: "Biscuits",
 				annualCents: 24000,
 				referenceMonths: 13,
 				reference: { label: "Claude Pro", monthlyCents: 1800 },
@@ -395,7 +401,7 @@ describe("describeOpportunityCost", () => {
 	it("uses the singular for exactly one month", () => {
 		expect(
 			describeOpportunityCost({
-				subcategoryName: "Snacks",
+				subcategoryName: "Crisps & Savoury Snacks",
 				annualCents: 2000,
 				referenceMonths: 1,
 				reference: { label: "Claude Pro", monthlyCents: 1800 },
