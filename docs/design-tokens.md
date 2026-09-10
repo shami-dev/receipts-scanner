@@ -16,53 +16,71 @@ before touching `app/routes/dashboard.tsx`. Its presentational primitives live i
 `app/components/dashboard/` (`PanelCard`, `StatTile`, `MetricBar`, `BarList`,
 `StackedBar`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
 
-## Color — daisyUI `nord`
+## Color — daisyUI `winter`
 
 Light theme, pinned by value in `@plugin "daisyui/theme"`. Use the semantic
 utilities, never raw hex/oklch:
 
 | Role | Utilities |
 | --- | --- |
-| Surfaces | `bg-base-100` (page), `bg-base-200`, `bg-base-300` |
+| Surfaces | `bg-base-100` (page, pure white), `bg-base-200`, `bg-base-300` |
 | Body text | `text-base-content`; `/70` is the muted floor on `base-100` (see below) |
 | Brand | `primary`, `secondary`, `accent` (+ `-content` for text on them) |
 | Neutral | `neutral` (+ `-content`) |
 | Status | `info`, `success`, `warning`, `error` (+ `-content`) |
 
-**`primary` is darkened from stock nord** (`oklch(50% 0.1 254.027)`, was `59.4% /
-0.077`) so it works as an action colour: `btn-primary`'s near-white label clears
-5.4:1 and `text-primary` as a link on `base-100` clears 5.2:1 — stock nord's
-3.5:1 failed AA for both. `--color-primary-content` is near-white to match.
-Everything else in the table is stock nord.
+Base values are stock winter (daisyUI v5.7), with three sets of deviations, all
+for the app's own needs and noted in `app/app.css`:
 
-**Muted text floor.** `text-base-content/70` is 4.6:1 on `base-100` — the lightest
+- **`primary` / `primary-content` are hand-darkened.** `primary` →
+  `oklch(50% 0.18 257.57)` (stock `56.9% / 0.255`): `btn-primary`'s near-white
+  label clears 5.6:1 and `text-primary` as a link on `base-100` clears 6.2:1 —
+  stock winter's label pairing failed AA at 3.6:1, and its chroma sat outside the
+  sRGB gamut at that lightness. `--color-primary-content` is near-white to match.
+- **`base-content` is hand-darkened** to `oklch(34% 0.053 255.824)` (stock
+  `41.9%`, winter's cool hue/chroma kept) so the muted-text floor below still
+  holds — stock winter would push `text-base-content/70` to 3.9:1, under AA.
+- **The four status roles (`info` / `success` / `warning` / `error`, with their
+  `-content`) are held at the previous nord values.** Winter ships them as pale
+  fills for a filled `.alert`; this app leans on them both filled (`alert-error`,
+  `badge-warning`, `btn-error`) and as mid-tone accents (1px cue borders, the
+  `text-error` icon button, `bg-warning/10` washes) where winter's pale versions
+  would drop the border cues to ~1.4:1. Nord's `*-content` still clears AA on the
+  filled uses. `info` has no consumer in the app today.
+- **Geometry** (`--radius-*`, `--border: 1px`, `--depth: 0`, `--noise: 0`) is
+  held from nord — flat, tight corners.
+
+**Muted text floor.** `text-base-content/70` is 4.7:1 on `base-100` — the lightest
 tint that still passes AA for body-size text there, and the default for muted
 text. It also covers the translucent `bg-base-200/40`–`/60` washes, which sit
-within a percent of `base-100`. On a solid darker ground — `bg-base-200`,
-`bg-base-300`, or the `bg-primary/10` tint — `/70` slips to ~4.3:1, so **use `/80`
-there**. `/60` and below (≈3.5:1 and under, anywhere) are for large text,
-decorative separators, or non-text marks only — never for something a reader
-needs to read at 13–16px.
+within a couple of percent of `base-100`. On a solid darker ground —
+`bg-base-200` (`/70` → 4.6:1), `bg-base-300` (→ 4.3:1), or the `bg-primary/10`
+tint — **use `/80`** (5.6:1 on `base-300`). `/60` and below (≈3.6:1 on `base-100`
+and under, anywhere) are for large text, decorative separators, or non-text marks
+only — never for something a reader needs to read at 13–16px.
 
 ## Chart ramp — `--spend-1..4`
 
-Nord cannot supply a categorical chart palette — every non-status hue is below the
-0.10 chroma floor, and its closest pair sits at ΔE 8.5 where 15 is the
-normal-vision floor. So identity never rides on hue in a chart: a single series is
-`bg-primary`, and identity otherwise comes from the row label.
+Series identity is deliberately kept off hue in this app's charts — the brand
+hues stay out of chart encoding. A single series is `bg-primary`; identity
+otherwise comes from the row label. (Winter's brand hues would have the chroma
+for a categorical palette — `primary`/`secondary`/`accent` are all ≥ 0.16 — but
+using them that way would tie chart colour to the UI's action colour, so the
+choice stands regardless of theme.)
 
 The one exception is the dashboard's "Groceries vs the rest" split, an **ordinal**
-ramp on `primary`'s own hue (254.027°):
+ramp on `primary`'s own hue (257.57°):
 
 | Token | Contrast on `base-100` |
 | --- | --- |
-| `--spend-1` | 5.88:1 |
-| `--spend-2` | 4.37:1 |
-| `--spend-3` | 3.26:1 |
-| `--spend-4` | 2.46:1 |
+| `--spend-1` | 6.83:1 |
+| `--spend-2` | 5.04:1 |
+| `--spend-3` | 3.76:1 |
+| `--spend-4` | 2.84:1 |
 
 Validated with the `dataviz` skill's `validate_palette.js --ordinal` (monotone L,
-adjacent ΔL ≥ 0.06, light end ≥ 2.46:1, 1° hue spread). Applied only as
+adjacent ΔL ≥ 0.06, light end above the tool's 2.0:1 floor, single hue). Applied
+only as
 `style={{ background: "var(--spend-1)" }}` in the stacked-bar component — not
 general surface/text colours, no `bg-*` utility.
 

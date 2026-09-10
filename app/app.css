@@ -2,31 +2,51 @@
 @plugin "daisyui";
 
 /* -------------------------------------------------------------------------- */
-/* Theme: daisyUI "nord" — the single source of truth for color.              */
+/* Theme: daisyUI "winter" — the single source of truth for color.            */
 /* Pinned here (rather than referenced by name) so palette values don't drift */
 /* when daisyUI updates. Only select from these color tokens.                  */
+/*                                                                            */
+/* Base values are stock winter (daisyUI v5.7), with three sets of deviations, */
+/* each noted inline:                                                          */
+/*   1. `primary` / `primary-content` and `base-content` — hand-darkened for   */
+/*      WCAG AA (stock winter fails the button-label and muted-text floors).   */
+/*   2. The four status roles (`info` / `success` / `warning` / `error`, with  */
+/*      their `-content`) — held at the previous nord values. Winter ships     */
+/*      them as pale fills for a filled `.alert`; this app also leans on them  */
+/*      as mid-tone accents (1px cue borders, the `text-error` icon button,    */
+/*      `bg-warning/10` washes) where the pale versions vanish on white, and   */
+/*      nord's `*-content` still clears AA on the filled `alert`/`badge`/`btn` */
+/*      uses. `info` has no consumer in the app today.                         */
+/*   3. Geometry (`--radius-*`, `--border`, `--depth`, `--noise`) — held from  */
+/*      nord: the design is flat 1px borders, zero shadow, tight corners.      */
 /* -------------------------------------------------------------------------- */
 @plugin "daisyui/theme" {
-	name: "nord";
+	name: "winter";
 	default: true;
 	prefersdark: false;
 	color-scheme: "light";
-	--color-base-100: oklch(95.127% 0.007 260.731);
-	--color-base-200: oklch(93.299% 0.01 261.788);
-	--color-base-300: oklch(89.925% 0.016 262.749);
-	--color-base-content: oklch(32.437% 0.022 264.182);
-	/* primary is darkened from stock nord (L 59.4% → 50%, chroma nudged up to
-	 * hold the hue) so it works as an action colour: the near-white button label
-	 * is 5.4:1, and `text-primary` as a link on base-100 is 5.2:1 — stock nord's
-	 * 3.5:1 failed AA for both. primary-content flips to near-white to match. */
-	--color-primary: oklch(50% 0.1 254.027);
-	--color-primary-content: oklch(96.5% 0.013 254.027);
-	--color-secondary: oklch(69.651% 0.059 248.687);
-	--color-secondary-content: oklch(13.93% 0.011 248.687);
-	--color-accent: oklch(77.464% 0.062 217.469);
-	--color-accent-content: oklch(15.492% 0.012 217.469);
-	--color-neutral: oklch(45.229% 0.035 264.131);
-	--color-neutral-content: oklch(89.925% 0.016 262.749);
+	--color-base-100: oklch(100% 0 0);
+	--color-base-200: oklch(97.466% 0.011 259.822);
+	--color-base-300: oklch(93.268% 0.016 262.751);
+	/* base-content is darkened from stock winter (L 41.9% → 34%, winter's cool
+	 * hue/chroma kept) so muted body text stays legible: `text-base-content/70`
+	 * is 4.7:1 on base-100 — stock winter's L would drop it to 3.9:1, below AA
+	 * for the ~130 sites that use that tint. See docs/design-tokens.md. */
+	--color-base-content: oklch(34% 0.053 255.824);
+	/* primary is darkened from stock winter (L 56.9% → 50%, chroma 0.255 → 0.18
+	 * to sit inside the sRGB gamut at that L) so it works as an action colour:
+	 * the near-white button label clears 5.6:1 and `text-primary` as a link on
+	 * base-100 clears 6.2:1 — stock winter's 4.7:1 link / 3.6:1 label failed AA
+	 * for the label. primary-content is near-white to match. */
+	--color-primary: oklch(50% 0.18 257.57);
+	--color-primary-content: oklch(96.5% 0.013 257.57);
+	--color-secondary: oklch(42.551% 0.161 282.339);
+	--color-secondary-content: oklch(88.51% 0.032 282.339);
+	--color-accent: oklch(59.939% 0.191 335.171);
+	--color-accent-content: oklch(11.988% 0.038 335.171);
+	--color-neutral: oklch(19.616% 0.063 257.651);
+	--color-neutral-content: oklch(83.923% 0.012 257.651);
+	/* status roles held at the previous nord values (deviation 2, block comment). */
 	--color-info: oklch(69.207% 0.062 332.664);
 	--color-info-content: oklch(13.841% 0.012 332.664);
 	--color-success: oklch(76.827% 0.074 131.063);
@@ -35,6 +55,7 @@
 	--color-warning-content: oklch(17.097% 0.017 84.093);
 	--color-error: oklch(60.61% 0.12 15.341);
 	--color-error-content: oklch(12.122% 0.024 15.341);
+	/* geometry held from nord — flat, tight corners (deviation 3, block comment). */
 	--radius-selector: 1rem;
 	--radius-field: 0.25rem;
 	--radius-box: 0.5rem;
@@ -112,9 +133,9 @@
 	/* ---------------------------------------------------------------------- */
 	/* Elevation — offsetY == blur, spread 0, tinted with base-content.       */
 	/* ---------------------------------------------------------------------- */
-	--shadow-sm: 0 4px 4px -1px oklch(32.437% 0.022 264.182 / 0.1);
-	--shadow-md: 0 8px 8px -2px oklch(32.437% 0.022 264.182 / 0.12);
-	--shadow-lg: 0 16px 16px -4px oklch(32.437% 0.022 264.182 / 0.14);
+	--shadow-sm: 0 4px 4px -1px oklch(34% 0.053 255.824 / 0.1);
+	--shadow-md: 0 8px 8px -2px oklch(34% 0.053 255.824 / 0.12);
+	--shadow-lg: 0 16px 16px -4px oklch(34% 0.053 255.824 / 0.14);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -129,24 +150,26 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Chart ramp — the one ordinal scale Nord cannot supply itself.             */
+/* Chart ramp — the one ordinal scale the theme cannot supply itself.        */
 /*                                                                            */
-/* Every non-status Nord hue is under the 0.10 chroma floor, so series        */
-/* identity never rides on hue in this app's charts. The dashboard's          */
-/* "Groceries vs the rest" split is a two-part `StackedBar`: --spend-1        */
-/* (Groceries) vs --spend-4 (the summed rest) — the ramp's most-separated     */
-/* pair. --spend-2 / --spend-3 are the mid-ramp steps, kept for a future      */
-/* chart that needs one; nothing uses them today. The full ramp is validated  */
-/* with the dataviz `validate_palette.js --ordinal`: monotone L, adjacent     */
-/* ΔL ≥ 0.06, light end 2.46:1 on base-100, 1° hue spread. Applied only as    */
+/* Series identity is deliberately kept off hue in this app's charts — the    */
+/* brand hues stay out of chart encoding — so the one multi-part mark uses an  */
+/* ordinal ramp on primary's own hue. The dashboard's "Groceries vs the rest"  */
+/* split is a two-part `StackedBar`: --spend-1 (Groceries) vs --spend-4 (the   */
+/* summed rest) — the ramp's most-separated pair. --spend-2 / --spend-3 are    */
+/* the mid-ramp steps, kept for a future chart that needs one; nothing uses    */
+/* them today. The ramp is re-derived on winter's primary hue (257.57°) and    */
+/* validated with the dataviz `validate_palette.js --ordinal`: monotone L,     */
+/* adjacent ΔL ≥ 0.06, light end 2.84:1 on base-100 (the tool's floor is       */
+/* 2.0:1), single hue. Applied only as                                         */
 /* `background: var(--spend-N)`; there is no `bg-*` utility. See              */
 /* docs/design-tokens.md.                                                     */
 /* -------------------------------------------------------------------------- */
 :root {
-	--spend-1: oklch(47% 0.072 254.027); /* 5.88:1 on base-100 */
-	--spend-2: oklch(54.1% 0.077 254.027); /* 4.37:1 — unused, reserved */
-	--spend-3: oklch(61.2% 0.074 254.027); /* 3.26:1 — unused, reserved */
-	--spend-4: oklch(68.3% 0.064 254.027); /* 2.46:1 */
+	--spend-1: oklch(47% 0.072 257.57); /* 6.83:1 on base-100 */
+	--spend-2: oklch(54.1% 0.077 257.57); /* 5.04:1 — unused, reserved */
+	--spend-3: oklch(61.2% 0.074 257.57); /* 3.76:1 — unused, reserved */
+	--spend-4: oklch(68.3% 0.064 257.57); /* 2.84:1 */
 }
 
 /* -------------------------------------------------------------------------- */
@@ -270,7 +293,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 /* -------------------------------------------------------------------------- */
-/* react-day-picker — pulled onto the Nord tokens and the type scale.         */
+/* react-day-picker — pulled onto the theme tokens and the type scale.        */
 /*                                                                            */
 /* `react-day-picker/style.css` is imported ahead of this file in root.tsx,   */
 /* so these unlayered rules win by source order. Only the calendar inside the */

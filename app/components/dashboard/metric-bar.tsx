@@ -4,11 +4,11 @@
  * here is a magnitude, and identity comes from the row label next to it.
  *
  * Tones, all cleared against `base-100`:
- * - `primary` — spend. One series, one colour (3.50:1).
- * - `neutral` — the Mirror's concentration bars (`base-content/55`, 3.08:1).
+ * - `primary` — spend. One series, one colour (6.15:1).
+ * - `neutral` — the Mirror's concentration bars (`base-content/55`, 3.16:1).
  *   Concentration is descriptive, so it does not wear the money colour.
  * - `muted` — the grouped "Independent / other" chain row (`base-content/45`,
- *   2.42:1); always paired with a visible label, never standing alone.
+ *   2.47:1); always paired with a visible label, never standing alone.
  */
 export type MetricBarTone = "primary" | "neutral" | "muted";
 

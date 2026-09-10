@@ -108,10 +108,11 @@ in `app/app.css`, so **no hex, `rgba()` or `oklch()` literal reaches the app**:
 | `rgba(46,52,64,0.45 / .34 / .28 / .17)` | `#2E3440` = `--color-base-content` | `bg-base-content/45` · `/35` · `/30` · `/15` |
 | `oklch(49% 0.085 254.027)` (link hover) | hand-darkened, **no token behind it** | Use `hover:text-primary` + opacity, or add a token deliberately |
 
-_Update:_ `--color-primary` was darkened to `oklch(50% 0.1 254.027)` for WCAG AA
-(see `docs/design-tokens.md`), so the whole `#5E81AC` canvas block above no longer
-matches the token — use `bg-primary` / `bg-primary/N` and let the token carry the
-value, never the old literals.
+_Update:_ the theme moved from nord to daisyUI `winter` and `--color-primary` was
+darkened to `oklch(50% 0.18 257.57)` for WCAG AA (see `docs/design-tokens.md`), so
+the whole `#5E81AC` canvas block above no longer matches the token — use
+`bg-primary` / `bg-primary/N` and let the token carry the value, never the old
+literals.
 
 Two more type notes:
 
@@ -226,8 +227,15 @@ times); the trend direct-labels only its highest and current columns; the KPI
 figures drop mono, because equal-width digits read loose at 33px; stacked segments
 are separated by a 2px surface gap, never a border; and the trend chart carries a
 hover **and keyboard-focus** tooltip plus a table view, so no value is reachable
-only by pointing at it. Nord is light-only by decision, so there is no dark variant
-to validate.
+only by pointing at it.
+
+_Update (2026-09-10):_ the theme moved from nord to daisyUI `winter`. The ramp is
+re-derived on winter's primary hue (257.57°) — same L/C ladder, still validated
+`--ordinal` — and on the now-pure-white `base-100` the four steps measure 6.83 /
+5.04 / 3.76 / 2.84:1. The current values live in `app/app.css` and
+`docs/design-tokens.md`; the table above is the nord-era record. The nord "no dark
+variant" line no longer holds: `winter` pairs with `night`, added in the dark-mode
+work that follows this swap.
 
 _Update (2026-09-03):_ the design put per-row share figures on a hover tooltip in
 `BarList` — "% of level" for the breakdown, "% of spend" for spend-by-chain. That

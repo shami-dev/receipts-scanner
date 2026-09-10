@@ -39,10 +39,10 @@ const TONE: Record<PanelCardTone, { root: string; edge: string }> = {
  * built), `emphasis` says how loudly it says it.
  *
  * The dashboard used to render six identical `neutral` panels stacked in one
- * column, so nothing signalled which to read first. Colour cannot carry that
- * signal here — every non-status Nord hue is under the chroma floor, and the
- * `--spend-*` ramp is ordinal, so per-panel hues read as ranking rather than
- * identity. So the levers are ground, density and title size instead:
+ * column, so nothing signalled which to read first. Colour is deliberately not
+ * that signal here — the brand hues stay out of panel encoding, and the
+ * `--spend-*` ramp is ordinal, so per-panel hues would read as ranking rather
+ * than identity. So the levers are ground, density and title size instead:
  *
  * - `lead`     raised, roomy, 19px title — the panels the page is *for*.
  * - `standard` raised, default — the unchanged baseline.

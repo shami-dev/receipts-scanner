@@ -3,9 +3,10 @@ import { BAR_TRACK } from "./metric-bar";
 /**
  * The dashboard's one two-part mark — "Groceries vs the rest". The bar itself is
  * exactly that: the first segment (Groceries) against the sum of every other
- * bucket, split by a 2px surface gap. Nord has no categorical palette that holds
- * four adjacent series apart, so the bar does not try to — it uses the two ends
- * of the `--spend` ramp (`--spend-1` vs `--spend-4`, see `docs/design-tokens.md`),
+ * bucket, split by a 2px surface gap. Series identity is deliberately kept off
+ * hue here, so the bar does not try to hold four adjacent colours apart — it
+ * uses the two ends of the `--spend` ordinal ramp (`--spend-1` vs `--spend-4`,
+ * see `docs/design-tokens.md`),
  * which are maximally separated. The per-bucket breakdown lives in the legend.
  */
 const GROCERIES_VAR = "var(--spend-1)";
