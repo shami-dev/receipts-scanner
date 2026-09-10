@@ -192,3 +192,9 @@ opt-in is required — `USE_REMOTE_DB` is a development-only escape hatch.
 
 See [`CLAUDE.md`](CLAUDE.md) for conventions. One change per branch, Conventional Commit
 subjects, squash-merged.
+
+## Credits
+
+The food glyphs in `public/openmoji/` are from [OpenMoji](https://openmoji.org), used
+unmodified under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See
+[`NOTICE`](NOTICE).
