@@ -5,9 +5,11 @@ import {
 	Outlet,
 	Scripts,
 	ScrollRestoration,
+	useRouteLoaderData,
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { parseTheme } from "./lib/cookies.server";
 
 // Self-hosted IBM Plex — latin + latin-ext, only the weights the tokens use.
 import "@fontsource/ibm-plex-sans/latin-400.css";
@@ -24,9 +26,33 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 import "react-day-picker/style.css";
 import "./app.css";
 
+export async function loader({ request }: Route.LoaderArgs) {
+	// An explicit theme choice (the nav toggle) rides in a cookie; while it is
+	// absent the value is null and the app follows the OS `prefers-color-scheme`
+	// with no `data-theme` attribute. Read here so the server render already
+	// carries the right theme — a client-only toggle flashes on every load.
+	//
+	// The document render now varies by cookie. No route sets `Cache-Control:
+	// public` today, so nothing shared-caches this; if one ever does, it needs a
+	// `Vary: Cookie` (or a `headers` export here) so one visitor's theme is not
+	// served to everyone.
+	return { theme: await parseTheme(request) };
+}
+
 export function Layout({ children }: { children: React.ReactNode }) {
+	// `useRouteLoaderData` (not `useLoaderData`) so this still resolves when the
+	// error boundary renders inside the same Layout.
+	const theme = useRouteLoaderData<typeof loader>("root")?.theme ?? null;
 	return (
-		<html lang="en" data-theme="winter">
+		<html
+			lang="en"
+			data-theme={theme ?? undefined}
+			style={
+				theme
+					? { colorScheme: theme === "night" ? "dark" : "light" }
+					: undefined
+			}
+		>
 			<head>
 				<meta charSet="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />

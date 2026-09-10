@@ -1,5 +1,11 @@
 @import "tailwindcss";
-@plugin "daisyui";
+/* `themes: false` so daisyUI emits no stock themes of its own — in particular
+ * not its built-in `dark` under `@media (prefers-color-scheme: dark)`, which
+ * would otherwise shadow the pinned `night` block below for OS-dark visitors.
+ * The two `@plugin "daisyui/theme"` blocks are the only themes in the app. */
+@plugin "daisyui" {
+	themes: false;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Theme: daisyUI "winter" — the single source of truth for color.            */
@@ -56,6 +62,58 @@
 	--color-error: oklch(60.61% 0.12 15.341);
 	--color-error-content: oklch(12.122% 0.024 15.341);
 	/* geometry held from nord — flat, tight corners (deviation 3, block comment). */
+	--radius-selector: 1rem;
+	--radius-field: 0.25rem;
+	--radius-box: 0.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dark theme: daisyUI "night".                                               */
+/*                                                                            */
+/* Pinned by value like winter above. `prefersdark: true` makes daisyUI also  */
+/* emit `@media (prefers-color-scheme: dark) { :root:not([data-theme]) { … } }`*/
+/* so "follow the OS" needs no `data-theme` attribute and no blocking script;  */
+/* an explicit choice sets `[data-theme="night"]` (see app/root.tsx).          */
+/*                                                                            */
+/* Unlike winter, night needs NO colour deviations — every stock value clears  */
+/* WCAG AA on the dark ground (measured 2026-09-10):                          */
+/*   - `text-primary` link on base-100 8.3:1, `btn-primary` label 9.2:1;      */
+/*   - `text-base-content/70` 5.9:1 on base-100 (the muted floor), 6.1:1 on   */
+/*     base-300 — `/60` still clears 4.7:1 on base-100;                       */
+/*   - the four status roles as 1px cue borders / `text-error` sit at 6–11:1. */
+/* Only the geometry is held from nord, exactly as in winter (flat, tight).   */
+/* -------------------------------------------------------------------------- */
+@plugin "daisyui/theme" {
+	name: "night";
+	default: false;
+	prefersdark: true;
+	color-scheme: "dark";
+	--color-base-100: oklch(20.768% 0.039 265.754);
+	--color-base-200: oklch(19.314% 0.037 265.754);
+	--color-base-300: oklch(17.86% 0.034 265.754);
+	--color-base-content: oklch(84.153% 0.007 265.754);
+	--color-primary: oklch(75.351% 0.138 232.661);
+	--color-primary-content: oklch(15.07% 0.027 232.661);
+	--color-secondary: oklch(68.011% 0.158 276.934);
+	--color-secondary-content: oklch(13.602% 0.031 276.934);
+	--color-accent: oklch(72.36% 0.176 350.048);
+	--color-accent-content: oklch(14.472% 0.035 350.048);
+	--color-neutral: oklch(27.949% 0.036 260.03);
+	--color-neutral-content: oklch(85.589% 0.007 260.03);
+	--color-info: oklch(68.455% 0.148 237.251);
+	--color-info-content: oklch(0% 0 0);
+	--color-success: oklch(78.452% 0.132 181.911);
+	--color-success-content: oklch(15.69% 0.026 181.911);
+	--color-warning: oklch(83.242% 0.139 82.95);
+	--color-warning-content: oklch(16.648% 0.027 82.95);
+	--color-error: oklch(71.785% 0.17 13.118);
+	--color-error-content: oklch(14.357% 0.034 13.118);
+	/* geometry held from nord — flat, tight corners (matches winter). */
 	--radius-selector: 1rem;
 	--radius-field: 0.25rem;
 	--radius-box: 0.5rem;
@@ -131,11 +189,15 @@
 	--radius-2xl: 8px;
 
 	/* ---------------------------------------------------------------------- */
-	/* Elevation — offsetY == blur, spread 0, tinted with base-content.       */
+	/* Elevation — offsetY == blur, spread 0. The tint is a runtime var so a   */
+	/* theme can re-point it: Tailwind inlines `@theme` values into each       */
+	/* utility, so the *literal* here would otherwise be frozen at build and   */
+	/* winter's near-black navy would stay invisible on night's dark ground.   */
+	/* `--shadow-tint` is set per theme below (winter light / night stronger). */
 	/* ---------------------------------------------------------------------- */
-	--shadow-sm: 0 4px 4px -1px oklch(34% 0.053 255.824 / 0.1);
-	--shadow-md: 0 8px 8px -2px oklch(34% 0.053 255.824 / 0.12);
-	--shadow-lg: 0 16px 16px -4px oklch(34% 0.053 255.824 / 0.14);
+	--shadow-sm: 0 4px 4px -1px var(--shadow-tint-sm);
+	--shadow-md: 0 8px 8px -2px var(--shadow-tint-md);
+	--shadow-lg: 0 16px 16px -4px var(--shadow-tint-lg);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -147,6 +209,27 @@
 /* -------------------------------------------------------------------------- */
 :root {
 	--app-nav-h: 3.5rem;
+}
+
+/* Shadow tint — see the `@theme` elevation note. Winter: the base-content navy
+ * at low alpha (re-tinted for winter in PR #124). Night: near-black, stronger
+ * alpha, since a hue-tinted shadow disappears on the dark ground. */
+:root {
+	--shadow-tint-sm: oklch(34% 0.053 255.824 / 0.1);
+	--shadow-tint-md: oklch(34% 0.053 255.824 / 0.12);
+	--shadow-tint-lg: oklch(34% 0.053 255.824 / 0.14);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		--shadow-tint-sm: oklch(0% 0 0 / 0.4);
+		--shadow-tint-md: oklch(0% 0 0 / 0.5);
+		--shadow-tint-lg: oklch(0% 0 0 / 0.55);
+	}
+}
+[data-theme="night"] {
+	--shadow-tint-sm: oklch(0% 0 0 / 0.4);
+	--shadow-tint-md: oklch(0% 0 0 / 0.5);
+	--shadow-tint-lg: oklch(0% 0 0 / 0.55);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -164,12 +247,32 @@
 /* 2.0:1), single hue. Applied only as                                         */
 /* `background: var(--spend-N)`; there is no `bg-*` utility. See              */
 /* docs/design-tokens.md.                                                     */
+/*                                                                            */
+/* Night re-derives the ramp on night's primary hue (232.661°) and inverts    */
+/* the direction — on the dark ground the steps run light→dark so every step   */
+/* stays lighter than base-100. Same validator: ΔL 0.12/0.12/0.10, light end   */
+/* 9.68:1, single hue. Applied at `[data-theme="night"]` and, for the         */
+/* OS-follow case, `:root:not([data-theme])` under prefers-dark.               */
 /* -------------------------------------------------------------------------- */
 :root {
 	--spend-1: oklch(47% 0.072 257.57); /* 6.83:1 on base-100 */
 	--spend-2: oklch(54.1% 0.077 257.57); /* 5.04:1 — unused, reserved */
 	--spend-3: oklch(61.2% 0.074 257.57); /* 3.76:1 — unused, reserved */
 	--spend-4: oklch(68.3% 0.064 257.57); /* 2.84:1 */
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		--spend-1: oklch(80% 0.07 232.661); /* 9.68:1 on night base-100 */
+		--spend-2: oklch(68% 0.085 232.661); /* 6.33:1 — unused, reserved */
+		--spend-3: oklch(56% 0.085 232.661); /* 3.92:1 — unused, reserved */
+		--spend-4: oklch(46% 0.07 232.661); /* 2.56:1 */
+	}
+}
+[data-theme="night"] {
+	--spend-1: oklch(80% 0.07 232.661); /* 9.68:1 on night base-100 */
+	--spend-2: oklch(68% 0.085 232.661); /* 6.33:1 — unused, reserved */
+	--spend-3: oklch(56% 0.085 232.661); /* 3.92:1 — unused, reserved */
+	--spend-4: oklch(46% 0.07 232.661); /* 2.56:1 */
 }
 
 /* -------------------------------------------------------------------------- */

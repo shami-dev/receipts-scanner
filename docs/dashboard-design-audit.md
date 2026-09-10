@@ -233,9 +233,18 @@ _Update (2026-09-10):_ the theme moved from nord to daisyUI `winter`. The ramp i
 re-derived on winter's primary hue (257.57°) — same L/C ladder, still validated
 `--ordinal` — and on the now-pure-white `base-100` the four steps measure 6.83 /
 5.04 / 3.76 / 2.84:1. The current values live in `app/app.css` and
-`docs/design-tokens.md`; the table above is the nord-era record. The nord "no dark
-variant" line no longer holds: `winter` pairs with `night`, added in the dark-mode
-work that follows this swap.
+`docs/design-tokens.md`; the table above is the nord-era record.
+
+_Update (2026-09-10, dark mode):_ `winter` now pairs with daisyUI `night`,
+applied on `[data-theme="night"]` (an explicit choice, cookie-backed) and under
+`@media (prefers-color-scheme: dark)` for OS-follow. `@plugin "daisyui"` is set
+to `themes: false` so daisyUI's own `dark` no longer leaks in under prefers-dark.
+Night needs no colour deviations — every stock value clears AA on the dark ground
+(`text-primary` link 8.3:1, `btn-primary` label 9.2:1, `text-base-content/70`
+5.9:1 on `base-100`, the status roles as 1px cue borders 6–11:1). The `--spend`
+ramp is re-derived on night's primary hue (232.661°), inverted to run light→dark
+so every step stays lighter than the dark surface: 9.68 / 6.33 / 3.92 / 2.56:1,
+still `--ordinal`-clean. The nord "no dark variant" line no longer holds.
 
 _Update (2026-09-03):_ the design put per-row share figures on a hover tooltip in
 `BarList` — "% of level" for the breakdown, "% of spend" for spend-by-chain. That

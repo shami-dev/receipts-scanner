@@ -8,6 +8,8 @@ import {
 export default [
 	route("/api/auth/*", "routes/api/auth.ts"),
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
+	// Cookie-only endpoint (no page): the nav theme toggle posts here.
+	route("resources/theme", "routes/resources.theme.tsx"),
 	// The Flow component galleries. Each loader throws 404 unless
 	// `import.meta.env.DEV`, which the production build statically replaces with
 	// `false`, so the pages are unreachable in prod. (A conditional entry here
