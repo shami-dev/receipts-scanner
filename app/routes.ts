@@ -10,6 +10,12 @@ export default [
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
 	// Cookie-only endpoint (no page): the nav theme toggle posts here.
 	route("resources/theme", "routes/resources.theme.tsx"),
+	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
+	// loads a row's products here when it is expanded.
+	route(
+		"resources/subcategory-items",
+		"routes/resources.subcategory-items.tsx",
+	),
 	// The Flow component galleries. Each loader throws 404 unless
 	// `import.meta.env.DEV`, which the production build statically replaces with
 	// `false`, so the pages are unreachable in prod. (A conditional entry here

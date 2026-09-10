@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import {
 	CategoryDonut,
@@ -11,6 +11,7 @@ import {
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
+import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import {
 	CATEGORY_COLOR_VAR,
@@ -29,6 +30,11 @@ import {
 	chainBreakdownToBarRows,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
+import {
+	buildSubcategoryBreakdown,
+	type SubcategorySpendInput,
+} from "~/lib/subcategory-breakdown";
+import type { SubcategoryItem } from "~/lib/subcategory-items";
 
 import type { Route } from "./+types/dev.flow-c";
 
@@ -40,7 +46,6 @@ import type { Route } from "./+types/dev.flow-c";
  *
  * The seed matches `docs/design/flow-c-dashboard.dc.html` at the 12-month
  * period (`k = 1`): 128 receipts, €4 900,40 total. Money is integer cents.
- * `dashboard.tsx` is untouched in this PR — wiring is the follow-up.
  */
 export async function loader(_: Route.LoaderArgs) {
 	if (!import.meta.env.DEV) {
@@ -172,6 +177,65 @@ const STORE_SPEND: StoreSpendInput[] = [
 	{ storeName: "Feira de Carcavelos", totalCents: 2_222, receiptCount: 1 },
 ];
 const CHAINS = chainBreakdownToBarRows(buildChainBreakdown(STORE_SPEND), eur);
+
+// Subcategory cents run through the real builder, so the gallery shows the
+// route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
+// current vocabulary on purpose: it keeps its stored name and loses its glyph.
+const SUBCATEGORY_SEED: [string, string, string, number][] = [
+	["FRUIT_VEG", "Fruit & Vegetables", "Fruit", 11_240],
+	["DAIRY", "Dairy & Eggs", "Cheese", 7_160],
+	["SNACKS", "Snacks & Sweets", "Chocolate", 5_830],
+	["MEAT", "Meat & Poultry", "Poultry", 5_490],
+	["FISH", "Fish & Seafood", "Fish", 4_820],
+	["BAKERY", "Bakery", "Bread", 4_110],
+	["DRINKS", "Drinks", "Coffee", 3_380],
+	["FRUIT_VEG", "Fruit & Vegetables", "Vegetables", 3_050],
+	["PANTRY", "Pantry & Cooking", "Oils & Vinegars", 2_140],
+	["HOUSEHOLD", "Household", "Cleaning", 1_180],
+];
+const SUBCATEGORY_SPEND: SubcategorySpendInput[] = SUBCATEGORY_SEED.map(
+	([categoryId, categoryName, subcategoryName, totalCents]) => ({
+		categoryId,
+		categoryName,
+		subcategoryId: `sub-${subcategoryName}`,
+		subcategoryName,
+		totalCents,
+	}),
+);
+const SUBCATEGORIES = buildSubcategoryBreakdown(
+	SUBCATEGORY_SPEND,
+	PERIOD_TOTAL / 4,
+);
+
+// Stands in for `resources/subcategory-items`, which the gallery has no user
+// to call it as. Only Cheese is seeded — every other row shows the empty case.
+const CHEESE_ITEMS: SubcategoryItem[] = [
+	{ id: "p1", name: "Gouda slices", totalCents: 2_240, purchaseCount: 8 },
+	{ id: "p2", name: "Parmesan wedge", totalCents: 1_810, purchaseCount: 5 },
+	{ id: "p3", name: "Mozzarella", totalCents: 1_460, purchaseCount: 9 },
+	{ id: "p4", name: "Feta", totalCents: 930, purchaseCount: 3 },
+];
+
+/** The panel's open/closed behaviour, with the fetch stubbed out. */
+function SubcategoryListDemo() {
+	const [openId, setOpenId] = useState<string | null>("sub-Cheese");
+	return (
+		<SubcategoryList
+			rows={SUBCATEGORIES.rows}
+			cap={7}
+			expansion={
+				openId === null
+					? null
+					: {
+							id: openId,
+							status: "ready",
+							items: openId === "sub-Cheese" ? CHEESE_ITEMS : [],
+						}
+			}
+			onToggle={(id) => setOpenId((current) => (current === id ? null : id))}
+		/>
+	);
+}
 
 // ---- gallery --------------------------------------------------------------
 
@@ -439,6 +503,26 @@ export default function DevFlowC() {
 									</li>
 								</ul>
 							</div>
+						</div>
+					</PanelCard>
+				</Block>
+				<Block
+					title="SubcategoryList"
+					note="By subcategory. Ranked rows — glyph, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. One row is open at a time and its products are fetched, so the open row also has a loading and an error state. The last row's category is off the current vocabulary: it keeps its stored name and shows no glyph."
+				>
+					<PanelCard
+						title="By subcategory"
+						meta={
+							<label className="flex items-center gap-2 text-base-content/70 text-xs">
+								Filtered by
+								<select className="select select-bordered select-sm w-auto">
+									<option>All categories</option>
+								</select>
+							</label>
+						}
+					>
+						<div className="py-1">
+							<SubcategoryListDemo />
 						</div>
 					</PanelCard>
 				</Block>

@@ -1,12 +1,21 @@
 import type React from "react";
 import { type ComponentProps, useEffect, useState } from "react";
-import { useLocation, useNavigation, useSearchParams } from "react-router";
+import {
+	useFetcher,
+	useLocation,
+	useNavigation,
+	useSearchParams,
+} from "react-router";
 import { BarList, type BarListRow } from "~/components/dashboard/bar-list";
 import { CategoryDonut } from "~/components/dashboard/category-donut";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { PanelCard } from "~/components/dashboard/panel-card";
+import {
+	type SubcategoryExpansion,
+	SubcategoryList,
+} from "~/components/dashboard/subcategory-list";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
@@ -18,6 +27,7 @@ import {
 	getMonthlySpendForUserInRange,
 	getSpendingByStoreForUserInRange,
 	getSpendingsByCategoryForUserInRange,
+	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
@@ -28,6 +38,14 @@ import {
 	describeChainCount,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
+import {
+	buildSubcategoryBreakdown,
+	type SubcategoryBreakdown,
+} from "~/lib/subcategory-breakdown";
+import {
+	type SubcategoryItemsResponse,
+	subcategoryItemsUrl,
+} from "~/lib/subcategory-items";
 
 import type { Route } from "./+types/dashboard";
 
@@ -82,14 +100,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
 	// No query depends on another, so they all run concurrently.
-	const [monthlySpendRows, storeRows, categoryRows, totals] = await Promise.all(
-		[
+	const [monthlySpendRows, storeRows, categoryRows, subcategoryRows, totals] =
+		await Promise.all([
 			getMonthlySpendForUserInRange(user.id, from, to),
 			getSpendingByStoreForUserInRange(user.id, from, to),
 			getSpendingsByCategoryForUserInRange(user.id, from, to),
+			getSpendingsBySubcategoryForUserInRange(user.id, from, to),
 			getTotalsForUserInRange(user.id, from, to),
-		],
-	);
+		]);
 
 	const monthlyTrend = buildMonthlyTrend(
 		monthlySpendRows,
@@ -103,12 +121,22 @@ export async function loader({ request }: Route.LoaderArgs) {
 		categoryRows,
 		totals.totalSpentCents,
 	);
+	// The donut's own denominator, so a share reads the same in both panels.
+	const bySubcategory = buildSubcategoryBreakdown(
+		subcategoryRows,
+		byCategory.totalCents,
+	);
 
 	return {
 		ready: true as const,
 		monthlyTrend,
 		spendByChain,
 		byCategory,
+		bySubcategory,
+		// The resolved window, for the expansion endpoint — see
+		// `subcategoryItemsUrl`.
+		fromIso: from.toISOString(),
+		toIso: to.toISOString(),
 		receiptCount: totals.receiptCount,
 		itemCount: totals.itemCount,
 		rangeLabel,
@@ -182,6 +210,126 @@ function CappedBarList({
 				</button>
 			)}
 		</div>
+	);
+}
+
+/** How many subcategories the list shows before asking. */
+const SUBCATEGORY_CAP = 7;
+
+/**
+ * "By subcategory" — the ranked list, its category filter, and the fetch
+ * behind an expanded row.
+ *
+ * The filter is client-side over rows the loader already sent: scoping the
+ * list is a reading of data that is on the page, not a different question, and
+ * routing it through the URL would re-run all five aggregates to hide rows the
+ * browser is already holding. Shares stay taken against the whole period
+ * either way — filtering changes what you are looking at, not what it is a
+ * share of — so a scoped list still reads against the donut beside it.
+ *
+ * One row is open at a time, so one fetcher is enough — but its `data` outlives
+ * the row it was loaded for, so the response's echoed `subcategoryId` is what
+ * decides whether what it holds belongs to the row that is open. `fetcher.state`
+ * alone would not: a click sets `openId` in the same render that still sees the
+ * previous row's settled data.
+ *
+ * The caller keys this on the period: `openId`, the fetched items and the
+ * list's own "show all" flag all describe a set of rows that a period switch
+ * replaces wholesale.
+ */
+function SubcategoryPanel({
+	breakdown,
+	fromIso,
+	toIso,
+	className,
+}: {
+	breakdown: SubcategoryBreakdown;
+	fromIso: string;
+	toIso: string;
+	className?: string;
+}) {
+	const [categoryId, setCategoryId] = useState("");
+	const [openId, setOpenId] = useState<string | null>(null);
+	const fetcher = useFetcher<SubcategoryItemsResponse | { error: string }>();
+
+	const rows =
+		categoryId === ""
+			? breakdown.rows
+			: breakdown.rows.filter((row) => row.categoryId === categoryId);
+
+	function toggle(id: string) {
+		if (openId === id) {
+			setOpenId(null);
+			return;
+		}
+		setOpenId(id);
+		fetcher.load(subcategoryItemsUrl(id, fromIso, toIso));
+	}
+
+	let expansion: SubcategoryExpansion | null = null;
+	if (openId !== null) {
+		const loaded = fetcher.data;
+		if (loaded !== undefined && "items" in loaded) {
+			expansion =
+				loaded.subcategoryId === openId
+					? { id: openId, status: "ready", items: loaded.items }
+					: { id: openId, status: "loading", items: [] };
+		} else {
+			// An error response carries no id to match on, but the only way to
+			// provoke one is a request this component does not make.
+			expansion = {
+				id: openId,
+				status: loaded === undefined ? "loading" : "error",
+				items: [],
+			};
+		}
+	}
+
+	return (
+		<PanelCard
+			className={className}
+			title="By subcategory"
+			meta={
+				breakdown.categories.length > 1 && (
+					<label className="flex items-center gap-2 text-base-content/70 text-xs">
+						Filtered by
+						<select
+							className="select select-bordered select-sm w-auto"
+							value={categoryId}
+							onChange={(e) => {
+								setCategoryId(e.target.value);
+								// The open row may not survive the new scope.
+								setOpenId(null);
+							}}
+						>
+							<option value="">All categories</option>
+							{breakdown.categories.map((category) => (
+								<option key={category.id} value={category.id}>
+									{category.label}
+								</option>
+							))}
+						</select>
+					</label>
+				)
+			}
+		>
+			{rows.length > 0 ? (
+				<div className="py-1">
+					<SubcategoryList
+						rows={rows}
+						cap={SUBCATEGORY_CAP}
+						expansion={expansion}
+						onToggle={toggle}
+					/>
+				</div>
+			) : (
+				<p className="px-5 py-4 text-base text-base-content/70">
+					{breakdown.hasData
+						? "Nothing in this category in this period."
+						: "No categorised lines in this period to rank."}
+				</p>
+			)}
+		</PanelCard>
 	);
 }
 
@@ -336,6 +484,9 @@ function DashboardReady({
 		monthlyTrend,
 		spendByChain,
 		byCategory,
+		bySubcategory,
+		fromIso,
+		toIso,
 		receiptCount,
 		itemCount,
 	} = data;
@@ -402,8 +553,9 @@ function DashboardReady({
 			>
 				{banner}
 
-				{/* Still missing the panels that answer "what" in detail; they land in
-				 * their own changes. `items-start` keeps every panel its own height. */}
+				{/* Still missing the store table and the fixed-frame monthly chart;
+				 * they land in their own changes. `items-start` keeps every panel its
+				 * own height. */}
 				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
 					{/* The donut is the page's opening statement — it is the old "Total
 					 * spent" tile decomposed, which is why the three stat numbers it
@@ -473,6 +625,16 @@ function DashboardReady({
 							</p>
 						)}
 					</PanelCard>
+
+					{/* Full width: sixty rows that each open into a product list need
+					 * the whole measure, and it is the page's one drill-down. */}
+					<SubcategoryPanel
+						key={periodKey}
+						className="lg:col-span-12"
+						breakdown={bySubcategory}
+						fromIso={fromIso}
+						toIso={toIso}
+					/>
 
 					{/* Full width at the foot: twelve months of columns need the room, and
 					 * it is the one panel read left-to-right rather than as a ranked list. */}
