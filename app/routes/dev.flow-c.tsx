@@ -397,7 +397,7 @@ export default function DevFlowC() {
 				>
 					{/* The empty state fills the viewport by design; cap it here so
 					    the gallery stays scannable. */}
-					<div className="max-h-[32rem] overflow-y-auto rounded-box border border-base-300 bg-base-100">
+					<div className="max-h-128 overflow-y-auto rounded-box border border-base-300 bg-base-100">
 						<DashboardEmptyState />
 					</div>
 				</Block>

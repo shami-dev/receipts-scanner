@@ -122,7 +122,7 @@
 /*                                                                            */
 /* The nav is a fixed `h-14` (3.5rem) at every width, so this is a plain      */
 /* constant, not a measured value. The dashboard header sticks at            */
-/* `top-[var(--app-nav-h)]`. z-order: nav z-40, header z-30, popover z-50.    */
+/* `top-(--app-nav-h)`. z-order: nav z-40, header z-30, popover z-50.         */
 /* -------------------------------------------------------------------------- */
 :root {
 	--app-nav-h: 3.5rem;

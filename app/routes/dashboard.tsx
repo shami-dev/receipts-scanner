@@ -944,7 +944,7 @@ function DashboardReady({
 			{/* Pinned directly below the (also sticky) app nav. Breaks out of the
 			 * layout's `p-4` with `-mx-4 -mt-4` so the border spans the viewport
 			 * like the nav's; the inner block stays aligned with `<main>`. */}
-			<header className="-mx-4 -mt-4 sticky top-[var(--app-nav-h)] z-30 mb-4 border-base-300 border-b bg-base-100 px-4">
+			<header className="-mx-4 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-base-300 border-b bg-base-100 px-4">
 				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 py-3">
 					<h1 className="font-semibold text-2xl tracking-tight">
 						What you bought
