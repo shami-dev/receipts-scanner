@@ -483,8 +483,8 @@ function DashboardReady({
 			</header>
 			<main
 				aria-busy={isReloading}
-				className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity${
-					isReloading ? " opacity-60" : ""
+				className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity ${
+					isReloading ? "opacity-60" : ""
 				}`}
 			>
 				{banner}

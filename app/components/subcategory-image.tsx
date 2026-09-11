@@ -47,9 +47,7 @@ export function SubcategoryImage({
 			onError={(e) => {
 				e.currentTarget.hidden = true;
 			}}
-			className={`inline-block shrink-0 select-none${
-				className ? ` ${className}` : ""
-			}`}
+			className={`inline-block shrink-0 select-none ${className ?? ""}`}
 		/>
 	);
 }

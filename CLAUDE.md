@@ -10,6 +10,10 @@
   `console` is an error in app code — only `console.warn` / `console.error` are allowed;
   `scripts/**`, `bench/**` and `*.test.ts(x)` are exempt. Prefer a real fix over
   `// biome-ignore <rule>: <reason>`, and always give the reason.
+- Never glue a Tailwind class to a template interpolation: write `` `px-4 ${tint}` ``, not
+  `` `px-4${tint}` ``, and give the interpolated value no leading space. Tailwind's scanner reads
+  `px-4${` as one token and emits no CSS for it — silently, since lint, types and build all pass.
+  `app/lib/tailwind-class-interpolation.test.ts` fails on it.
 - Money is always integer cents — never floats — end to end.
 - Server-only code lives in `*.server.ts` files.
 - Every DB query is scoped by `userId`.

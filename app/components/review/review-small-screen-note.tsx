@@ -86,8 +86,8 @@ export function ReviewSmallScreenNote({
 
 	return (
 		<section
-			className={`flex flex-col gap-3 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5${
-				className ? ` ${className}` : ""
+			className={`flex flex-col gap-3 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5 ${
+				className ?? ""
 			}`}
 		>
 			<div className="flex items-start gap-3">
