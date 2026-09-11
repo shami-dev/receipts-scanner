@@ -157,6 +157,15 @@ describe("buildCategoryBreakdown", () => {
 		});
 	});
 
+	// Nothing drawable and nothing paid: the panel's empty state, not an empty chart.
+	it("reports no data when every category nets negative and nothing was paid", () => {
+		expect(buildCategoryBreakdown([row("DRINKS", -100)], 0)).toMatchObject({
+			bars: [],
+			totalCents: 0,
+			hasData: false,
+		});
+	});
+
 	// Receipts saved with no itemised lines still have a total that was paid.
 	it("shows a total with no categorised lines as one uncategorised bar", () => {
 		const { bars, hasData } = buildCategoryBreakdown([], 1200);
