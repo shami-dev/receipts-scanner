@@ -1,4 +1,5 @@
 import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
+import { ReceiptIcon } from "~/components/icons";
 
 /**
  * The file picker. `hero` is the loudest thing on the landing screen; `compact`
@@ -85,7 +86,7 @@ export function Dropzone({
 			<div className="pointer-events-none flex flex-col items-center gap-4">
 				{icon ?? (
 					<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow-sm">
-						<span className="text-2xl">📄</span>
+						<ReceiptIcon aria-hidden className="h-6 w-6 text-base-content/70" />
 					</div>
 				)}
 				<div className="flex flex-col gap-1">

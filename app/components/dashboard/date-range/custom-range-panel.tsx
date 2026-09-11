@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DayPicker, type DateRange as RdpDateRange } from "react-day-picker";
+import { CaretLeftIcon } from "~/components/icons";
 import { toDateParam } from "~/lib/date-range";
 import { formatDate } from "~/lib/format";
 
@@ -65,10 +66,11 @@ export function CustomRangePanel({
 			<button
 				type="button"
 				data-autofocus
-				className="self-start text-primary text-sm"
+				className="flex items-center gap-1 self-start text-primary text-sm"
 				onClick={onBack}
 			>
-				‹ Presets
+				<CaretLeftIcon aria-hidden className="h-3 w-3" />
+				Presets
 			</button>
 
 			<DayPicker

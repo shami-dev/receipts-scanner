@@ -92,7 +92,7 @@ invisible against `base-100`, because night's `base-300` is *darker* than its
 `winter` pairs with daisyUI `night`, also pinned by value in a second
 `@plugin "daisyui/theme"` block (`prefersdark: true`). It applies two ways:
 
-- **Explicit choice** — the nav toggle (winter → night → system) writes a
+- **Explicit choice** — the nav's theme menu (Light / Dark / System) writes a
   `theme` cookie; the root loader reads it and server-renders
   `<html data-theme="night">`, so there is no flash. `"system"` clears the cookie.
 - **OS-follow** — with no cookie, daisyUI's generated
