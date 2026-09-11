@@ -15,6 +15,12 @@ import { describe, expect, it } from "vitest";
  * its own: `` `px-4 ${tint}` `` with `tint = dimmed ? "bg-base-200/50" : ""`.
  * That also rules out `}${`, which would glue two values at runtime once
  * neither carries a space.
+ *
+ * Coverage is the in-place literal only — `className={`…`}`. A template
+ * passed through a helper (`className={cn(`…`)}`), chosen by a ternary of two
+ * templates, or built into a variable first is not scanned. None of those
+ * exist in app/ today; if one is introduced, widen `opener` rather than let the
+ * guard go quiet.
  */
 
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
