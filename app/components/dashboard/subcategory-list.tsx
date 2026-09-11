@@ -104,10 +104,11 @@ export function SubcategoryList({
 									</span>
 								</span>
 								{/* Dropped below sm — where it would be shorter than the gap
-								 * between the two figures it sits between — and capped, so a
-								 * wide panel grows the gutter before the amounts rather than
-								 * stretching one row's bar across half the page. */}
-								<span className="hidden max-w-xl sm:block">
+								 * between the two figures it sits between. Not capped: it runs
+								 * right up to the amount, so on a wide panel the figures stay
+								 * next to the bar they belong to instead of across a gutter.
+								 * "By store" pins its bar to start at this same x. */}
+								<span className="hidden sm:block">
 									<MetricBar
 										fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
 									/>

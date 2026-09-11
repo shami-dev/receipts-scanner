@@ -1003,7 +1003,7 @@ describe("getTotalsForUserInRange", () => {
 });
 
 describe("getSpendingByStoreForUserInRange", () => {
-	it("groups paid totals, trips and lines by store name and folds two addresses of one name", async () => {
+	it("groups paid totals by store name and folds two addresses of one name", async () => {
 		await receiptsServer.persistExtractedReceipts(
 			[
 				{
@@ -1013,13 +1013,7 @@ describe("getSpendingByStoreForUserInRange", () => {
 							transactionDate: "2026-08-20",
 							totalPaidCents: 1200,
 							currency: "EUR",
-							// Two lines on one receipt: the paid total must stay 1200 here,
-							// which a single query counting lines and summing totals
-							// together would report as 2400.
-							items: [
-								line({ rawName: "Banana", totalPriceCents: 700 }),
-								line({ rawName: "Pear", totalPriceCents: 500 }),
-							],
+							items: [line({ rawName: "Banana", totalPriceCents: 1200 })],
 						},
 					},
 					source,
@@ -1050,13 +1044,8 @@ describe("getSpendingByStoreForUserInRange", () => {
 		expect(
 			[...rows].sort((a, b) => a.storeName.localeCompare(b.storeName)),
 		).toEqual([
-			{
-				storeName: "Continente",
-				totalCents: 500,
-				receiptCount: 1,
-				itemCount: 1,
-			},
-			{ storeName: "Lidl", totalCents: 2000, receiptCount: 2, itemCount: 3 },
+			{ storeName: "Continente", totalCents: 500, receiptCount: 1 },
+			{ storeName: "Lidl", totalCents: 2000, receiptCount: 2 },
 		]);
 		// Sums the same column as the totals stat, so the two reconcile.
 		const totals = await receiptsServer.getTotalsForUserInRange(USER_ID);

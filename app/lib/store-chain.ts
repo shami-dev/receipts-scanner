@@ -102,9 +102,6 @@ export interface StoreSpendInput {
 	storeName: string;
 	totalCents: number;
 	receiptCount: number;
-	/** Scanned lines across those receipts — 0 for a store whose receipts have
-	 *  no itemised lines on record. */
-	itemCount: number;
 }
 
 export interface ChainRow {
@@ -113,7 +110,6 @@ export interface ChainRow {
 	name: string;
 	totalCents: number;
 	receiptCount: number;
-	itemCount: number;
 	/** Distinct store names folded into this row. */
 	shopCount: number;
 	/** The muted, grouped tail row — dimmed and italic in the list. */
@@ -145,24 +141,17 @@ export function buildChainBreakdown(
 
 	const folded = new Map<
 		string,
-		{
-			totalCents: number;
-			receiptCount: number;
-			itemCount: number;
-			shops: Set<string>;
-		}
+		{ totalCents: number; receiptCount: number; shops: Set<string> }
 	>();
 	for (const input of inputs) {
 		const key = chainOf(input.storeName);
 		const entry = folded.get(key) ?? {
 			totalCents: 0,
 			receiptCount: 0,
-			itemCount: 0,
 			shops: new Set<string>(),
 		};
 		entry.totalCents += input.totalCents;
 		entry.receiptCount += input.receiptCount;
-		entry.itemCount += input.itemCount;
 		entry.shops.add(input.storeName);
 		folded.set(key, entry);
 	}
@@ -176,7 +165,6 @@ export function buildChainBreakdown(
 	const tail: {
 		totalCents: number;
 		receiptCount: number;
-		itemCount: number;
 		shops: Set<string>;
 	}[] = [];
 
@@ -187,7 +175,6 @@ export function buildChainBreakdown(
 				name,
 				totalCents: entry.totalCents,
 				receiptCount: entry.receiptCount,
-				itemCount: entry.itemCount,
 				shopCount: entry.shops.size,
 				grouped: false,
 			});
@@ -207,7 +194,6 @@ export function buildChainBreakdown(
 			name: [...only.shops][0],
 			totalCents: only.totalCents,
 			receiptCount: only.receiptCount,
-			itemCount: only.itemCount,
 			shopCount: 1,
 			grouped: false,
 		});
@@ -217,7 +203,6 @@ export function buildChainBreakdown(
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: tail.reduce((sum, e) => sum + e.totalCents, 0),
 			receiptCount: tail.reduce((sum, e) => sum + e.receiptCount, 0),
-			itemCount: tail.reduce((sum, e) => sum + e.itemCount, 0),
 			shopCount: tail.reduce((sum, e) => sum + e.shops.size, 0),
 			grouped: true,
 		});
@@ -248,15 +233,12 @@ export interface StoreTableRow extends ChainRow {
 	/** `totalCents / receiptCount`, rounded to the cent — the figure a bank
 	 *  statement cannot produce. */
 	perTripCents: number;
-	/** Scanned lines per trip, or `null` when this row has no lines on record
-	 *  (pre-itemisation receipts) and an average would be a made-up 0. */
-	itemsPerTrip: number | null;
 	/** Share of the period's store spend, 0–100. */
 	sharePercent: number;
 }
 
 /**
- * `ChainRow → StoreTableRow` — the per-trip averages, shared by the real
+ * `ChainRow → StoreTableRow` — the per-trip average and share, shared by the real
  * dashboard loader and the `/dev/flow-c` gallery so the two cannot drift.
  *
  * Row order is `buildChainBreakdown`'s (spend, tail last) and is kept as-is:
@@ -272,10 +254,6 @@ export function buildStoreTableRows(breakdown: {
 		...row,
 		perTripCents:
 			row.receiptCount > 0 ? Math.round(row.totalCents / row.receiptCount) : 0,
-		itemsPerTrip:
-			row.receiptCount > 0 && row.itemCount > 0
-				? row.itemCount / row.receiptCount
-				: null,
 		sharePercent:
 			breakdown.totalCents > 0
 				? (row.totalCents / breakdown.totalCents) * 100
