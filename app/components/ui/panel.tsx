@@ -57,9 +57,7 @@ export function Panel({
 }: PanelProps) {
 	const t = TONE[tone];
 	return (
-		<section
-			className={`rounded-box border ${t.root}${className ? ` ${className}` : ""}`}
-		>
+		<section className={`rounded-box border ${t.root} ${className ?? ""}`}>
 			{(title || meta) && (
 				<header
 					className={`flex items-baseline justify-between gap-4 flex-wrap border-b px-5 py-3.5 ${t.edge}`}

@@ -457,7 +457,7 @@ export default function DevFlowB() {
 								key={s.id}
 								role="tab"
 								aria-selected={active === s.id}
-								className={`tab${active === s.id ? " tab-active font-medium" : ""}`}
+								className={`tab ${active === s.id ? "tab-active font-medium" : ""}`}
 								onClick={() => setActive(s.id)}
 							>
 								{s.label}

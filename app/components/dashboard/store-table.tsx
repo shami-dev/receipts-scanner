@@ -59,8 +59,8 @@ export function StoreTable({ rows }: StoreTableProps) {
 					<tr key={row.name} className="border-base-300/50 border-b">
 						<th
 							scope="row"
-							className={`py-1.5 pr-3 text-left font-normal${
-								row.grouped ? " text-base-content/70 italic" : ""
+							className={`py-1.5 pr-3 text-left font-normal ${
+								row.grouped ? "text-base-content/70 italic" : ""
 							}`}
 						>
 							{/* Capped rather than flexible: a store name is short, and

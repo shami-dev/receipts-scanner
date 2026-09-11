@@ -126,7 +126,7 @@ export function DateRangePicker({
 	}
 
 	return (
-		<div className={`relative shrink-0${className ? ` ${className}` : ""}`}>
+		<div className={`relative shrink-0 ${className ?? ""}`}>
 			<button
 				ref={triggerRef}
 				type="button"

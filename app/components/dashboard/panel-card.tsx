@@ -96,9 +96,7 @@ export function PanelCard({
 	const e = EMPHASIS[emphasis];
 	const root = tone === "neutral" && e.neutralRoot ? e.neutralRoot : t.root;
 	return (
-		<section
-			className={`rounded-box ${root}${className ? ` ${className}` : ""}`}
-		>
+		<section className={`rounded-box ${root} ${className ?? ""}`}>
 			{(title || meta) && (
 				<header
 					className={`flex flex-wrap items-baseline justify-between gap-4 border-b ${e.pad} ${t.edge}`}

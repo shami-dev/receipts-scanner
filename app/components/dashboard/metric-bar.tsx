@@ -37,7 +37,7 @@ export function MetricBar({
 }: MetricBarProps) {
 	const pct = Math.max(0, Math.min(1, fraction)) * 100;
 	return (
-		<div className={`${BAR_TRACK}${className ? ` ${className}` : ""}`}>
+		<div className={`${BAR_TRACK} ${className ?? ""}`}>
 			<div
 				className={`h-2.5 rounded-full ${FILL[tone]}`}
 				style={{ width: `${pct.toFixed(1)}%` }}

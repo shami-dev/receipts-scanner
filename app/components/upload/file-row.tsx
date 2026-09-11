@@ -42,11 +42,11 @@ export function FileRow({
 	dimmed,
 	compact,
 }: FileRowProps) {
-	const tint = dimmed ? " bg-base-200/50" : "";
+	const tint = dimmed ? "bg-base-200/50" : "";
 
 	if (compact) {
 		return (
-			<li className={`flex items-center gap-4 px-5 py-3${tint}`}>
+			<li className={`flex items-center gap-4 px-5 py-3 ${tint}`}>
 				{thumb}
 				<span className="min-w-0 grow truncate font-mono text-xs text-base-content/70">
 					{title}
@@ -59,7 +59,7 @@ export function FileRow({
 
 	return (
 		<li
-			className={`flex gap-4 px-5 py-4 ${align === "center" ? "items-center" : "items-start"}${tint}`}
+			className={`flex gap-4 px-5 py-4 ${align === "center" ? "items-center" : "items-start"} ${tint}`}
 		>
 			{thumb}
 			<div className="min-w-0 grow">
