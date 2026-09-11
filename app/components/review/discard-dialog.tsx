@@ -123,15 +123,15 @@ export function DiscardDialog({
 						</p>
 					</div>
 
-					<div className="flex items-center gap-3.5 rounded-box border border-base-300 bg-base-200/50 px-4 py-3.5">
+					<div className="flex items-center gap-3.5 rounded-box border border-hairline bg-base-200/50 px-4 py-3.5">
 						{previewUrl ? (
 							<img
 								src={previewUrl}
 								alt=""
-								className="h-12 w-10 shrink-0 rounded-field border border-base-300 object-cover"
+								className="h-12 w-10 shrink-0 rounded-field border border-hairline object-cover"
 							/>
 						) : (
-							<div className="h-12 w-10 shrink-0 rounded-field border border-base-300 bg-base-300/40" />
+							<div className="h-12 w-10 shrink-0 rounded-field border border-hairline bg-track" />
 						)}
 						<div className="min-w-0">
 							<p className="truncate text-sm font-medium">{summary}</p>
@@ -166,7 +166,7 @@ export function DiscardDialog({
 						</li>
 					</ul>
 
-					<label className="flex cursor-pointer items-start gap-3 rounded-box border border-base-300 px-4 py-3">
+					<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3">
 						<input
 							type="checkbox"
 							className="checkbox checkbox-sm mt-0.5"
@@ -179,7 +179,7 @@ export function DiscardDialog({
 					</label>
 				</div>
 
-				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 bg-base-200/60 px-6 py-4">
+				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline bg-base-200/60 px-6 py-4">
 					{/* The safe default takes initial focus, not the ack checkbox. */}
 					<button
 						ref={keepButtonRef}

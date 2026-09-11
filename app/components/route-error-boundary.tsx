@@ -45,12 +45,12 @@ export function RouteErrorBoundary({
 
 	return (
 		<main className="container mx-auto">
-			<div className="card bg-base-200">
+			<div className="card bg-wash">
 				<div className="card-body items-start gap-4">
 					<h1 className="card-title text-2xl">{heading}</h1>
 					<p className="text-base-content/70">{detail}</p>
 					{stack && (
-						<pre className="w-full overflow-x-auto rounded-lg bg-base-300 p-4 text-xs">
+						<pre className="w-full overflow-x-auto rounded-lg bg-track p-4 text-xs">
 							<code>{stack}</code>
 						</pre>
 					)}

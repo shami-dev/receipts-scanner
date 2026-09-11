@@ -1067,7 +1067,7 @@ export default function Upload({
 									{selected.length === 1 ? "file is" : "files are"} still here —
 									nothing left your computer.
 								</p>
-								<ul className="divide-y divide-base-200 rounded-box border border-base-300 opacity-70">
+								<ul className="divide-y divide-hairline-soft rounded-box border border-hairline opacity-70">
 									{selected.map((row) => (
 										<FileRow
 											key={row.key}
@@ -1129,7 +1129,7 @@ export default function Upload({
 										your daily limit is untouched.
 									</p>
 								</div>
-								<ul className="divide-y divide-base-200 rounded-box border border-base-300 bg-base-100">
+								<ul className="divide-y divide-hairline-soft rounded-box border border-hairline bg-base-100">
 									{selected.map((row) => (
 										<FileRow
 											key={row.key}
@@ -1175,7 +1175,7 @@ export default function Upload({
 						</Panel>
 					) : selected.length > 0 ? (
 						<>
-							<ul className="divide-y divide-base-200 rounded-box border border-base-300">
+							<ul className="divide-y divide-hairline-soft rounded-box border border-hairline">
 								{selected.map((row) => (
 									<FileRow
 										key={row.key}

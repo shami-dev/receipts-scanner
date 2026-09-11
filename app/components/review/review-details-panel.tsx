@@ -126,7 +126,7 @@ export function ReviewDetailsPanel({
 					</span>
 					{/* Read-only. There is no draft setter for currency and multi-currency
 					    is not a feature — an editable select would invent one. */}
-					<div className="flex h-8 items-center rounded-field border border-base-300 bg-base-200/50 px-3">
+					<div className="flex h-8 items-center rounded-field border border-hairline bg-base-200/50 px-3">
 						<span className="font-mono text-sm">{currency}</span>
 					</div>
 					<span className="text-xs text-base-content/70">
@@ -170,7 +170,7 @@ export function ReviewDetailsPanel({
 							className={`flex h-8 items-center justify-between gap-2 rounded-field border px-3 ${
 								linesSum.badge.tone === "warning"
 									? "border-warning bg-warning/10"
-									: "border-base-300 bg-base-200/50"
+									: "border-hairline bg-base-200/50"
 							}`}
 						>
 							<span className="font-mono text-sm">{linesSum.text}</span>

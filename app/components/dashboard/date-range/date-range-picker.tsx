@@ -156,7 +156,7 @@ export function DateRangePicker({
 					role="dialog"
 					aria-label="Select a date range"
 					tabIndex={-1}
-					className="absolute top-full right-0 z-50 mt-2 w-88 max-w-[calc(100vw-2rem)] rounded-box border border-base-300 bg-base-100 shadow-lg"
+					className="absolute top-full right-0 z-50 mt-2 w-88 max-w-[calc(100vw-2rem)] rounded-box border border-hairline bg-base-100 shadow-lg"
 				>
 					{view === "presets" ? (
 						<PresetMenu

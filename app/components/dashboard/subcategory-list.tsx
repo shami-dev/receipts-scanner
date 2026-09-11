@@ -69,7 +69,7 @@ export function SubcategoryList({
 					return (
 						<li
 							key={row.id}
-							className="border-base-300/60 border-b last:border-b-0"
+							className="border-hairline-soft border-b last:border-b-0"
 						>
 							<button
 								type="button"
@@ -82,7 +82,7 @@ export function SubcategoryList({
 								// right of the panel. Capping the name column at 15rem
 								// parks the bar just past the longest name instead, and
 								// hands the leftover to the value gutter on the right.
-								className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-base-200/70 sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_5rem_3rem_1rem]"
+								className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_5rem_3rem_1rem]"
 							>
 								{/* Reserves the glyph column whether or not there is a
 								 * glyph: `SubcategoryImage` renders nothing for a name it
@@ -99,7 +99,7 @@ export function SubcategoryList({
 									<span className="max-w-full truncate text-base leading-tight">
 										{row.name}
 									</span>
-									<span className="rounded-field bg-base-300/70 px-1.5 py-0.5 text-2xs text-base-content/80 leading-none">
+									<span className="rounded-field bg-track px-1.5 py-0.5 text-2xs text-base-content/80 leading-none">
 										{row.categoryLabel}
 									</span>
 								</span>
@@ -131,7 +131,7 @@ export function SubcategoryList({
 									// network, after the click that asked for them, with no
 									// focus move to announce them.
 									aria-live="polite"
-									className="border-base-300/60 border-t bg-base-200 py-3 pr-4 pl-14"
+									className="border-hairline-soft border-t bg-wash py-3 pr-4 pl-14"
 								>
 									<ItemList expansion={expansion} />
 								</div>

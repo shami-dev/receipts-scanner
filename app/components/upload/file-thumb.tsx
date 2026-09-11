@@ -39,7 +39,7 @@ export function FileThumb({
 	if (src) {
 		return (
 			<div
-				className={`${SIZE[size]} shrink-0 overflow-hidden rounded-field border border-base-300 ${dim}`}
+				className={`${SIZE[size]} shrink-0 overflow-hidden rounded-field border border-hairline ${dim}`}
 			>
 				<img src={src} alt="" className="h-full w-full object-cover" />
 			</div>
@@ -49,7 +49,7 @@ export function FileThumb({
 	if (label) {
 		return (
 			<div
-				className={`${SIZE[size]} flex shrink-0 items-center justify-center rounded-field border border-base-300 bg-base-200 ${dim}`}
+				className={`${SIZE[size]} flex shrink-0 items-center justify-center rounded-field border border-hairline bg-wash ${dim}`}
 			>
 				<span className="text-2xs font-semibold text-base-content/80">
 					{label}
@@ -60,7 +60,7 @@ export function FileThumb({
 
 	return (
 		<div
-			className={`${SIZE[size]} shrink-0 rounded-field border border-dashed border-base-300 ${dim}`}
+			className={`${SIZE[size]} shrink-0 rounded-field border border-dashed border-hairline ${dim}`}
 		/>
 	);
 }

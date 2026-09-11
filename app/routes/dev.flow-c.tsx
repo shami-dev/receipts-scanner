@@ -284,8 +284,8 @@ function Block({
 
 export default function DevFlowC() {
 	return (
-		<div className="min-h-screen bg-base-200 text-base-content">
-			<div className="sticky top-0 z-30 border-base-300 border-b bg-base-100">
+		<div className="min-h-screen bg-wash text-base-content">
+			<div className="sticky top-0 z-30 border-hairline border-b bg-base-100">
 				<div className="mx-auto flex max-w-7xl flex-col px-6 py-3 leading-tight">
 					<span className="font-semibold text-sm">
 						Flow C — Dashboard primitives
@@ -366,7 +366,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="PanelCard — emphasis"
-					note="The reading hierarchy, shown at neutral tone where emphasis owns the ground. Six identical neutral panels in one column is what made the dashboard read as undifferentiated; colour cannot carry the difference in this theme, so ground, density and title size do. Previewed on base-100 — this catalogue's own ground is base-200, which would swallow the recessed variant."
+					note="The reading hierarchy, shown at neutral tone where emphasis owns the ground. Six identical neutral panels in one column is what made the dashboard read as undifferentiated; colour cannot carry the difference in this theme, so ground, density and title size do. Previewed on base-100 — this catalogue's own ground is now the same wash tint, which would still swallow the recessed variant."
 				>
 					<div className="grid gap-4 rounded-box bg-base-100 p-4 lg:grid-cols-3">
 						<PanelCard
@@ -408,9 +408,9 @@ export default function DevFlowC() {
 
 				<Block
 					title="MetricBar"
-					note="The one bar style page-wide: a 10px fully-rounded base-300 track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
+					note="The one bar style page-wide: a 10px fully-rounded track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
 				>
-					<div className="flex max-w-md flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-5">
+					<div className="flex max-w-md flex-col gap-4 rounded-box border border-hairline bg-base-100 p-5">
 						<MetricBar fraction={0.82} />
 						<MetricBar fraction={0.55} tone="neutral" />
 						<MetricBar fraction={0.13} tone="muted" />
@@ -478,7 +478,7 @@ export default function DevFlowC() {
 				>
 					{/* The empty state fills the viewport by design; cap it here so
 					    the gallery stays scannable. */}
-					<div className="max-h-128 overflow-y-auto rounded-box border border-base-300 bg-base-100">
+					<div className="max-h-128 overflow-y-auto rounded-box border border-hairline bg-base-100">
 						<DashboardEmptyState />
 					</div>
 				</Block>

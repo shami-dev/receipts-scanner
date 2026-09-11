@@ -43,7 +43,7 @@ export default function Marketing() {
 	return (
 		<div className="min-h-screen bg-base-100">
 			{/* Simple header */}
-			<header className="border-b border-base-300 bg-base-100/80 backdrop-blur-sm sticky top-0 z-10">
+			<header className="border-b border-hairline bg-base-100/80 backdrop-blur-sm sticky top-0 z-10">
 				<nav className="container mx-auto px-4 py-4 flex items-center justify-between">
 					<Link
 						to="/"
@@ -82,7 +82,7 @@ export default function Marketing() {
 			</section>
 
 			{/* Benefits */}
-			<section className="border-t border-base-300 bg-base-200/50">
+			<section className="border-t border-hairline bg-base-200/50">
 				<div className="container mx-auto px-4 py-16 md:py-20">
 					<h2 className="text-2xl md:text-3xl font-bold text-center text-base-content mb-12">
 						Why use Receipts Scanner?
@@ -91,7 +91,7 @@ export default function Marketing() {
 						{benefits.map((b) => (
 							<div
 								key={b.title}
-								className="card bg-base-100 shadow-sm border border-base-300"
+								className="card bg-base-100 shadow-sm border border-hairline"
 							>
 								<div className="card-body items-center text-center">
 									<div className="text-primary mb-2">{b.icon}</div>
@@ -121,7 +121,7 @@ export default function Marketing() {
 				</div>
 			</section>
 
-			<footer className="border-t border-base-300 py-6 text-center text-sm text-base-content/70">
+			<footer className="border-t border-hairline py-6 text-center text-sm text-base-content/70">
 				<Link to="/" className="hover:text-base-content transition-colors">
 					Receipts Scanner
 				</Link>

@@ -16,9 +16,9 @@ type PanelTone = "neutral" | "warning" | "muted";
 const TONE: Record<PanelTone, { root: string; edge: string; divide: string }> =
 	{
 		neutral: {
-			root: "border-base-300",
-			edge: "border-base-300",
-			divide: "divide-base-200",
+			root: "border-hairline",
+			edge: "border-hairline",
+			divide: "divide-hairline-soft",
 		},
 		warning: {
 			root: "border-warning/40 bg-warning/10",
@@ -26,9 +26,9 @@ const TONE: Record<PanelTone, { root: string; edge: string; divide: string }> =
 			divide: "divide-warning/20",
 		},
 		muted: {
-			root: "border-base-300 bg-base-200/50",
-			edge: "border-base-300",
-			divide: "divide-base-200",
+			root: "border-hairline bg-base-200/50",
+			edge: "border-hairline",
+			divide: "divide-hairline-soft",
 		},
 	};
 
