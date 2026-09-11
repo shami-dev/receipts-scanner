@@ -84,8 +84,17 @@ export function StoreTable({ rows }: StoreTableProps) {
 						<tr key={row.name} className="border-base-300/50 border-b">
 							<th
 								scope="row"
-								className={`py-2 pr-2 text-left font-normal sm:pr-3${
-									row.grouped ? " text-base-content/70 italic" : ""
+								// The store name reads like a subcategory name above it — the
+								// 16px list-row rung — and is set semibold, since it is the
+								// row's only label. The grouped tail stays regular so it keeps
+								// receding. 14px on a phone, where the name column is 5rem.
+								// The space before `${` matters: Tailwind's scanner does not
+								// see a class glued to an interpolation (`sm:text-base${`), so
+								// it silently emitted no rule for it.
+								className={`py-2 pr-2 text-left text-sm sm:pr-3 sm:text-base ${
+									row.grouped
+										? "font-normal text-base-content/70 italic"
+										: "font-semibold"
 								}`}
 							>
 								{/* 5rem on a phone: figures stay on the 14px rung, so the room
