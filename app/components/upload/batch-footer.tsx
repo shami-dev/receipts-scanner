@@ -40,7 +40,7 @@ export function BatchFooter({
 	const busy = state !== "idle";
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-6 rounded-box border border-base-300 bg-base-200/60 px-5 py-4">
+		<div className="flex flex-wrap items-center justify-between gap-6 rounded-box border border-hairline bg-base-200/60 px-5 py-4">
 			<div className="text-sm">
 				<p className="font-medium">{headline}</p>
 				<p className="mt-0.5 text-xs text-base-content/70">{detail}</p>

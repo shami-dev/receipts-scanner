@@ -52,7 +52,7 @@ export function DashboardEmptyState() {
 			<Link to="/upload" className="btn btn-primary btn-sm">
 				Scan your first receipt
 			</Link>
-			<div className="mt-2 flex w-full flex-col gap-2.5 rounded-box bg-base-200 px-5 py-4 text-left">
+			<div className="mt-2 flex w-full flex-col gap-2.5 rounded-box bg-wash px-5 py-4 text-left">
 				<span className="font-mono text-xs text-base-content/80 uppercase tracking-wide">
 					What shows up, and when
 				</span>

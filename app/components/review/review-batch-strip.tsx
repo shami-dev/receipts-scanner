@@ -37,12 +37,12 @@ export function ReviewBatchStrip({
 		{ key: "open", tone: "bg-primary" },
 		...Array.from({ length: toGo }, (_, i) => ({
 			key: `to-go-${i}`,
-			tone: "bg-base-300",
+			tone: "bg-track",
 		})),
 	];
 
 	return (
-		<section className="flex flex-col gap-3.5 rounded-box border border-base-300 bg-base-200/50 px-5 py-4">
+		<section className="flex flex-col gap-3.5 rounded-box border border-hairline bg-base-200/50 px-5 py-4">
 			<div className="flex flex-wrap items-center justify-between gap-6">
 				<div className="flex flex-wrap items-baseline gap-3">
 					<span className="text-sm font-medium">

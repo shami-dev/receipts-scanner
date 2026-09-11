@@ -39,7 +39,7 @@ export function StoreTable({ rows }: StoreTableProps) {
 				 * landing on the table itself gets nothing from it. */}
 				<caption className="sr-only">Spending by store</caption>
 				<thead>
-					<tr className="border-base-300 border-b text-base-content/70">
+					<tr className="border-hairline border-b text-base-content/70">
 						{/* Below `lg` there is no bar, so the name column takes the slack
 						 * and the figures pack to the right; from `lg` it is pinned to the
 						 * subcategory list's leading width — see the component comment. */}
@@ -81,7 +81,7 @@ export function StoreTable({ rows }: StoreTableProps) {
 				</thead>
 				<tbody>
 					{rows.map((row) => (
-						<tr key={row.name} className="border-base-300/50 border-b">
+						<tr key={row.name} className="border-hairline-soft border-b">
 							<th
 								scope="row"
 								// The store name reads like a subcategory name above it — the

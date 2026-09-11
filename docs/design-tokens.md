@@ -23,7 +23,7 @@ utilities, never raw hex/oklch:
 
 | Role | Utilities |
 | --- | --- |
-| Surfaces | `bg-base-100` (page, pure white), `bg-base-200`, `bg-base-300` |
+| Surfaces | `bg-base-100` (page, pure white); `bg-base-200`/`bg-base-300` only for the translucent `/40`–`/60` panel grounds noted below — borders, dividers, tracks and solid fills use the hairline tokens instead (see "Hairlines and fills") |
 | Body text | `text-base-content`; `/70` is the muted floor on `base-100` (see below) |
 | Brand | `primary`, `secondary`, `accent` (+ `-content` for text on them) |
 | Neutral | `neutral` (+ `-content`) |
@@ -52,12 +52,40 @@ for the app's own needs and noted in `app/app.css`:
 
 **Muted text floor.** `text-base-content/70` is 4.7:1 on `base-100` — the lightest
 tint that still passes AA for body-size text there, and the default for muted
-text. It also covers the translucent `bg-base-200/40`–`/60` washes, which sit
-within a couple of percent of `base-100`. On a solid darker ground —
-`bg-base-200` (`/70` → 4.6:1), `bg-base-300` (→ 4.3:1), or the `bg-primary/10`
-tint — **use `/80`** (5.6:1 on `base-300`). `/60` and below (≈3.6:1 on `base-100`
-and under, anywhere) are for large text, decorative separators, or non-text marks
-only — never for something a reader needs to read at 13–16px.
+text. It also covers the translucent `bg-base-200/40`–`/60` panel grounds, which
+sit within a couple of percent of `base-100`, and `bg-track`/`bg-wash` (both
+mixed from `base-content`, so lighter than the `base-200`/`base-300` shades they
+replaced). On a solid darker ground — `bg-primary/10`, or text sitting directly
+on `bg-track` — **use `/80`** (5.6:1 on `base-300`, the closest stock swatch to
+`bg-track`'s 10% mix). `/60` and below (≈3.6:1 on `base-100` and under, anywhere)
+are for large text, decorative separators, or non-text marks only — never for
+something a reader needs to read at 13–16px.
+
+## Hairlines and fills — `--color-hairline` / `-soft` / `--color-track` / `--color-wash`
+
+Panel borders, row dividers, bar tracks and hover/expanded fills all read from
+one family, each a `color-mix(in oklab, var(--color-base-content) N%, transparent)`
+defined in `@theme inline` (`app/app.css`) so it re-derives per theme instead of
+freezing at build time — see the block comment there. They replaced
+`border-base-300`, `border-base-200`, `divide-base-200` and `bg-base-300`
+app-wide; `app/lib/hairline-tokens.test.ts` guards against those utilities
+coming back. `bg-base-200`/`bg-base-300` remain, but only for the translucent
+`/40`–`/60` panel grounds carried over unchanged (PanelCard's `dashed`/`deferred`
+tones, the `quiet` emphasis ground, and similar boxes across review/upload) —
+a follow-up, not part of this pass.
+
+| Token | Mix | winter / night vs `base-100` | Role |
+| --- | --- | --- | --- |
+| `--color-hairline` | 14% | 1.28:1 / 1.36:1 (was 1.22 / 1.06) | panel borders, header/footer rules, nav and header bottom, popovers, table head, chart baseline |
+| `--color-hairline-soft` | 8% | 1.15:1 / 1.17:1 | row dividers, `divide-*`, gridlines, menu `<hr>` |
+| `--color-track` | 10% | 1.19:1 / 1.23:1 | `MetricBar` track, review-strip segments, category tag chip |
+| `--color-wash` | 5% | 1.09:1 / 1.10:1 | row hover, expanded-row ground, preset hover, dropzone dragging, empty-state box |
+
+These are non-text contrast ratios (borders and fills, not body copy) — the
+1–1.4:1 range is deliberate, a visible-but-quiet line rather than a loud one.
+Night was the forcing case: its old `border-base-300` sat at ~1.06:1, nearly
+invisible against `base-100`, because night's `base-300` is *darker* than its
+`base-100`.
 
 ## Dark theme — daisyUI `night`
 
@@ -72,11 +100,14 @@ only — never for something a reader needs to read at 13–16px.
   `night` on its own, no attribute and no blocking script. `@plugin "daisyui"`
   carries `themes: false` so daisyUI's own `dark` theme is not also emitted here.
 
-**No colour deviations.** Unlike winter, every stock `night` value clears WCAG AA
-on the dark ground, so the block is stock daisyUI plus the same geometry hold as
-winter (flat, tight corners). Measured 2026-09-10: `text-primary` as a link on
-`base-100` 8.3:1, `btn-primary` label 9.2:1, the four status roles as 1px cue
-borders / `text-error` 6–11:1.
+**No colour deviations — text only.** Unlike winter, every stock `night` text
+value clears WCAG AA on the dark ground, so the block is stock daisyUI plus the
+same geometry hold as winter (flat, tight corners). Measured 2026-09-10:
+`text-primary` as a link on `base-100` 8.3:1, `btn-primary` label 9.2:1, the four
+status roles as 1px cue borders / `text-error` 6–11:1. This did **not** hold for
+non-text contrast: night's stock `base-300` is *darker* than its `base-100`, so
+a `border-base-300` hairline measured ~1.06:1 — the gap the hairline tokens
+above close.
 
 **Muted text floor (night).** `text-base-content/70` is **5.9:1** on `base-100`
 (6.0 on `base-200`, 6.1 on `base-300`) — night's light `base-content` keeps muted

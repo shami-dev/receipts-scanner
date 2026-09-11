@@ -40,7 +40,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * as the Dashboard link right beside it — so the links and the quota
 			 * chip (which must stay visible at every width) fit one line on a
 			 * ~343px phone. `ml-auto` keeps the identity group right-aligned. */}
-			<nav className="sticky top-0 z-40 flex h-14 items-center gap-x-4 border-base-300 border-b bg-base-100 px-4">
+			<nav className="sticky top-0 z-40 flex h-14 items-center gap-x-4 border-hairline border-b bg-base-100 px-4">
 				<div className="flex items-baseline gap-4 sm:gap-8">
 					<NavLink
 						to="/dashboard"
@@ -83,7 +83,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
 					<ThemeToggle />
 					<span
-						className="hidden h-4 w-px bg-base-300 md:block"
+						className="hidden h-4 w-px bg-hairline md:block"
 						aria-hidden="true"
 					/>
 					<div className="flex items-center gap-2.5">

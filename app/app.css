@@ -124,6 +124,41 @@
 	--noise: 0;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Hairlines and fills — theme-adaptive borders/dividers/tracks/washes.       */
+/*                                                                            */
+/* Each token is a `color-mix` against that theme's own `--color-base-content` */
+/* rather than a fixed shade, so it stays visible on both grounds with no      */
+/* per-theme override — nested `var()` references re-resolve per `[data-theme]` */
+/* at use time regardless of `inline`. `@theme inline` is used anyway because   */
+/* it inlines the `color-mix()` straight into each utility rule instead of      */
+/* indirecting through a `--color-hairline` custom property — one fewer level  */
+/* of variable lookup per paint, not a correctness requirement.                */
+/* Measured against base-100 (2026-09-11):                                    */
+/*   --color-hairline       14%  winter 1.28:1 / night 1.36:1 (was 1.22/1.06) */
+/*   --color-hairline-soft   8%  winter 1.15:1 / night 1.17:1                 */
+/*   --color-track          10%  winter 1.19:1 / night 1.23:1                 */
+/*   --color-wash            5%  winter 1.09:1 / night 1.10:1                 */
+/* -------------------------------------------------------------------------- */
+@theme inline {
+	--color-hairline: color-mix(
+		in oklab,
+		var(--color-base-content) 14%,
+		transparent
+	);
+	--color-hairline-soft: color-mix(
+		in oklab,
+		var(--color-base-content) 8%,
+		transparent
+	);
+	--color-track: color-mix(
+		in oklab,
+		var(--color-base-content) 10%,
+		transparent
+	);
+	--color-wash: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+}
+
 @theme {
 	/* ---------------------------------------------------------------------- */
 	/* Typography — IBM Plex, 16px base.                                      */
@@ -508,7 +543,11 @@ input[type="number"]::-webkit-outer-spin-button {
  * its own tint. */
 .rdp-root .rdp-day:not(.rdp-selected):not(.rdp-range_middle)
 	.rdp-day_button:hover:not([disabled]) {
-	background-color: var(--color-base-200);
+	background-color: color-mix(
+		in oklab,
+		var(--color-base-content) 5%,
+		transparent
+	);
 }
 .rdp-root .rdp-range_middle .rdp-day_button:hover:not([disabled]) {
 	background-color: color-mix(

@@ -109,7 +109,7 @@ export function ColumnChart({
 							key={tick.cents}
 							aria-hidden="true"
 							className={`absolute inset-x-0 border-t ${
-								tick.cents === 0 ? "border-base-300" : "border-base-200"
+								tick.cents === 0 ? "border-hairline" : "border-hairline-soft"
 							}`}
 							style={{ bottom: pct(tick.fraction) }}
 						/>

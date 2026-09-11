@@ -1,6 +1,6 @@
 /**
  * The one bar style the whole dashboard uses: a 10px, fully-rounded track in
- * `bg-base-300/70` with a single fill. No gradients, no per-row hue — a bar
+ * `bg-track` with a single fill. No gradients, no per-row hue — a bar
  * here is a magnitude, and identity comes from the row label next to it.
  *
  * Tones, all cleared against `base-100`:
@@ -12,10 +12,10 @@
  */
 export type MetricBarTone = "primary" | "neutral" | "muted";
 
-/** The one bar track — 10px, fully rounded, `base-300/70`. Was exported while
+/** The one bar track — 10px, fully rounded, `bg-track`. Was exported while
  *  a second bar component shared it; local again now that this is the only
  *  bar on the page. */
-const BAR_TRACK = "h-2.5 overflow-hidden rounded-full bg-base-300/70";
+const BAR_TRACK = "h-2.5 overflow-hidden rounded-full bg-track";
 
 const FILL: Record<MetricBarTone, string> = {
 	primary: "bg-primary",

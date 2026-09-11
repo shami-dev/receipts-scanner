@@ -18,14 +18,14 @@ import type { ReactNode } from "react";
 export type PanelCardTone = "neutral" | "primary" | "dashed" | "deferred";
 
 const TONE: Record<PanelCardTone, { root: string; edge: string }> = {
-	neutral: { root: "border border-base-300", edge: "border-base-300" },
+	neutral: { root: "border border-hairline", edge: "border-hairline" },
 	primary: {
 		root: "border border-primary/40 bg-primary/10",
 		edge: "border-primary/25",
 	},
 	dashed: {
-		root: "border border-base-300 border-dashed bg-base-200/40",
-		edge: "border-base-300",
+		root: "border border-hairline border-dashed bg-base-200/40",
+		edge: "border-hairline",
 	},
 	deferred: {
 		root: "border border-base-content/25 bg-base-200/70",

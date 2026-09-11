@@ -30,7 +30,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 	return (
 		<div className="flex flex-col gap-3">
 			{previewUrl ? (
-				<div className="max-h-[45vh] min-h-40 overflow-auto rounded-box border border-base-300 bg-base-100 lg:max-h-[75vh]">
+				<div className="max-h-[45vh] min-h-40 overflow-auto rounded-box border border-hairline bg-base-100 lg:max-h-[75vh]">
 					<img
 						src={previewUrl}
 						loading="eager"
@@ -44,7 +44,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 					/>
 				</div>
 			) : (
-				<div className="rounded-box border border-base-300 bg-base-200/50 px-4 py-6 text-sm text-base-content/70">
+				<div className="rounded-box border border-hairline bg-base-200/50 px-4 py-6 text-sm text-base-content/70">
 					No preview available for this file — the fields beside it are still
 					the extraction of the receipt you uploaded.
 				</div>

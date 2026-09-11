@@ -26,7 +26,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 						className={`flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
 							active
 								? "font-medium text-primary"
-								: "text-base-content hover:bg-base-200"
+								: "text-base-content hover:bg-wash"
 						}`}
 						onClick={() => onSelect(preset.id)}
 					>
@@ -36,7 +36,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 				);
 			})}
 
-			<hr className="my-1 border-base-300" />
+			<hr className="my-1 border-hairline-soft" />
 
 			<button
 				type="button"
@@ -44,7 +44,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 				className={`flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
 					activeId === "custom"
 						? "font-medium text-primary"
-						: "text-base-content hover:bg-base-200"
+						: "text-base-content hover:bg-wash"
 				}`}
 				onClick={onCustom}
 			>

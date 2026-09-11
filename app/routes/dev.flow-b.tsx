@@ -329,24 +329,24 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 
 function Frame({ children }: { children: ReactNode }) {
 	return (
-		<div className="overflow-hidden rounded-box border border-base-300 bg-base-100">
-			<div className="flex items-center gap-3 border-b border-base-300 bg-base-200 px-4 py-2.5">
+		<div className="overflow-hidden rounded-box border border-hairline bg-base-100">
+			<div className="flex items-center gap-3 border-b border-hairline bg-wash px-4 py-2.5">
 				<div className="flex gap-1.5">
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
 				</div>
-				<div className="truncate rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
+				<div className="truncate rounded-field border border-hairline bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
 					receipts.local/upload/review?token=a3e91d
 				</div>
 			</div>
-			<div className="flex items-center justify-between border-b border-base-300 px-8 py-4">
+			<div className="flex items-center justify-between border-b border-hairline px-8 py-4">
 				<span className="font-semibold tracking-tight">Receipts Scanner</span>
 				<div className="flex items-center gap-4">
 					<span className="font-mono text-xs text-base-content/70">
 						43 of 50 scans left today
 					</span>
-					<div className="h-8 w-8 rounded-full bg-base-300" />
+					<div className="h-8 w-8 rounded-full bg-track" />
 				</div>
 			</div>
 			<div className="px-8 py-8">{children}</div>
@@ -436,8 +436,8 @@ export default function DevFlowB() {
 	const noop = () => undefined;
 
 	return (
-		<div className="min-h-screen bg-base-200 text-base-content">
-			<div className="sticky top-0 z-30 border-b border-base-300 bg-base-100">
+		<div className="min-h-screen bg-wash text-base-content">
+			<div className="sticky top-0 z-30 border-b border-hairline bg-base-100">
 				<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3">
 					<div className="flex flex-col leading-tight">
 						<span className="text-sm font-semibold">
@@ -447,10 +447,7 @@ export default function DevFlowB() {
 							dev gallery · not shipped
 						</span>
 					</div>
-					<div
-						role="tablist"
-						className="tabs tabs-box tabs-sm grow bg-base-200"
-					>
+					<div role="tablist" className="tabs tabs-box tabs-sm grow bg-wash">
 						{STATES.map((s) => (
 							<button
 								type="button"
@@ -585,8 +582,8 @@ export default function DevFlowB() {
 									onTotalPaidBlur={actions.commitTotalPaidInput}
 								/>
 
-								<section className="rounded-box border border-base-300">
-									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-base-300 px-5 py-3.5">
+								<section className="rounded-box border border-hairline">
+									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-hairline px-5 py-3.5">
 										<h3 className="text-sm font-medium">
 											Items · {draft.items.length}
 										</h3>
@@ -594,7 +591,7 @@ export default function DevFlowB() {
 											Anything you change sticks
 										</span>
 									</header>
-									<ul className="divide-y divide-base-200">
+									<ul className="divide-y divide-hairline-soft">
 										{draft.items.map((entry, index) => (
 											<ReviewItemRow
 												key={entry.id}
@@ -611,7 +608,7 @@ export default function DevFlowB() {
 											/>
 										))}
 									</ul>
-									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 px-5 py-4">
+									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4">
 										<button
 											id="add-item"
 											type="button"
@@ -660,7 +657,7 @@ export default function DevFlowB() {
 					isSaving={false}
 				/>
 
-				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
+				<aside className="flex gap-4 rounded-box border border-hairline bg-base-100 px-5 py-4">
 					<span className="shrink-0 pt-0.5 font-mono text-xs uppercase tracking-widest text-base-content/70">
 						Design note
 					</span>

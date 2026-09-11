@@ -90,7 +90,7 @@ export function QuotaFacts({
 	chargedSub?: ReactNode;
 }) {
 	return (
-		<div className="flex flex-wrap items-center gap-x-10 gap-y-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
+		<div className="flex flex-wrap items-center gap-x-10 gap-y-4 rounded-box border border-hairline bg-base-100 px-5 py-4">
 			<Fact label="Scans used today" value={`${used} of ${limit}`}>
 				<progress
 					className="progress progress-warning mt-2 w-56"

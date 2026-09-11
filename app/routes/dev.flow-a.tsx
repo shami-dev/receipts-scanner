@@ -63,18 +63,18 @@ function Frame({
 	children: ReactNode;
 }) {
 	return (
-		<div className="overflow-hidden rounded-box border border-base-300 bg-base-100">
-			<div className="flex items-center gap-3 border-b border-base-300 bg-base-200 px-4 py-2.5">
+		<div className="overflow-hidden rounded-box border border-hairline bg-base-100">
+			<div className="flex items-center gap-3 border-b border-hairline bg-wash px-4 py-2.5">
 				<div className="flex gap-1.5">
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
-					<span className="h-2.5 w-2.5 rounded-full bg-base-300" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
+					<span className="h-2.5 w-2.5 rounded-full bg-track" />
 				</div>
-				<div className="rounded-field border border-base-300 bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
+				<div className="rounded-field border border-hairline bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
 					receipts.local/upload
 				</div>
 			</div>
-			<div className="flex items-center justify-between border-b border-base-300 px-8 py-4">
+			<div className="flex items-center justify-between border-b border-hairline px-8 py-4">
 				<div className="flex items-center gap-8">
 					<span className="font-semibold tracking-tight">Receipts Scanner</span>
 					<nav className="flex items-center gap-6 text-sm">
@@ -87,7 +87,7 @@ function Frame({
 				</div>
 				<div className="flex items-center gap-4">
 					<QuotaChip remaining={remaining} limit={LIMIT} />
-					<div className="h-8 w-8 rounded-full bg-base-300" />
+					<div className="h-8 w-8 rounded-full bg-track" />
 				</div>
 			</div>
 			<div className="px-8 py-8">{children}</div>
@@ -211,7 +211,7 @@ function Selection() {
 				</div>
 			</div>
 
-			<ul className="divide-y divide-base-200 rounded-box border border-base-300">
+			<ul className="divide-y divide-hairline-soft rounded-box border border-hairline">
 				<FileRow
 					thumb={<FileThumb size="lg" />}
 					title="continente-2026-08-27.jpg"
@@ -344,7 +344,7 @@ function Duplicates() {
 			<Panel tone="muted" className="px-6 py-6">
 				<div className="flex flex-col gap-4">
 					<div className="flex items-start gap-4">
-						<div className="h-9 w-9 shrink-0 rounded-full bg-base-300" />
+						<div className="h-9 w-9 shrink-0 rounded-full bg-track" />
 						<div className="grow">
 							<h2 className="text-lg font-semibold tracking-tight">
 								Nothing to scan here
@@ -357,7 +357,7 @@ function Duplicates() {
 						</div>
 					</div>
 
-					<ul className="divide-y divide-base-200 rounded-box border border-base-300 bg-base-100">
+					<ul className="divide-y divide-hairline-soft rounded-box border border-hairline bg-base-100">
 						{[
 							["continente-2026-08-14.jpg", "Continente · 14 Aug · €63.41 →"],
 							["pingo-doce-2026-08-12.pdf", "Pingo Doce · 12 Aug · €41.77 →"],
@@ -443,7 +443,7 @@ function Quota() {
 				</div>
 			</Panel>
 
-			<ul className="divide-y divide-base-200 rounded-box border border-base-300 opacity-70">
+			<ul className="divide-y divide-hairline-soft rounded-box border border-hairline opacity-70">
 				{[
 					"continente-2026-08-27.jpg",
 					"lidl-2026-08-26.png",
@@ -489,7 +489,7 @@ function Results() {
 					</div>
 				}
 			>
-				<ul className="divide-y divide-base-200">
+				<ul className="divide-y divide-hairline-soft">
 					<FileRow
 						align="center"
 						thumb={<FileThumb size="md" />}
@@ -578,8 +578,8 @@ export default function DevFlowA() {
 	const Body = RENDER[active];
 
 	return (
-		<div className="min-h-screen bg-base-200 text-base-content">
-			<div className="sticky top-0 z-30 border-b border-base-300 bg-base-100">
+		<div className="min-h-screen bg-wash text-base-content">
+			<div className="sticky top-0 z-30 border-b border-hairline bg-base-100">
 				<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3">
 					<div className="flex flex-col leading-tight">
 						<span className="text-sm font-semibold">
@@ -589,10 +589,7 @@ export default function DevFlowA() {
 							dev gallery · not shipped
 						</span>
 					</div>
-					<div
-						role="tablist"
-						className="tabs tabs-box tabs-sm grow bg-base-200"
-					>
+					<div role="tablist" className="tabs tabs-box tabs-sm grow bg-wash">
 						{STATES.map((s) => (
 							<button
 								type="button"
@@ -614,7 +611,7 @@ export default function DevFlowA() {
 					<Body />
 				</Frame>
 
-				<aside className="flex gap-4 rounded-box border border-base-300 bg-base-100 px-5 py-4">
+				<aside className="flex gap-4 rounded-box border border-hairline bg-base-100 px-5 py-4">
 					<span className="shrink-0 pt-0.5 font-mono text-xs uppercase tracking-widest text-base-content/70">
 						Design note
 					</span>

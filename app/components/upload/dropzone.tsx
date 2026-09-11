@@ -38,7 +38,7 @@ export function Dropzone({
 	onDrop,
 	icon,
 }: DropzoneProps) {
-	const dragged = isDragging ? "border-primary bg-base-200" : "border-base-300";
+	const dragged = isDragging ? "border-primary bg-wash" : "border-hairline";
 
 	const input = (
 		<input
