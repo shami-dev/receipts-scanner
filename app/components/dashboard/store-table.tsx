@@ -25,7 +25,7 @@ interface StoreTableProps {
  * there, the store name when it is not.
  *
  * `Share` is of the period's store spend, which is the period's total spend —
- * `buildChainBreakdown` drops no cents — so it reads against the donut.
+ * `buildChainBreakdown` drops no cents — so it reads against By category.
  */
 export function StoreTable({ rows }: StoreTableProps) {
 	const maxCents = Math.max(...rows.map((row) => row.totalCents), 0);

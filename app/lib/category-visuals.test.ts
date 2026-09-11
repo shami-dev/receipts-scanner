@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	CATEGORY_COLOR_VAR,
-	DONUT_RING_ORDER,
+	CATEGORY_SHORT_NAMES,
 	UNCATEGORISED,
 } from "./category-visuals";
 import { CATEGORY_IDS } from "./receipt-taxonomy";
@@ -29,16 +29,25 @@ describe("category visuals", () => {
 		);
 	});
 
-	// A category missing from the ring order would silently drop out of the
-	// donut; a duplicate would draw one twice and overstate the ring.
-	it("seats every category on the ring exactly once", () => {
-		expect([...DONUT_RING_ORDER].sort()).toEqual([...CATEGORY_IDS].sort());
+	it("gives every category a short name, each its own", () => {
+		expect(Object.keys(CATEGORY_SHORT_NAMES).sort()).toEqual(
+			[...CATEGORY_IDS].sort(),
+		);
+		const names = [
+			...Object.values(CATEGORY_SHORT_NAMES),
+			UNCATEGORISED.shortLabel,
+		];
+		expect(new Set(names).size).toBe(names.length);
 	});
 
-	// The order is the palette's adjacency guarantee — the pairs the colour
-	// search separated are the pairs that end up touching. Taxonomy order would
-	// seat the four warm hues (Dairy, Bakery, Grains, Pantry) in a row.
-	it("does not fall back to taxonomy order", () => {
-		expect(DONUT_RING_ORDER).not.toEqual([...CATEGORY_IDS]);
+	// `CategoryColumns` only prints names from a column width sized for seven
+	// characters; a longer one would truncate under its bar.
+	it("keeps every short name to seven characters", () => {
+		for (const name of [
+			...Object.values(CATEGORY_SHORT_NAMES),
+			UNCATEGORISED.shortLabel,
+		]) {
+			expect(name.length, name).toBeLessThanOrEqual(7);
+		}
 	});
 });

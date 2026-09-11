@@ -1,4 +1,5 @@
 import { type CSSProperties, useId } from "react";
+import { ChartTooltip } from "~/components/dashboard/chart-tooltip";
 
 /**
  * "By month". One series, one colour: every column is `bg-primary`, at most
@@ -9,9 +10,10 @@ import { type CSSProperties, useId } from "react";
  *
  * No column carries its value: the round-euro gridlines give the scale, and the
  * exact figure is one hover away. Each column is a focusable list item whose
- * tooltip is always in the DOM (faded, not hidden), so the same `Month · €`
- * readout reaches the keyboard on focus and a screen reader as plain list
- * text — which is what stands in for the table view this panel used to have.
+ * tooltip (`ChartTooltip`) is always in the DOM (faded, not hidden), so the
+ * same `Month · €` readout reaches the keyboard on focus and a screen reader as
+ * plain list text — which is what stands in for the table view this panel used
+ * to have.
  *
  * Behind the columns, the page's selected period is a `primary/10` band with a
  * bracket label; across them, a dashed line marks the average of the complete
@@ -148,15 +150,6 @@ export function ColumnChart({
 					>
 						{columns.map((column, i) => {
 							const inBand = band !== null && i >= band.start && i <= band.end;
-							// The tooltip is wider than a phone's column: the two at each
-							// end align to their outer edge instead of centring, so it
-							// never spills past the panel.
-							const align =
-								i < 2
-									? "left-0"
-									: i >= count - 2
-										? "right-0"
-										: "left-1/2 -translate-x-1/2";
 							return (
 								<li
 									key={column.id}
@@ -172,29 +165,15 @@ export function ColumnChart({
 											...(column.inProgress ? HATCH : {}),
 										}}
 									/>
-									<div
-										aria-hidden="true"
-										className="pointer-events-none absolute left-1/2 z-10 size-2 -translate-x-1/2 rotate-45 bg-base-content opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
-										style={{
-											bottom: `calc(${pct(column.heightFraction)} + 0.25rem)`,
-										}}
-									/>
-									<div
-										// Inverted ink rather than `neutral`: night's `neutral` is
-										// the same dark as its panel, and the tooltip vanished.
-										className={`pointer-events-none absolute z-10 whitespace-nowrap rounded-field bg-base-content px-3 py-2 text-base-100 opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${align}`}
-										style={{
-											bottom: `calc(${pct(column.heightFraction)} + 0.5rem)`,
-										}}
+									<ChartTooltip
+										index={i}
+										count={count}
+										markBottom={pct(column.heightFraction)}
+										title={column.title}
+										value={column.valueText}
 									>
-										<span className="block text-base-100/80 text-xs">
-											{column.title}
-										</span>
-										<span className="block font-medium font-mono text-sm tabular-nums">
-											{column.valueText}
-										</span>
 										{inBand && <span className="sr-only"> (your period)</span>}
-									</div>
+									</ChartTooltip>
 								</li>
 							);
 						})}

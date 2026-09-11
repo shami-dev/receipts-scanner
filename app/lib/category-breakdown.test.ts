@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	buildCategoryBreakdown,
 	type CategorySpendInput,
+	formatShareLabel,
 } from "./category-breakdown";
-import { DONUT_RING_ORDER, UNCATEGORISED } from "./category-visuals";
+import { UNCATEGORISED } from "./category-visuals";
 
 const row = (
 	categoryId: string,
@@ -12,68 +13,137 @@ const row = (
 ): CategorySpendInput => ({ categoryId, categoryName, totalCents });
 
 describe("buildCategoryBreakdown", () => {
-	it("puts the slices in ring order, not the order the rows arrived in", () => {
-		const { slices } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("DRINKS", 500), row("FISH", 250)],
+	it("ranks the bars by spend, largest first", () => {
+		const { bars } = buildCategoryBreakdown(
+			[row("MEAT", 500), row("DRINKS", 1000), row("FISH", 250)],
 			1750,
 		);
-		expect(slices.map((s) => s.id)).toEqual(
-			DONUT_RING_ORDER.filter((id) => ["MEAT", "DRINKS", "FISH"].includes(id)),
+		expect(bars.map((b) => b.id)).toEqual(["DRINKS", "MEAT", "FISH"]);
+	});
+
+	it("breaks a tie by label, whatever order the rows arrived in", () => {
+		const { bars } = buildCategoryBreakdown(
+			[row("DAIRY", 500), row("BAKERY", 500)],
+			1000,
 		);
+		// "Bakery" sorts before "Dairy & Eggs".
+		expect(bars.map((b) => b.id)).toEqual(["BAKERY", "DAIRY"]);
 	});
 
 	it("leaves out a category with no spend in the period", () => {
-		const { slices } = buildCategoryBreakdown([row("BAKERY", 800)], 800);
-		expect(slices.map((s) => s.id)).toEqual(["BAKERY"]);
+		const { bars } = buildCategoryBreakdown(
+			[row("BAKERY", 800), row("FISH", 0)],
+			800,
+		);
+		expect(bars.map((b) => b.id)).toEqual(["BAKERY"]);
 	});
 
-	// The ring is only honest if it adds up to the figure printed in its middle.
-	it("makes up the difference to the paid total with an uncategorised slice", () => {
-		const { slices, totalCents } = buildCategoryBreakdown(
+	it("carries the category's names, glyph id and colour token", () => {
+		const { bars } = buildCategoryBreakdown([row("FRUIT_VEG", 800)], 800);
+		expect(bars[0]).toMatchObject({
+			label: "Fruit & Vegetables",
+			shortLabel: "Produce",
+			categoryId: "FRUIT_VEG",
+			colorVar: "--cat-fruit-veg",
+			hatched: false,
+		});
+	});
+
+	it("scales heights to the largest bar and shares to the whole", () => {
+		const { bars } = buildCategoryBreakdown(
+			[row("MEAT", 750), row("BAKERY", 250)],
+			1000,
+		);
+		expect(bars[0]).toMatchObject({ heightFraction: 1, sharePercent: 75 });
+		expect(bars[1]?.heightFraction).toBeCloseTo(1 / 3);
+		expect(bars[1]?.sharePercent).toBe(25);
+	});
+
+	// The bars are only honest if they add up to the total the header prints.
+	it("makes up the difference to the paid total with an uncategorised bar", () => {
+		const { bars, totalCents } = buildCategoryBreakdown(
 			[row("MEAT", 1000), row("BAKERY", 500)],
 			1750,
 		);
-		const remainder = slices.at(-1);
-		expect(remainder).toMatchObject({
+		expect(bars.at(-1)).toMatchObject({
 			id: UNCATEGORISED.id,
+			label: UNCATEGORISED.label,
+			shortLabel: UNCATEGORISED.shortLabel,
+			categoryId: null,
 			cents: 250,
 			hatched: true,
 		});
-		expect(slices.reduce((sum, s) => sum + s.cents, 0)).toBe(totalCents);
+		expect(bars.reduce((sum, b) => sum + b.cents, 0)).toBe(totalCents);
 		expect(totalCents).toBe(1750);
 	});
 
-	it("adds no remainder slice when the lines account for the whole total", () => {
-		const { slices } = buildCategoryBreakdown(
+	// The remainder is not a category, so it is not ranked among them.
+	it("puts the remainder last even when it is the largest bar", () => {
+		const { bars } = buildCategoryBreakdown([row("MEAT", 300)], 1000);
+		expect(bars.map((b) => b.id)).toEqual(["MEAT", UNCATEGORISED.id]);
+		expect(bars[1]?.heightFraction).toBe(1);
+		expect(bars[0]?.heightFraction).toBeCloseTo(3 / 7);
+	});
+
+	it("adds no remainder bar when the lines account for the whole total", () => {
+		const { bars } = buildCategoryBreakdown(
 			[row("MEAT", 1000), row("BAKERY", 750)],
 			1750,
 		);
-		expect(slices.map((s) => s.id)).not.toContain(UNCATEGORISED.id);
+		expect(bars.map((b) => b.id)).not.toContain(UNCATEGORISED.id);
 	});
 
 	// A receipt-level discount can leave the lines summing past what was paid.
-	// There is no negative slice to draw, so the centre moves to the line sum
-	// and the ring still reconciles with it.
+	// There is no negative bar to draw, so the total moves to the line sum and
+	// the bars still reconcile with it.
 	it("falls back to the line sum when the lines overshoot the paid total", () => {
-		const { slices, totalCents } = buildCategoryBreakdown(
+		const { bars, totalCents } = buildCategoryBreakdown(
 			[row("MEAT", 1000), row("BAKERY", 900)],
 			1750,
 		);
 		expect(totalCents).toBe(1900);
-		expect(slices.reduce((sum, s) => sum + s.cents, 0)).toBe(1900);
-		expect(slices.map((s) => s.id)).not.toContain(UNCATEGORISED.id);
+		expect(bars.reduce((sum, b) => sum + b.cents, 0)).toBe(1900);
+		expect(bars.map((b) => b.id)).not.toContain(UNCATEGORISED.id);
 	});
 
-	// Written before a vocabulary change: it keeps its stored name, and must not
-	// wear a live category's hue.
-	it("greys out a category id the taxonomy no longer knows", () => {
-		const { slices } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("PRODUCE", 400, "PRODUCE")],
-			1400,
+	// A category can net below zero for a period — a deposit refund booked under
+	// Drinks. It has no bar, so it must not leave the bars summing past the
+	// total the header prints (it used to, through an inflated remainder).
+	it("keeps the bars summing to the total when a category nets negative", () => {
+		const exact = buildCategoryBreakdown(
+			[row("MEAT", 500), row("DRINKS", -100)],
+			500,
 		);
-		expect(slices.at(-1)).toMatchObject({
-			id: "PRODUCE",
-			label: "PRODUCE",
+		expect(exact.bars.map((b) => b.id)).toEqual(["MEAT"]);
+		expect(exact.totalCents).toBe(500);
+
+		const withRemainder = buildCategoryBreakdown(
+			[row("MEAT", 500), row("DRINKS", -100)],
+			700,
+		);
+		expect(withRemainder.bars.map((b) => [b.id, b.cents])).toEqual([
+			["MEAT", 500],
+			[UNCATEGORISED.id, 200],
+		]);
+
+		for (const { bars, totalCents } of [exact, withRemainder]) {
+			expect(bars.reduce((sum, b) => sum + b.cents, 0)).toBe(totalCents);
+			expect(bars.reduce((sum, b) => sum + b.sharePercent, 0)).toBeCloseTo(100);
+		}
+	});
+
+	// Written before a vocabulary change: it keeps its stored name, takes its
+	// place by spend, and must not wear a live category's hue.
+	it("ranks in a category id the taxonomy no longer knows, hatched", () => {
+		const { bars } = buildCategoryBreakdown(
+			[row("MEAT", 1000), row("PRODUCE", 1400, "Produce (old)")],
+			2400,
+		);
+		expect(bars.map((b) => b.id)).toEqual(["PRODUCE", "MEAT"]);
+		expect(bars[0]).toMatchObject({
+			label: "Produce (old)",
+			shortLabel: "Produce (old)",
+			categoryId: null,
 			colorVar: UNCATEGORISED.colorVar,
 			hatched: true,
 		});
@@ -81,17 +151,42 @@ describe("buildCategoryBreakdown", () => {
 
 	it("reports no data for a period with no receipts at all", () => {
 		expect(buildCategoryBreakdown([], 0)).toMatchObject({
-			slices: [],
+			bars: [],
 			totalCents: 0,
 			hasData: false,
 		});
 	});
 
 	// Receipts saved with no itemised lines still have a total that was paid.
-	it("shows a total with no categorised lines as one uncategorised slice", () => {
-		const { slices, hasData } = buildCategoryBreakdown([], 1200);
+	it("shows a total with no categorised lines as one uncategorised bar", () => {
+		const { bars, hasData } = buildCategoryBreakdown([], 1200);
 		expect(hasData).toBe(true);
-		expect(slices).toHaveLength(1);
-		expect(slices[0]).toMatchObject({ id: UNCATEGORISED.id, cents: 1200 });
+		expect(bars).toHaveLength(1);
+		expect(bars[0]).toMatchObject({
+			id: UNCATEGORISED.id,
+			cents: 1200,
+			sharePercent: 100,
+			heightFraction: 1,
+		});
+	});
+});
+
+describe("formatShareLabel", () => {
+	it("rounds to a whole percent", () => {
+		expect(formatShareLabel(12.4)).toBe("12%");
+		expect(formatShareLabel(12.5)).toBe("13%");
+		expect(formatShareLabel(1)).toBe("1%");
+		expect(formatShareLabel(99)).toBe("99%");
+	});
+
+	it("never rounds a real share to 0% or 100%", () => {
+		expect(formatShareLabel(0.4)).toBe("<1%");
+		expect(formatShareLabel(0.99)).toBe("<1%");
+		expect(formatShareLabel(99.6)).toBe(">99%");
+	});
+
+	it("prints the exact ends as they are", () => {
+		expect(formatShareLabel(0)).toBe("0%");
+		expect(formatShareLabel(100)).toBe("100%");
 	});
 });

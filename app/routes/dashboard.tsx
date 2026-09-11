@@ -6,11 +6,12 @@ import {
 	useNavigation,
 	useSearchParams,
 } from "react-router";
-import { CategoryDonut } from "~/components/dashboard/category-donut";
+import { CategoryColumns } from "~/components/dashboard/category-columns";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
+import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreTable } from "~/components/dashboard/store-table";
 import {
 	type SubcategoryExpansion,
@@ -62,7 +63,7 @@ interface ByStore {
  * "By store" — the period's store rows folded onto chains
  * (`app/lib/store-chain.ts`), with the per-trip averages the table is for.
  * `buildChainBreakdown` drops no cents, so the rows sum back to the period's
- * confirmed spend and a share here means what a share means in the donut.
+ * confirmed spend and a share here means what a share means in By category.
  */
 function loadByStore(storeRows: StoreSpendInput[]): ByStore {
 	const breakdown = buildChainBreakdown(storeRows);
@@ -126,7 +127,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		categoryRows,
 		totals.totalSpentCents,
 	);
-	// The donut's own denominator, so a share reads the same in both panels.
+	// By category's own denominator, so a share reads the same in both panels.
 	const bySubcategory = buildSubcategoryBreakdown(
 		subcategoryRows,
 		byCategory.totalCents,
@@ -155,9 +156,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 /**
- * The one-line basis under the donut's title — what the ring was computed from.
+ * The caption beside the header's total — what that figure was computed from.
  * This is all that survives of the three stat tiles: "Total spent" is the
- * donut's own centre, and the counts are context for it rather than figures in
+ * header figure, and the counts are context for it rather than figures in
  * their own right.
  */
 function describeBasis(receiptCount: number, itemCount: number): string {
@@ -178,7 +179,7 @@ const SUBCATEGORY_CAP = 7;
  * routing it through the URL would re-run all five aggregates to hide rows the
  * browser is already holding. Shares stay taken against the whole period
  * either way — filtering changes what you are looking at, not what it is a
- * share of — so a scoped list still reads against the donut beside it.
+ * share of — so a scoped list still reads against the category columns beside it.
  *
  * One row is open at a time, so one fetcher is enough — but its `data` outlives
  * the row it was loaded for, so the response's echoed `subcategoryId` is what
@@ -433,12 +434,11 @@ function DashboardReady({
 
 	return (
 		<>
-			{/* Pinned directly below the (also sticky) app nav. Breaks out of the
-			 * layout's `p-4` with `-mx-4 -mt-4` so the border spans the viewport
-			 * like the nav's; the inner block stays aligned with `<main>`. */}
-			<header className="-mx-4 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-hairline border-b bg-base-100 px-4">
-				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 py-3">
-					<h1 className="font-semibold text-2xl tracking-tight">Spending</h1>
+			<SpendingHeader
+				totalCents={byCategory.totalCents}
+				caption={describeBasis(receiptCount, itemCount)}
+				isReloading={isReloading}
+				picker={
 					<DateRangePicker
 						activeId={rangeParam}
 						buttonLabel={rangeButtonLabel}
@@ -447,8 +447,8 @@ function DashboardReady({
 						onApplyPreset={setRange}
 						onApplyCustom={applyCustomRange}
 					/>
-				</div>
-			</header>
+				}
+			/>
 			<main
 				aria-busy={isReloading}
 				className={`mx-auto grid max-w-7xl grid-cols-1 gap-5 transition-opacity lg:grid-cols-2 ${
@@ -466,22 +466,10 @@ function DashboardReady({
 				 * by side are always one height, and an empty panel's body grows to
 				 * match its neighbour. A panel with nothing to show drops its meta
 				 * and renders `PanelEmpty`. */}
-				<PanelCard
-					title="By category"
-					meta={
-						byCategory.hasData && (
-							<span className="text-base-content/70 text-xs">
-								{describeBasis(receiptCount, itemCount)}
-							</span>
-						)
-					}
-				>
+				<PanelCard title="By category">
 					{byCategory.hasData ? (
 						<div className="px-5 py-5">
-							<CategoryDonut
-								slices={byCategory.slices}
-								totalCents={byCategory.totalCents}
-							/>
+							<CategoryColumns bars={byCategory.bars} />
 						</div>
 					) : (
 						<PanelEmpty>No spend in this period to break down.</PanelEmpty>

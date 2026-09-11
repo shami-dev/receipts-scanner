@@ -1,6 +1,13 @@
 /**
  * Derive the `--cat-*` category palette and the donut's ring order.
  *
+ * **The ring-order output is unused.** The donut this was written for has been
+ * replaced by columns ranked by spend
+ * (`app/components/dashboard/category-columns.tsx`), and `DONUT_RING_ORDER` is
+ * gone. The colours it found are still the shipped `--cat-*` values;
+ * `RING_ORDER` below only pins night to light's search. See
+ * `docs/design-tokens.md` § "Category palette" for which pairlist binds now.
+ *
  *   node scripts/derive-category-palette.mjs light
  *   node scripts/derive-category-palette.mjs night
  *
@@ -14,7 +21,7 @@
  * exactly as shipped — and re-derives only lightness and chroma against night's
  * ground, so the two themes are one palette rather than two. So: run `light`
  * first, paste its output into `app/app.css` and `LIGHT` below and the order
- * into `DONUT_RING_ORDER`, then run `night`.
+ * into `RING_ORDER`, then run `night`.
  *
  * What it optimises, and why the ring order is part of it: the donut is an
  * *adjacent-pairs* form — a 2px gap means only neighbouring slices touch — so
@@ -49,7 +56,7 @@
 
 const MODE = process.argv[2] === "night" ? "night" : "light";
 
-// The theme's own `base-100`, which is the ground the donut's panel sits on.
+// The theme's own `base-100`, which is the ground the category chart's panel sits on.
 const SURFACE = MODE === "night" ? "#0f172a" : "#ffffff";
 // OKLCH lightness band per mode, from the skill (0.43–0.77 light, 0.48–0.67
 // dark), pulled in slightly so a rounded hex cannot land outside it.
@@ -74,7 +81,7 @@ const LIGHT = {
 	OTHER: "#7e4cd8",
 };
 
-/** The shipped ring order — night holds it fixed. Keep in sync with `app/lib/category-visuals.ts`. */
+/** The ring order light's search shipped — night holds it fixed. Nothing in the app reads it since the donut went. */
 const RING_ORDER = [
 	"DRINKS",
 	"BAKERY",
