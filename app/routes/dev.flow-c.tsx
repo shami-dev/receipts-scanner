@@ -440,10 +440,10 @@ export default function DevFlowC() {
 
 				<Block
 					title="StoreTable"
-					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. The spend bar is drawn behind the figure in its own cell rather than taking a column — max-relative, like every bar here. The grouped Independent / other tail is dimmed and italic with a base-content/10 bar. Share drops below sm; the last store has no scanned lines, so its Per trip cell shows no basket size."
+					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. The bar keeps the page's one MetricBar track in its own column, which takes the slack while the store name is capped, so the bar starts just past the longest name. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. Basket size sits under the trip count. The bar and Share drop below sm; the last store has no scanned lines, so it shows no basket size."
 				>
-					<PanelCard emphasis="quiet" title="By store">
-						<div className="px-4 py-3">
+					<PanelCard title="By store">
+						<div className="px-5 py-4">
 							<StoreTable rows={STORES} />
 						</div>
 					</PanelCard>

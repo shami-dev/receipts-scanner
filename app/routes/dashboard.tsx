@@ -187,12 +187,10 @@ function SubcategoryPanel({
 	breakdown,
 	fromIso,
 	toIso,
-	className,
 }: {
 	breakdown: SubcategoryBreakdown;
 	fromIso: string;
 	toIso: string;
-	className?: string;
 }) {
 	const [categoryId, setCategoryId] = useState("");
 	const [openId, setOpenId] = useState<string | null>(null);
@@ -233,7 +231,6 @@ function SubcategoryPanel({
 
 	return (
 		<PanelCard
-			className={className}
 			title="By subcategory"
 			meta={
 				breakdown.categories.length > 1 && (
@@ -279,18 +276,11 @@ function SubcategoryPanel({
 	);
 }
 
-function MonthlyTrendPanel({
-	trend,
-	className,
-}: {
-	trend: MonthlyTrend;
-	className?: string;
-}) {
+function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
 	const [showTable, setShowTable] = useState(false);
 
 	return (
 		<PanelCard
-			className={className}
 			title="Monthly spend"
 			meta={
 				trend.show && (
@@ -499,87 +489,86 @@ function DashboardReady({
 			>
 				{banner}
 
-				{/* Still missing the fixed-frame monthly chart; it lands in its own
-				 * change. `items-start` keeps every panel its own height. */}
-				<div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-					{/* The donut is the page's opening statement — it is the old "Total
-					 * spent" tile decomposed, which is why the three stat numbers it
-					 * replaced are down to a one-line meta here. */}
-					<PanelCard
-						className="lg:col-span-7"
-						emphasis="lead"
-						title="By category"
-						meta={
-							<span className="font-mono text-xs text-base-content/70">
-								{describeBasis(receiptCount, itemCount)}
-							</span>
-						}
-						footer={
-							<p className="max-w-3xl text-xs text-base-content/70">
-								Every category with spend in this period, plus what the receipt
-								totals cover but no categorised line does — unscanned lines,
-								discounts taken off the total, and rounding. The ring adds up to
-								the figure in its middle.
-							</p>
-						}
-					>
-						{byCategory.hasData ? (
-							<div className="px-5 py-5">
-								<CategoryDonut
-									slices={byCategory.slices}
-									totalCents={byCategory.totalCents}
-								/>
-							</div>
-						) : (
-							<p className="px-5 py-4 text-base text-base-content/70">
-								No spend in this period to break down.
-							</p>
-						)}
-					</PanelCard>
+				{/* Four full-width panels, stacked in the order they answer in:
+				 * where the money went, what it bought, where it was spent, when it
+				 * was spent. None of them is a sidebar to another — a panel set
+				 * beside a bigger one reads as a footnote to it, and these four are
+				 * peers. (The monthly one is still the pre-redesign chart; its
+				 * fixed frame lands in its own change.)
+				 *
+				 * The donut leads: it is the old "Total spent" tile decomposed,
+				 * which is why the three stat numbers it replaced are down to a
+				 * one-line meta here. */}
+				<PanelCard
+					emphasis="lead"
+					title="By category"
+					meta={
+						<span className="font-mono text-xs text-base-content/70">
+							{describeBasis(receiptCount, itemCount)}
+						</span>
+					}
+					footer={
+						<p className="max-w-3xl text-xs text-base-content/70">
+							Every category with spend in this period, plus what the receipt
+							totals cover but no categorised line does — unscanned lines,
+							discounts taken off the total, and rounding. The ring adds up to
+							the figure in its middle.
+						</p>
+					}
+				>
+					{byCategory.hasData ? (
+						<div className="px-5 py-5">
+							<CategoryDonut
+								slices={byCategory.slices}
+								totalCents={byCategory.totalCents}
+							/>
+						</div>
+					) : (
+						<p className="px-5 py-4 text-base text-base-content/70">
+							No spend in this period to break down.
+						</p>
+					)}
+				</PanelCard>
 
-					<PanelCard
-						className="lg:col-span-5"
-						emphasis="quiet"
-						title="By store"
-						meta={
-							<span className="text-xs text-base-content/70">
-								{byStore.countText}
-							</span>
-						}
-						footer={
-							<p className="max-w-3xl text-xs text-base-content/70">
-								Stores come from the name you confirmed at review, so branches
-								of one chain fold together. Independent shops and market stalls
-								are grouped and muted — they're one row by necessity, not by
-								size. Per trip is this period's spend over its receipts.
-							</p>
-						}
-					>
-						{byStore.hasData ? (
-							<div className="px-4 py-3">
-								<StoreTable rows={byStore.rows} />
-							</div>
-						) : (
-							<p className="px-4 py-3 text-base text-base-content/70">
-								No receipts in this period to group.
-							</p>
-						)}
-					</PanelCard>
+				{/* The page's one drill-down: sixty rows that each open into a
+				 * product list. */}
+				<SubcategoryPanel
+					key={periodKey}
+					breakdown={bySubcategory}
+					fromIso={fromIso}
+					toIso={toIso}
+				/>
 
-					{/* Full width: sixty rows that each open into a product list need
-					 * the whole measure, and it is the page's one drill-down. */}
-					<SubcategoryPanel
-						key={periodKey}
-						className="lg:col-span-12"
-						breakdown={bySubcategory}
-						fromIso={fromIso}
-						toIso={toIso}
-					/>
+				<PanelCard
+					title="By store"
+					meta={
+						<span className="text-xs text-base-content/70">
+							{byStore.countText}
+						</span>
+					}
+					footer={
+						<p className="max-w-3xl text-xs text-base-content/70">
+							Stores come from the name you confirmed at review, so branches of
+							one chain fold together. Independent shops and market stalls are
+							grouped and muted — they're one row by necessity, not by size. Per
+							trip is this period's spend over its receipts.
+						</p>
+					}
+				>
+					{byStore.hasData ? (
+						<div className="px-5 py-4">
+							<StoreTable rows={byStore.rows} />
+						</div>
+					) : (
+						<p className="px-5 py-4 text-base text-base-content/70">
+							No receipts in this period to group.
+						</p>
+					)}
+				</PanelCard>
 
-					{/* Full width at the foot: twelve months of columns need the room, and
-					 * it is the one panel read left-to-right rather than as a ranked list. */}
-					<MonthlyTrendPanel trend={monthlyTrend} className="lg:col-span-12" />
-				</div>
+				{/* At the foot: the one panel read left-to-right rather than as a
+				 * ranked list. */}
+				<MonthlyTrendPanel trend={monthlyTrend} />
 			</main>
 		</>
 	);
