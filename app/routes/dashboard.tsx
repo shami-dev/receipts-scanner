@@ -38,7 +38,6 @@ import { requireUser } from "~/lib/require-user.server";
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
-	describeChainCount,
 	type StoreSpendInput,
 	type StoreTableRow,
 } from "~/lib/store-chain";
@@ -55,21 +54,19 @@ import type { Route } from "./+types/dashboard";
 
 interface ByStore {
 	rows: StoreTableRow[];
-	countText: string;
 	hasData: boolean;
 }
 
 /**
  * "By store" — the period's store rows folded onto chains
- * (`app/lib/store-chain.ts`), with the per-trip averages the table is for.
- * `buildChainBreakdown` drops no cents, so the rows sum back to the period's
- * confirmed spend and a share here means what a share means in By category.
+ * (`app/lib/store-chain.ts`) and ranked by spend. `buildChainBreakdown` drops
+ * no cents, so the rows sum back to the period's confirmed spend and a share
+ * here means what a share means in By category.
  */
 function loadByStore(storeRows: StoreSpendInput[]): ByStore {
 	const breakdown = buildChainBreakdown(storeRows);
 	return {
 		rows: buildStoreTableRows(breakdown),
-		countText: describeChainCount(breakdown.rows),
 		hasData: breakdown.rows.length > 0,
 	};
 }
@@ -485,16 +482,7 @@ function DashboardReady({
 					toIso={toIso}
 				/>
 
-				<PanelCard
-					title="By store"
-					meta={
-						byStore.hasData && (
-							<span className="text-base-content/70 text-xs">
-								{byStore.countText}
-							</span>
-						)
-					}
-				>
+				<PanelCard title="By store">
 					{byStore.hasData ? (
 						<div className="px-5 py-3">
 							<StoreTable rows={byStore.rows} />
