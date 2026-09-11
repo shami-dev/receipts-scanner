@@ -1044,7 +1044,7 @@ export default function Upload({
 							<h2 className="text-lg font-semibold tracking-tight">
 								Daily limit reached — nothing was spent
 							</h2>
-							<p className="mt-1.5 max-w-2xl text-sm text-base-content/80">
+							<p className="mt-1 max-w-2xl text-sm text-base-content/80">
 								You&apos;ve used all {quota.limit} scans for today.{" "}
 								{actionData?.quotaExhausted
 									? "The batch was refused before any file was uploaded, so your files are untouched and no scan was charged."

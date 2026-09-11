@@ -123,7 +123,7 @@ export function DiscardDialog({
 						</p>
 					</div>
 
-					<div className="flex items-center gap-3.5 rounded-box border border-hairline bg-base-200/50 px-4 py-3.5">
+					<div className="flex items-center gap-4 rounded-box border border-hairline bg-base-200/50 px-4 py-4">
 						{previewUrl ? (
 							<img
 								src={previewUrl}
@@ -135,7 +135,7 @@ export function DiscardDialog({
 						)}
 						<div className="min-w-0">
 							<p className="truncate text-sm font-medium">{summary}</p>
-							<p className="mt-0.5 text-xs text-base-content/70">
+							<p className="mt-1 text-xs text-base-content/70">
 								{itemCount} {itemCount === 1 ? "item" : "items"} · scanned{" "}
 								{formatDayTime(createdAt)}
 							</p>
@@ -143,21 +143,21 @@ export function DiscardDialog({
 					</div>
 
 					<ul className="flex flex-col gap-2 text-xs text-base-content/80">
-						<li className="flex gap-2.5">
+						<li className="flex gap-2">
 							<span className="shrink-0 text-base-content/50">—</span>
 							<span>
 								The photo is deleted from storage. If you've thrown the paper
 								away, there's no second copy.
 							</span>
 						</li>
-						<li className="flex gap-2.5">
+						<li className="flex gap-2">
 							<span className="shrink-0 text-base-content/50">—</span>
 							<span>
 								The scan stays counted against today's limit, since the reading
 								already happened.
 							</span>
 						</li>
-						<li className="flex gap-2.5">
+						<li className="flex gap-2">
 							<span className="shrink-0 text-base-content/50">—</span>
 							<span>
 								Not sure yet? Keeping it for later costs nothing — an unfinished

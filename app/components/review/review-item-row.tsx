@@ -104,7 +104,7 @@ export function ReviewItemRow({
 
 				<div className="grid min-w-0 grow grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
 					<div className="flex flex-col gap-3">
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Item
 							</span>
@@ -117,7 +117,7 @@ export function ReviewItemRow({
 							/>
 						</label>
 
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Product type
 							</span>
@@ -132,7 +132,7 @@ export function ReviewItemRow({
 							/>
 						</label>
 
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Category
 							</span>
@@ -154,7 +154,7 @@ export function ReviewItemRow({
 							</select>
 						</label>
 
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Subcategory
 							</span>
@@ -181,7 +181,7 @@ export function ReviewItemRow({
 
 					<div className="flex flex-col gap-3">
 						<div className="grid grid-cols-2 gap-3">
-							<label className="flex flex-col gap-1.5">
+							<label className="flex flex-col gap-2">
 								<span className="text-sm font-medium text-base-content/70">
 									Qty
 								</span>
@@ -197,7 +197,7 @@ export function ReviewItemRow({
 								/>
 							</label>
 
-							<label className="flex flex-col gap-1.5">
+							<label className="flex flex-col gap-2">
 								<span className="text-sm font-medium text-base-content/70">
 									Unit
 								</span>
@@ -222,7 +222,7 @@ export function ReviewItemRow({
 							</label>
 						</div>
 
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Unit price
 							</span>
@@ -238,7 +238,7 @@ export function ReviewItemRow({
 							/>
 						</label>
 
-						<label className="flex flex-col gap-1.5">
+						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
 								Line total
 							</span>
@@ -262,7 +262,7 @@ export function ReviewItemRow({
 						{/* Per line, because a grocery receipt routinely carries
 						    something that is not food. This app tracks food only —
 						    flag, never force a removal. */}
-						<label className="flex cursor-pointer flex-wrap items-center gap-2.5">
+						<label className="flex cursor-pointer flex-wrap items-center gap-2">
 							<input
 								id={`item-${index}-pantryRelevant`}
 								type="checkbox"
@@ -300,7 +300,7 @@ export function ReviewItemRow({
 					)}
 
 					{isProposed && (
-						<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-3.5 py-3">
+						<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
 							<span className="badge badge-warning badge-sm mt-0.5 shrink-0">
 								Proposed
 							</span>

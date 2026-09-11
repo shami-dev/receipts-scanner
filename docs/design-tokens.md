@@ -310,8 +310,8 @@ works — but it also means the choice between them is now load-bearing:
 is why it is restricted to marks. Only two shipping sites use it: the `aria-hidden` row
 ordinal in `review-item-row.tsx` and the file-extension chip in `file-thumb.tsx`. The
 dashboard had drifted to seven more (chart ticks, month labels, the category tag); they
-are all on `text-xs` now, and `app/lib/dashboard-rhythm.test.ts` keeps `text-2xs` off the
-dashboard and the nav.
+are all on `text-xs` now, and `app/lib/spacing-rhythm.test.ts` keeps `text-2xs` off the
+dashboard, the nav, and the upload and review flows, except those two sites.
 
 ### daisyUI components
 
@@ -344,10 +344,11 @@ rem (`1.75rem`, not `1.6rem`).
   fractional padding.
 - **An off-grid class already in the code is a bug to fix, not a precedent.**
 
-`app/lib/dashboard-rhythm.test.ts` fails on a fractional step (and on `text-2xs`) in
-the dashboard route, `app/components/dashboard/`, the app nav and its menus; the
-`0.5` nudges it allows are listed there by file. `/upload` and review still carry
-half steps — a known follow-up, outside the guard until they are swept.
+`app/lib/spacing-rhythm.test.ts` fails on a fractional step (and on `text-2xs` outside
+its two sanctioned sites) in the dashboard route, `app/components/dashboard/`, the app
+nav and its menus, `app/routes/upload.tsx` and `upload.review.tsx`, and
+`app/components/upload/`, `app/components/review/` and `app/components/ui/`; the `0.5`
+nudges and `text-2xs` sites it allows are listed there by file.
 
 ## Dashboard panels
 

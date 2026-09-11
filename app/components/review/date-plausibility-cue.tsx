@@ -44,7 +44,7 @@ export function DatePlausibilityCue({
 	return (
 		// Same `<output>` convention as `ReconciliationCue` — announced when it
 		// appears, since it genuinely is the result of a check.
-		<output className="block rounded-field border border-warning bg-warning/10 px-4 py-3.5">
+		<output className="block rounded-field border border-warning bg-warning/10 px-4 py-4">
 			<p className="text-sm font-medium">This date doesn&apos;t look right</p>
 			<p className="mt-1 max-w-prose text-xs text-base-content/70">
 				We read the transaction date as {when} — check it against the photo and
