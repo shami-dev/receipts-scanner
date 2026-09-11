@@ -20,7 +20,11 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
-import { buildMonthlyTrend, type MonthlyTrend } from "~/lib/monthly-trend";
+import {
+	buildMonthlyTrend,
+	getTrendWindow,
+	type MonthlyTrend,
+} from "~/lib/monthly-trend";
 import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
@@ -97,10 +101,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
+	// "By month" is the one panel that ignores the selected period: it always
+	// covers the trailing twelve months and shows the period as a band.
+	const trendWindow = getTrendWindow(now);
+
 	// No query depends on another, so they all run concurrently.
 	const [monthlySpendRows, storeRows, categoryRows, subcategoryRows, totals] =
 		await Promise.all([
-			getMonthlySpendForUserInRange(user.id, from, to),
+			getMonthlySpendForUserInRange(user.id, trendWindow.from, trendWindow.to),
 			getSpendingByStoreForUserInRange(user.id, from, to),
 			getSpendingsByCategoryForUserInRange(user.id, from, to),
 			getSpendingsBySubcategoryForUserInRange(user.id, from, to),
@@ -109,9 +117,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const monthlyTrend = buildMonthlyTrend(
 		monthlySpendRows,
-		from,
-		to,
-		rangeParam === "all-time",
+		{ from, to },
+		firstReceiptDate,
 		now,
 	);
 	const byStore = loadByStore(storeRows);
@@ -276,78 +283,34 @@ function SubcategoryPanel({
 	);
 }
 
-function MonthlyTrendPanel({ trend }: { trend: MonthlyTrend }) {
-	const [showTable, setShowTable] = useState(false);
-
+/**
+ * "By month" — the trailing twelve months, whatever the page is set to, with
+ * the selected period as a band inside them. There is no table toggle: each
+ * column's tooltip is reachable by keyboard focus and read as list text, so the
+ * figures do not hide behind a hover.
+ */
+function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 	return (
 		<PanelCard
-			title="Monthly spend"
+			title="By month"
 			meta={
-				trend.show && (
-					<div className="flex items-center gap-3">
-						<span className="font-mono text-xs text-base-content/70">
-							{trend.rangeText}
-						</span>
-						<button
-							type="button"
-							className="btn btn-ghost btn-xs"
-							onClick={() => setShowTable((v) => !v)}
-						>
-							{showTable ? "View as chart" : "View as table"}
-						</button>
-					</div>
-				)
-			}
-			footer={
-				trend.show && (
-					<p className="text-xs text-base-content/70">
-						Grouped by the purchase date printed on the receipt. {trend.footer}
-					</p>
-				)
+				<span className="text-xs text-base-content/70">{trend.metaText}</span>
 			}
 		>
-			{!trend.show ? (
-				<p className="px-5 py-6 text-base text-base-content/70">
-					No spend in this period to chart.
-				</p>
-			) : showTable ? (
-				<div className="px-5 py-4">
-					<table className="w-full text-sm">
-						<thead>
-							<tr className="border-base-300 border-b">
-								<th className="py-1.5 text-left font-medium text-base-content/70">
-									Month
-								</th>
-								<th className="py-1.5 text-right font-medium text-base-content/70">
-									Spend
-								</th>
-								<th className="py-1.5 text-right font-medium text-base-content/70">
-									Receipts
-								</th>
-							</tr>
-						</thead>
-						<tbody>
-							{trend.tableRows.map((row) => (
-								<tr key={row.key} className="border-base-300/50 border-b">
-									<td className="py-1.5">
-										{row.label}
-										<span className="text-base-content/70">{row.note}</span>
-									</td>
-									<td className="py-1.5 text-right font-mono tabular-nums">
-										{row.amount}
-									</td>
-									<td className="py-1.5 text-right font-mono text-base-content/70 tabular-nums">
-										{row.receiptCount}
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
+			{trend.show ? (
+				<div className="px-5 py-5">
+					<ColumnChart
+						columns={trend.columns}
+						ticks={trend.ticks}
+						average={trend.average}
+						band={trend.band}
+						label="Spend per month, last 12 months"
+					/>
 				</div>
 			) : (
-				<div className="px-5 py-5">
-					<ColumnChart columns={trend.columns} />
-				</div>
+				<p className="px-5 py-4 text-base text-base-content/70">
+					No spend in the last 12 months to chart.
+				</p>
 			)}
 		</PanelCard>
 	);
@@ -493,8 +456,7 @@ function DashboardReady({
 				 * where the money went, what it bought, where it was spent, when it
 				 * was spent. None of them is a sidebar to another — a panel set
 				 * beside a bigger one reads as a footnote to it, and these four are
-				 * peers. (The monthly one is still the pre-redesign chart; its
-				 * fixed frame lands in its own change.)
+				 * peers.
 				 *
 				 * The donut leads: it is the old "Total spent" tile decomposed,
 				 * which is why the three stat numbers it replaced are down to a
@@ -561,8 +523,8 @@ function DashboardReady({
 				</PanelCard>
 
 				{/* At the foot: the one panel read left-to-right rather than as a
-				 * ranked list. */}
-				<MonthlyTrendPanel trend={monthlyTrend} />
+				 * ranked list, and the frame around the period the others show. */}
+				<ByMonthPanel trend={monthlyTrend} />
 			</main>
 		</>
 	);
