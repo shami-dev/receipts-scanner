@@ -49,7 +49,7 @@ describe("buildSubcategoryBreakdown", () => {
 
 	it("takes shares against the period total, not against the rows", () => {
 		// 3 000 of categorised spend inside a 10 000 period: the rows come to
-		// 30%, and the missing 70% is the donut's grey slice, not a rounding gap.
+		// 30%, and the missing 70% is the uncategorised column, not a rounding gap.
 		const { rows } = buildSubcategoryBreakdown(
 			[
 				input({ subcategoryId: "a", totalCents: 2_000 }),

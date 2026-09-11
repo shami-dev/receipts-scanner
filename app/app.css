@@ -340,17 +340,18 @@
 /* Category palette — `--cat-*`, the one place hue carries identity.          */
 /*                                                                            */
 /* Everywhere else in this app series identity is kept off hue (see the chart  */
-/* ramp above). The "By category" donut is the exception, and it is an         */
-/* exception because there is no alternative: eleven food categories in one    */
-/* part-to-whole mark cannot be told apart by length, order or texture, and    */
-/* the reader's task is to match a slice to a legend row.                      */
+/* ramp above). "By category" is the exception. The palette was derived for    */
+/* the donut that panel used to be, where nothing else could tell eleven       */
+/* categories apart; its ranked columns are labelled directly, so here colour  */
+/* is a lookup key that holds still across periods while a category's rank     */
+/* moves.                                                                      */
 /*                                                                            */
 /* Not hand-picked. Each category has a semantic hue window (fruit & veg       */
 /* green, meat crimson, fish blue, dairy gold, bakery orange, grains brown,    */
 /* pantry olive, frozen ice-blue, snacks magenta, drinks teal, other violet)   */
-/* and the lightness/chroma inside it — together with the ring order in        */
-/* `app/lib/category-visuals.ts` — came out of a search that maximised the     */
-/* worst neighbouring-slice separation under simulated protanopia and          */
+/* and the lightness/chroma inside it — together with a ring order for the     */
+/* retired donut — came out of a search that maximised the worst               */
+/* neighbouring-slice separation under simulated protanopia and                */
 /* deuteranopia (Machado-Oliveira-Fernandes 2009, severity 1.0). Measured      */
 /* numbers and how to re-run it: docs/design-tokens.md § "Category palette".   */
 /*                                                                            */
@@ -361,8 +362,8 @@
 /*                                                                            */
 /* `--cat-uncategorised` is deliberately achromatic: it is the remainder, not  */
 /* a category. Grey is also the one value that cannot be separated from the    */
-/* teal/green end under protanopia at any lightness, which is why the donut    */
-/* draws that slice as a 45-degree hatch rather than a flat fill.              */
+/* teal/green end under protanopia at any lightness, which is why the chart    */
+/* draws that column as a 45-degree hatch rather than a flat fill.             */
 /*                                                                            */
 /* Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED`; as with       */
 /* `--spend-*` there is no `bg-*` utility, and these are never text or surface */

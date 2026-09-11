@@ -48,11 +48,11 @@ export interface SubcategoryBreakdown {
  * The "By subcategory" panel's data: every subcategory with spend in the
  * period, ranked, each tagged with its parent category.
  *
- * `totalSpentCents` is the *donut's* denominator, not the sum of these rows,
+ * `totalSpentCents` is *By category's* denominator, not the sum of these rows,
  * so a share here means the same thing as a share there — and the two panels
- * cannot disagree about how big a slice of the period something is. The rows
+ * cannot disagree about how big a part of the period something is. The rows
  * therefore do not add up to 100%: what no categorised line accounts for is
- * the donut's grey slice, and it has no subcategory to sit under.
+ * By category's uncategorised column, and it has no subcategory to sit under.
  *
  * A category id the taxonomy no longer knows keeps its stored name for the tag
  * and loses its glyph, rather than borrowing a live category's.

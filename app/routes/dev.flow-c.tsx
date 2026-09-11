@@ -1,22 +1,24 @@
 import { type ReactNode, useState } from "react";
 import {
-	CategoryDonut,
-	type DonutSlice,
-} from "~/components/dashboard/category-donut";
+	CategoryColumns,
+	CategoryRankedList,
+} from "~/components/dashboard/category-columns";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
+import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
+import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreTable } from "~/components/dashboard/store-table";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import { ThemeMenu } from "~/components/theme-menu";
 import { UserMenu } from "~/components/user-menu";
 import {
-	CATEGORY_COLOR_VAR,
-	DONUT_RING_ORDER,
-	UNCATEGORISED,
-} from "~/lib/category-visuals";
+	buildCategoryBreakdown,
+	type CategoryBreakdown,
+	type CategorySpendInput,
+} from "~/lib/category-breakdown";
 import {
 	getCurrentMonthRange,
 	getTrailingMonthsRange,
@@ -82,7 +84,7 @@ const UNCATEGORISED_CENTS = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
 
 // One cents figure per category, in taxonomy order, plus the uncategorised
 // remainder — enough to show every `--cat-*` token at a realistic spread
-// (a fat leader, a long tail, one slice under the visible minimum).
+// (a fat leader, a long tail, one bar under 1%).
 const CATEGORY_CENTS: Record<CategoryId, number> = {
 	FRUIT_VEG: 98_620,
 	MEAT: 74_255,
@@ -96,22 +98,59 @@ const CATEGORY_CENTS: Record<CategoryId, number> = {
 	FISH: 17_210,
 	OTHER: 1_100,
 };
-const donutSlices: DonutSlice[] = [
-	...DONUT_RING_ORDER.map((id) => ({
-		id,
-		label: CATEGORY_DISPLAY_NAMES[id],
-		cents: CATEGORY_CENTS[id],
-		colorVar: CATEGORY_COLOR_VAR[id],
-	})),
+/** Seed rows for these categories, in the shape the aggregate query returns. */
+const categoryRows = (ids: readonly CategoryId[]): CategorySpendInput[] =>
+	ids.map((id) => ({
+		categoryId: id,
+		categoryName: CATEGORY_DISPLAY_NAMES[id],
+		totalCents: CATEGORY_CENTS[id],
+	}));
+
+// By category runs through the real builder, one dataset per name tier: twelve
+// columns (names only in a wide panel), eight (the middle tier — its remainder
+// outspends Snacks and still comes last), four (names always), and a period
+// whose receipts have no itemised lines at all.
+const FULL_CATEGORIES = buildCategoryBreakdown(
+	categoryRows(CATEGORY_IDS),
+	PERIOD_TOTAL,
+);
+const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
+	{ name: "11 categories + remainder", breakdown: FULL_CATEGORIES },
 	{
-		id: UNCATEGORISED.id,
-		label: UNCATEGORISED.label,
-		cents:
-			PERIOD_TOTAL - Object.values(CATEGORY_CENTS).reduce((a, b) => a + b, 0),
-		colorVar: UNCATEGORISED.colorVar,
-		hatched: true,
+		name: "7 categories + remainder",
+		breakdown: buildCategoryBreakdown(
+			categoryRows([
+				"FRUIT_VEG",
+				"MEAT",
+				"DAIRY",
+				"PANTRY",
+				"BAKERY",
+				"DRINKS",
+				"SNACKS",
+			]),
+			450_000,
+		),
 	},
+	{
+		name: "4 categories",
+		breakdown: buildCategoryBreakdown(
+			categoryRows(["FRUIT_VEG", "MEAT", "DAIRY", "BAKERY"]),
+			284_000,
+		),
+	},
+	{ name: "Remainder only", breakdown: buildCategoryBreakdown([], 12_480) },
 ];
+
+/** By category as the route renders it. */
+function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
+	return (
+		<PanelCard title="By category">
+			<div className="px-5 py-5">
+				<CategoryColumns bars={breakdown.bars} />
+			</div>
+		</PanelCard>
+	);
+}
 
 // "By month" runs its seed through the real builder, pinned to a fixed "today"
 // so the gallery renders the same frame whenever it is opened: October 2025 to
@@ -275,6 +314,20 @@ function FilterStub() {
 	);
 }
 
+/** The period picker's face — the gallery has no route for it to navigate. */
+function GalleryPicker({ label = "September 2026" }: { label?: string }) {
+	return (
+		<DateRangePicker
+			activeId="current-month"
+			buttonLabel={label}
+			customFrom=""
+			customTo=""
+			onApplyPreset={() => undefined}
+			onApplyCustom={() => undefined}
+		/>
+	);
+}
+
 // ---- gallery --------------------------------------------------------------
 
 function Block({
@@ -320,25 +373,35 @@ export default function DevFlowC() {
 			<div className="border-hairline border-b bg-base-100 p-4">
 				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
 					<Block
+						title="SpendingHeader"
+						note="The dashboard's sticky header, with the period's total between the title and the picker. It is By category's total, so it equals the sum of the columns. From md it carries a receipts · items caption; from sm to md it is the figure alone; below sm it takes a row of its own under the title and picker. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows: on a phone it no longer fits beside the title, so the picker takes its own row, still right-aligned. Each copy sits in a pt-4 so its -mx-4 -mt-4 breaks out exactly as it does from the app layout's p-4. The picker here is inert."
+					>
+						<div className="flex flex-col gap-5">
+							<div className="pt-4">
+								<SpendingHeader
+									totalCents={PERIOD_TOTAL}
+									caption="128 receipts · 641 items"
+									isReloading={false}
+									picker={<GalleryPicker />}
+								/>
+							</div>
+							<div className="pt-4">
+								<SpendingHeader
+									totalCents={PERIOD_TOTAL}
+									caption="128 receipts · 641 items"
+									isReloading
+									picker={<GalleryPicker label="Mar 1, 2024 – May 31, 2024" />}
+								/>
+							</div>
+						</div>
+					</Block>
+
+					<Block
 						title="Dashboard grid"
 						note="The route's composition on the gallery seed: a 2×2 from lg (By category | By subcategory, then By store | By month), stacked in that order below it. Rows stretch, so side-by-side panels are one height; every header is 56px, so their rules align; every body is inset px-5, so a title and its content start at one x."
 					>
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-							<PanelCard
-								title="By category"
-								meta={
-									<span className="text-base-content/70 text-xs">
-										128 receipts · 641 items
-									</span>
-								}
-							>
-								<div className="px-5 py-5">
-									<CategoryDonut
-										slices={donutSlices}
-										totalCents={PERIOD_TOTAL}
-									/>
-								</div>
-							</PanelCard>
+							<CategoryPanel breakdown={FULL_CATEGORIES} />
 							<PanelCard title="By subcategory" meta={<FilterStub />}>
 								<div className="py-2">
 									<SubcategoryListDemo />
@@ -411,6 +474,45 @@ export default function DevFlowC() {
 									/>
 								</div>
 							</PanelCard>
+						</div>
+					</Block>
+					<Block
+						title="CategoryColumns"
+						note="By category: one column per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Share over each bar, the category glyph under it, and a short name where the columns have room — always up to six, from a 27rem plot for seven or eight, from 42rem for nine or more. Hover or tab to a column for its full name, amount and share. Widths: a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Below sm the route swaps the chart for the ranked list at the end. Shown on base-100, the ground the palette is validated against."
+					>
+						<div className="flex flex-col gap-8">
+							{CATEGORY_DATASETS.map(({ name, breakdown }) => (
+								<div key={name} className="flex flex-col gap-3">
+									<h3 className="font-mono text-base-content/70 text-xs">
+										{name}
+									</h3>
+									<div className="flex flex-wrap items-start gap-5">
+										<div className="w-full max-w-[486px]">
+											<CategoryPanel breakdown={breakdown} />
+										</div>
+										<div className="w-full max-w-[630px]">
+											<CategoryPanel breakdown={breakdown} />
+										</div>
+									</div>
+									<CategoryPanel breakdown={breakdown} />
+								</div>
+							))}
+							<div className="flex flex-col gap-3">
+								<h3 className="font-mono text-base-content/70 text-xs">
+									Below sm — the ranked list, at a 375px phone's panel width
+								</h3>
+								<div className="flex flex-wrap items-start gap-5">
+									{CATEGORY_DATASETS.map(({ name, breakdown }) => (
+										<div key={name} className="w-full max-w-[343px]">
+											<PanelCard title="By category">
+												<div className="px-5 py-5">
+													<CategoryRankedList bars={breakdown.bars} />
+												</div>
+											</PanelCard>
+										</div>
+									))}
+								</div>
+							</div>
 						</div>
 					</Block>
 				</div>
@@ -558,26 +660,6 @@ export default function DevFlowC() {
 					    the gallery stays scannable. */}
 					<div className="max-h-128 overflow-y-auto rounded-box border border-hairline bg-base-100">
 						<DashboardEmptyState />
-					</div>
-				</Block>
-
-				<Block
-					title="CategoryDonut"
-					note="By category. Eleven categories plus the uncategorised remainder, which is hatched rather than filled — the app's one place where hue carries identity (app/lib/category-visuals.ts). The ring is drawn in a fixed order chosen so neighbouring slices stay apart under simulated colour blindness; the legend is ranked by spend and carries name, amount and share, so colour is only ever the lookup key. A 2px gap means no two fills touch. Previewed on base-100 — the palette is validated against that ground, which is what the dashboard renders it on, and two of the lighter tokens sit just under 3:1 on this catalogue's base-200."
-				>
-					<div className="rounded-box bg-base-100 p-4">
-						<PanelCard
-							title="By category"
-							meta={
-								<span className="text-base-content/70 text-xs">
-									128 receipts · 641 items
-								</span>
-							}
-						>
-							<div className="px-5 py-5">
-								<CategoryDonut slices={donutSlices} totalCents={PERIOD_TOTAL} />
-							</div>
-						</PanelCard>
 					</div>
 				</Block>
 

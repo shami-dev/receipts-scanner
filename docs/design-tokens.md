@@ -13,7 +13,7 @@ Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) an
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
 before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryDonut`, `SubcategoryList`,
+`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryColumns`, `ChartTooltip`, `SpendingHeader`, `SubcategoryList`,
 `StoreTable`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
 
 ## Color — daisyUI `winter`
@@ -154,10 +154,13 @@ new multi-part mark should assume the same — two steps read, four do not.
 ## Category palette — `--cat-*`
 
 The one place in this app where hue carries identity, and the exception the
-section above exists to hold the line against. It exists because the "By
-category" donut has no alternative: eleven food categories in a single
-part-to-whole mark cannot be separated by length, order or texture, and the
-reader's whole task is matching a slice to a legend row.
+section above exists to hold the line against. It was derived for the "By
+category" donut, where eleven food categories in one part-to-whole mark could be
+told apart by nothing else. That chart is now ranked columns
+(`app/components/dashboard/category-columns.tsx`), separated by position and
+length and labelled directly, so colour no longer carries identity alone. It
+stays as the one cue that holds still across periods: a category's rank, and
+with it its position, moves from month to month; its colour does not.
 
 Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED` in
 [`app/lib/category-visuals.ts`](../app/lib/category-visuals.ts). Like
@@ -188,26 +191,19 @@ its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
 
 `base-100` is the surface these were validated against because that is what the
-donut's panel sits on. Two of the lighter winter tokens (`--cat-pantry` 2.81:1,
-`--cat-frozen` 2.86:1) fall just under 3:1 on `base-200`, so the `/dev/flow-c`
-gallery — whose own ground is a wash tint — previews the donut on a `base-100`
-block.
+category chart's panel sits on. Two of the lighter winter tokens (`--cat-pantry`
+2.81:1, `--cat-frozen` 2.86:1) fall just under 3:1 on `base-200`, so the
+`/dev/flow-c` gallery — whose own ground is a wash tint — previews the chart on
+a `base-100` block.
 
-### Why the ring order is a constant
+### Which pairs the palette has to separate
 
-`DONUT_RING_ORDER` is neither taxonomy order nor spend order, and that is what
-makes the colour work checkable. The donut is an **adjacent-pairs** form — a 2px
-gap means only neighbouring slices ever touch — so the pairs that have to
-separate are exactly the ring's neighbours. Sorting the ring by spend would make
-that pairlist change with the data; taxonomy order would seat Dairy, Bakery,
-Grains and Pantry, the four warm hues, in a row. Fixing the order also means a
-category keeps its position from one period to the next.
-
-The order and the colours came out of one search (annealing over hue-window,
-lightness and chroma per category plus the ring permutation), maximising the
-worst neighbour separation under protanopia and deuteranopia simulated with
-Machado-Oliveira-Fernandes 2009 at severity 1.0 — the same model
-`validate_palette.js` uses, with its thresholds. Measured on the shipped values:
+The colours came out of a search run for the donut, together with a fixed ring
+order for it (annealing over hue-window, lightness and chroma per category plus
+the ring permutation), maximising the worst neighbour separation under
+protanopia and deuteranopia simulated with Machado-Oliveira-Fernandes 2009 at
+severity 1.0 — the same model `validate_palette.js` uses, with its thresholds.
+Measured on the shipped values:
 
 | Pairlist | worst CVD ΔE | worst normal ΔE | gate |
 | --- | --- | --- | --- |
@@ -218,34 +214,42 @@ Machado-Oliveira-Fernandes 2009 at severity 1.0 — the same model
 | all pairs, winter | 5.7 (Dairy / Bakery) | 11.4 (Dairy / Grains) | fails, by construction |
 | all pairs, night | 5.2 (Fruit & Veg / Meat) | 10.2 (Dairy / Grains) | fails, by construction |
 
-Night's neighbour CVD lands in the validator's 6–8 **floor band**: a WARN, not a
-FAIL, and legal only where the chart also carries secondary encoding. This one
-does, by construction — the 2px slice gaps and a legend that direct-labels every
-slice with its name, amount and share. Its hard gate, the normal-vision floor,
-passes at 22.5. Both modes therefore come back `ALL CHECKS PASS` from
-`validate_palette.js`. (Note the tool's adjacent pairlist is linear; a donut
-wraps, so the numbers above are from a cyclic pairlist that also tests the
-last-to-first pair — which is the binding one in night.)
+The ring rows are the record of what the values were searched for, and on the
+donut they were the gate. (`validate_palette.js`'s adjacent pairlist is linear;
+the ring rows come from a cyclic one that also tests the last-to-first pair.)
 
-**The all-pairs row is expected to fail and is not a defect to fix.** The skill
-caps all-pairs forms (scatter, bubble, choropleth) at about three series; no
-ordering or re-stepping makes eleven colours pairwise-distinct at that floor. It
-is quoted because it bounds what the colour is allowed to be *asked* to do here:
-it is a lookup key into a legend that already carries the name, the amount and
-the share on every row, never the only thing telling two categories apart. The
-"one-away" row is the same reasoning applied to the case where a category has no
-spend in the period, its slice collapses, and two non-neighbours meet.
+**For the columns, the all-pairs row is the one that applies.** They are ranked
+by spend, so any two categories can end up side by side from one period to the
+next, and the ring order that made the neighbour rows binding is gone with the
+donut. All pairs fails the floor in both modes, **by construction, and that is
+not a defect to fix**: the skill caps all-pairs forms at about three series, and
+no re-stepping makes eleven colours pairwise-distinct. It is acceptable because
+the chart never asks colour to tell two categories apart on its own:
 
-### The uncategorised slice is hatched, not grey
+- **Bars never touch.** Each is 60% of its column (at most 48px), so at least
+  two-fifths of a column of panel ground separates any two fills — far more
+  than the donut's 2px gaps.
+- **Every column is labelled on the mark:** its share over the bar, its food
+  glyph under it, a short name wherever the columns are wide enough, and the
+  full name, amount and share in the tooltip on hover and on keyboard focus.
+  Below `sm` the chart is a ranked list printing the full name, amount and share
+  on every row.
+
+Those are the secondary encoding the validator's 6–8 **floor band** asks for,
+which is what night's ring-neighbour CVD (7.2) sat in on the donut.
+
+### The uncategorised column is hatched, not grey
 
 `--cat-uncategorised` is achromatic on purpose — the remainder is not a
-category and must not read as one. But grey is the one value that cannot be
-told from the teal/green end under simulated protanopia at *any* lightness
-(measured across L 0.46–0.66: the best worst-pair is ΔE 6.1, and at L 0.58 it
-collapses to 1.5 against `--cat-drinks`). So the donut draws that slice as a 45°
-hatch in the grey rather than a flat fill — texture, the same channel
-`ColumnChart` uses for the in-progress month, which survives both a colour-blind
-check and greyscale.
+category and must not read as one. For the same reason it is always the **last**
+column, whatever its size, rather than ranked among the categories. But grey is
+the one value that cannot be told from the teal/green end under simulated
+protanopia at *any* lightness (measured across L 0.46–0.66: the best worst-pair
+is ΔE 6.1, and at L 0.58 it collapses to 1.5 against `--cat-drinks`). So the
+chart draws that column — and a category id the taxonomy no longer knows, which
+wears the same grey — as a 45° hatch rather than a flat fill: texture, the same
+channel `ColumnChart` uses for the in-progress month, which survives both a
+colour-blind check and greyscale.
 
 ### Re-running the search
 
@@ -254,15 +258,18 @@ is the search, vendored so the table above is reproducible rather than merely
 recorded:
 
 ```
-node scripts/derive-category-palette.mjs light   # colours + the ring order
-node scripts/derive-category-palette.mjs night   # night, on light's hues and order
+node scripts/derive-category-palette.mjs light   # colours (+ a ring order, unused)
+node scripts/derive-category-palette.mjs night   # night, on light's hues
 ```
 
-Light goes first: it decides the hues *and* the order, and night is derived from
-both. Paste light's output into `app/app.css`, into the script's own `LIGHT`
-constant and into `DONUT_RING_ORDER`, then run night. Check either result with
-the `dataviz` skill's own `validate_palette.js` — that tool has the final say —
-passing the hexes in ring order and the theme's `base-100` as the surface.
+Light goes first: it decides the hues, and night is derived from them. Paste
+light's output into `app/app.css` and into the script's own `LIGHT` constant,
+then run night. The script still searches a ring order and weights ring
+neighbours, because it was written for the donut; nothing in the app reads that
+order any more, and a re-derivation for the columns should make the all-pairs
+term the objective rather than a floor. Check either result with the `dataviz`
+skill's own `validate_palette.js` — that tool has the final say — passing the
+hexes and the theme's `base-100` as the surface.
 
 Changing one token by hand invalidates every row of both tables above. Adding a
 twelfth category means a hue window for it in the script and a full re-derivation
@@ -369,6 +376,9 @@ edges line up.
 | Row figure | `text-sm font-mono tabular-nums` (14) — amounts, counts, shares. |
 | Tag chip | `text-xs` on `bg-track`, `/80` ink, a fixed `h-5`. |
 | Chart ticks | `text-xs font-mono`; month and year labels `text-xs` sans, years `/70`. |
+| Chart tooltip | `ChartTooltip` (`chart-tooltip.tsx`), shared by both column charts: inverted ink, a `text-xs /80` title over a `text-sm` mono figure, on hover and keyboard focus. |
+| Category columns | An `h-52` plot with `top-5` headroom for the tallest bar's share label (`text-xs` mono `/70`); under each bar a 20px glyph and a `text-xs` short name. The body comes to 296px with `py-5`, `PanelEmpty`'s floor. |
+| Page total | In the sticky header between "Spending" and the period picker: `text-xl font-mono font-semibold`, plus a `text-xs /70` "total · 3 receipts · 12 items" caption from `md`. Its own row below `sm`. It is By category's total, so it equals the sum of the columns. |
 | Body inset | `px-5`, the header's own inset, so a title and its content start at one x. Lists `py-2`, tables `py-3`, charts `py-5`. |
 
 **Mono only for numbers.** Plex Mono is for figures a reader compares down a column —
