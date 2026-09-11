@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from "react-router";
-import { ThemeToggle } from "~/components/theme-toggle";
+import { ThemeMenu } from "~/components/theme-menu";
 import { QuotaChip } from "~/components/upload/quota";
-import { authClient } from "~/lib/auth-client";
+import { UserMenu } from "~/components/user-menu";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 import { requireUser } from "~/lib/require-user.server";
 
@@ -21,16 +21,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
 	const { user, quota } = loaderData;
-
-	async function handleSignOut() {
-		await authClient.signOut({
-			fetchOptions: {
-				onSuccess: () => {
-					window.location.href = "/";
-				},
-			},
-		});
-	}
 
 	return (
 		<div className="min-h-screen">
@@ -81,24 +71,12 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 				</div>
 				<div className="flex flex-none items-center ml-auto gap-3 md:gap-4">
 					<QuotaChip remaining={quota.remaining} limit={quota.limit} />
-					<ThemeToggle />
+					<ThemeMenu />
 					<span
 						className="hidden h-4 w-px bg-hairline md:block"
 						aria-hidden="true"
 					/>
-					<div className="flex items-center gap-2.5">
-						<span className="sr-only text-sm text-base-content/70 md:not-sr-only">
-							{user?.name ?? user?.email}
-						</span>
-						<button
-							id="sign-out"
-							type="button"
-							className="btn btn-ghost btn-sm"
-							onClick={handleSignOut}
-						>
-							Sign out
-						</button>
-					</div>
+					<UserMenu name={user?.name} email={user?.email} />
 				</div>
 			</nav>
 

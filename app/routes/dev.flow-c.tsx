@@ -10,6 +10,8 @@ import { PanelCard } from "~/components/dashboard/panel-card";
 import { StoreTable } from "~/components/dashboard/store-table";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
+import { ThemeMenu } from "~/components/theme-menu";
+import { UserMenu } from "~/components/user-menu";
 import {
 	CATEGORY_COLOR_VAR,
 	DONUT_RING_ORDER,
@@ -568,6 +570,17 @@ export default function DevFlowC() {
 							<SubcategoryListDemo />
 						</div>
 					</PanelCard>
+				</Block>
+
+				<Block
+					title="ThemeMenu / UserMenu"
+					note="The nav's two menus, both a daisyUI dropdown in its Popover API variant — no custom open/close logic. Click the trigger to open; outside-click, Escape and one-menu-at-a-time all come from the browser. ThemeMenu posts to /resources/theme, so its selection here writes the real cookie."
+				>
+					<div className="flex items-center gap-3 rounded-box border border-hairline bg-base-100 px-4 py-3">
+						<ThemeMenu />
+						<span className="h-4 w-px bg-hairline" aria-hidden="true" />
+						<UserMenu name="Jane Doe" email="jane@example.com" />
+					</div>
 				</Block>
 			</div>
 		</div>

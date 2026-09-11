@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "~/components/icons";
+import { CaretRightIcon, CheckIcon } from "~/components/icons";
 import { RANGE_PRESETS } from "./presets";
 
 /**
@@ -31,7 +31,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 						onClick={() => onSelect(preset.id)}
 					>
 						{preset.label}
-						{active && <span aria-hidden="true">✓</span>}
+						{active && <CheckIcon aria-hidden className="h-3 w-3" />}
 					</button>
 				);
 			})}
@@ -49,7 +49,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 				onClick={onCustom}
 			>
 				Custom range…
-				<CaretRightIcon aria-hidden className="h-3.5 w-3.5 opacity-60" />
+				<CaretRightIcon aria-hidden className="h-3 w-3 opacity-60" />
 			</button>
 		</div>
 	);

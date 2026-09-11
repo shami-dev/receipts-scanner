@@ -14,8 +14,11 @@
  * first optimize pass — no mid-session discovery, no React re-hash.
  *
  * Import glyphs from here, never straight from the package, so the set stays
- * small and swappable. Phosphor icons take `currentColor` and `1em` by default;
- * size them with `className` (`h-4 w-4`) like any other element.
+ * small and swappable. Every export goes through `withWeight`, which defaults
+ * `weight` to `"bold"` — the app's stroke weight, set once here rather than
+ * repeated as a prop at every call site. Phosphor icons take `currentColor` and
+ * `1em` by default; size them with `className` (`h-4 w-4`) like any other
+ * element.
  *
  * Accessibility: these render a bare `<svg>` with no accessible name and — since
  * they are components, not literal `<svg>` JSX — Biome's `noSvgWithoutTitle` does
@@ -25,14 +28,49 @@
  * Phosphor's `alt` prop is not enough — it only injects a `<title>`, which AT
  * announce inconsistently.
  */
+
+import type { Icon, IconProps } from "@phosphor-icons/react/dist/lib/types";
+import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
+import { CaretDown } from "@phosphor-icons/react/dist/ssr/CaretDown";
+import { CaretLeft } from "@phosphor-icons/react/dist/ssr/CaretLeft";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
+import { ChartBar } from "@phosphor-icons/react/dist/ssr/ChartBar";
+import { Check } from "@phosphor-icons/react/dist/ssr/Check";
+import { CloudArrowUp } from "@phosphor-icons/react/dist/ssr/CloudArrowUp";
+import { Monitor } from "@phosphor-icons/react/dist/ssr/Monitor";
+import { Moon } from "@phosphor-icons/react/dist/ssr/Moon";
+import { Receipt } from "@phosphor-icons/react/dist/ssr/Receipt";
+import { SignOut } from "@phosphor-icons/react/dist/ssr/SignOut";
+import { Sparkle } from "@phosphor-icons/react/dist/ssr/Sparkle";
+import { Sun } from "@phosphor-icons/react/dist/ssr/Sun";
+import { UserCircle } from "@phosphor-icons/react/dist/ssr/UserCircle";
+import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
+import { X } from "@phosphor-icons/react/dist/ssr/X";
+import { forwardRef } from "react";
+
 export type { Icon } from "@phosphor-icons/react/dist/lib/types";
-export { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
-export { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
-export { ChartBarIcon } from "@phosphor-icons/react/dist/ssr/ChartBar";
-export { CloudArrowUpIcon } from "@phosphor-icons/react/dist/ssr/CloudArrowUp";
-export { MonitorIcon } from "@phosphor-icons/react/dist/ssr/Monitor";
-export { MoonIcon } from "@phosphor-icons/react/dist/ssr/Moon";
-export { SparkleIcon } from "@phosphor-icons/react/dist/ssr/Sparkle";
-export { SunIcon } from "@phosphor-icons/react/dist/ssr/Sun";
-export { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
-export { XIcon } from "@phosphor-icons/react/dist/ssr/X";
+
+function withWeight(Base: Icon): Icon {
+	return forwardRef<SVGSVGElement, IconProps>(
+		function WeightedIcon(props, ref) {
+			return <Base ref={ref} weight="bold" {...props} />;
+		},
+	);
+}
+
+export const CalendarBlankIcon = withWeight(CalendarBlank);
+export const CaretDownIcon = withWeight(CaretDown);
+export const CaretLeftIcon = withWeight(CaretLeft);
+export const CaretRightIcon = withWeight(CaretRight);
+export const ChartBarIcon = withWeight(ChartBar);
+export const CheckIcon = withWeight(Check);
+export const CloudArrowUpIcon = withWeight(CloudArrowUp);
+export const MonitorIcon = withWeight(Monitor);
+export const MoonIcon = withWeight(Moon);
+export const ReceiptIcon = withWeight(Receipt);
+export const SignOutIcon = withWeight(SignOut);
+export const SparkleIcon = withWeight(Sparkle);
+export const SunIcon = withWeight(Sun);
+export const UserCircleIcon = withWeight(UserCircle);
+export const WarningIcon = withWeight(Warning);
+export const XIcon = withWeight(X);

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	isSetting,
 	isTheme,
-	NEXT_SETTING,
+	SETTING_LABEL,
+	SETTING_OPTIONS,
 	type Setting,
 	THEME_VALUES,
 } from "~/lib/theme";
@@ -43,22 +44,12 @@ describe("isSetting", () => {
 	});
 });
 
-describe("NEXT_SETTING", () => {
-	it("cycles winter → night → system → winter", () => {
-		let setting: Setting = "winter";
-		const seen: Setting[] = [setting];
-		for (let i = 0; i < 3; i++) {
-			setting = NEXT_SETTING[setting];
-			seen.push(setting);
-		}
-		expect(seen).toEqual(["winter", "night", "system", "winter"]);
-	});
-
-	it("has an entry for every setting and only settings as targets", () => {
+describe("SETTING_OPTIONS / SETTING_LABEL", () => {
+	it("has a label for every option and only settings as options", () => {
 		const settings: Setting[] = [...THEME_VALUES, "system"];
-		expect(Object.keys(NEXT_SETTING).sort()).toEqual([...settings].sort());
-		for (const target of Object.values(NEXT_SETTING)) {
-			expect(settings).toContain(target);
+		expect([...SETTING_OPTIONS].sort()).toEqual([...settings].sort());
+		for (const option of SETTING_OPTIONS) {
+			expect(SETTING_LABEL[option]).toBeTruthy();
 		}
 	});
 });
