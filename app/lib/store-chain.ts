@@ -211,49 +211,29 @@ export function buildChainBreakdown(
 	return { rows: kept, totalCents };
 }
 
-/**
- * The header count, e.g. "4 chains + independents". Independents — whether the
- * grouped row or a lone named store below the chain map — are named together
- * rather than counted, since the point of the row is that they are a remainder.
- */
-export function describeChainCount(rows: ChainRow[]): string {
-	const chainCount = rows.filter(
-		(r) => !r.grouped && isKnownChain(r.name),
-	).length;
-	const hasIndependents = rows.some((r) => r.grouped || !isKnownChain(r.name));
-
-	if (chainCount === 0) return "independent shops only";
-	const chains = `${chainCount} ${chainCount === 1 ? "chain" : "chains"}`;
-	return hasIndependents ? `${chains} + independents` : chains;
-}
-
-/** One row of the "By store" table: a folded chain plus the trip arithmetic
- *  the table is for. */
+/** One row of the "By store" table: a folded chain plus its rank and share. */
 export interface StoreTableRow extends ChainRow {
-	/** `totalCents / receiptCount`, rounded to the cent — the figure a bank
-	 *  statement cannot produce. */
-	perTripCents: number;
+	/** 1-based rank by spend among the non-grouped rows; `null` for the grouped
+	 *  "Independent / other" row, which is a remainder rather than a rank. */
+	rank: number | null;
 	/** Share of the period's store spend, 0–100. */
 	sharePercent: number;
 }
 
 /**
- * `ChainRow → StoreTableRow` — the per-trip average and share, shared by the real
+ * `ChainRow → StoreTableRow` — the rank and share, shared by the real
  * dashboard loader and the `/dev/flow-c` gallery so the two cannot drift.
  *
- * Row order is `buildChainBreakdown`'s (spend, tail last) and is kept as-is:
- * the table is first a ranking by spend, with `Per trip` read across a row
- * rather than down the column. Sorting by the average would bury the chain most
- * of the money went to under a single expensive trip somewhere else.
+ * Row order is `buildChainBreakdown`'s (spend, tail last) and is kept as-is.
  */
 export function buildStoreTableRows(breakdown: {
 	rows: ChainRow[];
 	totalCents: number;
 }): StoreTableRow[] {
+	let rank = 0;
 	return breakdown.rows.map((row) => ({
 		...row,
-		perTripCents:
-			row.receiptCount > 0 ? Math.round(row.totalCents / row.receiptCount) : 0,
+		rank: row.grouped ? null : ++rank,
 		sharePercent:
 			breakdown.totalCents > 0
 				? (row.totalCents / breakdown.totalCents) * 100

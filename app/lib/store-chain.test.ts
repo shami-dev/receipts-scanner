@@ -3,7 +3,6 @@ import {
 	buildChainBreakdown,
 	buildStoreTableRows,
 	chainOf,
-	describeChainCount,
 	INDEPENDENT_ROW_LABEL,
 	isKnownChain,
 	KNOWN_CHAIN_NAMES,
@@ -144,33 +143,8 @@ describe("buildChainBreakdown", () => {
 	});
 });
 
-describe("describeChainCount", () => {
-	it("names independents alongside the chain count", () => {
-		const { rows } = buildChainBreakdown([
-			input("Continente C", 6000, 4),
-			input("Lidl B", 4000, 3),
-			input("Frutaria A", 200, 1),
-			input("Talho B", 200, 1),
-		]);
-		expect(describeChainCount(rows)).toBe("2 chains + independents");
-	});
-
-	it("drops the plural and the independents clause when neither applies", () => {
-		const { rows } = buildChainBreakdown([input("Lidl B", 4000, 3)]);
-		expect(describeChainCount(rows)).toBe("1 chain");
-	});
-
-	it("says so when there are no recognised chains at all", () => {
-		const { rows } = buildChainBreakdown([
-			input("Frutaria A", 500, 1),
-			input("Talho B", 500, 1),
-		]);
-		expect(describeChainCount(rows)).toBe("independent shops only");
-	});
-});
-
 describe("buildStoreTableRows", () => {
-	it("derives per-trip spend and share, keeping spend order", () => {
+	it("ranks non-grouped rows 1..n in spend order, keeping share", () => {
 		const rows = buildStoreTableRows(
 			buildChainBreakdown([
 				input("PINGO DOCE - LOJA 1", 3000, 3),
@@ -183,21 +157,14 @@ describe("buildStoreTableRows", () => {
 		expect(rows[0]).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,
-			perTripCents: 1000,
+			rank: 1,
 		});
-		expect(rows[1].perTripCents).toBe(1000);
+		expect(rows[1].rank).toBe(2);
 		// Shares are of the period's store spend, which is the period's total.
 		expect(rows.reduce((sum, r) => sum + r.sharePercent, 0)).toBeCloseTo(100);
 	});
 
-	it("rounds an uneven per-trip average to the cent", () => {
-		const [row] = buildStoreTableRows(
-			buildChainBreakdown([input("Lidl Braga", 1000, 3)]),
-		);
-		expect(row.perTripCents).toBe(333);
-	});
-
-	it("carries the grouped tail through with its own averages", () => {
+	it("gives the grouped tail row a null rank, skipped by the sequence", () => {
 		const rows = buildStoreTableRows(
 			buildChainBreakdown([
 				input("Continente C", 90_000, 30),
@@ -207,11 +174,33 @@ describe("buildStoreTableRows", () => {
 		);
 
 		const grouped = rows.find((r) => r.grouped);
-		expect(grouped).toMatchObject({
-			name: INDEPENDENT_ROW_LABEL,
-			shopCount: 2,
-			perTripCents: 850,
-		});
+		expect(grouped).toMatchObject({ name: INDEPENDENT_ROW_LABEL, rank: null });
+		expect(rows.find((r) => !r.grouped)?.rank).toBe(1);
+	});
+
+	it("ranks nothing when every row is the grouped tail", () => {
+		// No recognised chain, and no single independent reaches the 5% tail
+		// threshold on its own — 25 equal-size stores at 4% share each.
+		const rows = buildStoreTableRows(
+			buildChainBreakdown(
+				Array.from({ length: 25 }, (_, i) => input(`Store ${i}`, 100, 1)),
+			),
+		);
+
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ name: INDEPENDENT_ROW_LABEL, rank: null });
+	});
+
+	it("still ranks a lone independent that keeps its own row", () => {
+		const rows = buildStoreTableRows(
+			buildChainBreakdown([
+				input("Continente C", 80_000, 30),
+				input("Frutaria do Bairro", 1000, 1),
+			]),
+		);
+
+		const independent = rows.find((r) => r.name === "Frutaria do Bairro");
+		expect(independent).toMatchObject({ grouped: false, rank: 2 });
 	});
 
 	it("returns nothing for an empty breakdown", () => {

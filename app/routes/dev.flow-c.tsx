@@ -35,7 +35,6 @@ import {
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
-	describeChainCount,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
 import {
@@ -241,7 +240,42 @@ const STORE_SPEND: StoreSpendInput[] = [
 ];
 const STORE_BREAKDOWN = buildChainBreakdown(STORE_SPEND);
 const STORES = buildStoreTableRows(STORE_BREAKDOWN);
-const STORE_COUNT_TEXT = describeChainCount(STORE_BREAKDOWN.rows);
+
+// A single sub-threshold independent keeps its own name and row rather than
+// being grouped, and still gets a rank alongside the recognised chain.
+const STORES_LONE_INDEPENDENT = buildStoreTableRows(
+	buildChainBreakdown([
+		{
+			storeName: "PINGO DOCE - LOJA 0421",
+			totalCents: 131_331,
+			receiptCount: 34,
+		},
+		{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
+	]),
+);
+
+// No recognised chain at all: each independent is above the tail threshold on
+// its own, so every row is named and ranked.
+const STORES_INDEPENDENTS_ONLY = buildStoreTableRows(
+	buildChainBreakdown([
+		{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
+		{ storeName: "Talho do Bairro", totalCents: 6_910, receiptCount: 2 },
+		{ storeName: "Mercearia São Bento", totalCents: 5_240, receiptCount: 1 },
+	]),
+);
+
+// The opposite extreme: no recognised chain, and no single independent
+// reaches the tail threshold either, so the whole period folds into one
+// unranked grouped row.
+const STORES_ALL_GROUPED = buildStoreTableRows(
+	buildChainBreakdown(
+		Array.from({ length: 25 }, (_, i) => ({
+			storeName: `Corner shop ${i + 1}`,
+			totalCents: 100 + i,
+			receiptCount: 1,
+		})),
+	),
+);
 
 // Subcategory cents run through the real builder, so the gallery shows the
 // route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
@@ -407,14 +441,7 @@ export default function DevFlowC() {
 									<SubcategoryListDemo />
 								</div>
 							</PanelCard>
-							<PanelCard
-								title="By store"
-								meta={
-									<span className="text-base-content/70 text-xs">
-										{STORE_COUNT_TEXT}
-									</span>
-								}
-							>
+							<PanelCard title="By store">
 								<div className="px-5 py-3">
 									<StoreTable rows={STORES} />
 								</div>
@@ -643,13 +670,30 @@ export default function DevFlowC() {
 
 				<Block
 					title="StoreTable"
-					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. The bar shows while the panel is page-wide (sm to lg) and again from xl, where a half-width panel has room for it; Share drops below sm."
+					note="By store. A table, not a bar list: the rank and the figures side by side are the point, and a bar list only has room for one figure a row. Spent sits in a tinted pill — the figure the row ranks by. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar and an untinted pill. The bar shows while the panel is page-wide (sm to lg) and again from xl, where a half-width panel has room for it; Share drops below sm. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
 				>
-					<PanelCard title="By store">
-						<div className="px-5 py-3">
-							<StoreTable rows={STORES} />
-						</div>
-					</PanelCard>
+					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
+						<PanelCard title="By store">
+							<div className="px-5 py-3">
+								<StoreTable rows={STORES} />
+							</div>
+						</PanelCard>
+						<PanelCard title="By store — lone independent">
+							<div className="px-5 py-3">
+								<StoreTable rows={STORES_LONE_INDEPENDENT} />
+							</div>
+						</PanelCard>
+						<PanelCard title="By store — independents only">
+							<div className="px-5 py-3">
+								<StoreTable rows={STORES_INDEPENDENTS_ONLY} />
+							</div>
+						</PanelCard>
+						<PanelCard title="By store — all grouped">
+							<div className="px-5 py-3">
+								<StoreTable rows={STORES_ALL_GROUPED} />
+							</div>
+						</PanelCard>
+					</div>
 				</Block>
 
 				<Block
