@@ -46,8 +46,7 @@ const input = (
 	storeName: string,
 	totalCents: number,
 	receiptCount: number,
-	itemCount = 0,
-): StoreSpendInput => ({ storeName, totalCents, receiptCount, itemCount });
+): StoreSpendInput => ({ storeName, totalCents, receiptCount });
 
 describe("KNOWN_CHAIN_NAMES", () => {
 	it("is sorted and self-consistent with isKnownChain", () => {
@@ -64,10 +63,10 @@ describe("KNOWN_CHAIN_NAMES", () => {
 describe("buildChainBreakdown", () => {
 	it("folds branches, ranks by spend, and reconciles to the input total", () => {
 		const { rows, totalCents } = buildChainBreakdown([
-			input("PINGO DOCE - LOJA 1", 3000, 3, 21),
-			input("Pingo Doce Almada", 2000, 2, 14),
-			input("Continente Colombo", 6000, 4, 52),
-			input("Lidl Braga", 1500, 2, 9),
+			input("PINGO DOCE - LOJA 1", 3000, 3),
+			input("Pingo Doce Almada", 2000, 2),
+			input("Continente Colombo", 6000, 4),
+			input("Lidl Braga", 1500, 2),
 		]);
 
 		expect(totalCents).toBe(12_500);
@@ -80,7 +79,6 @@ describe("buildChainBreakdown", () => {
 		expect(pingoDoce).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,
-			itemCount: 35,
 			shopCount: 2,
 			grouped: false,
 		});
@@ -100,9 +98,9 @@ describe("buildChainBreakdown", () => {
 	it("collapses two or more sub-threshold independents into the grouped row", () => {
 		const { rows, totalCents } = buildChainBreakdown([
 			input("Continente Colombo", 80_000, 30),
-			input("Frutaria A", 1000, 1, 3),
-			input("Talho B", 1200, 1, 2),
-			input("Padaria C", 800, 1, 4),
+			input("Frutaria A", 1000, 1),
+			input("Talho B", 1200, 1),
+			input("Padaria C", 800, 1),
 		]);
 
 		const grouped = rows.find((r) => r.grouped);
@@ -110,7 +108,6 @@ describe("buildChainBreakdown", () => {
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: 3000,
 			receiptCount: 3,
-			itemCount: 9,
 			shopCount: 3,
 		});
 		expect(rows[rows.length - 1]).toBe(grouped);
@@ -173,12 +170,12 @@ describe("describeChainCount", () => {
 });
 
 describe("buildStoreTableRows", () => {
-	it("derives per-trip spend, basket size and share, keeping spend order", () => {
+	it("derives per-trip spend and share, keeping spend order", () => {
 		const rows = buildStoreTableRows(
 			buildChainBreakdown([
-				input("PINGO DOCE - LOJA 1", 3000, 3, 30),
-				input("Pingo Doce Almada", 2000, 2, 15),
-				input("Lidl Braga", 1000, 1, 7),
+				input("PINGO DOCE - LOJA 1", 3000, 3),
+				input("Pingo Doce Almada", 2000, 2),
+				input("Lidl Braga", 1000, 1),
 			]),
 		);
 
@@ -187,7 +184,6 @@ describe("buildStoreTableRows", () => {
 			totalCents: 5000,
 			receiptCount: 5,
 			perTripCents: 1000,
-			itemsPerTrip: 9,
 		});
 		expect(rows[1].perTripCents).toBe(1000);
 		// Shares are of the period's store spend, which is the period's total.
@@ -196,24 +192,17 @@ describe("buildStoreTableRows", () => {
 
 	it("rounds an uneven per-trip average to the cent", () => {
 		const [row] = buildStoreTableRows(
-			buildChainBreakdown([input("Lidl Braga", 1000, 3, 9)]),
+			buildChainBreakdown([input("Lidl Braga", 1000, 3)]),
 		);
 		expect(row.perTripCents).toBe(333);
-	});
-
-	it("leaves basket size null when no lines are on record", () => {
-		const [row] = buildStoreTableRows(
-			buildChainBreakdown([input("Lidl Braga", 1000, 2)]),
-		);
-		expect(row.itemsPerTrip).toBeNull();
 	});
 
 	it("carries the grouped tail through with its own averages", () => {
 		const rows = buildStoreTableRows(
 			buildChainBreakdown([
-				input("Continente C", 90_000, 30, 600),
-				input("Frutaria A", 900, 1, 3),
-				input("Talho B", 800, 1, 1),
+				input("Continente C", 90_000, 30),
+				input("Frutaria A", 900, 1),
+				input("Talho B", 800, 1),
 			]),
 		);
 
@@ -222,7 +211,6 @@ describe("buildStoreTableRows", () => {
 			name: INDEPENDENT_ROW_LABEL,
 			shopCount: 2,
 			perTripCents: 850,
-			itemsPerTrip: 2,
 		});
 	});
 

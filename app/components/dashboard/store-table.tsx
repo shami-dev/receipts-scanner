@@ -17,10 +17,12 @@ interface StoreTableProps {
  * have got anywhere else, and the column that earns the panel. Nothing else on
  * the row is emphasised.
  *
- * The bar keeps the page's one `MetricBar` track and its own column, and it is
- * the column that takes a wide panel's slack (capped, with the store name
- * capped too) so the bar starts just past the longest name rather than the
- * gutter before the figures growing instead.
+ * From `lg` the table is `table-fixed` so its bar lines up with "By subcategory"
+ * directly above it: the store column is exactly as wide as that list's glyph +
+ * name columns and their gaps (1.75 + 0.75 + 15 + 0.75 = 18.25rem, inside the
+ * same `px-4` body), so both bars start at one x. The bar then runs right up to
+ * the figures rather than stopping short of them. Its right end sits further in
+ * than the list's, because this row carries four figures and that one two.
  *
  * `Share` is of the period's store spend, which is the period's total spend —
  * `buildChainBreakdown` drops no cents — so it reads against the donut.
@@ -32,44 +34,46 @@ export function StoreTable({ rows }: StoreTableProps) {
 		// Scrolls inside its own box as a backstop — a long store name or a
 		// five-figure amount must not push the page sideways on a phone.
 		<div className="overflow-x-auto">
-			<table className="w-full text-sm">
+			<table className="w-full text-sm lg:table-fixed">
 				{/* The panel's own heading is adjacent visible text, but a reader
 				 * landing on the table itself gets nothing from it. */}
 				<caption className="sr-only">Spending by store</caption>
 				<thead>
 					<tr className="border-base-300 border-b text-base-content/70">
+						{/* Below `lg` there is no bar, so the name column takes the slack
+						 * and the figures pack to the right; from `lg` it is pinned to the
+						 * subcategory list's leading width — see the component comment. */}
 						<th
 							scope="col"
-							className="py-1.5 pr-2 text-left font-medium sm:pr-3"
+							className="w-full py-1.5 pr-2 text-left font-medium sm:pr-3 lg:w-73"
 						>
 							Store
 						</th>
-						{/* The slack column: the bar is the only thing on the row that can
-						 * use extra width. Its header is empty — the bar restates `Spent`.
-						 * Because it takes every spare pixel, the figure columns shrink to
-						 * their minimum, so each of them is `whitespace-nowrap`. */}
-						<th scope="col" className="hidden w-full sm:table-cell" />
+						{/* The bar column: no width of its own, so from `lg` it takes
+						 * whatever the fixed columns leave. Its header is empty — the bar
+						 * restates `Spent`. */}
+						<th scope="col" className="hidden lg:table-cell" />
 						<th
 							scope="col"
-							className="py-1.5 pl-1.5 text-right font-medium sm:pl-3"
+							className="py-1.5 pl-1.5 text-right font-medium sm:pl-3 lg:w-26"
 						>
 							Spent
 						</th>
 						<th
 							scope="col"
-							className="py-1.5 pl-1.5 text-right font-medium sm:pl-3"
+							className="py-1.5 pl-1.5 text-right font-medium sm:pl-3 lg:w-14"
 						>
 							Trips
 						</th>
 						<th
 							scope="col"
-							className="whitespace-nowrap py-1.5 pl-1.5 text-right font-medium sm:pl-4"
+							className="whitespace-nowrap py-1.5 pl-1.5 text-right font-medium sm:pl-4 lg:w-30"
 						>
 							Per trip
 						</th>
 						<th
 							scope="col"
-							className="hidden py-1.5 pl-4 text-right font-medium sm:table-cell"
+							className="hidden py-1.5 pl-4 text-right font-medium sm:table-cell lg:w-18"
 						>
 							Share
 						</th>
@@ -80,14 +84,13 @@ export function StoreTable({ rows }: StoreTableProps) {
 						<tr key={row.name} className="border-base-300/50 border-b">
 							<th
 								scope="row"
-								className={`py-2 pr-3 text-left font-normal${
+								className={`py-2 pr-2 text-left font-normal sm:pr-3${
 									row.grouped ? " text-base-content/70 italic" : ""
 								}`}
 							>
-								{/* Capped rather than flexible: a store name is short, and
-								 * letting it take the slack would park the bar against the
-								 * figures at the far edge of a wide panel. */}
-								<span className="block max-w-20 truncate sm:max-w-56">
+								{/* 5rem on a phone: figures stay on the 14px rung, so the room
+								 * for them has to come out of the name. */}
+								<span className="block max-w-20 truncate sm:max-w-56 lg:max-w-60">
 									{row.name}
 								</span>
 								{describeShops(row) && (
@@ -96,9 +99,8 @@ export function StoreTable({ rows }: StoreTableProps) {
 									</span>
 								)}
 							</th>
-							<td className="hidden px-3 sm:table-cell">
+							<td className="hidden pr-3 lg:table-cell">
 								<MetricBar
-									className="max-w-xl"
 									fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
 									tone={row.grouped ? "muted" : "primary"}
 								/>
@@ -108,15 +110,10 @@ export function StoreTable({ rows }: StoreTableProps) {
 							</td>
 							<td className="whitespace-nowrap py-2 pl-1.5 text-right font-mono text-base-content/70 tabular-nums sm:pl-3">
 								{row.receiptCount}
-								{row.itemsPerTrip !== null && (
-									<span className="hidden text-xs sm:block">
-										{describeItemsPerTrip(row.itemsPerTrip)}
-									</span>
-								)}
 							</td>
 							<td className="whitespace-nowrap py-2 pl-1.5 text-right sm:pl-4">
 								<span
-									className={`inline-block rounded-field px-1 py-0.5 sm:px-2 font-mono tabular-nums ${
+									className={`inline-block rounded-field px-1 py-0.5 font-mono tabular-nums sm:px-2 ${
 										row.grouped ? "bg-base-content/5" : "bg-primary/10"
 									}`}
 								>
@@ -138,13 +135,4 @@ export function StoreTable({ rows }: StoreTableProps) {
 function describeShops(row: StoreTableRow): string | null {
 	if (row.shopCount < 2) return null;
 	return row.grouped ? `${row.shopCount} shops` : `${row.shopCount} branches`;
-}
-
-/** Basket size, under the trip count — "22 trips of about 18 items". Rounded to
- *  whole lines (the figure is the shape of a trip, not an accounting one) but
- *  never down to a "0 items" that would read as nothing scanned. */
-function describeItemsPerTrip(itemsPerTrip: number): string {
-	if (itemsPerTrip < 1) return "<1 item";
-	const rounded = Math.round(itemsPerTrip);
-	return `${rounded} ${rounded === 1 ? "item" : "items"}`;
 }

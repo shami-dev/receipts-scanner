@@ -149,62 +149,51 @@ const STORE_SPEND: StoreSpendInput[] = [
 		storeName: "Continente Colombo",
 		totalCents: 121_140,
 		receiptCount: 31,
-		itemCount: 604,
 	},
 	{
 		storeName: "CONTINENTE BOM DIA BENFICA",
 		totalCents: 80_756,
 		receiptCount: 21,
-		itemCount: 252,
 	},
 	{
 		storeName: "PINGO DOCE - LOJA 0421",
 		totalCents: 131_331,
 		receiptCount: 34,
-		itemCount: 714,
 	},
 	{
 		storeName: "Lidl Alvalade",
 		totalCents: 85_267,
 		receiptCount: 22,
-		itemCount: 396,
 	},
 	{
 		storeName: "Auchan de Alfragide",
 		totalCents: 45_574,
 		receiptCount: 13,
-		itemCount: 221,
 	},
 	{
 		storeName: "Frutaria Central",
 		totalCents: 8_420,
 		receiptCount: 2,
-		itemCount: 14,
 	},
 	{
 		storeName: "Talho do Bairro",
 		totalCents: 6_910,
 		receiptCount: 2,
-		itemCount: 5,
 	},
 	{
 		storeName: "Mercearia São Bento",
 		totalCents: 5_240,
 		receiptCount: 1,
-		itemCount: 9,
 	},
 	{
 		storeName: "Padaria Portuguesa Saldanha",
 		totalCents: 3_180,
 		receiptCount: 1,
-		itemCount: 3,
 	},
-	// No lines on record — its `Per trip` cell shows no basket size.
 	{
 		storeName: "Feira de Carcavelos",
 		totalCents: 2_222,
 		receiptCount: 1,
-		itemCount: 0,
 	},
 ];
 const STORES = buildStoreTableRows(buildChainBreakdown(STORE_SPEND));
@@ -440,10 +429,10 @@ export default function DevFlowC() {
 
 				<Block
 					title="StoreTable"
-					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. The bar keeps the page's one MetricBar track in its own column, which takes the slack while the store name is capped, so the bar starts just past the longest name. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. Basket size sits under the trip count. The bar and Share drop below sm; the last store has no scanned lines, so it shows no basket size."
+					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. From lg the store column is pinned to By subcategory's glyph + name width inside the same px-4 body, so the two panels' bars start at one x, and each bar runs up to its figures. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. The bar drops below lg and Share below sm."
 				>
 					<PanelCard title="By store">
-						<div className="px-5 py-4">
+						<div className="px-4 py-3">
 							<StoreTable rows={STORES} />
 						</div>
 					</PanelCard>

@@ -546,21 +546,15 @@ function DashboardReady({
 							{byStore.countText}
 						</span>
 					}
-					footer={
-						<p className="max-w-3xl text-xs text-base-content/70">
-							Stores come from the name you confirmed at review, so branches of
-							one chain fold together. Independent shops and market stalls are
-							grouped and muted — they're one row by necessity, not by size. Per
-							trip is this period's spend over its receipts.
-						</p>
-					}
 				>
+					{/* `px-4`, like the subcategory rows above, so the two panels' bars
+					 * start at the same x — `StoreTable` is sized against it. */}
 					{byStore.hasData ? (
-						<div className="px-5 py-4">
+						<div className="px-4 py-3">
 							<StoreTable rows={byStore.rows} />
 						</div>
 					) : (
-						<p className="px-5 py-4 text-base text-base-content/70">
+						<p className="px-4 py-3 text-base text-base-content/70">
 							No receipts in this period to group.
 						</p>
 					)}
