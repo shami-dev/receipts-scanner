@@ -3,10 +3,7 @@ import {
 	CategoryDonut,
 	type DonutSlice,
 } from "~/components/dashboard/category-donut";
-import {
-	ColumnChart,
-	type ColumnChartColumn,
-} from "~/components/dashboard/column-chart";
+import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard } from "~/components/dashboard/panel-card";
@@ -18,7 +15,13 @@ import {
 	DONUT_RING_ORDER,
 	UNCATEGORISED,
 } from "~/lib/category-visuals";
+import {
+	getCurrentMonthRange,
+	getTrailingMonthsRange,
+	toDateParam,
+} from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
+import { buildMonthlyTrend, type MonthlySpendRow } from "~/lib/monthly-trend";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
@@ -107,38 +110,36 @@ const donutSlices: DonutSlice[] = [
 	},
 ];
 
-const MONTH_LABELS = [
-	"Sep",
-	"Oct",
-	"Nov",
-	"Dec",
-	"Jan",
-	"Feb",
-	"Mar",
-	"Apr",
-	"May",
-	"Jun",
-	"Jul",
-	"Aug",
-];
+// "By month" runs its seed through the real builder, pinned to a fixed "today"
+// so the gallery renders the same frame whenever it is opened: October 2025 to
+// September 2026, the last month still in progress.
+const MONTH_NOW = new Date(2026, 8, 18);
 const MONTH_VALUES = [
-	37_240, 39_815, 42_180, 51_260, 34_925, 36_190, 40_235, 41_870, 39_540,
-	38_055, 43_120, 45_610,
+	28_540, 31_215, 39_860, 26_125, 24_390, 30_535, 28_870, 33_140, 34_255,
+	31_805, 35_520, 14_760,
 ];
-const MONTH_MAX = Math.max(...MONTH_VALUES);
+const monthRows: MonthlySpendRow[] = MONTH_VALUES.map((totalCents, i) => ({
+	monthKey: toDateParam(new Date(2025, 9 + i, 1)).slice(0, 7),
+	totalCents,
+	receiptCount: 1,
+}));
 
-const monthColumns: ColumnChartColumn[] = MONTH_VALUES.map((value, i) => {
-	const isCurrent = i === MONTH_VALUES.length - 1;
-	const isMax = value === MONTH_MAX;
-	return {
-		id: MONTH_LABELS[i],
-		label: MONTH_LABELS[i],
-		heightFraction: value / MONTH_MAX,
-		valueLabel: eur(value),
-		emphasis: isCurrent || isMax,
-		inProgress: isCurrent,
-	};
-});
+/** A year of history, the page set to the last three months. */
+const yearTrend = buildMonthlyTrend(
+	monthRows,
+	getTrailingMonthsRange(MONTH_NOW, 3, ""),
+	new Date(2024, 10, 2),
+	MONTH_NOW,
+);
+
+/** A user who started in June, the page on this month: no average until July
+ *  closed, and the empty months before June are left out of it. */
+const newUserTrend = buildMonthlyTrend(
+	monthRows.slice(8),
+	getCurrentMonthRange(MONTH_NOW),
+	new Date(2026, 5, 9),
+	MONTH_NOW,
+);
 
 // Store-level rows run through the real folder and the real per-trip
 // arithmetic, so the gallery cannot drift from the route: the branch strings
@@ -418,13 +419,46 @@ export default function DevFlowC() {
 
 				<Block
 					title="ColumnChart"
-					note="Monthly spend. One colour; the in-progress month is hatched, not tinted. From md up every column is labelled — tallest and current at full weight, the rest muted; below md the labels drop (no room for twelve) and the table view carries the figures. No hover state."
+					note="By month. Always the trailing twelve months, whatever the period — the selected period is the shaded band under its bracket. One colour; the in-progress month is hatched, not tinted. No column carries a figure: round-euro gridlines give the scale, and hovering or tabbing to a column shows its month and amount. The dashed line is the average of complete months only — the current month and the empty months before the first receipt are left out. Month labels drop to one letter below sm. The second chart is a user who started in June."
 				>
-					<PanelCard title="Monthly spend">
-						<div className="px-5 py-5">
-							<ColumnChart columns={monthColumns} />
-						</div>
-					</PanelCard>
+					<div className="flex flex-col gap-4">
+						<PanelCard
+							title="By month"
+							meta={
+								<span className="text-xs text-base-content/70">
+									{yearTrend.metaText}
+								</span>
+							}
+						>
+							<div className="px-5 py-5">
+								<ColumnChart
+									columns={yearTrend.columns}
+									ticks={yearTrend.ticks}
+									average={yearTrend.average}
+									band={yearTrend.band}
+									label="Spend per month, last 12 months"
+								/>
+							</div>
+						</PanelCard>
+						<PanelCard
+							title="By month"
+							meta={
+								<span className="text-xs text-base-content/70">
+									{newUserTrend.metaText}
+								</span>
+							}
+						>
+							<div className="px-5 py-5">
+								<ColumnChart
+									columns={newUserTrend.columns}
+									ticks={newUserTrend.ticks}
+									average={newUserTrend.average}
+									band={newUserTrend.band}
+									label="Spend per month, last 12 months"
+								/>
+							</div>
+						</PanelCard>
+					</div>
 				</Block>
 
 				<Block

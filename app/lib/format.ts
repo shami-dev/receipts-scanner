@@ -14,6 +14,29 @@ export function formatCurrency(
 	return formatter.format(cents / 100);
 }
 
+/**
+ * Whole units, no cents — "450 €". For marks that only give a scale, like an
+ * axis tick or a reference line's label; any figure a reader adds up or
+ * compares against another stays on `formatCurrency`.
+ */
+export function formatWholeCurrency(
+	cents: number,
+	currency = "EUR",
+	locale = "de-DE",
+): string {
+	const key = `${locale}:${currency}:whole`;
+	let formatter = currencyFormatters.get(key);
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			style: "currency",
+			currency,
+			maximumFractionDigits: 0,
+		});
+		currencyFormatters.set(key, formatter);
+	}
+	return formatter.format(Math.round(cents / 100));
+}
+
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function formatDate(

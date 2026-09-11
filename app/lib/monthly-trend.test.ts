@@ -1,33 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { formatCurrency } from "~/lib/format";
+import { formatCurrency, formatWholeCurrency } from "~/lib/format";
 import {
+	axisTicks,
 	buildMonthlyTrend,
+	getTrendWindow,
 	type MonthlySpendRow,
 	monthShortLabel,
+	TREND_MONTHS,
 } from "~/lib/monthly-trend";
 
-const now = new Date(2026, 7, 21); // 21 Aug 2026
-const eur = formatCurrency;
+const now = new Date(2026, 8, 11); // 11 Sep 2026
+const longAgo = new Date(2024, 0, 5);
 
-function row(
-	monthKey: string,
-	totalCents: number,
-	receiptCount: number,
-): MonthlySpendRow {
-	return { monthKey, totalCents, receiptCount };
+function row(monthKey: string, totalCents: number): MonthlySpendRow {
+	return { monthKey, totalCents, receiptCount: 1 };
 }
 
-function monthlySeries(
-	start: Date,
-	count: number,
-	cents: number,
-): MonthlySpendRow[] {
-	return Array.from({ length: count }, (_, m) => {
-		const d = new Date(start.getFullYear(), start.getMonth() + m, 1);
+/** One month in the window — 0 is Oct 2025, 11 is Sep 2026. */
+function monthOf(index: number): Date {
+	return new Date(2025, 9 + index, 15);
+}
+
+/** Every month of the window at `cents`, the current one at `currentCents`. */
+function fullYear(cents: number, currentCents = cents): MonthlySpendRow[] {
+	return Array.from({ length: TREND_MONTHS }, (_, i) => {
+		const d = monthOf(i);
 		const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-		return row(key, cents, 1);
+		return row(key, i === TREND_MONTHS - 1 ? currentCents : cents);
 	});
 }
+
+const thisMonth = { from: new Date(2026, 8, 1), to: now };
 
 describe("monthShortLabel", () => {
 	it("maps a YYYY-MM key to its short month name", () => {
@@ -36,105 +39,168 @@ describe("monthShortLabel", () => {
 	});
 });
 
-describe("buildMonthlyTrend", () => {
-	const q2 = [
-		row("2026-06", 1_000, 2),
-		row("2026-07", 2_000, 3),
-		row("2026-08", 500, 1),
-	];
+describe("getTrendWindow", () => {
+	it("is the trailing twelve calendar months ending today", () => {
+		const window = getTrendWindow(now);
+		expect(window.from).toEqual(new Date(2025, 9, 1));
+		expect(window.to.getDate()).toBe(11);
+		expect(window.to.getMonth()).toBe(8);
+	});
+});
 
-	it("draws one column per calendar month in range, zero-spend months included", () => {
+describe("axisTicks", () => {
+	it("steps in round euros up to the first tick at or above the max", () => {
+		expect(axisTicks(39_800)).toEqual([0, 15_000, 30_000, 45_000]);
+		expect(axisTicks(45_610)).toEqual([0, 20_000, 40_000, 60_000]);
+		expect(axisTicks(140_000)).toEqual([0, 50_000, 100_000, 150_000]);
+	});
+
+	it("adds a gridline above a maximum that lands exactly on a step", () => {
+		expect(axisTicks(45_000)).toEqual([0, 15_000, 30_000, 45_000, 60_000]);
+		expect(axisTicks(3_000)).toEqual([0, 1_000, 2_000, 3_000, 4_000]);
+	});
+
+	it("never steps finer than ten euros", () => {
+		expect(axisTicks(1_200)).toEqual([0, 1_000, 2_000]);
+		expect(axisTicks(1)).toEqual([0, 1_000]);
+	});
+});
+
+describe("buildMonthlyTrend", () => {
+	it("always draws the twelve months of the window, whatever the period", () => {
 		const trend = buildMonthlyTrend(
-			[row("2026-06", 1_000, 2), row("2026-08", 500, 1)],
-			new Date(2026, 5, 1),
-			now,
-			false,
+			[row("2026-08", 5_000)],
+			thisMonth,
+			longAgo,
 			now,
 		);
 		expect(trend.show).toBe(true);
-		expect(trend.columns.map((c) => c.label)).toEqual(["Jun", "Jul", "Aug"]);
-		expect(trend.columns[1].heightFraction).toBe(0);
-		expect(trend.rangeText).toBe("Jun – Aug");
-	});
-
-	it("reconciles the footer to the visible sum for an un-clipped range", () => {
-		const trend = buildMonthlyTrend(q2, new Date(2026, 5, 1), now, false, now);
-		expect(trend.footer).toBe(
-			`These 3 months sum to ${eur(3_500)}, the total above.`,
-		);
-	});
-
-	it("labels every non-zero column and emphasises the tallest and the current one", () => {
-		const trend = buildMonthlyTrend(q2, new Date(2026, 5, 1), now, false, now);
-		const [jun, jul, aug] = trend.columns;
-		expect(jun.valueLabel).toBe(eur(1_000));
-		expect(jul.valueLabel).toBe(eur(2_000)); // tallest
-		expect(aug.valueLabel).toBe(eur(500)); // current
-		expect(jun.emphasis).toBe(false);
-		expect(jul.emphasis).toBe(true);
-		expect(aug.emphasis).toBe(true);
-		expect(aug.inProgress).toBe(true);
-		expect(jul.inProgress).toBe(false);
-		expect(trend.tableRows[2].note).toBe(" · so far");
-	});
-
-	it("leaves a zero-spend month unlabelled so no €0.00 floats above an absent bar", () => {
-		const trend = buildMonthlyTrend(
-			[row("2026-06", 1_000, 2), row("2026-08", 500, 1)],
-			new Date(2026, 5, 1),
-			now,
-			false,
-			now,
-		);
-		expect(trend.columns[1].label).toBe("Jul");
-		expect(trend.columns[1].valueLabel).toBeUndefined();
-		expect(trend.columns[1].emphasis).toBe(false);
-	});
-
-	it("clips a range wider than 12 months and names the record length", () => {
-		const trend = buildMonthlyTrend(
-			monthlySeries(new Date(2025, 5, 1), 15, 1_000),
-			new Date(2025, 5, 1),
-			now,
-			true,
-			now,
-		);
 		expect(trend.columns).toHaveLength(12);
-		expect(trend.columns[0].label).toBe("Sep"); // Sep 2025
-		expect(trend.footer).toBe(
-			`These 12 months sum to ${eur(12_000)}, the last 12 of 15 months on record.`,
-		);
+		expect(trend.columns[0].label).toBe("Oct");
+		expect(trend.columns[11].label).toBe("Sep");
+		expect(trend.columns[0].heightFraction).toBe(0);
 	});
 
-	it("says 'in this range' when a long custom range is clipped", () => {
+	it("scales columns against the top tick, not the tallest month", () => {
 		const trend = buildMonthlyTrend(
-			monthlySeries(new Date(2025, 5, 1), 14, 1_000),
-			new Date(2025, 5, 1),
-			new Date(2026, 6, 31), // Jul 2026 — 14 months of range
-			false,
+			[row("2026-07", 39_800), row("2026-08", 15_000)],
+			thisMonth,
+			longAgo,
 			now,
 		);
-		expect(trend.footer).toBe(
-			`These 12 months sum to ${eur(12_000)}, the last 12 of 14 months in this range.`,
-		);
+		expect(trend.ticks.map((t) => t.cents)).toEqual([
+			0, 15_000, 30_000, 45_000,
+		]);
+		expect(trend.ticks.at(-1)?.fraction).toBe(1);
+		expect(trend.ticks[1].label).toBe(formatWholeCurrency(15_000));
+		expect(trend.columns[10].heightFraction).toBeCloseTo(15_000 / 45_000);
 	});
 
-	it("uses 'figures' for a single-month range", () => {
+	it("names each month for its tooltip and marks the current one so far", () => {
+		const trend = buildMonthlyTrend(fullYear(1_000), thisMonth, longAgo, now);
+		expect(trend.columns[10].title).toBe("August 2026");
+		expect(trend.columns[10].valueText).toBe(formatCurrency(1_000));
+		expect(trend.columns[10].inProgress).toBe(false);
+		expect(trend.columns[11].title).toBe("September 2026 · so far");
+		expect(trend.columns[11].inProgress).toBe(true);
+	});
+
+	it("prints the year under the first column and under January", () => {
+		const trend = buildMonthlyTrend(fullYear(1_000), thisMonth, longAgo, now);
+		const years = trend.columns.map((c) => c.yearLabel);
+		expect(years[0]).toBe("2025");
+		expect(years[3]).toBe("2026"); // Jan
+		expect(years.filter(Boolean)).toHaveLength(2);
+	});
+
+	describe("average", () => {
+		it("leaves the in-progress month out", () => {
+			const trend = buildMonthlyTrend(
+				fullYear(30_000, 2_000),
+				thisMonth,
+				longAgo,
+				now,
+			);
+			expect(trend.average?.cents).toBe(30_000);
+			expect(trend.average?.label).toBe(`avg ${formatWholeCurrency(30_000)}`);
+			expect(trend.average?.description).toBe(
+				`Average of 11 complete months: ${formatCurrency(30_000)}`,
+			);
+		});
+
+		it("leaves out the months before the first receipt, but keeps a quiet month after it", () => {
+			const trend = buildMonthlyTrend(
+				// First receipt in June; July had no spend at all.
+				[row("2026-06", 30_000), row("2026-08", 15_000), row("2026-09", 900)],
+				thisMonth,
+				new Date(2026, 5, 20),
+				now,
+			);
+			expect(trend.average?.cents).toBe(15_000); // (300 + 0 + 150) / 3
+		});
+
+		it("is null until a month has closed", () => {
+			const trend = buildMonthlyTrend(
+				[row("2026-09", 4_000)],
+				thisMonth,
+				new Date(2026, 8, 2),
+				now,
+			);
+			expect(trend.show).toBe(true);
+			expect(trend.average).toBeNull();
+		});
+	});
+
+	describe("band", () => {
+		const year = fullYear(1_000);
+
+		it("covers the months the selected period touches", () => {
+			expect(
+				buildMonthlyTrend(year, thisMonth, longAgo, now).band,
+			).toMatchObject({ start: 11, end: 11 });
+			// Last 30 days straddles a month boundary.
+			expect(
+				buildMonthlyTrend(
+					year,
+					{ from: new Date(2026, 7, 13), to: now },
+					longAgo,
+					now,
+				).band,
+			).toMatchObject({ start: 10, end: 11 });
+		});
+
+		it("clips a period longer than the window to it", () => {
+			const trend = buildMonthlyTrend(
+				year,
+				{ from: longAgo, to: now },
+				longAgo,
+				now,
+			);
+			expect(trend.band).toMatchObject({ start: 0, end: 11 });
+			expect(trend.metaText).toBe("Last 12 months");
+		});
+
+		it("draws none, and says so, for a period before the window", () => {
+			const trend = buildMonthlyTrend(
+				year,
+				{ from: new Date(2024, 2, 1), to: new Date(2024, 4, 31) },
+				longAgo,
+				now,
+			);
+			expect(trend.band).toBeNull();
+			expect(trend.metaText).toBe(
+				"Last 12 months · your period is outside them",
+			);
+		});
+	});
+
+	it("returns the empty state when the window holds no spend", () => {
 		const trend = buildMonthlyTrend(
-			[row("2026-08", 4_250, 5)],
-			new Date(2026, 7, 1),
-			now,
-			false,
+			[row("2024-03", 5_000)],
+			thisMonth,
+			longAgo,
 			now,
 		);
-		expect(trend.rangeText).toBe("Aug");
-		expect(trend.footer).toBe(
-			`These figures sum to ${eur(4_250)}, the total above.`,
-		);
-	});
-
-	it("returns the empty state when the visible window holds no spend", () => {
-		const trend = buildMonthlyTrend([], new Date(2026, 5, 1), now, false, now);
 		expect(trend.show).toBe(false);
 		expect(trend.columns).toEqual([]);
 	});
