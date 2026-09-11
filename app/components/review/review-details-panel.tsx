@@ -72,7 +72,7 @@ export function ReviewDetailsPanel({
 	return (
 		<Panel title="Receipt details" meta="All fields editable">
 			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
-				<label className="form-control flex flex-col gap-1.5 sm:col-span-2">
+				<label className="form-control flex flex-col gap-2 sm:col-span-2">
 					<span className="text-sm font-medium text-base-content/70">
 						Store
 					</span>
@@ -93,7 +93,7 @@ export function ReviewDetailsPanel({
 					</datalist>
 				</label>
 
-				<label className="form-control flex flex-col gap-1.5 sm:col-span-2">
+				<label className="form-control flex flex-col gap-2 sm:col-span-2">
 					<span className="text-sm font-medium text-base-content/70">
 						Address (optional)
 					</span>
@@ -106,7 +106,7 @@ export function ReviewDetailsPanel({
 					/>
 				</label>
 
-				<label className="form-control flex flex-col gap-1.5">
+				<label className="form-control flex flex-col gap-2">
 					<span className="text-sm font-medium text-base-content/70">Date</span>
 					<input
 						id="transaction-date"
@@ -120,7 +120,7 @@ export function ReviewDetailsPanel({
 					/>
 				</label>
 
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-2">
 					<span className="text-sm font-medium text-base-content/70">
 						Currency
 					</span>
@@ -136,7 +136,7 @@ export function ReviewDetailsPanel({
 
 				{dateCue && <div className="sm:col-span-2">{dateCue}</div>}
 
-				<label className="form-control flex flex-col gap-1.5">
+				<label className="form-control flex flex-col gap-2">
 					<span className="text-sm font-medium text-base-content/70">
 						Total paid ({currency === "EUR" ? "€" : currency})
 					</span>
@@ -162,7 +162,7 @@ export function ReviewDetailsPanel({
 				</label>
 
 				{linesSum && (
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-2">
 						<span className="text-sm font-medium text-base-content/70">
 							Lines add up to
 						</span>

@@ -24,8 +24,8 @@ interface NonFoodLineCueProps {
 
 export function NonFoodLineCue({ onRemove, disabled }: NonFoodLineCueProps) {
 	return (
-		<div className="col-span-full flex flex-wrap items-start justify-between gap-3 rounded-box border border-warning/40 bg-warning/10 px-3.5 py-3">
-			<div className="flex items-start gap-2.5">
+		<div className="col-span-full flex flex-wrap items-start justify-between gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
+			<div className="flex items-start gap-2">
 				<WarningIcon
 					aria-hidden
 					className="mt-0.5 h-4 w-4 shrink-0 text-warning"
@@ -62,7 +62,7 @@ export function NonFoodReceiptRollup({
 
 	return (
 		<section
-			className="flex items-start gap-3.5 rounded-box border border-warning/45 bg-warning/10 px-5 py-4"
+			className="flex items-start gap-4 rounded-box border border-warning/45 bg-warning/10 px-5 py-4"
 			aria-label="Non-food lines"
 		>
 			<WarningIcon

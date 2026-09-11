@@ -42,7 +42,7 @@ export function ReviewBatchStrip({
 	];
 
 	return (
-		<section className="flex flex-col gap-3.5 rounded-box border border-hairline bg-base-200/50 px-5 py-4">
+		<section className="flex flex-col gap-4 rounded-box border border-hairline bg-base-200/50 px-5 py-4">
 			<div className="flex flex-wrap items-center justify-between gap-6">
 				<div className="flex flex-wrap items-baseline gap-3">
 					<span className="text-sm font-medium">
@@ -67,7 +67,7 @@ export function ReviewBatchStrip({
 				{segments.map((segment) => (
 					<span
 						key={segment.key}
-						className={`h-1.5 grow rounded-full ${segment.tone}`}
+						className={`h-2 grow rounded-full ${segment.tone}`}
 					/>
 				))}
 			</div>

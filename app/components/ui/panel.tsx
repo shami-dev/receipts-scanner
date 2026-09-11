@@ -60,7 +60,7 @@ export function Panel({
 		<section className={`rounded-box border ${t.root} ${className ?? ""}`}>
 			{(title || meta) && (
 				<header
-					className={`flex items-baseline justify-between gap-4 flex-wrap border-b px-5 py-3.5 ${t.edge}`}
+					className={`flex items-baseline justify-between gap-4 flex-wrap border-b px-5 py-4 ${t.edge}`}
 				>
 					{title && <h3 className="font-medium text-base">{title}</h3>}
 					{meta && <span className="text-xs text-base-content/70">{meta}</span>}

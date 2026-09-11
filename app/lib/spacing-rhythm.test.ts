@@ -4,22 +4,21 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The dashboard and the app nav sit on a 4px grid and the documented type
- * scale (docs/design-tokens.md § "Spacing" and § "Dashboard panels"). Both are
- * easy to break without noticing — an off-grid step or the 12px rung passes
- * lint, types and the build, and reads as roughly right in review — so this
- * fails on the two kinds of utility that break them:
+ * The dashboard, the app nav, and the upload / review flows sit on a 4px grid
+ * and the documented type scale (docs/design-tokens.md § "Spacing" and §
+ * "Dashboard panels"). Both are easy to break without noticing — an off-grid
+ * step or the 12px rung passes lint, types and the build, and reads as
+ * roughly right in review — so this fails on the two kinds of utility that
+ * break them:
  *
- * - `text-2xs`, the 12px non-reading rung, anywhere in scope;
+ * - `text-2xs`, the 12px non-reading rung, anywhere in scope except the two
+ *   sanctioned sites listed in `ALLOWED`;
  * - a fractional spacing or size step (`2.5`, `1.5`, `0.25`, …, with any
  *   variant or a leading `-`), which lands off the 4px grid. `0.5` (2px) is
- *   allowed only as an optical nudge, and only where `NUDGES` lists it.
+ *   allowed only as an optical nudge, and only where `ALLOWED` lists it.
  *
  * Arbitrary values (`h-[10px]`, `grid-cols-[…]`) are not scanned; write those
  * in multiples of 0.25rem.
- *
- * Scope is the dashboard and the nav. `/upload` and review still carry half
- * steps — a known follow-up; widen `SCOPE` as they are swept.
  */
 
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -28,17 +27,35 @@ const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SCOPE = [
 	"routes/dashboard.tsx",
 	"routes/app/layout.tsx",
+	"routes/upload.tsx",
+	"routes/upload.review.tsx",
 	"components/theme-menu.tsx",
 	"components/user-menu.tsx",
 	"components/dashboard/",
+	"components/upload/",
+	"components/review/",
+	"components/ui/",
 ];
 
-/** The `0.5` utilities allowed, per file — each an optical nudge, not layout. */
+/**
+ * The `0.5` utilities and the `text-2xs` uses allowed, per file — each a
+ * documented exception, not layout.
+ */
 const NUDGES: Record<string, readonly string[]> = {
 	// The 2px between a nav link and its underline.
 	"routes/app/layout.tsx": ["pb-0.5"],
 	// Vertical padding inside the `Per trip` pill.
 	"components/dashboard/store-table.tsx": ["py-0.5"],
+	// The checkbox's top edge against the first line of its multi-line label.
+	"components/review/discard-dialog.tsx": ["mt-0.5"],
+	// The flag icon's top edge against the first line of its paragraph, in
+	// both the per-line cue and the once-per-receipt rollup.
+	"components/review/non-food-cue.tsx": ["mt-0.5"],
+	// The "Proposed" badge's top edge against the first line of its paragraph,
+	// plus the `aria-hidden` row ordinal — a non-reading mark, not body text.
+	"components/review/review-item-row.tsx": ["mt-0.5", "text-2xs"],
+	// The file-extension chip — a non-reading mark, not body text.
+	"components/upload/file-thumb.tsx": ["text-2xs"],
 };
 
 const SPACING_PREFIX =
@@ -58,7 +75,10 @@ function findOffScale(src: string, allowed: readonly string[] = []): string[] {
 		const utility = token.slice(token.lastIndexOf(":") + 1);
 		if (!allowed.includes(utility)) found.push(token);
 	}
-	for (const [token] of src.matchAll(TEXT_2XS)) found.push(token);
+	for (const [token] of src.matchAll(TEXT_2XS)) {
+		const utility = token.slice(token.lastIndexOf(":") + 1);
+		if (!allowed.includes(utility)) found.push(token);
+	}
 	return found;
 }
 
@@ -86,8 +106,9 @@ describe("findOffScale", () => {
 		]);
 	});
 
-	it("flags text-2xs under a variant", () => {
+	it("flags text-2xs under a variant, and unless the file allows it", () => {
 		expect(findOffScale(`"text-xs sm:text-2xs"`)).toEqual(["sm:text-2xs"]);
+		expect(findOffScale(`"text-xs text-2xs"`, ["text-2xs"])).toEqual([]);
 	});
 
 	it("accepts grid steps, fractions that are not spacing, and arbitrary values", () => {
@@ -99,7 +120,7 @@ describe("findOffScale", () => {
 	});
 });
 
-describe("dashboard and nav classes", () => {
+describe("dashboard, nav, upload and review classes", () => {
 	it("stay on the 4px grid and off text-2xs", () => {
 		const files = readdirSync(APP_DIR, { recursive: true, encoding: "utf8" })
 			.filter(
@@ -116,6 +137,8 @@ describe("dashboard and nav classes", () => {
 		// The scope must actually match files, or the guard passes vacuously.
 		expect(files).toContain("routes/dashboard.tsx");
 		expect(files).toContain("components/dashboard/panel-card.tsx");
+		expect(files).toContain("routes/upload.tsx");
+		expect(files).toContain("components/review/review-item-row.tsx");
 
 		const offenders: string[] = [];
 		for (const file of files) {
