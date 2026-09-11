@@ -246,6 +246,32 @@
 	--app-nav-h: 3.5rem;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Focus rings — one keyboard indicator for the app's own controls.           */
+/*                                                                            */
+/* A 2px solid `base-content` outline on `:focus-visible` only, so a mouse    */
+/* click draws nothing. The page's own ink is the colour because it clears    */
+/* the 3:1 non-text minimum against every ground a control sits on, in both   */
+/* themes — the old chart-column ring at `base-content/40` measured ~2.4:1.    */
+/*                                                                            */
+/* `focus-ring` sits 2px outside the element: chart columns, nav links, text  */
+/* links. `focus-ring-inset` sits 2px inside, for full-bleed rows and menu    */
+/* items whose outer edge is flush with a panel or popover border. daisyUI    */
+/* controls (`btn`, `select`) keep their own focus styles.                    */
+/* -------------------------------------------------------------------------- */
+@utility focus-ring {
+	&:focus-visible {
+		outline: 2px solid var(--color-base-content);
+		outline-offset: 2px;
+	}
+}
+@utility focus-ring-inset {
+	&:focus-visible {
+		outline: 2px solid var(--color-base-content);
+		outline-offset: -2px;
+	}
+}
+
 /* Shadow tint — see the `@theme` elevation note. Winter: the base-content navy
  * at low alpha (re-tinted for winter in PR #124). Night: near-black, stronger
  * alpha, since a hue-tinted shadow disappears on the dark ground. */

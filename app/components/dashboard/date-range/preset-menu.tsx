@@ -14,7 +14,7 @@ interface PresetMenuProps {
 
 export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 	return (
-		<div className="flex flex-col p-1.5">
+		<div className="flex flex-col p-2">
 			{RANGE_PRESETS.map((preset, i) => {
 				const active = activeId === preset.id;
 				return (
@@ -23,7 +23,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 						type="button"
 						data-autofocus={i === 0 || undefined}
 						aria-current={active ? "true" : undefined}
-						className={`flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
+						className={`focus-ring-inset flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
 							active
 								? "font-medium text-primary"
 								: "text-base-content hover:bg-wash"
@@ -41,7 +41,7 @@ export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
 			<button
 				type="button"
 				aria-current={activeId === "custom" ? "true" : undefined}
-				className={`flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
+				className={`focus-ring-inset flex items-center justify-between rounded-field px-3 py-2 text-left text-sm ${
 					activeId === "custom"
 						? "font-medium text-primary"
 						: "text-base-content hover:bg-wash"

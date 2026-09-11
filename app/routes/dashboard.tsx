@@ -10,7 +10,7 @@ import { CategoryDonut } from "~/components/dashboard/category-donut";
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
-import { PanelCard } from "~/components/dashboard/panel-card";
+import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { StoreTable } from "~/components/dashboard/store-table";
 import {
 	type SubcategoryExpansion,
@@ -241,7 +241,7 @@ function SubcategoryPanel({
 			title="By subcategory"
 			meta={
 				breakdown.categories.length > 1 && (
-					<label className="flex items-center gap-2 text-base-content/70 text-xs">
+					<label className="flex items-center gap-2 text-base-content/70 text-sm">
 						Filtered by
 						<select
 							className="select select-bordered select-sm w-auto"
@@ -264,7 +264,7 @@ function SubcategoryPanel({
 			}
 		>
 			{rows.length > 0 ? (
-				<div className="py-1">
+				<div className="py-2">
 					<SubcategoryList
 						rows={rows}
 						cap={SUBCATEGORY_CAP}
@@ -273,11 +273,11 @@ function SubcategoryPanel({
 					/>
 				</div>
 			) : (
-				<p className="px-5 py-4 text-base text-base-content/70">
+				<PanelEmpty>
 					{breakdown.hasData
 						? "Nothing in this category in this period."
 						: "No categorised lines in this period to rank."}
-				</p>
+				</PanelEmpty>
 			)}
 		</PanelCard>
 	);
@@ -294,7 +294,9 @@ function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 		<PanelCard
 			title="By month"
 			meta={
-				<span className="text-xs text-base-content/70">{trend.metaText}</span>
+				trend.show && (
+					<span className="text-base-content/70 text-xs">{trend.metaText}</span>
+				)
 			}
 		>
 			{trend.show ? (
@@ -308,9 +310,7 @@ function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 					/>
 				</div>
 			) : (
-				<p className="px-5 py-4 text-base text-base-content/70">
-					No spend in the last 12 months to chart.
-				</p>
+				<PanelEmpty>No spend in the last 12 months to chart.</PanelEmpty>
 			)}
 		</PanelCard>
 	);
@@ -350,7 +350,12 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	// Shown ahead of both branches below: discarding your only-ever review
 	// lands on the empty state, not the chart.
 	const discardedBanner = showDiscardedBanner && (
-		<Panel tone="neutral" className="mx-auto max-w-7xl px-5 py-4">
+		// `w-full`: inside the ready page's grid an auto margin would otherwise
+		// shrink the banner to its text. It spans both columns there.
+		<Panel
+			tone="neutral"
+			className="mx-auto w-full max-w-7xl px-5 py-4 lg:col-span-2"
+		>
 			<p className="text-sm">
 				Receipt discarded. The photo and the extracted items are gone.
 			</p>
@@ -446,36 +451,29 @@ function DashboardReady({
 			</header>
 			<main
 				aria-busy={isReloading}
-				className={`mx-auto flex max-w-7xl flex-col gap-5 transition-opacity ${
+				className={`mx-auto grid max-w-7xl grid-cols-1 gap-5 transition-opacity lg:grid-cols-2 ${
 					isReloading ? "opacity-60" : ""
 				}`}
 			>
 				{banner}
 
-				{/* Four full-width panels, stacked in the order they answer in:
-				 * where the money went, what it bought, where it was spent, when it
-				 * was spent. None of them is a sidebar to another — a panel set
-				 * beside a bigger one reads as a footnote to it, and these four are
-				 * peers.
+				{/* Four peer panels in the order they answer in — where the money
+				 * went beside what it bought, then where it was spent beside when —
+				 * a 2×2 from `lg` and that same order stacked below it. One weight
+				 * for all four: none is a footnote to another.
 				 *
-				 * The donut leads: it is the old "Total spent" tile decomposed,
-				 * which is why the three stat numbers it replaced are down to a
-				 * one-line meta here. */}
+				 * Rows keep the grid's default `items-stretch`, so two panels side
+				 * by side are always one height, and an empty panel's body grows to
+				 * match its neighbour. A panel with nothing to show drops its meta
+				 * and renders `PanelEmpty`. */}
 				<PanelCard
-					emphasis="lead"
 					title="By category"
 					meta={
-						<span className="font-mono text-xs text-base-content/70">
-							{describeBasis(receiptCount, itemCount)}
-						</span>
-					}
-					footer={
-						<p className="max-w-3xl text-xs text-base-content/70">
-							Every category with spend in this period, plus what the receipt
-							totals cover but no categorised line does — unscanned lines,
-							discounts taken off the total, and rounding. The ring adds up to
-							the figure in its middle.
-						</p>
+						byCategory.hasData && (
+							<span className="text-base-content/70 text-xs">
+								{describeBasis(receiptCount, itemCount)}
+							</span>
+						)
 					}
 				>
 					{byCategory.hasData ? (
@@ -486,9 +484,7 @@ function DashboardReady({
 							/>
 						</div>
 					) : (
-						<p className="px-5 py-4 text-base text-base-content/70">
-							No spend in this period to break down.
-						</p>
+						<PanelEmpty>No spend in this period to break down.</PanelEmpty>
 					)}
 				</PanelCard>
 
@@ -504,26 +500,22 @@ function DashboardReady({
 				<PanelCard
 					title="By store"
 					meta={
-						<span className="text-xs text-base-content/70">
-							{byStore.countText}
-						</span>
+						byStore.hasData && (
+							<span className="text-base-content/70 text-xs">
+								{byStore.countText}
+							</span>
+						)
 					}
 				>
-					{/* `px-4`, like the subcategory rows above, so the two panels' bars
-					 * start at the same x — `StoreTable` is sized against it. */}
 					{byStore.hasData ? (
-						<div className="px-4 py-3">
+						<div className="px-5 py-3">
 							<StoreTable rows={byStore.rows} />
 						</div>
 					) : (
-						<p className="px-4 py-3 text-base text-base-content/70">
-							No receipts in this period to group.
-						</p>
+						<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 					)}
 				</PanelCard>
 
-				{/* At the foot: the one panel read left-to-right rather than as a
-				 * ranked list, and the frame around the period the others show. */}
 				<ByMonthPanel trend={monthlyTrend} />
 			</main>
 		</>

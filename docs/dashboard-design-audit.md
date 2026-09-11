@@ -358,3 +358,11 @@ Mirror's "not enough repeat purchases yet") shipped with those two sections
 themselves (#85, #89); `feat/dashboard-states` adds the zero-receipt page, the
 `sm:hidden` advisory banner, and the reduced-opacity hold on a period switch.
 The error state stays covered by `RouteErrorBoundary` (wired in #83).
+
+**Layout today.** The sections above have since been replaced by four peer panels —
+By category, By subcategory, By store, By month. Since
+`feat/dashboard-grid-type-rhythm` they sit in a **2×2 grid from `lg`** (By category |
+By subcategory, then By store | By month) and stack in that order below it, all at one
+panel weight, with an empty period rendering four same-size frames. The per-element
+recipe — titles, rows, figures, insets, the empty state, focus rings — is
+[`docs/design-tokens.md` § "Dashboard panels"](./design-tokens.md#dashboard-panels).

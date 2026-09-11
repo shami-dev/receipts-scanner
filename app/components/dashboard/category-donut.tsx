@@ -104,99 +104,104 @@ export function CategoryDonut({
 		slice.hatched ? `url(#${hatchId(slice)})` : `var(${slice.colorVar})`;
 
 	return (
-		<div className="flex flex-col items-center gap-6 md:flex-row md:items-center md:gap-8">
-			<div className="relative shrink-0">
-				<svg
-					viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
-					className="h-44 w-44 md:h-52 md:w-52"
-					aria-hidden="true"
-				>
-					{/* Inert: the SVG is decorative, the legend carries the figures. */}
-					<title>Spend by category</title>
-					<defs>
-						{drawn
-							.filter((slice) => slice.hatched)
-							.map((slice) => (
-								<pattern
-									key={slice.id}
-									id={hatchId(slice)}
-									width="1.6"
-									height="1.6"
-									patternUnits="userSpaceOnUse"
-									patternTransform="rotate(45)"
-								>
-									<rect
+		// Laid out by its panel's width, not the viewport's: in the dashboard's
+		// 2×2 a half-width panel at `lg` is narrower than a full-width one at
+		// `md`, and a legend set beside the ring there truncated every name.
+		<div className="@container">
+			<div className="flex flex-col items-center gap-6 @lg:flex-row @lg:gap-8">
+				<div className="relative shrink-0">
+					<svg
+						viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
+						className="h-44 w-44 @lg:h-52 @lg:w-52"
+						aria-hidden="true"
+					>
+						{/* Inert: the SVG is decorative, the legend carries the figures. */}
+						<title>Spend by category</title>
+						<defs>
+							{drawn
+								.filter((slice) => slice.hatched)
+								.map((slice) => (
+									<pattern
+										key={slice.id}
+										id={hatchId(slice)}
 										width="1.6"
 										height="1.6"
-										fill={`var(${slice.colorVar})`}
-										opacity="0.3"
-									/>
-									<rect
-										width="0.8"
-										height="1.6"
-										fill={`var(${slice.colorVar})`}
-									/>
-								</pattern>
-							))}
-					</defs>
-					{/* No track circle under the arcs: the slices always fill the ring,
-					 * so the only thing a track would show through is the gaps — and
-					 * those are meant to be the panel's own ground, not a grey ring
-					 * that reads as a twelfth slice. */}
-					{arcs.map(({ slice, percent, start }) => (
-						<circle
-							key={slice.id}
-							cx={VIEWBOX / 2}
-							cy={VIEWBOX / 2}
-							r={R}
-							fill="none"
-							stroke={paint(slice)}
-							strokeWidth={STROKE}
-							strokeDasharray={`${Math.max(0, percent - GAP)} ${CIRCUMFERENCE - Math.max(0, percent - GAP)}`}
-							// Dash offsets run clockwise from 3 o'clock; the rotation puts
-							// the first slice at 12 o'clock, where a reader starts.
-							strokeDashoffset={CIRCUMFERENCE - start}
-							transform={`rotate(-90 ${VIEWBOX / 2} ${VIEWBOX / 2})`}
-						>
-							<title>{`${slice.label} · ${formatCurrency(slice.cents)} · ${percent.toFixed(1)}%`}</title>
-						</circle>
-					))}
-				</svg>
-				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5">
-					<span className="font-mono font-semibold text-xl tabular-nums">
-						{formatCurrency(totalCents)}
-					</span>
-					<span className="text-2xs text-base-content/70">{totalLabel}</span>
+										patternUnits="userSpaceOnUse"
+										patternTransform="rotate(45)"
+									>
+										<rect
+											width="1.6"
+											height="1.6"
+											fill={`var(${slice.colorVar})`}
+											opacity="0.3"
+										/>
+										<rect
+											width="0.8"
+											height="1.6"
+											fill={`var(${slice.colorVar})`}
+										/>
+									</pattern>
+								))}
+						</defs>
+						{/* No track circle under the arcs: the slices always fill the ring,
+						 * so the only thing a track would show through is the gaps — and
+						 * those are meant to be the panel's own ground, not a grey ring
+						 * that reads as a twelfth slice. */}
+						{arcs.map(({ slice, percent, start }) => (
+							<circle
+								key={slice.id}
+								cx={VIEWBOX / 2}
+								cy={VIEWBOX / 2}
+								r={R}
+								fill="none"
+								stroke={paint(slice)}
+								strokeWidth={STROKE}
+								strokeDasharray={`${Math.max(0, percent - GAP)} ${CIRCUMFERENCE - Math.max(0, percent - GAP)}`}
+								// Dash offsets run clockwise from 3 o'clock; the rotation puts
+								// the first slice at 12 o'clock, where a reader starts.
+								strokeDashoffset={CIRCUMFERENCE - start}
+								transform={`rotate(-90 ${VIEWBOX / 2} ${VIEWBOX / 2})`}
+							>
+								<title>{`${slice.label} · ${formatCurrency(slice.cents)} · ${percent.toFixed(1)}%`}</title>
+							</circle>
+						))}
+					</svg>
+					<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+						<span className="font-mono font-semibold text-xl tabular-nums">
+							{formatCurrency(totalCents)}
+						</span>
+						<span className="text-base-content/70 text-xs">{totalLabel}</span>
+					</div>
 				</div>
-			</div>
 
-			<ul className="flex w-full min-w-0 flex-col gap-1.5">
-				{ranked.map((slice) => (
-					<li
-						key={slice.id}
-						className="flex items-baseline gap-2.5 text-sm leading-tight"
-					>
-						<span
-							aria-hidden="true"
-							className="mt-1 size-2.5 shrink-0 rounded-sm"
-							style={
-								slice.hatched
-									? {
-											background: `repeating-linear-gradient(45deg, color-mix(in oklch, var(${slice.colorVar}) 30%, transparent) 0 2px, var(${slice.colorVar}) 2px 4px)`,
-										}
-									: { background: `var(${slice.colorVar})` }
-							}
-						/>
-						<span className="min-w-0 flex-1 truncate">{slice.label}</span>
-						<span className="shrink-0 font-mono tabular-nums">
-							{formatCurrency(slice.cents)}
-						</span>
-						<span className="w-11 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
-							{share(slice.cents).toFixed(1)}%
-						</span>
-					</li>
-				))}
-			</ul>
+				<ul className="flex w-full min-w-0 flex-col gap-2">
+					{ranked.map((slice) => (
+						<li
+							key={slice.id}
+							className="flex items-baseline gap-3 text-sm leading-tight"
+						>
+							<span
+								aria-hidden="true"
+								className="mt-1 size-3 shrink-0 rounded-sm"
+								style={
+									slice.hatched
+										? {
+												background: `repeating-linear-gradient(45deg, color-mix(in oklch, var(${slice.colorVar}) 30%, transparent) 0 2px, var(${slice.colorVar}) 2px 4px)`,
+											}
+										: { background: `var(${slice.colorVar})` }
+								}
+							/>
+							<span className="min-w-0 flex-1 truncate">{slice.label}</span>
+							<span className="shrink-0 font-mono tabular-nums">
+								{formatCurrency(slice.cents)}
+							</span>
+							<span className="w-11 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
+								{share(slice.cents).toFixed(1)}%
+							</span>
+						</li>
+					))}
+				</ul>
+			</div>
 		</div>
 	);
 }
