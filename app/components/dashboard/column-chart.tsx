@@ -90,11 +90,11 @@ export function ColumnChart({
 		<div className="flex gap-2">
 			{/* Tick labels. `mt-10` matches the plot's: the room above it is the
 			 * band's label and bracket. */}
-			<div aria-hidden="true" className="relative mt-10 h-44 w-10 shrink-0">
+			<div aria-hidden="true" className="relative mt-10 h-44 w-14 shrink-0">
 				{ticks.map((tick) => (
 					<span
 						key={tick.cents}
-						className="absolute right-0 translate-y-1/2 whitespace-nowrap font-mono text-2xs text-base-content/70 tabular-nums"
+						className="absolute right-0 translate-y-1/2 whitespace-nowrap font-mono text-base-content/70 text-xs tabular-nums"
 						style={{ bottom: pct(tick.fraction) }}
 					>
 						{tick.label}
@@ -130,13 +130,13 @@ export function ColumnChart({
 							<span
 								className={`absolute top-0 whitespace-nowrap text-base-content/70 text-xs ${
 									band.end - band.start < 2 && band.start >= count - 3
-										? "right-1.5"
-										: "left-1.5"
+										? "right-2"
+										: "left-2"
 								}`}
 							>
 								{band.label}
 							</span>
-							<div className="absolute inset-x-1 top-5 h-1.5 border-base-content/30 border-x border-t" />
+							<div className="absolute inset-x-1 top-5 h-2 border-base-content/30 border-x border-t" />
 							<div className="absolute inset-x-0 top-9 bottom-0 bg-primary/10" />
 						</div>
 					)}
@@ -162,7 +162,7 @@ export function ColumnChart({
 									key={column.id}
 									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows
 									tabIndex={0}
-									className="group relative flex h-full min-w-0 flex-1 items-end justify-center rounded-field outline-none focus-visible:outline-2 focus-visible:outline-base-content/40 focus-visible:outline-offset-2"
+									className="focus-ring group relative flex h-full min-w-0 flex-1 items-end justify-center rounded-field"
 								>
 									<div
 										aria-hidden="true"
@@ -182,12 +182,12 @@ export function ColumnChart({
 									<div
 										// Inverted ink rather than `neutral`: night's `neutral` is
 										// the same dark as its panel, and the tooltip vanished.
-										className={`pointer-events-none absolute z-10 whitespace-nowrap rounded-field bg-base-content px-2.5 py-1.5 text-base-100 opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${align}`}
+										className={`pointer-events-none absolute z-10 whitespace-nowrap rounded-field bg-base-content px-3 py-2 text-base-100 opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${align}`}
 										style={{
 											bottom: `calc(${pct(column.heightFraction)} + 0.5rem)`,
 										}}
 									>
-										<span className="block text-2xs text-base-100/80">
+										<span className="block text-base-100/80 text-xs">
 											{column.title}
 										</span>
 										<span className="block font-medium font-mono text-sm tabular-nums">
@@ -207,7 +207,7 @@ export function ColumnChart({
 						>
 							<span
 								aria-hidden="true"
-								className="absolute bottom-1 left-1 rounded-field bg-base-100 px-1 font-mono text-2xs text-base-content/80 tabular-nums"
+								className="absolute bottom-1 left-1 rounded-field bg-base-100 px-1 font-mono text-base-content/80 text-xs tabular-nums"
 							>
 								{average.label}
 							</span>
@@ -218,17 +218,19 @@ export function ColumnChart({
 					)}
 				</div>
 
+				{/* Sans: month and year are names here, not figures — mono is for
+				 * the numbers. A 16px line each keeps the row on the grid. */}
 				<div aria-hidden="true" className="mt-2 flex">
 					{columns.map((column) => (
 						<div
 							key={column.id}
-							className="flex min-w-0 flex-1 flex-col items-center font-mono leading-tight"
+							className="flex min-w-0 flex-1 flex-col items-center"
 						>
-							<span className="whitespace-nowrap text-2xs text-base-content/70 sm:text-xs">
+							<span className="whitespace-nowrap text-xs leading-4">
 								<span className="sm:hidden">{column.label.charAt(0)}</span>
 								<span className="hidden sm:inline">{column.label}</span>
 							</span>
-							<span className="whitespace-nowrap text-2xs text-base-content/50">
+							<span className="whitespace-nowrap text-base-content/70 text-xs leading-4">
 								{column.yearLabel ?? " "}
 							</span>
 						</div>

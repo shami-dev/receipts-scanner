@@ -71,8 +71,8 @@ freezing at build time — see the block comment there. They replaced
 app-wide; `app/lib/hairline-tokens.test.ts` guards against those utilities
 coming back. `bg-base-200`/`bg-base-300` remain, but only for the translucent
 `/40`–`/60` panel grounds carried over unchanged (PanelCard's `dashed`/`deferred`
-tones, the `quiet` emphasis ground, and similar boxes across review/upload) —
-a follow-up, not part of this pass.
+tones and similar boxes across review/upload) — a follow-up, not part of this
+pass.
 
 | Token | Mix | winter / night vs `base-100` | Role |
 | --- | --- | --- | --- |
@@ -190,8 +190,8 @@ two palettes.
 `base-100` is the surface these were validated against because that is what the
 donut's panel sits on. Two of the lighter winter tokens (`--cat-pantry` 2.81:1,
 `--cat-frozen` 2.86:1) fall just under 3:1 on `base-200`, so the `/dev/flow-c`
-gallery — whose own ground is `base-200` — previews the donut on a `base-100`
-block, the same thing the `PanelCard` emphasis block does.
+gallery — whose own ground is a wash tint — previews the donut on a `base-100`
+block.
 
 ### Why the ring order is a constant
 
@@ -308,7 +308,10 @@ works — but it also means the choice between them is now load-bearing:
 
 `text-2xs` sits below the 13–16px range the muted-text floor above was validated for, which
 is why it is restricted to marks. Only two shipping sites use it: the `aria-hidden` row
-ordinal in `review-item-row.tsx` and the file-extension chip in `file-thumb.tsx`.
+ordinal in `review-item-row.tsx` and the file-extension chip in `file-thumb.tsx`. The
+dashboard had drifted to seven more (chart ticks, month labels, the category tag); they
+are all on `text-xs` now, and `app/lib/dashboard-rhythm.test.ts` keeps `text-2xs` off the
+dashboard and the nav.
 
 ### daisyUI components
 
@@ -323,11 +326,68 @@ One known gap: iOS zooms on focus for any input under 16px, so `input-sm` at 14p
 triggers it. Fixing that means mapping `.input-sm` to `--text-base`, which the review row
 grid cannot absorb without a height rework.
 
-## Spacing — Tailwind 4-point scale
+## Spacing — the 4px grid
 
-Kept as Tailwind ships it: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =
-32px, … Use `p-*`, `m-*`, `gap-*`, `space-*`. The minor-third spacing ramp is
-deliberately **not** adopted.
+Tailwind's scale as it ships: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =
+32px, … The minor-third spacing ramp is deliberately **not** adopted.
+
+**Every padding, margin, gap, inset and size is a multiple of 4px** — `p-*`, `m-*`,
+`gap-*`, `space-*`, `inset-*` / `top-*` / `left-*`, `size-*`, and `h-*` / `w-*` on
+icons, bars and marks. That rules out Tailwind's fractional steps: no `1.5`, `2.5`,
+`3.5` (6 / 10 / 14px), and no quarter steps. Arbitrary values follow the same rule in
+rem (`1.75rem`, not `1.6rem`).
+
+- **The one exception is `0.5` (2px), and only as an optical nudge:** vertical padding
+  inside a chip or pill, and the gap between a nav link and its underline.
+- **When two siblings need matching heights** — a panel header with a bare title beside
+  one with a 32px `select-sm` — give both a grid-aligned `min-h-*` rather than
+  fractional padding.
+- **An off-grid class already in the code is a bug to fix, not a precedent.**
+
+`app/lib/dashboard-rhythm.test.ts` fails on a fractional step (and on `text-2xs`) in
+the dashboard route, `app/components/dashboard/`, the app nav and its menus; the
+`0.5` nudges it allows are listed there by file. `/upload` and review still carry
+half steps — a known follow-up, outside the guard until they are swept.
+
+## Dashboard panels
+
+`/dashboard` is four peer `PanelCard`s in a **2×2 grid from `lg`** — By category | By
+subcategory, then By store | By month — stacked in that order below `lg`
+(`app/routes/dashboard.tsx`). Rows keep the grid's default `items-stretch`, so two
+panels side by side are always one height. The nav's content, the sticky "Spending"
+header and the grid share one centred `max-w-7xl` column, so their left and right
+edges line up.
+
+| Element | Recipe |
+| --- | --- |
+| Panel title | `h2`, `text-base font-medium` (16 / 500). One weight for every panel. |
+| Header row | `min-h-14 px-5 py-2 items-center` — 56px with a bare title or a 32px `select-sm`, so the header rules of side-by-side panels align. `py-3` would make the select's header 57px (32 + 24 + the 1px rule). |
+| Meta / caption | `text-xs text-base-content/70`, sans. Hidden when the panel has no data. |
+| Header control label | `text-sm` ("Filtered by"); its toggle button `btn-sm`. |
+| Row label | `text-base`, regular (16 / 400) — subcategory and store names. |
+| Row figure | `text-sm font-mono tabular-nums` (14) — amounts, counts, shares. |
+| Tag chip | `text-xs` on `bg-track`, `/80` ink, a fixed `h-5`. |
+| Chart ticks | `text-xs font-mono`; month and year labels `text-xs` sans, years `/70`. |
+| Body inset | `px-5`, the header's own inset, so a title and its content start at one x. Lists `py-2`, tables `py-3`, charts `py-5`. |
+
+**Mono only for numbers.** Plex Mono is for figures a reader compares down a column —
+amounts, counts, shares, axis ticks. Captions, names, month labels and eyebrows are
+sans, even when they contain a number ("3 receipts · 12 items").
+
+**Empty state.** A panel with nothing to show for the period keeps its title, drops its
+meta and renders `PanelEmpty` (`panel-card.tsx`) as its body: centred `text-base /70`
+copy, `flex-1` inside the panel's flex column, never shorter than its `min-h`. With a
+56px header on every panel, an empty period shows frames of one size rather than four
+different collapses. Every panel's empty branch goes through `PanelEmpty`.
+
+**Focus.** Custom controls use the two utilities in `app/app.css`, a 2px solid
+`base-content` outline on `:focus-visible` only:
+
+- `focus-ring` (offset 2px) for chart columns, nav links and text links;
+- `focus-ring-inset` (offset −2px) for full-bleed rows and menu items, whose outer edge
+  sits flush with a panel or popover border.
+
+daisyUI controls (`btn`, `select`) keep their own focus styles.
 
 ## Radius — 2 / 4 / 6 / 8px
 
@@ -348,6 +408,8 @@ hue-tinted shadow disappears on the dark ground). Set per theme in `app.css`.
 
 The app nav (`app/routes/app/layout.tsx`) is `sticky top-0` with a fixed `h-14`
 at every width, so `--app-nav-h` (`:root`, `app.css`) is just `3.5rem` — no
-measuring. The dashboard header pins directly below it at
+measuring. The bar and its rule span the viewport, but its content sits in an inner
+`mx-auto max-w-7xl` column — the dashboard's — so on a wide screen the wordmark and
+the user menu line up with the "Spending" header and the panel edges. The dashboard header pins directly below it at
 `top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
 date-range popover `z-50`**.

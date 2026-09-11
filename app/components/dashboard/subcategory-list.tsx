@@ -60,7 +60,14 @@ export function SubcategoryList({
 
 	return (
 		<div className="flex flex-col">
-			<ul className="flex flex-col">
+			{/* With every row showing, the list scrolls inside its panel from
+			 * `lg`. The grid stretches a row to its taller panel, so sixty rows
+			 * here would otherwise stretch By category beside it to match. The
+			 * cap's seven rows fit, and the eighth's top edge peeks in as the
+			 * cue that there is more. */}
+			<ul
+				className={`flex flex-col ${showAll ? "lg:max-h-108 lg:overflow-y-auto" : ""}`}
+			>
 				{visible.map((row) => {
 					const open = expansion?.id === row.id;
 					const regionId = `${instance}-${row.id}`;
@@ -76,13 +83,16 @@ export function SubcategoryList({
 								aria-expanded={open}
 								aria-controls={regionId}
 								onClick={() => onToggle(row.id)}
-								// A grid, not a flex row: with a flexible name column every
-								// pixel of a wide desktop's slack piled up between short
-								// names ("Eggs") and the bar, pushing the bar to the far
-								// right of the panel. Capping the name column at 15rem
-								// parks the bar just past the longest name instead, and
-								// hands the leftover to the value gutter on the right.
-								className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_5rem_3rem_1rem]"
+								// A grid, not a flex row, so every row's bar starts at one x.
+								// The name and the bar share the flexible room 1fr : 0.8fr,
+								// the bar never under 4rem: a fixed 15rem name column left
+								// the bar 0px wide in a half-width panel at `lg`, and a fully
+								// flexible name piled a wide panel's slack up between a short
+								// name ("Eggs") and its bar.
+								//
+								// `py-2` around the 44px label column (a 20px name line,
+								// `gap-1`, the 20px tag) makes the row 60px — on the grid.
+								className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-5 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem]"
 							>
 								{/* Reserves the glyph column whether or not there is a
 								 * glyph: `SubcategoryImage` renders nothing for a name it
@@ -96,18 +106,21 @@ export function SubcategoryList({
 									/>
 								</span>
 								<span className="flex min-w-0 flex-col items-start gap-1">
-									<span className="max-w-full truncate text-base leading-tight">
+									<span className="max-w-full truncate text-base leading-5">
 										{row.name}
 									</span>
-									<span className="rounded-field bg-track px-1.5 py-0.5 text-2xs text-base-content/80 leading-none">
+									{/* A 20px line box (`h-5 leading-5`) rather than vertical
+									 * padding, so the chip's height is a grid step whatever the
+									 * font's metrics — and one line, truncated: in a half-width
+									 * panel "Fruit & Vegetables" is wider than the name column. */}
+									<span className="inline-block h-5 max-w-full truncate rounded-field bg-track px-2 text-base-content/80 text-xs leading-5">
 										{row.categoryLabel}
 									</span>
 								</span>
 								{/* Dropped below sm — where it would be shorter than the gap
-								 * between the two figures it sits between. Not capped: it runs
-								 * right up to the amount, so on a wide panel the figures stay
-								 * next to the bar they belong to instead of across a gutter.
-								 * "By store" pins its bar to start at this same x. */}
+								 * between the two figures it sits between. It runs right up
+								 * to the amount, so the figures stay next to the bar they
+								 * belong to instead of across a gutter. */}
 								<span className="hidden sm:block">
 									<MetricBar
 										fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
@@ -131,7 +144,9 @@ export function SubcategoryList({
 									// network, after the click that asked for them, with no
 									// focus move to announce them.
 									aria-live="polite"
-									className="border-hairline-soft border-t bg-wash py-3 pr-4 pl-14"
+									// `pl-15` is the row's `px-5` + the 28px glyph column + its
+									// `gap-3`, so the products start under the row's name.
+									className="border-hairline-soft border-t bg-wash py-3 pr-5 pl-15"
 								>
 									<ItemList expansion={expansion} />
 								</div>
@@ -143,7 +158,9 @@ export function SubcategoryList({
 			{hidden > 0 && (
 				<button
 					type="button"
-					className="btn btn-ghost btn-xs mx-2 my-2 self-start"
+					// `mx-2` + the button's own 12px padding puts its label on the
+					// rows' 20px inset.
+					className="btn btn-ghost btn-sm mx-2 my-2 self-start"
 					aria-expanded={showAll}
 					onClick={() => setShowAll((v) => !v)}
 				>
@@ -180,7 +197,7 @@ function ItemList({ expansion }: { expansion: SubcategoryExpansion }) {
 	const rest = expansion.items.length - shown.length;
 
 	return (
-		<ul className="flex flex-col gap-1.5">
+		<ul className="flex flex-col gap-2">
 			{shown.map((item) => (
 				<li key={item.id} className="flex items-baseline gap-3 text-sm">
 					<span className="min-w-0 flex-1 truncate">{item.name}</span>

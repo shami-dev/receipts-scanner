@@ -6,7 +6,7 @@ import {
 import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { MetricBar } from "~/components/dashboard/metric-bar";
-import { PanelCard } from "~/components/dashboard/panel-card";
+import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { StoreTable } from "~/components/dashboard/store-table";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
@@ -33,6 +33,7 @@ import {
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
+	describeChainCount,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
 import {
@@ -199,7 +200,9 @@ const STORE_SPEND: StoreSpendInput[] = [
 		receiptCount: 1,
 	},
 ];
-const STORES = buildStoreTableRows(buildChainBreakdown(STORE_SPEND));
+const STORE_BREAKDOWN = buildChainBreakdown(STORE_SPEND);
+const STORES = buildStoreTableRows(STORE_BREAKDOWN);
+const STORE_COUNT_TEXT = describeChainCount(STORE_BREAKDOWN.rows);
 
 // Subcategory cents run through the real builder, so the gallery shows the
 // route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
@@ -260,6 +263,18 @@ function SubcategoryListDemo() {
 	);
 }
 
+/** The By subcategory filter's face — the gallery has no rows to scope. */
+function FilterStub() {
+	return (
+		<label className="flex items-center gap-2 text-base-content/70 text-sm">
+			Filtered by
+			<select className="select select-bordered select-sm w-auto">
+				<option>All categories</option>
+			</select>
+		</label>
+	);
+}
+
 // ---- gallery --------------------------------------------------------------
 
 function Block({
@@ -298,10 +313,113 @@ export default function DevFlowC() {
 				</div>
 			</div>
 
+			{/* The dashboard's own frame — a base-100 ground, the layout's `p-4`, a
+			 * `max-w-7xl` column — so the 2×2 below breaks at the same widths and
+			 * lands at the same panel sizes as `/dashboard`. The primitives further
+			 * down sit in a narrower column. */}
+			<div className="border-hairline border-b bg-base-100 p-4">
+				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
+					<Block
+						title="Dashboard grid"
+						note="The route's composition on the gallery seed: a 2×2 from lg (By category | By subcategory, then By store | By month), stacked in that order below it. Rows stretch, so side-by-side panels are one height; every header is 56px, so their rules align; every body is inset px-5, so a title and its content start at one x."
+					>
+						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+							<PanelCard
+								title="By category"
+								meta={
+									<span className="text-base-content/70 text-xs">
+										128 receipts · 641 items
+									</span>
+								}
+							>
+								<div className="px-5 py-5">
+									<CategoryDonut
+										slices={donutSlices}
+										totalCents={PERIOD_TOTAL}
+									/>
+								</div>
+							</PanelCard>
+							<PanelCard title="By subcategory" meta={<FilterStub />}>
+								<div className="py-2">
+									<SubcategoryListDemo />
+								</div>
+							</PanelCard>
+							<PanelCard
+								title="By store"
+								meta={
+									<span className="text-base-content/70 text-xs">
+										{STORE_COUNT_TEXT}
+									</span>
+								}
+							>
+								<div className="px-5 py-3">
+									<StoreTable rows={STORES} />
+								</div>
+							</PanelCard>
+							<PanelCard
+								title="By month"
+								meta={
+									<span className="text-base-content/70 text-xs">
+										{yearTrend.metaText}
+									</span>
+								}
+							>
+								<div className="px-5 py-5">
+									<ColumnChart
+										columns={yearTrend.columns}
+										ticks={yearTrend.ticks}
+										average={yearTrend.average}
+										band={yearTrend.band}
+										label="Spend per month, last 12 months"
+									/>
+								</div>
+							</PanelCard>
+						</div>
+					</Block>
+
+					<Block
+						title="Dashboard grid — empty period"
+						note="A period with no receipts in it, like a custom January 2026. Every panel keeps its title, drops its meta and renders PanelEmpty. By month still charts the trailing twelve months whatever the period, so it is the one panel with a body here."
+					>
+						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+							<PanelCard title="By category">
+								<PanelEmpty>No spend in this period to break down.</PanelEmpty>
+							</PanelCard>
+							<PanelCard title="By subcategory">
+								<PanelEmpty>
+									No categorised lines in this period to rank.
+								</PanelEmpty>
+							</PanelCard>
+							<PanelCard title="By store">
+								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
+							</PanelCard>
+							<PanelCard
+								title="By month"
+								meta={
+									<span className="text-base-content/70 text-xs">
+										{yearTrend.metaText}
+									</span>
+								}
+							>
+								<div className="px-5 py-5">
+									<ColumnChart
+										columns={yearTrend.columns}
+										ticks={yearTrend.ticks}
+										average={yearTrend.average}
+										band={yearTrend.band}
+										label="Spend per month, last 12 months"
+									/>
+								</div>
+							</PanelCard>
+						</div>
+					</Block>
+				</div>
+			</div>
+
 			<div className="mx-auto flex max-w-5xl flex-col gap-12 px-6 py-10">
 				<Block
 					title="PanelCard"
-					note="The section shell — a rounded-box ground, optional header (title left, meta right) and footer. Two independent axes: `tone` (neutral / primary, the one emphasised card / dashed, its locked variant / deferred, not built yet) says what a panel is; `emphasis` (lead / standard / quiet) says how loudly it says it. Emphasis owns the ground only when the tone is neutral."
+					note="The section shell — a rounded-box ground, a 56px header (an h2 title left, meta right) and an optional footer. `tone` says what a panel is: neutral / primary, the one emphasised card / dashed, its locked variant / deferred, not built yet. Every panel reads at one weight — the header is the same height with a bare title or a select, so the rules of panels side by side line up."
 				>
 					<div className="grid gap-4 lg:grid-cols-2">
 						<PanelCard
@@ -367,50 +485,8 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="PanelCard — emphasis"
-					note="The reading hierarchy, shown at neutral tone where emphasis owns the ground. Six identical neutral panels in one column is what made the dashboard read as undifferentiated; colour cannot carry the difference in this theme, so ground, density and title size do. Previewed on base-100 — this catalogue's own ground is now the same wash tint, which would still swallow the recessed variant."
-				>
-					<div className="grid gap-4 rounded-box bg-base-100 p-4 lg:grid-cols-3">
-						<PanelCard
-							emphasis="lead"
-							title="Lead"
-							meta={
-								<span className="text-xs text-base-content/70">19px title</span>
-							}
-						>
-							<p className="px-5 py-4 text-base text-base-content/70">
-								Raised and roomy — the panels the page is for.
-							</p>
-						</PanelCard>
-						<PanelCard
-							emphasis="standard"
-							title="Standard"
-							meta={
-								<span className="text-xs text-base-content/70">16px title</span>
-							}
-						>
-							<p className="px-5 py-4 text-base text-base-content/70">
-								The unchanged baseline.
-							</p>
-						</PanelCard>
-						<PanelCard
-							emphasis="quiet"
-							title="Quiet"
-							meta={
-								<span className="text-xs text-base-content/80">recessed</span>
-							}
-						>
-							<p className="px-4 py-3 text-base text-base-content/80">
-								Sunk onto base-200 with no outer border and tighter rows —
-								supporting detail that recedes until looked at.
-							</p>
-						</PanelCard>
-					</div>
-				</Block>
-
-				<Block
 					title="MetricBar"
-					note="The one bar style page-wide: a 10px fully-rounded track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
+					note="The one bar style page-wide: an 8px fully-rounded track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
 				>
 					<div className="flex max-w-md flex-col gap-4 rounded-box border border-hairline bg-base-100 p-5">
 						<MetricBar fraction={0.82} />
@@ -465,10 +541,10 @@ export default function DevFlowC() {
 
 				<Block
 					title="StoreTable"
-					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. From lg the store column is pinned to By subcategory's glyph + name width inside the same px-4 body, so the two panels' bars start at one x, and each bar runs up to its figures. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. The bar drops below lg and Share below sm."
+					note="By store. A table, not a bar list: Trips and Per trip are the point, and a bar list only has room for one figure a row. Per trip sits in a tinted pill — the one figure a bank statement cannot give you. The grouped Independent / other tail is dimmed and italic with a muted bar and an untinted pill. The bar shows while the panel is page-wide (sm to lg) and again from xl, where a half-width panel has room for it; Share drops below sm."
 				>
 					<PanelCard title="By store">
-						<div className="px-4 py-3">
+						<div className="px-5 py-3">
 							<StoreTable rows={STORES} />
 						</div>
 					</PanelCard>
@@ -491,10 +567,9 @@ export default function DevFlowC() {
 				>
 					<div className="rounded-box bg-base-100 p-4">
 						<PanelCard
-							emphasis="lead"
 							title="By category"
 							meta={
-								<span className="font-mono text-xs text-base-content/70">
+								<span className="text-base-content/70 text-xs">
 									128 receipts · 641 items
 								</span>
 							}
@@ -555,18 +630,8 @@ export default function DevFlowC() {
 					title="SubcategoryList"
 					note="By subcategory. Ranked rows — glyph, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. One row is open at a time and its products are fetched, so the open row also has a loading and an error state. The last row's category is off the current vocabulary: it keeps its stored name and shows no glyph."
 				>
-					<PanelCard
-						title="By subcategory"
-						meta={
-							<label className="flex items-center gap-2 text-base-content/70 text-xs">
-								Filtered by
-								<select className="select select-bordered select-sm w-auto">
-									<option>All categories</option>
-								</select>
-							</label>
-						}
-					>
-						<div className="py-1">
+					<PanelCard title="By subcategory" meta={<FilterStub />}>
+						<div className="py-2">
 							<SubcategoryListDemo />
 						</div>
 					</PanelCard>

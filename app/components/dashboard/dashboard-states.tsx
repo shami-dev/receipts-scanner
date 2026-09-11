@@ -26,10 +26,7 @@ export function DashboardEmptyState() {
 		// `5rem` ≈ the app nav + the layout's `p-4` above this <main>; loose on
 		// purpose so the centred block never overflows into the nav.
 		<main className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-lg flex-col items-center justify-center gap-6 py-10 text-center">
-			<div
-				className="flex h-12 items-end gap-1.5 opacity-25"
-				aria-hidden="true"
-			>
+			<div className="flex h-12 items-end gap-2 opacity-25" aria-hidden="true">
 				{EMPTY_GLYPH_BARS.map((height, i) => (
 					<span
 						// biome-ignore lint/suspicious/noArrayIndexKey: fixed decorative list
@@ -43,7 +40,7 @@ export function DashboardEmptyState() {
 				<h1 className="font-semibold text-2xl tracking-tight">
 					Nothing to show you yet
 				</h1>
-				<p className="text-base-content/75 text-base">
+				<p className="text-base text-base-content/70">
 					This page is built entirely out of receipts you've reviewed and saved
 					— so until there's a first one, there is genuinely nothing here to
 					draw. No sample data, no placeholder numbers.
@@ -52,8 +49,8 @@ export function DashboardEmptyState() {
 			<Link to="/upload" className="btn btn-primary btn-sm">
 				Scan your first receipt
 			</Link>
-			<div className="mt-2 flex w-full flex-col gap-2.5 rounded-box bg-wash px-5 py-4 text-left">
-				<span className="font-mono text-xs text-base-content/80 uppercase tracking-wide">
+			<div className="mt-2 flex w-full flex-col gap-3 rounded-box bg-wash px-5 py-4 text-left">
+				<span className="font-medium text-base-content/80 text-xs uppercase tracking-wide">
 					What shows up, and when
 				</span>
 				<ul className="flex flex-col gap-2 text-base-content/80 text-sm">
