@@ -1,9 +1,17 @@
 import { toDateInputValue } from "~/lib/receipt-draft";
-import { transactionDateCalendarDay } from "~/lib/review-date-plausibility";
+import {
+	type TransactionYearCheck,
+	transactionDateCalendarDay,
+} from "~/lib/review-date-plausibility";
 
 interface DatePlausibilityCueProps {
 	/** The draft's current transaction date, as an ISO string. */
 	transactionDate: string;
+	/**
+	 * Whether the year is one a receipt could carry at all. Out of range, the
+	 * save is refused rather than warned about — see `checkTransactionYear`.
+	 */
+	yearCheck: TransactionYearCheck;
 	/** Dismiss the cue for this exact date — nothing is persisted. */
 	onLeaveAsIs: () => void;
 }
@@ -16,13 +24,19 @@ interface DatePlausibilityCueProps {
  * why the bounds are loose.
  *
  * Unlike `ReconciliationCue`, there is no "fix it" button: nothing here can
- * guess the right date, only the user reading the photo can. The one action
- * is dismissing it — for a genuinely old receipt, or a date near a timezone
- * boundary, the cue would otherwise reappear every time the draft re-renders.
- * Never blocks Save.
+ * guess the right date, only the user reading the photo can.
+ *
+ * Two tiers, and they differ only in whether dismissing is on offer. A date
+ * that merely looks wrong — a genuinely old receipt, or one near a timezone
+ * boundary — warns in amber and can be waved through, or the cue would
+ * reappear on every re-render. A year outside `2000 … now` is not a judgement
+ * call but a misread, the action refuses to save it, and a dismiss button
+ * would only lead to a failed Save; that tier is red, like the duplicate and
+ * non-purchase cues, and names the range instead of offering a way past.
  */
 export function DatePlausibilityCue({
 	transactionDate,
+	yearCheck,
 	onLeaveAsIs,
 }: DatePlausibilityCueProps) {
 	// Reformat the ISO calendar digits straight to `dd.mm.yyyy` — no parse, no
@@ -40,6 +54,19 @@ export function DatePlausibilityCue({
 	const when = calendarDay
 		? toDateInputValue(transactionDate).split("-").reverse().join(".")
 		: transactionDate;
+
+	if (!yearCheck.inRange) {
+		return (
+			<output className="block rounded-field border border-error bg-error/10 px-4 py-4">
+				<p className="text-sm font-medium">This date can&apos;t be saved</p>
+				<p className="mt-1 max-w-prose text-xs text-base-content/70">
+					We read the transaction date as {when}, which isn&apos;t a year a
+					receipt can carry. Correct it to between {yearCheck.minYear} and{" "}
+					{yearCheck.maxYear} to save this receipt.
+				</p>
+			</output>
+		);
+	}
 
 	return (
 		// Same `<output>` convention as `ReconciliationCue` — announced when it

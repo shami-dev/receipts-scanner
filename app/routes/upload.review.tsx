@@ -44,7 +44,11 @@ import {
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
-import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
+import {
+	checkTransactionDatePlausibility,
+	checkTransactionYear,
+	transactionYearMessage,
+} from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
 import {
 	batchProgress,
@@ -242,6 +246,19 @@ export async function action({ request }: Route.ActionArgs) {
 		return actionError(400);
 	}
 
+	// The one check here that is not just a mirror of the client's. A year
+	// outside `2000 … now` is a misread, not an old receipt, and this is the
+	// last place it can be stopped: there is no screen that edits a saved
+	// receipt, so such a date stays in the database until someone deletes the
+	// row by hand — and while it is there it is the earliest receipt on record,
+	// which is what the dashboard anchors "All time" and "By month" to. Unlike
+	// the failures above, the message names what to do: the user is looking at
+	// the photo and the date field, and correcting it is the whole fix.
+	const yearCheck = checkTransactionYear(edited.receipt.transactionDate);
+	if (!yearCheck.inRange) {
+		return data({ error: transactionYearMessage(yearCheck) }, { status: 400 });
+	}
+
 	const userId = user.id;
 
 	// Same shop, date and total as a receipt already saved: hold the save and
@@ -386,9 +403,18 @@ function UploadReviewForm({
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
 	>(null);
+	// The hard tier of the same check: a year that could not be a receipt's at
+	// all. The action refuses it, so letting this one be dismissed would only
+	// walk the user into a failed Save — the cue stays on screen and drops its
+	// dismiss button instead. Every year this covers is already implausible by
+	// the soft check, so it only ever changes the cue that is showing anyway.
+	const yearCheck = useMemo(
+		() => checkTransactionYear(draft.transactionDate),
+		[draft.transactionDate],
+	);
 	const showDateCue =
 		!datePlausibility.plausible &&
-		draft.transactionDate !== dismissedImplausibleDate;
+		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
 
 	// Pass 2 read this as maybe not a purchase receipt at all — a coupon or
 	// information slip. The corroborated case (nothing was paid) is refused at
@@ -430,7 +456,13 @@ function UploadReviewForm({
 
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
-		const problem = validateDraft(draft);
+		// The year gate lives here rather than in `validateDraft`, which cannot
+		// reach `review-date-plausibility` without `receipt-draft` and it
+		// importing each other. The action checks it again regardless; this is
+		// only so Save answers on the spot instead of after a round trip.
+		const problem =
+			validateDraft(draft) ??
+			(yearCheck.inRange ? null : transactionYearMessage(yearCheck));
 		setClientError(problem);
 		if (problem) return;
 
@@ -613,6 +645,7 @@ function UploadReviewForm({
 								showDateCue ? (
 									<DatePlausibilityCue
 										transactionDate={draft.transactionDate}
+										yearCheck={yearCheck}
 										onLeaveAsIs={() =>
 											setDismissedImplausibleDate(draft.transactionDate)
 										}

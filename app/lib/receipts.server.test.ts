@@ -976,6 +976,23 @@ describe("persisting an extracted receipt", () => {
 			),
 		).rejects.toThrow(/unparseable transaction date/);
 	});
+
+	it("refuses a transaction date whose year could not be a receipt's", async () => {
+		// The review action turns this away with a message the user can act on.
+		// This is the floor under any caller that never goes through review: a
+		// row like it would be the earliest receipt on record and would anchor
+		// the dashboard's "All time" and "By month" windows to the year 309.
+		await expect(
+			confirm(
+				receipt(
+					"Continente",
+					[line({ rawName: "Banana", totalPriceCents: 150 })],
+					150,
+					"0309-03-26T19:08:39",
+				),
+			),
+		).rejects.toThrow(/outside 2000/);
+	});
 });
 
 describe("getTotalsForUserInRange", () => {

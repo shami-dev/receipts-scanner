@@ -17,7 +17,10 @@ import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-n
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
+import {
+	checkTransactionDatePlausibility,
+	checkTransactionYear,
+} from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/dev.flow-b";
@@ -72,7 +75,7 @@ const NOTES: Record<StateId, string> = {
 	duplicate:
 		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
 	"implausible-date":
-		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button, because nothing here can guess the right date — only "Leave it, this is right" to dismiss a value that turns out to be a genuine edge case. Editing the field re-checks live and clears the cue the moment the date looks plausible again.',
+		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "Leave it, this is right" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
 	"non-purchase":
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
 };
@@ -398,10 +401,11 @@ export default function DevFlowB() {
 	const datePlausibility = checkTransactionDatePlausibility(
 		draft.transactionDate,
 	);
+	const yearCheck = checkTransactionYear(draft.transactionDate);
 	const showDateCue =
 		active === "implausible-date" &&
 		!datePlausibility.plausible &&
-		draft.transactionDate !== dismissedImplausibleDate;
+		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
 
 	const showNonPurchaseCue =
 		active === "non-purchase" &&
@@ -570,6 +574,7 @@ export default function DevFlowB() {
 										showDateCue ? (
 											<DatePlausibilityCue
 												transactionDate={draft.transactionDate}
+												yearCheck={yearCheck}
 												onLeaveAsIs={() =>
 													setDismissedImplausibleDate(draft.transactionDate)
 												}
