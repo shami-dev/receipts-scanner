@@ -336,18 +336,25 @@ function labelText(
  * way to one printed in the very next slot — the first slot's beside a January,
  * a folded year's beside the Q1 after it: two years side by side overlap in a
  * phone's 20px slots, and the later one is the boundary.
+ *
+ * A window that sits inside one calendar year gets **no** year line: there is no
+ * boundary to mark, and a lone "2026" under the first of two columns reads as
+ * though only that column is 2026. The meta line names the year instead.
  */
 function axisTexts(
 	groups: Bucket[][],
 	granularity: TrendGranularity,
 	wide: boolean,
 ): (TrendAxisText | null)[] {
+	const last = groups[groups.length - 1];
+	const spansYears =
+		yearOf(groups[0][0].first) !== yearOf(last[last.length - 1].first);
 	let previousYear: number | null = null;
 	const texts = groups.map((group): TrendAxisText | null => {
 		const label = labelText(group, granularity, wide, groups.length);
 		if (label === null) return null;
 		const year = yearOf(group[group.length - 1].first);
-		const printed = year !== previousYear;
+		const printed = spansYears && year !== previousYear;
 		previousYear = year;
 		// Two month names outgrow a folded run's slot in a narrow plot, so its
 		// wide label carries the initials to fall back on.

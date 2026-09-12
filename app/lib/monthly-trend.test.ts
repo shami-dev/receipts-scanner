@@ -562,6 +562,33 @@ describe("buildMonthlyTrend", () => {
 			]);
 		});
 
+		it("leaves the year off an axis that sits inside one calendar year", () => {
+			const newAccount = buildMonthlyTrend(
+				months("2026-08", "2026-09"),
+				thisMonth,
+				new Date(2026, 7, 3),
+				now,
+			);
+			expect(wideLabels(newAccount.slots)).toEqual(["Aug", "Sep"]);
+			expect(narrowLabels(newAccount.slots)).toEqual(["A", "S"]);
+			// No boundary to mark: the meta line carries the year instead.
+			expect(wideYears(newAccount.slots)).toEqual([null, null]);
+			expect(newAccount.metaText).toBe(
+				"Aug – Sep 2026 · since your first receipt",
+			);
+
+			const oldRange = buildMonthlyTrend(
+				months("2024-01", "2024-05"),
+				period(2024, 3, 2024, 5),
+				new Date(2024, 0, 20),
+				now,
+			);
+			expect(wideYears(oldRange.slots)).toEqual([null, null, null, null, null]);
+			expect(oldRange.metaText).toBe(
+				"Jan – May 2024 · since your first receipt",
+			);
+		});
+
 		it("drops the first column's year when January is right beside it", () => {
 			const december = new Date(2026, 11, 5);
 			const { slots } = buildMonthlyTrend(
