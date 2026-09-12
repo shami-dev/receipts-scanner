@@ -6,8 +6,8 @@ import {
 	useNavigation,
 	useSearchParams,
 } from "react-router";
+import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryColumns } from "~/components/dashboard/category-columns";
-import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
@@ -21,11 +21,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
-import {
-	buildMonthlyTrend,
-	getTrendWindow,
-	type MonthlyTrend,
-} from "~/lib/monthly-trend";
+import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
 import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
@@ -99,14 +95,21 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// "By month" is the one panel that ignores the selected period: it always
-	// covers the trailing twelve months and shows the period as a band.
-	const trendWindow = getTrendWindow(now);
+	// "By month" is drawn over the months up to the period's end, not the period
+	// itself, so it queries its own window — and none at all when the period
+	// ends before the first receipt, since there is nothing to chart.
+	const trendWindow = getTrendWindow({ from, to }, firstReceiptDate, now);
 
 	// No query depends on another, so they all run concurrently.
 	const [monthlySpendRows, storeRows, categoryRows, subcategoryRows, totals] =
 		await Promise.all([
-			getMonthlySpendForUserInRange(user.id, trendWindow.from, trendWindow.to),
+			trendWindow === null
+				? []
+				: getMonthlySpendForUserInRange(
+						user.id,
+						trendWindow.from,
+						trendWindow.to,
+					),
 			getSpendingByStoreForUserInRange(user.id, from, to),
 			getSpendingsByCategoryForUserInRange(user.id, from, to),
 			getSpendingsBySubcategoryForUserInRange(user.id, from, to),
@@ -276,39 +279,6 @@ function SubcategoryPanel({
 						? "Nothing in this category in this period."
 						: "No categorised lines in this period to rank."}
 				</PanelEmpty>
-			)}
-		</PanelCard>
-	);
-}
-
-/**
- * "By month" — the trailing twelve months, whatever the page is set to, with
- * the selected period as a band inside them. There is no table toggle: each
- * column's tooltip is reachable by keyboard focus and read as list text, so the
- * figures do not hide behind a hover.
- */
-function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
-	return (
-		<PanelCard
-			title="By month"
-			meta={
-				trend.show && (
-					<span className="text-base-content/70 text-xs">{trend.metaText}</span>
-				)
-			}
-		>
-			{trend.show ? (
-				<div className="px-5 py-5">
-					<ColumnChart
-						columns={trend.columns}
-						ticks={trend.ticks}
-						average={trend.average}
-						band={trend.band}
-						label="Spend per month, last 12 months"
-					/>
-				</div>
-			) : (
-				<PanelEmpty>No spend in the last 12 months to chart.</PanelEmpty>
 			)}
 		</PanelCard>
 	);
