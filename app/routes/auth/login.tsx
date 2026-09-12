@@ -24,9 +24,8 @@ export default function Login() {
 			callbackURL: "/dashboard",
 		});
 
-		setIsLoading(false);
-
 		if (signInError) {
+			setIsLoading(false);
 			setError(signInError.message ?? "Failed to sign in");
 			return;
 		}
@@ -34,7 +33,12 @@ export default function Login() {
 		if (data) {
 			// Full page redirect so the next request sends the session cookie; avoids loop.
 			window.location.replace("/dashboard");
+			return;
 		}
+
+		// Neither data nor signInError: shouldn't happen, but don't strand the
+		// button in a permanent spinner if it does.
+		setIsLoading(false);
 	}
 
 	return (
