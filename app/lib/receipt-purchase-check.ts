@@ -30,12 +30,33 @@
  */
 
 /**
- * Shown to the user when a scan is refused at ingest. `ingestReceiptFile`
- * matches on this exact string to pick the "replace the file" affordance, the
- * same way it special-cases `FILE_TOO_LARGE_MESSAGE`.
+ * Shown to the user when a scan is refused at ingest.
+ *
+ * It no longer has to say "not a purchase receipt": in a batch it sits under a
+ * "Not a receipt" badge, which carries the verdict. What is left is the part
+ * the badge cannot say — which kind of slip this looks like, and what to
+ * photograph instead. Both are still needed, because a single-file upload is
+ * refused with this sentence alone, in an alert with no badge beside it.
  */
 export const NON_RECEIPT_MESSAGE =
-	"This looks like a coupon or information slip, not a purchase receipt. Try a photo of an itemised receipt.";
+	"This looks like a coupon or information slip. Try a photo of an itemised receipt.";
+
+/**
+ * The refusal itself, thrown where the judgement is made (`openai.server.ts`)
+ * and recognised at ingest by its type.
+ *
+ * A class rather than a sentinel message: `ingestReceiptFile` used to compare
+ * the caught error's text against {@link NON_RECEIPT_MESSAGE} to tell this
+ * refusal from a transient model error, which quietly made the copy above
+ * load-bearing — editing a user-facing sentence would have demoted the
+ * refusal to "Scan failed, try again", for a retry that cannot ever succeed.
+ */
+export class NonPurchaseError extends Error {
+	constructor() {
+		super(NON_RECEIPT_MESSAGE);
+		this.name = "NonPurchaseError";
+	}
+}
 
 /**
  * Whether a scan should be refused outright rather than turned into a review.

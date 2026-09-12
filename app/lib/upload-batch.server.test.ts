@@ -72,7 +72,12 @@ describe("the last upload batch", () => {
 		await uploadBatch.setLastUploadBatch(USER_ID, {
 			ok: [{ filename: "a.jpg", token: "token-a", needsReviewCount: 0 }],
 			failed: [
-				{ filename: "b.jpg", message: "Could not read it.", fix: "replace" },
+				{
+					filename: "b.jpg",
+					message: "Could not read it.",
+					fix: "replace",
+					reason: "unsupported",
+				},
 			],
 		});
 
@@ -81,9 +86,29 @@ describe("the last upload batch", () => {
 		).resolves.toMatchObject({
 			ok: [{ filename: "a.jpg", token: "token-a", needsReviewCount: 0 }],
 			failed: [
-				{ filename: "b.jpg", message: "Could not read it.", fix: "replace" },
+				{
+					filename: "b.jpg",
+					message: "Could not read it.",
+					fix: "replace",
+					reason: "unsupported",
+				},
 			],
 		});
+	});
+
+	// A row written before `reason` existed still reads back, with no reason
+	// rather than a guessed one — `/upload` falls back to the generic wording
+	// those entries were persisted with.
+	it("reads back a failed entry that predates the reason field", async () => {
+		await uploadBatch.setLastUploadBatch(USER_ID, {
+			ok: [],
+			failed: [
+				{ filename: "old.jpg", message: "Could not read it.", fix: "replace" },
+			],
+		});
+
+		const batch = await mustGetLastBatch(USER_ID);
+		expect(batch.failed[0].reason).toBeUndefined();
 	});
 
 	it("replaces the row rather than growing a log", async () => {
@@ -192,6 +217,171 @@ describe("the last upload batch", () => {
 		await expect(
 			uploadBatch.getLastUploadBatch(OTHER_USER_ID),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("dismissing one failed row", () => {
+	/** Two failures that share a filename — only their content hash differed. */
+	async function batchWithTwoFailures() {
+		await uploadBatch.setLastUploadBatch(USER_ID, {
+			ok: [{ filename: "ok.jpg", token: "token-ok", needsReviewCount: 2 }],
+			failed: [
+				{
+					filename: "receipt.jpg",
+					message: "Not a purchase.",
+					fix: "replace",
+					reason: "not-a-receipt",
+				},
+				{
+					filename: "receipt.jpg",
+					message: "Model unavailable.",
+					fix: "retry",
+					reason: "transient",
+				},
+			],
+		});
+		return mustGetLastBatch(USER_ID);
+	}
+
+	it("marks only the named row, and leaves the rest of the batch alone", async () => {
+		const batch = await batchWithTwoFailures();
+
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 0);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed[0].dismissed).toBe(true);
+		expect(after.failed[1].dismissed).toBeUndefined();
+		// The whole panel is still there: clearing a failure must not take the
+		// "Review" links for the files that did scan away with it.
+		expect(after.ok).toEqual([
+			{ filename: "ok.jpg", token: "token-ok", needsReviewCount: 2 },
+		]);
+	});
+
+	// Marked, not spliced out: the scan was charged, so the batch's own record
+	// of what ran keeps it — and every later entry keeps the index a page
+	// built before this dismiss would name it by.
+	it("keeps the entry, and the positions of the ones after it", async () => {
+		const batch = await batchWithTwoFailures();
+
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 0);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed).toHaveLength(2);
+		expect(after.failed[1].message).toBe("Model unavailable.");
+	});
+
+	// Each row has its own fetcher on the page, so two Removes can be in flight
+	// at once. A read-modify-write of the whole array loses one of them: both
+	// requests read the same `failed`, and the second write overwrites the
+	// first one's mark, so a row the user cleared comes back.
+	it("does not lose a dismiss to another one in flight", async () => {
+		const batch = await batchWithTwoFailures();
+
+		await Promise.all([
+			uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 0),
+			uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 1),
+		]);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed.map((entry) => entry.dismissed)).toEqual([true, true]);
+	});
+
+	it("dismisses each row independently", async () => {
+		const batch = await batchWithTwoFailures();
+
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 1);
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 0);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed.map((entry) => entry.dismissed)).toEqual([true, true]);
+	});
+
+	// The same guard `dismissLastUploadBatch` carries, and it matters more
+	// here: without it an index from the batch the user was looking at would
+	// be applied to whichever batch replaced it.
+	it("ignores a dismiss built against a batch that has been replaced", async () => {
+		const stale = await batchWithTwoFailures();
+
+		await uploadBatch.setLastUploadBatch(USER_ID, {
+			ok: [],
+			failed: [
+				{
+					filename: "fresh.jpg",
+					message: "Model unavailable.",
+					fix: "retry",
+					reason: "transient",
+				},
+			],
+		});
+
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, stale.version, 0);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed[0].filename).toBe("fresh.jpg");
+		expect(after.failed[0].dismissed).toBeUndefined();
+	});
+
+	it("ignores an index outside the batch", async () => {
+		const batch = await batchWithTwoFailures();
+
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 2);
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, -1);
+		await uploadBatch.dismissBatchFailedEntry(
+			USER_ID,
+			batch.version,
+			Number.NaN,
+		);
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed.map((entry) => entry.dismissed)).toEqual([
+			undefined,
+			undefined,
+		]);
+	});
+
+	it("stays scoped to the user who owns the batch", async () => {
+		const batch = await batchWithTwoFailures();
+		await uploadBatch.setLastUploadBatch(OTHER_USER_ID, {
+			ok: [],
+			failed: [
+				{
+					filename: "theirs.jpg",
+					message: "Model unavailable.",
+					fix: "retry",
+					reason: "transient",
+				},
+			],
+		});
+
+		await uploadBatch.dismissBatchFailedEntry(OTHER_USER_ID, batch.version, 0);
+
+		const mine = await mustGetLastBatch(USER_ID);
+		const theirs = await mustGetLastBatch(OTHER_USER_ID);
+		expect(mine.failed[0].dismissed).toBeUndefined();
+		expect(theirs.failed[0].dismissed).toBeUndefined();
+	});
+
+	// A fresh batch replaces the row outright, so nothing carries a stale
+	// dismissal into it.
+	it("does not survive into the next batch", async () => {
+		const batch = await batchWithTwoFailures();
+		await uploadBatch.dismissBatchFailedEntry(USER_ID, batch.version, 0);
+
+		await uploadBatch.setLastUploadBatch(USER_ID, {
+			ok: [],
+			failed: [
+				{
+					filename: "next.jpg",
+					message: "Model unavailable.",
+					fix: "retry",
+					reason: "transient",
+				},
+			],
+		});
+
+		const after = await mustGetLastBatch(USER_ID);
+		expect(after.failed[0].dismissed).toBeUndefined();
 	});
 });
 

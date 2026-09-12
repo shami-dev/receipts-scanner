@@ -20,7 +20,7 @@ import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
-import { NON_RECEIPT_MESSAGE } from "~/lib/receipt-purchase-check";
+import { NonPurchaseError } from "~/lib/receipt-purchase-check";
 import {
 	DUPLICATE_MESSAGE,
 	FILE_TOO_LARGE_MESSAGE,
@@ -113,16 +113,59 @@ export async function classifyReceiptFile(
  */
 export type IngestFix = "retry" | "replace";
 
+/**
+ * Why a file failed — what its row is *called*, as against `fix`, which is
+ * only what the row *offers*.
+ *
+ * The two are not the same question, and `fix` cannot stand in for this one:
+ * four unrelated failures ask for a different file, so a `"replace"` on its
+ * own covered a correctly-read promo slip, a receipt already in the library,
+ * an oversized upload and an unreadable one alike. The batch panel worded all
+ * four as "Couldn't read it" — which, for the two the scanner read perfectly
+ * well, is simply untrue.
+ *
+ * `"transient"` is everything the user's file is not to blame for: a timeout,
+ * a model blip, a storage failure, an upload the server cannot find.
+ */
+export type IngestFailureReason =
+	| "not-a-receipt"
+	| "duplicate"
+	| "too-large"
+	| "unsupported"
+	| "transient";
+
+/**
+ * The affordance each reason earns: a reason that names the file as the
+ * problem asks for a different one, and everything else is worth a second
+ * attempt.
+ *
+ * Derived here rather than passed alongside the reason at each call site, so
+ * a result can never carry a reason and a fix that contradict each other.
+ */
+const FIX_BY_REASON: Record<IngestFailureReason, IngestFix> = {
+	"not-a-receipt": "replace",
+	duplicate: "replace",
+	"too-large": "replace",
+	unsupported: "replace",
+	transient: "retry",
+};
+
 export type IngestResult =
 	| { ok: true; token: string; needsReviewCount: number }
-	| { ok: false; message: string; status: number; fix: IngestFix };
+	| {
+			ok: false;
+			message: string;
+			status: number;
+			reason: IngestFailureReason;
+			fix: IngestFix;
+	  };
 
 function failed(
 	message: string,
 	status: number,
-	fix: IngestFix = "retry",
+	reason: IngestFailureReason = "transient",
 ): IngestResult {
-	return { ok: false, message, status, fix };
+	return { ok: false, message, status, reason, fix: FIX_BY_REASON[reason] };
 }
 
 /** A SHA-256 as `crypto.subtle.digest` renders it: 64 lowercase hex digits. */
@@ -224,7 +267,7 @@ export async function ingestReceiptFile({
 	}
 
 	if (verdict.kind === "saved") {
-		return failed(DUPLICATE_MESSAGE, 409, "replace");
+		return failed(DUPLICATE_MESSAGE, 409, "duplicate");
 	}
 	if (verdict.kind === "new") {
 		// The blob the client is pointing at does not exist. Either the upload
@@ -255,7 +298,7 @@ export async function ingestReceiptFile({
 		// read, not erase it out from under a retry.
 		if (message === FILE_TOO_LARGE_MESSAGE) {
 			await deleteReceiptFile(publicId).catch(() => undefined);
-			return failed(message, 400, "replace");
+			return failed(message, 400, "too-large");
 		}
 		return failed(message, 502);
 	}
@@ -267,7 +310,7 @@ export async function ingestReceiptFile({
 	const fileType = detectFileType(data);
 	if (!fileType) {
 		await deleteReceiptFile(publicId).catch(() => undefined);
-		return failed(NOT_SUPPORTED_MESSAGE, 400, "replace");
+		return failed(NOT_SUPPORTED_MESSAGE, 400, "unsupported");
 	}
 
 	// The dedupe identity, checked rather than taken on trust: the id is the
@@ -301,9 +344,11 @@ export async function ingestReceiptFile({
 		// Pass 2 read this as a coupon or information slip, not a purchase, and
 		// nothing was paid to say otherwise. The bytes are the problem, so a
 		// retry of the same file lands here again — ask for a different one,
-		// same as an unreadable or oversized upload.
-		if (message === NON_RECEIPT_MESSAGE) {
-			return failed(message, 400, "replace");
+		// same as an unreadable or oversized upload. Recognised by type rather
+		// than by its message, so the sentence the user reads is free to change
+		// without turning this into a "try again" that never can succeed.
+		if (err instanceof NonPurchaseError) {
+			return failed(message, 400, "not-a-receipt");
 		}
 		return failed(message, 500);
 	}

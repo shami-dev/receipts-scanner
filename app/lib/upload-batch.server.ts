@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
-import type { IngestFix } from "~/lib/receipt-ingest.server";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type {
+	IngestFailureReason,
+	IngestFix,
+} from "~/lib/receipt-ingest.server";
 import { db, schema } from "../../db";
 
 const { lastUploadBatch } = schema;
@@ -37,6 +40,25 @@ export type BatchFailedEntry = {
 	filename: string;
 	message: string;
 	fix: IngestFix;
+	/**
+	 * What the row is called. `fix` says only what to offer next, and four
+	 * unrelated failures share `"replace"`, so it cannot name any of them.
+	 *
+	 * Optional for the same reason `status` is on {@link BatchOkEntry}: absent
+	 * forever on a row written before this field existed, where `/upload`
+	 * falls back to the old generic wording rather than guessing which of the
+	 * four it was.
+	 */
+	reason?: IngestFailureReason;
+	/**
+	 * Set by {@link dismissBatchFailedEntry} when the user clears this one row.
+	 *
+	 * The entry is marked, never removed: the batch is a record of what ran and
+	 * its scan was charged either way, so the counts and the "All N scans
+	 * counted" line still cover it — only the row stops being listed. Keeping
+	 * it also keeps every later entry at the index it was dismissed by.
+	 */
+	dismissed?: true;
 };
 
 export type LastUploadBatch = {
@@ -198,6 +220,58 @@ export async function dismissLastUploadBatch(
 			and(
 				eq(lastUploadBatch.userId, userId),
 				eq(lastUploadBatch.version, expectedVersion),
+			),
+		);
+}
+
+/**
+ * Clears one failed row from the "This batch" panel, leaving the rest of the
+ * batch — and its counts — alone.
+ *
+ * Until now the only way to get rid of a failure you had decided not to act on
+ * was to dismiss the whole panel, which also took away the "Review" links for
+ * the files that did scan.
+ *
+ * Addressed by index into `failed`, because a failed entry has nothing else to
+ * name it by: it has no token, and a filename is not unique within a batch —
+ * two files with the same name and different content hashes are two entries.
+ * The index is stable for the life of the batch precisely because a dismissed
+ * entry is marked rather than spliced out.
+ *
+ * Guarded on `expectedVersion`, like {@link dismissLastUploadBatch}: a request
+ * built from a stale page — an old tab, a race with a fresher batch — matches
+ * nothing, which is also what stops an index from the batch the user was
+ * looking at being applied to the one that replaced it.
+ *
+ * One statement, touching one JSON path, rather than a read followed by a
+ * write-back of the whole array — the shape `consumeDailyQuota` already uses
+ * for a guarded mutation. Every row carries its own fetcher, so two Removes
+ * can be in flight at once, and `version` does not change here (a dismiss is
+ * not a new batch), so it cannot arbitrate between them: read the array, mark
+ * one entry, write it all back, and the second request — which read before the
+ * first one wrote — would put the row it cleared straight back on the page.
+ * Setting one path leaves every other entry to whoever else is writing it.
+ */
+export async function dismissBatchFailedEntry(
+	userId: string,
+	expectedVersion: string,
+	index: number,
+): Promise<void> {
+	if (!Number.isInteger(index) || index < 0) return;
+
+	await db
+		.update(lastUploadBatch)
+		.set({
+			failed: sql`json_set(${lastUploadBatch.failed}, ${`$[${index}].dismissed`}, json('true'))`,
+		})
+		.where(
+			and(
+				eq(lastUploadBatch.userId, userId),
+				eq(lastUploadBatch.version, expectedVersion),
+				// The upper bound belongs in the statement too, not in a read
+				// before it: `json_set` given an index past the end would append
+				// a stray entry rather than do nothing.
+				sql`json_array_length(${lastUploadBatch.failed}) > ${index}`,
 			),
 		);
 }
