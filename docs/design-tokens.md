@@ -8,7 +8,8 @@ project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design fil
 screen before implementing it. That one project holds all three flows
 (`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
 Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) and
-`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`.
+`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` also
+lives there but belongs to no one flow — see § "Transient confirmations" below.
 
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
@@ -416,6 +417,23 @@ Tailwind inlines `@theme` values into each utility: winter tints with the
 `base-content` navy at low alpha, night with near-black at a stronger alpha (a
 hue-tinted shadow disappears on the dark ground). Set per theme in `app.css`.
 
+## Transient confirmations — `Toast`
+
+The outcome of something the user just did and has already navigated away from —
+"Receipt saved", "Receipt discarded" — is a `Toast` (`app/components/ui/toast.tsx`),
+never a `Panel` in the flow: an in-flow banner pushed the whole page down on arrival
+and then sat there for the rest of the session. daisyUI's own `toast` positioner
+(fixed, bottom-right) plus `alert` for the body, `shadow-lg` for the lift, `z-50` to
+clear the nav, and an `<output>` so the message is announced politely without taking
+focus. It dismisses itself after 6s — held while it is hovered or holds focus, so
+reading it or tabbing to its `X` never races the timer (WCAG 2.2.1; the reasoning is
+on `TOAST_DURATION_MS`).
+
+Two tones, and only two: `success` (`alert-success`) for an affirmative outcome,
+`neutral` (`alert-soft`) for one that merely happened — a discard is not a win.
+Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
+in-flow `alert`, because a toast is gone in six seconds.
+
 ## Sticky layout
 
 The app nav (`app/routes/app/layout.tsx`) is `sticky top-0` with a fixed `h-14`
@@ -424,4 +442,8 @@ measuring. The bar and its rule span the viewport, but its content sits in an in
 `mx-auto max-w-7xl` column — the dashboard's — so on a wide screen the wordmark and
 the user menu line up with the "Spending" header and the panel edges. The dashboard header pins directly below it at
 `top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
-date-range popover `z-50`**.
+date-range popover and toast `z-50`** — both are the top layer, and they can
+meet there: the popover is `absolute` under the header and scrolls, the toast is
+`fixed` to the viewport's bottom-right, so on a short screen an open popover can
+reach it. The dashboard renders the toast after the page for that reason, so at
+the shared step the later element — the transient one — paints over.

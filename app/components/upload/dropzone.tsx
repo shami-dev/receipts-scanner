@@ -2,8 +2,9 @@ import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
 import { ReceiptIcon } from "~/components/icons";
 
 /**
- * The file picker. `hero` is the loudest thing on the landing screen; `compact`
- * is the dashed "drop more" strip at the bottom of the later states.
+ * The file picker. `hero` is the loudest thing on the landing screen, and only
+ * there; `compact` is the dashed "drop more" strip for every state that has
+ * something of its own above it (`resolveUploadPanels`, `~/lib/upload-panels`).
  *
  * `isDragging` is a prop, not internal state, so a gallery can render both
  * halves of the drag interaction. All behaviour is callbacks out.
@@ -89,12 +90,12 @@ export function Dropzone({
 						<ReceiptIcon aria-hidden className="h-6 w-6 text-base-content/70" />
 					</div>
 				)}
-				<div className="flex flex-col gap-1">
-					<p className="font-medium">Drop receipts here</p>
-					<p className="text-sm text-base-content/80">
-						or pick them from your computer
-					</p>
-				</div>
+				{/* No heading of its own: the only page this lands on is already
+				 * titled "Upload receipts", and "Drop receipts here" above the
+				 * button said the same thing a second time. */}
+				<p className="text-sm text-base-content/80">
+					Drag receipts in, or pick them from your computer
+				</p>
 				<span className="btn btn-primary btn-sm">Choose files</span>
 				<div className="flex flex-col items-center gap-1">
 					<p className="font-mono text-xs text-base-content/80">

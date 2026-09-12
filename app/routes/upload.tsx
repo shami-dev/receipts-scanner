@@ -63,6 +63,7 @@ import {
 	getLastUploadBatch,
 	setLastUploadBatch,
 } from "~/lib/upload-batch.server";
+import { resolveUploadPanels } from "~/lib/upload-panels";
 
 import type { Route } from "./+types/upload";
 
@@ -551,6 +552,20 @@ export default function Upload({
 	const quotaExhausted =
 		quota.remaining <= 0 || actionData?.quotaExhausted === true;
 
+	// Which sections earn the top of the page, and how loud the dropzone is
+	// under them — see `~/lib/upload-panels` for the rules and their reasons.
+	// `state !== "idle"` covers the Dismiss POST and the revalidation behind
+	// it, which is the whole stretch the panel used to sit through.
+	const panels = resolveUploadPanels({
+		expired,
+		openOkCount: openOkResults.length,
+		undismissedFailedCount: failedResults.length,
+		dismissing: dismissLastBatch.state !== "idle",
+		pendingCount: pending.length,
+		selectedCount: selected.length,
+		scanning,
+	});
+
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its
 	// own; this covers the rest when the page goes away.
@@ -897,7 +912,6 @@ export default function Upload({
 	const readyCount = submittableRows(selected).length;
 	const isBusy = phase !== "idle" || scanning;
 	const isChecking = selected.some((row) => row.status === "checking");
-	const hasResults = okResults.length > 0 || failedResults.length > 0;
 
 	// Every selected row came back a duplicate: there is nothing to scan, and a
 	// disabled Scan button is a dead end — so the footer is replaced by a panel
@@ -966,7 +980,7 @@ export default function Upload({
 				</div>
 			</noscript>
 
-			{hasResults && lastBatch && (
+			{panels.batch && lastBatch && (
 				<Panel
 					tone="neutral"
 					title={
@@ -1117,7 +1131,7 @@ export default function Upload({
 				</Panel>
 			)}
 
-			{pending.length > 0 && (
+			{panels.pending && (
 				<Panel
 					tone="warning"
 					title={`Unfinished reviews · ${pending.length}`}
@@ -1208,14 +1222,19 @@ export default function Upload({
 				</Panel>
 			) : (
 				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
-					{(clientError || (serverError && !hasResults)) && (
+					{/* A whole-request error is suppressed only while the batch panel
+					 * is actually up, where it would be saying twice what the rows
+					 * already say. Gated on `panels.batch` rather than on the batch
+					 * merely existing, deliberately: a stale, fully-handled batch used
+					 * to swallow a fresh error about the submit that just failed. */}
+					{(clientError || (serverError && !panels.batch)) && (
 						<div className="alert alert-error">
 							<span>{clientError ?? serverError}</span>
 						</div>
 					)}
 
 					<Dropzone
-						variant={selected.length > 0 || scanning ? "compact" : "hero"}
+						variant={panels.dropzone}
 						isDragging={isDragging}
 						accept={ACCEPTED_MIME_TYPES.join(",")}
 						maxFiles={MAX_BATCH_FILES}

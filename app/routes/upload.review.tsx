@@ -99,6 +99,11 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
  * Always read *after* the row has been removed, so the review just finished
  * is already gone from the queue. Shared by saving and discarding — a file
  * the user threw away is as finished as one they saved.
+ *
+ * `dashboardQuery` names the outcome for the dashboard's confirmation toast,
+ * and only on the last review of a queue: mid-batch the next review page is
+ * itself the confirmation that this one is done, and its batch strip counts
+ * the progress.
  */
 async function nextReview(
 	userId: string,
@@ -304,7 +309,7 @@ export async function action({ request }: Route.ActionArgs) {
 	await deletePendingReceipt(token, userId);
 	await markBatchEntryOutcome(userId, token, "saved");
 
-	return nextReview(userId, token);
+	return nextReview(userId, token, "?saved=1");
 }
 
 /**
