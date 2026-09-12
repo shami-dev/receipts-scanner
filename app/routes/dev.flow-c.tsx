@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from "react";
+import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import {
 	CategoryColumns,
 	CategoryRankedList,
 } from "~/components/dashboard/category-columns";
-import { ColumnChart } from "~/components/dashboard/column-chart";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
@@ -19,13 +19,13 @@ import {
 	type CategoryBreakdown,
 	type CategorySpendInput,
 } from "~/lib/category-breakdown";
-import {
-	getCurrentMonthRange,
-	getTrailingMonthsRange,
-	toDateParam,
-} from "~/lib/date-range";
+import { getTrailingMonthsRange, toDateParam } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
-import { buildMonthlyTrend, type MonthlySpendRow } from "~/lib/monthly-trend";
+import {
+	buildMonthlyTrend,
+	type MonthlySpendRow,
+	type MonthlyTrend,
+} from "~/lib/monthly-trend";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
@@ -152,35 +152,131 @@ function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
 }
 
 // "By month" runs its seed through the real builder, pinned to a fixed "today"
-// so the gallery renders the same frame whenever it is opened: October 2025 to
-// September 2026, the last month still in progress.
+// so the gallery renders the same frames whenever it is opened: 18 September
+// 2026, that month still in progress.
 const MONTH_NOW = new Date(2026, 8, 18);
+
+/** A month's spend by calendar month, January first. */
 const MONTH_VALUES = [
-	28_540, 31_215, 39_860, 26_125, 24_390, 30_535, 28_870, 33_140, 34_255,
-	31_805, 35_520, 14_760,
+	26_125, 24_390, 30_535, 28_870, 33_140, 34_255, 31_805, 35_520, 32_480,
+	28_540, 31_215, 39_860,
 ];
-const monthRows: MonthlySpendRow[] = MONTH_VALUES.map((totalCents, i) => ({
-	monthKey: toDateParam(new Date(2025, 9 + i, 1)).slice(0, 7),
-	totalCents,
-	receiptCount: 1,
-}));
 
-/** A year of history, the page set to the last three months. */
+/** Seed rows for every month `from`–`to` (inclusive), less the keys in `skip`. */
+function monthRows(
+	from: [year: number, month: number],
+	to: [year: number, month: number],
+	skip: readonly string[] = [],
+): MonthlySpendRow[] {
+	const rows: MonthlySpendRow[] = [];
+	for (let i = from[0] * 12 + from[1] - 1; i <= to[0] * 12 + to[1] - 1; i++) {
+		const monthKey = toDateParam(new Date(Math.floor(i / 12), i % 12, 1)).slice(
+			0,
+			7,
+		);
+		if (skip.includes(monthKey)) continue;
+		rows.push({
+			monthKey,
+			// The month in progress is only part-way through its receipts.
+			totalCents: monthKey === "2026-09" ? 14_760 : MONTH_VALUES[i % 12],
+			receiptCount: 3,
+		});
+	}
+	return rows;
+}
+
+/** Whole calendar months, 1-based, as the period picker resolves them. */
+const wholeMonths = (
+	from: [year: number, month: number],
+	to: [year: number, month: number],
+) => ({
+	from: new Date(from[0], from[1] - 1, 1),
+	to: new Date(to[0], to[1], 0, 23, 59, 59, 999),
+});
+
+const SINCE_NOV_2024 = new Date(2024, 10, 2);
+const THIS_MONTH = { from: new Date(2026, 8, 1), to: MONTH_NOW };
+
+/** Two years of history, the page set to the last three months. */
 const yearTrend = buildMonthlyTrend(
-	monthRows,
+	monthRows([2024, 11], [2026, 9]),
 	getTrailingMonthsRange(MONTH_NOW, 3, ""),
-	new Date(2024, 10, 2),
+	SINCE_NOV_2024,
 	MONTH_NOW,
 );
 
-/** A user who started in June, the page on this month: no average until July
- *  closed, and the empty months before June are left out of it. */
-const newUserTrend = buildMonthlyTrend(
-	monthRows.slice(8),
-	getCurrentMonthRange(MONTH_NOW),
-	new Date(2026, 5, 9),
+/** A custom January 2026 for a user whose first receipt is from August 2026. */
+const emptyPeriodTrend = buildMonthlyTrend(
+	monthRows([2026, 8], [2026, 9]),
+	wholeMonths([2026, 1], [2026, 1]),
+	new Date(2026, 7, 3),
 	MONTH_NOW,
 );
+
+/** One of each kind of window the panel draws. */
+const TREND_CASES: { name: string; trend: MonthlyTrend }[] = [
+	{
+		name: "This month — a year of columns, a quiet March–April folded (initials in a plot under 32rem)",
+		trend: buildMonthlyTrend(
+			monthRows([2024, 11], [2026, 9], ["2026-03", "2026-04"]),
+			THIS_MONTH,
+			SINCE_NOV_2024,
+			MONTH_NOW,
+		),
+	},
+	{
+		name: "Last month — the window ends in August; one quiet month stays a zero column",
+		trend: buildMonthlyTrend(
+			monthRows([2024, 11], [2026, 9], ["2026-02"]),
+			wholeMonths([2026, 8], [2026, 8]),
+			SINCE_NOV_2024,
+			MONTH_NOW,
+		),
+	},
+	{
+		name: "Custom Mar–May 2024 — from the first receipt, in January 2024",
+		trend: buildMonthlyTrend(
+			monthRows([2024, 1], [2026, 9]),
+			wholeMonths([2024, 3], [2024, 5]),
+			new Date(2024, 0, 20),
+			MONTH_NOW,
+		),
+	},
+	{
+		name: "Jan 2025 – Aug 2026 — twenty months, labels thinned, a winter folded, no band",
+		trend: buildMonthlyTrend(
+			monthRows([2024, 11], [2026, 9], ["2025-11", "2025-12", "2026-01"]),
+			wholeMonths([2025, 1], [2026, 8]),
+			SINCE_NOV_2024,
+			MONTH_NOW,
+		),
+	},
+	{
+		name: "All time since Sep 2023 — by quarter, a quiet 2024 folded",
+		trend: buildMonthlyTrend(
+			monthRows(
+				[2023, 9],
+				[2026, 9],
+				Array.from(
+					{ length: 12 },
+					(_, m) => `2024-${String(m + 1).padStart(2, "0")}`,
+				),
+			),
+			{ from: new Date(2023, 8, 3), to: MONTH_NOW },
+			new Date(2023, 8, 3),
+			MONTH_NOW,
+		),
+	},
+	{
+		name: "A new user — first receipt in August, the page on this month",
+		trend: buildMonthlyTrend(
+			monthRows([2026, 8], [2026, 9]),
+			THIS_MONTH,
+			new Date(2026, 7, 3),
+			MONTH_NOW,
+		),
+	},
+];
 
 // Store-level rows run through the real folder and the real per-trip
 // arithmetic, so the gallery cannot drift from the route: the branch strings
@@ -446,30 +542,13 @@ export default function DevFlowC() {
 									<StoreTable rows={STORES} />
 								</div>
 							</PanelCard>
-							<PanelCard
-								title="By month"
-								meta={
-									<span className="text-base-content/70 text-xs">
-										{yearTrend.metaText}
-									</span>
-								}
-							>
-								<div className="px-5 py-5">
-									<ColumnChart
-										columns={yearTrend.columns}
-										ticks={yearTrend.ticks}
-										average={yearTrend.average}
-										band={yearTrend.band}
-										label="Spend per month, last 12 months"
-									/>
-								</div>
-							</PanelCard>
+							<ByMonthPanel trend={yearTrend} />
 						</div>
 					</Block>
 
 					<Block
 						title="Dashboard grid — empty period"
-						note="A period with no receipts in it, like a custom January 2026. Every panel keeps its title, drops its meta and renders PanelEmpty. By month still charts the trailing twelve months whatever the period, so it is the one panel with a body here."
+						note="A period with no receipts in it, like a custom January 2026 for an account whose first receipt is from August 2026 — the case on production. Every panel keeps its title, drops its meta and renders PanelEmpty, so the four frames are one size. By month runs back from the period's end, so for an empty period after the first receipt it would still have a body; this one ends before any receipt, so it is empty too."
 					>
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 							<PanelCard title="By category">
@@ -483,24 +562,7 @@ export default function DevFlowC() {
 							<PanelCard title="By store">
 								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 							</PanelCard>
-							<PanelCard
-								title="By month"
-								meta={
-									<span className="text-base-content/70 text-xs">
-										{yearTrend.metaText}
-									</span>
-								}
-							>
-								<div className="px-5 py-5">
-									<ColumnChart
-										columns={yearTrend.columns}
-										ticks={yearTrend.ticks}
-										average={yearTrend.average}
-										band={yearTrend.band}
-										label="Spend per month, last 12 months"
-									/>
-								</div>
-							</PanelCard>
+							<ByMonthPanel trend={emptyPeriodTrend} />
 						</div>
 					</Block>
 					<Block
@@ -625,46 +687,25 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="ColumnChart"
-					note="By month. Always the trailing twelve months, whatever the period — the selected period is the shaded band under its bracket. One colour; the in-progress month is hatched, not tinted. No column carries a figure: round-euro gridlines give the scale, and hovering or tabbing to a column shows its month and amount. The dashed line is the average of complete months only — the current month and the empty months before the first receipt are left out. Month labels drop to one letter below sm. The second chart is a user who started in June."
+					title="ByMonthPanel"
+					note="By month, over the months up to the selected period's end: at least twelve, as many as the period spans, never before the first receipt, and by quarter past two years. The period is the shaded band under its bracket — none when it would shade every column. Two or more months with no receipts fold into one narrow slot with a break mark on the baseline; a single one stays a zero column, and the month in progress never folds. One colour; the in-progress month or quarter is hatched. Hover or tab to a slot for its figure or its span. The dashed line averages the complete months (or quarters) since the first receipt, empty ones included. Past twelve columns the labels thin to every other month — Jan / Apr / Jul / Oct below sm — and a fold goes unlabelled. Each case is fixed to 18 September 2026 and shown as a half panel at 1024px (486px) and at 1280px (630px)."
 				>
-					<div className="flex flex-col gap-4">
-						<PanelCard
-							title="By month"
-							meta={
-								<span className="text-xs text-base-content/70">
-									{yearTrend.metaText}
-								</span>
-							}
-						>
-							<div className="px-5 py-5">
-								<ColumnChart
-									columns={yearTrend.columns}
-									ticks={yearTrend.ticks}
-									average={yearTrend.average}
-									band={yearTrend.band}
-									label="Spend per month, last 12 months"
-								/>
+					<div className="flex flex-col gap-8">
+						{TREND_CASES.map(({ name, trend }) => (
+							<div key={name} className="flex flex-col gap-3">
+								<h3 className="font-mono text-base-content/70 text-xs">
+									{name}
+								</h3>
+								<div className="flex flex-wrap items-start gap-5">
+									<div className="w-full max-w-[486px]">
+										<ByMonthPanel trend={trend} />
+									</div>
+									<div className="w-full max-w-[630px]">
+										<ByMonthPanel trend={trend} />
+									</div>
+								</div>
 							</div>
-						</PanelCard>
-						<PanelCard
-							title="By month"
-							meta={
-								<span className="text-xs text-base-content/70">
-									{newUserTrend.metaText}
-								</span>
-							}
-						>
-							<div className="px-5 py-5">
-								<ColumnChart
-									columns={newUserTrend.columns}
-									ticks={newUserTrend.ticks}
-									average={newUserTrend.average}
-									band={newUserTrend.band}
-									label="Spend per month, last 12 months"
-								/>
-							</div>
-						</PanelCard>
+						))}
 					</div>
 				</Block>
 

@@ -95,10 +95,12 @@ export function PanelCard({
  *
  * `min-h-74` (296px) is the By month chart body's height — `py-5`, the band's
  * `mt-10`, the `h-44` plot, `mt-2` and two 16px label lines — which is the same
- * at every width. That panel still charts the trailing year in a period with no
- * receipts, so any shorter floor would make the grid's two rows two sizes. By
- * category's columns are built to the same 296px, so they meet this floor
- * exactly beside an empty By subcategory.
+ * at every width and slot count. By month can still have a body in a period
+ * with no receipts, since its window looks back past the period's end — twelve
+ * months, or only as far as the first receipt on a newer account — so any
+ * shorter floor would make the grid's two rows two sizes. By category's columns
+ * are built to the same 296px, so they meet this floor exactly beside an empty
+ * By subcategory.
  */
 export function PanelEmpty({ children }: { children: ReactNode }) {
 	return (

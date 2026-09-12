@@ -1,23 +1,40 @@
 import { type CSSProperties, useId } from "react";
-import { ChartTooltip } from "~/components/dashboard/chart-tooltip";
+import {
+	ChartTooltip,
+	responsiveTooltipAlign,
+} from "~/components/dashboard/chart-tooltip";
+import type {
+	TrendAverage,
+	TrendAxisText,
+	TrendBand,
+	TrendSlot,
+	TrendTick,
+} from "~/lib/monthly-trend";
 
 /**
  * "By month". One series, one colour: every column is `bg-primary`, at most
- * 44px wide, squared at the baseline. The in-progress month is marked with
- * a 45° hatch rather than a lighter fill — texture reads at any alpha and
- * survives a greyscale/colour-blind check, where a second shade of the same
- * blue would not.
+ * 44px wide, squared at the baseline. The in-progress month or quarter is
+ * marked with a 45° hatch rather than a lighter fill — texture reads at any
+ * alpha and survives a greyscale/colour-blind check, where a second shade of
+ * the same blue would not.
  *
  * No column carries its value: the round-euro gridlines give the scale, and the
- * exact figure is one hover away. Each column is a focusable list item whose
+ * exact figure is one hover away. Each slot is a focusable list item whose
  * tooltip (`ChartTooltip`) is always in the DOM (faded, not hidden), so the
  * same `Month · €` readout reaches the keyboard on focus and a screen reader as
  * plain list text — which is what stands in for the table view this panel used
  * to have.
  *
+ * The plot, the band overlay and the label row share one CSS grid template, so
+ * a column, its shading and its label cannot drift apart. A bucket's track is
+ * `minmax(0,1fr)`. A folded run of empty months gets `minmax(2rem,0.6fr)`:
+ * narrower than a column, since it stands for time with nothing in it, but
+ * never too narrow to focus. It draws no bar, only a break mark across the
+ * baseline, and its tooltip names the months it stands for.
+ *
  * Behind the columns, the page's selected period is a `primary/10` band with a
  * bracket label; across them, a dashed line marks the average of the complete
- * months. Both are drawn as fractions of the top tick, which the caller makes
+ * buckets. Both are drawn as fractions of the top tick, which the caller makes
  * the chart's ceiling.
  */
 
@@ -27,50 +44,21 @@ const HATCH: CSSProperties = {
 		"repeating-linear-gradient(45deg, transparent 0 3px, color-mix(in oklch, var(--color-base-100) 70%, transparent) 3px 5px)",
 };
 
-export interface ColumnChartColumn {
-	id: string;
-	/** Short month name under the column — `Aug`. Its first letter below `sm`. */
-	label: string;
-	/** Printed under the month label — the first column and every January. */
-	yearLabel?: string;
-	/** The tooltip's heading — `August 2026`. */
-	title: string;
-	/** The tooltip's figure, formatted. */
-	valueText: string;
-	/** 0–1 of the chart's ceiling (the top tick). The caller computes it. */
-	heightFraction: number;
-	inProgress?: boolean;
-}
+const NBSP = "\u00a0";
 
-export interface ColumnChartTick {
-	cents: number;
-	label: string;
-	/** 0–1 of the chart's ceiling; the last tick is 1. */
-	fraction: number;
-}
-
-/** A horizontal reference line across the columns — the average. */
-export interface ColumnChartReference {
-	cents: number;
-	/** Drawn on the line — `avg 313 €`. */
-	label: string;
-	/** Read to a screen reader in place of the line. */
-	description: string;
-	fraction: number;
-}
-
-/** A shaded run of columns, `start`–`end` inclusive. */
-export interface ColumnChartBand {
-	start: number;
-	end: number;
-	label: string;
+function gridTemplate(slots: TrendSlot[]): string {
+	return slots
+		.map((slot) =>
+			slot.kind === "gap" ? "minmax(2rem,0.6fr)" : "minmax(0,1fr)",
+		)
+		.join(" ");
 }
 
 interface ColumnChartProps {
-	columns: ColumnChartColumn[];
-	ticks: ColumnChartTick[];
-	average: ColumnChartReference | null;
-	band: ColumnChartBand | null;
+	slots: TrendSlot[];
+	ticks: TrendTick[];
+	average: TrendAverage | null;
+	band: TrendBand | null;
 	/** Names the column list for assistive tech. */
 	label: string;
 }
@@ -79,14 +67,15 @@ const pct = (fraction: number) =>
 	`${Math.max(0, Math.min(1, fraction)) * 100}%`;
 
 export function ColumnChart({
-	columns,
+	slots,
 	ticks,
 	average,
 	band,
 	label,
 }: ColumnChartProps) {
-	const count = columns.length;
+	const count = slots.length;
 	const averageId = useId();
+	const tracks: CSSProperties = { gridTemplateColumns: gridTemplate(slots) };
 
 	return (
 		<div className="flex gap-2">
@@ -120,59 +109,97 @@ export function ColumnChart({
 					{band && (
 						<div
 							aria-hidden="true"
-							className="absolute -top-10 bottom-0"
-							style={{
-								left: pct(band.start / count),
-								width: pct((band.end - band.start + 1) / count),
-							}}
+							className="absolute inset-x-0 -top-10 bottom-0 grid"
+							style={tracks}
 						>
-							{/* Left-aligned, as drawn — except a one- or two-column band at
-							 * the right edge, which on a phone is narrower than its own
-							 * label and would push it past the panel. */}
-							<span
-								className={`absolute top-0 whitespace-nowrap text-base-content/70 text-xs ${
-									band.end - band.start < 2 && band.start >= count - 3
-										? "right-2"
-										: "left-2"
-								}`}
+							<div
+								className="relative"
+								style={{ gridColumn: `${band.start + 1} / ${band.end + 2}` }}
 							>
-								{band.label}
-							</span>
-							<div className="absolute inset-x-1 top-5 h-2 border-base-content/30 border-x border-t" />
-							<div className="absolute inset-x-0 top-9 bottom-0 bg-primary/10" />
+								{/* Left-aligned, as drawn — except a one- or two-slot band at
+								 * the right edge, which on a phone is narrower than its own
+								 * label and would push it past the panel. */}
+								<span
+									className={`absolute top-0 whitespace-nowrap text-base-content/70 text-xs ${
+										band.end - band.start < 2 && band.start >= count - 3
+											? "right-2"
+											: "left-2"
+									}`}
+								>
+									{band.label}
+								</span>
+								<div className="absolute inset-x-1 top-5 h-2 border-base-content/30 border-x border-t" />
+								<div className="absolute inset-x-0 top-9 bottom-0 bg-primary/10" />
+							</div>
 						</div>
 					)}
 
 					<ol
 						aria-label={label}
 						aria-describedby={average ? averageId : undefined}
-						className="relative flex h-full"
+						className="relative grid h-full"
+						style={tracks}
 					>
-						{columns.map((column, i) => {
+						{slots.map((slot, i) => {
 							const inBand = band !== null && i >= band.start && i <= band.end;
+							const periodNote = inBand && (
+								<span className="sr-only"> (your period)</span>
+							);
+							// By month is the one chart with tooltips on a phone.
+							const align = responsiveTooltipAlign(i, count);
+							if (slot.kind === "gap") {
+								return (
+									<li
+										key={slot.id}
+										// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the span the hover tooltip names
+										tabIndex={0}
+										className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
+									>
+										{/* An axis break: two slanted strokes across the baseline
+										 * where the empty months were taken out. */}
+										<div
+											aria-hidden="true"
+											// `/60`: the lightest step that clears 3:1 on base-100 in both
+											// themes (3.6:1 winter, 4.7:1 night); `/40` measured 2.2:1.
+											className="h-3 w-2 translate-y-1/2 -skew-x-12 border-base-content/60 border-x"
+										/>
+										<ChartTooltip
+											index={i}
+											count={count}
+											align={align}
+											markBottom="0.5rem"
+											title={slot.title}
+										>
+											<span className="block text-sm">No receipts</span>
+											{periodNote}
+										</ChartTooltip>
+									</li>
+								);
+							}
 							return (
 								<li
-									key={column.id}
+									key={slot.id}
 									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows
 									tabIndex={0}
-									className="focus-ring group relative flex h-full min-w-0 flex-1 items-end justify-center rounded-field"
+									className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
 								>
 									<div
 										aria-hidden="true"
 										className="w-[52%] max-w-11 rounded-t-(--radius-field) bg-primary transition-opacity group-hover:opacity-80 group-focus:opacity-80"
 										style={{
-											height: pct(column.heightFraction),
-											...(column.inProgress ? HATCH : {}),
+											height: pct(slot.heightFraction),
+											...(slot.inProgress ? HATCH : {}),
 										}}
 									/>
 									<ChartTooltip
 										index={i}
 										count={count}
-										markBottom={pct(column.heightFraction)}
-										title={column.title}
-										value={column.valueText}
+										align={align}
+										markBottom={pct(slot.heightFraction)}
+										title={slot.title}
+										value={slot.valueText}
 									>
-										{inBand && <span className="sr-only"> (your period)</span>}
+										{periodNote}
 									</ChartTooltip>
 								</li>
 							);
@@ -197,25 +224,52 @@ export function ColumnChart({
 					)}
 				</div>
 
-				{/* Sans: month and year are names here, not figures — mono is for
-				 * the numbers. A 16px line each keeps the row on the grid. */}
-				<div aria-hidden="true" className="mt-2 flex">
-					{columns.map((column) => (
-						<div
-							key={column.id}
-							className="flex min-w-0 flex-1 flex-col items-center"
-						>
-							<span className="whitespace-nowrap text-xs leading-4">
-								<span className="sm:hidden">{column.label.charAt(0)}</span>
-								<span className="hidden sm:inline">{column.label}</span>
-							</span>
-							<span className="whitespace-nowrap text-base-content/70 text-xs leading-4">
-								{column.yearLabel ?? " "}
-							</span>
+				{/* Which slots carry a label, and in what form, is the data's call
+				 * (`axisTexts` in `monthly-trend.ts`): one form below `sm`, one from
+				 * it. The row is a container because a fold's two month names only
+				 * fit beside their neighbours in a plot of 32rem or more; the half
+				 * panel at 1024px is 380px, and there the fold falls back on its
+				 * initials. */}
+				<div aria-hidden="true" className="@container mt-2 grid" style={tracks}>
+					{slots.map((slot) => (
+						<div key={slot.id} className="flex min-w-0 flex-col items-center">
+							<AxisText text={slot.axis.narrow} className="flex sm:hidden" />
+							<AxisText text={slot.axis.wide} className="hidden sm:flex" />
 						</div>
 					))}
 				</div>
 			</div>
+		</div>
+	);
+}
+
+/**
+ * Sans: month, quarter and year are names here, not figures — mono is for the
+ * numbers. Two 16px lines whether or not the slot is labelled, so the label row
+ * is one height and the chart body stays 296px.
+ */
+function AxisText({
+	text,
+	className,
+}: {
+	text: TrendAxisText | null;
+	className: string;
+}) {
+	return (
+		<div className={`flex-col items-center ${className}`}>
+			<span className="whitespace-nowrap text-xs leading-4">
+				{text?.compact ? (
+					<>
+						<span className="hidden @min-[32rem]:inline">{text.label}</span>
+						<span className="@min-[32rem]:hidden">{text.compact}</span>
+					</>
+				) : (
+					(text?.label ?? NBSP)
+				)}
+			</span>
+			<span className="whitespace-nowrap text-base-content/70 text-xs leading-4">
+				{text?.year ?? NBSP}
+			</span>
 		</div>
 	);
 }
