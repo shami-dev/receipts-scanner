@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { XIcon } from "~/components/icons";
 
 /**
@@ -12,17 +12,28 @@ import { XIcon } from "~/components/icons";
  * reflows, and it takes itself away.
  *
  * Not for anything the user has to act on or read at leisure: it disappears on
- * a timer, so an error, a refusal or a next step stays a `Panel` or an
- * `alert` in the flow. `success` is the affirmative outcome; `neutral` is one
- * that merely happened (a discard is not a win).
+ * a timer (`TOAST_DURATION_MS`), so an error, a refusal or a next step stays a
+ * `Panel` or an `alert` in the flow. `success` is the affirmative outcome;
+ * `neutral` is one that merely happened (a discard is not a win).
  *
  * The positioner and the body are daisyUI's own `toast` + `alert`; `z-50` puts
  * it over the app nav (`z-40`) — see the z-order note in `app/app.css`.
  */
 export type ToastTone = "success" | "neutral";
 
-/** How long a confirmation stays up before it dismisses itself. */
-export const TOAST_DURATION_MS = 6000;
+/**
+ * How long a confirmation stays up before it dismisses itself.
+ *
+ * A self-clearing message is a time limit on content, which WCAG 2.2.1 asks
+ * you to let the user turn off, adjust or extend. Two of the three: the timer
+ * stops while the toast is hovered or holds focus (so reading or tabbing to
+ * the close button never races it), and the `X` ends it early. It is not
+ * turned off outright because the message is a confirmation of something the
+ * user just did and is repeated by the page's own state — the receipt is in
+ * the spending figure, or gone from the queue — so nothing is lost when it
+ * goes.
+ */
+const TOAST_DURATION_MS = 6000;
 
 const TONE_CLASS: Record<ToastTone, string> = {
 	success: "alert alert-success",
@@ -53,18 +64,37 @@ export function Toast({
 	const dismiss = useRef(onDismiss);
 	dismiss.current = onDismiss;
 
+	// Held while the pointer is over the toast or focus is inside it — see
+	// `TOAST_DURATION_MS`. Leaving restarts the full delay rather than resuming
+	// what was left of it: the point is to give the reader time, and a toast
+	// that vanishes half a second after they look away has not done that.
+	const [held, setHeld] = useState(false);
+
 	useEffect(() => {
+		if (held) return;
 		const timer = window.setTimeout(() => dismiss.current(), duration);
 		return () => window.clearTimeout(timer);
-	}, [duration]);
+	}, [duration, held]);
 
 	return (
 		<div className="toast toast-end z-50">
 			{/* `<output>` carries an implicit `role="status"` /
 			 * `aria-live="polite"` (as in `review/reconciliation-cue.tsx`), so the
 			 * message is announced without stealing focus from wherever the
-			 * arrival navigation left it. */}
-			<output className={`${TONE_CLASS[tone]} max-w-sm shadow-lg`}>
+			 * arrival navigation left it.
+			 *
+			 * The hold handlers sit on the card rather than the positioner around
+			 * it — that one is a bare `div`, and a bare `div` has no business
+			 * carrying interaction. `onFocus`/`onBlur` rather than the focusin/out
+			 * listeners they are named after: React's are the bubbling version, so
+			 * focus landing on the close button inside is what they report. */}
+			<output
+				className={`${TONE_CLASS[tone]} max-w-sm shadow-lg`}
+				onMouseEnter={() => setHeld(true)}
+				onMouseLeave={() => setHeld(false)}
+				onFocus={() => setHeld(true)}
+				onBlur={() => setHeld(false)}
+			>
 				<div className="flex items-center gap-4">
 					<span className="text-sm">{children}</span>
 					<button

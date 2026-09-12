@@ -7,8 +7,9 @@ The per-element class mapping for the redesign screens is decided in the Claude 
 project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
 screen before implementing it. That one project holds all three flows
 (`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
-Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`, `toast`) and
-`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`.
+Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) and
+`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` also
+lives there but belongs to no one flow — see § "Transient confirmations" below.
 
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
@@ -424,7 +425,9 @@ never a `Panel` in the flow: an in-flow banner pushed the whole page down on arr
 and then sat there for the rest of the session. daisyUI's own `toast` positioner
 (fixed, bottom-right) plus `alert` for the body, `shadow-lg` for the lift, `z-50` to
 clear the nav, and an `<output>` so the message is announced politely without taking
-focus. It dismisses itself after 6s, and by hand from the `X`.
+focus. It dismisses itself after 6s — held while it is hovered or holds focus, so
+reading it or tabbing to its `X` never races the timer (WCAG 2.2.1; the reasoning is
+on `TOAST_DURATION_MS`).
 
 Two tones, and only two: `success` (`alert-success`) for an affirmative outcome,
 `neutral` (`alert-soft`) for one that merely happened — a discard is not a win.
@@ -439,5 +442,8 @@ measuring. The bar and its rule span the viewport, but its content sits in an in
 `mx-auto max-w-7xl` column — the dashboard's — so on a wide screen the wordmark and
 the user menu line up with the "Spending" header and the panel edges. The dashboard header pins directly below it at
 `top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
-date-range popover and toast `z-50`** — the popover and the toast never overlap
-(top of the page against the bottom-right corner), so they share a step.
+date-range popover and toast `z-50`** — both are the top layer, and they can
+meet there: the popover is `absolute` under the header and scrolls, the toast is
+`fixed` to the viewport's bottom-right, so on a short screen an open popover can
+reach it. The dashboard renders the toast after the page for that reason, so at
+the shared step the later element — the transient one — paints over.

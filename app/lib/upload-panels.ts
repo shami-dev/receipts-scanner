@@ -15,7 +15,7 @@ export interface UploadPanelInput {
 	/** Batch rows scanned successfully whose review is still unfinished. */
 	openOkCount: number;
 	/** Batch rows that failed and have not been dismissed one by one. */
-	openFailedCount: number;
+	undismissedFailedCount: number;
 	/** The whole-batch Dismiss is in flight — it hides the panel at once. */
 	dismissing: boolean;
 	/** Unfinished reviews on record, this batch's included. */
@@ -38,7 +38,7 @@ export interface UploadPanels {
 export function resolveUploadPanels({
 	expired,
 	openOkCount,
-	openFailedCount,
+	undismissedFailedCount,
 	dismissing,
 	pendingCount,
 	selectedCount,
@@ -55,7 +55,7 @@ export function resolveUploadPanels({
 	// POST, the DB write and the revalidation it takes for `lastBatch` to come
 	// back null: the panel used to sit there for that whole round trip and then
 	// vanish, reflowing the page under the cursor.
-	const batch = !dismissing && (openOkCount > 0 || openFailedCount > 0);
+	const batch = !dismissing && (openOkCount > 0 || undismissedFailedCount > 0);
 
 	// "Unfinished reviews" is an arrival state — it is what the page opens with
 	// when you come back to a queue you left. In the seconds after a scan it

@@ -559,7 +559,7 @@ export default function Upload({
 	const panels = resolveUploadPanels({
 		expired,
 		openOkCount: openOkResults.length,
-		openFailedCount: failedResults.length,
+		undismissedFailedCount: failedResults.length,
 		dismissing: dismissLastBatch.state !== "idle",
 		pendingCount: pending.length,
 		selectedCount: selected.length,
@@ -1222,6 +1222,11 @@ export default function Upload({
 				</Panel>
 			) : (
 				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
+					{/* A whole-request error is suppressed only while the batch panel
+					 * is actually up, where it would be saying twice what the rows
+					 * already say. Gated on `panels.batch` rather than on the batch
+					 * merely existing, deliberately: a stale, fully-handled batch used
+					 * to swallow a fresh error about the submit that just failed. */}
 					{(clientError || (serverError && !panels.batch)) && (
 						<div className="alert alert-error">
 							<span>{clientError ?? serverError}</span>

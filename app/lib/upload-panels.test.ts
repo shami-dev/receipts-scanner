@@ -5,7 +5,7 @@ import { resolveUploadPanels, type UploadPanelInput } from "./upload-panels";
 const LANDING: UploadPanelInput = {
 	expired: false,
 	openOkCount: 0,
-	openFailedCount: 0,
+	undismissedFailedCount: 0,
 	dismissing: false,
 	pendingCount: 0,
 	selectedCount: 0,
@@ -30,19 +30,22 @@ describe("resolveUploadPanels", () => {
 	});
 
 	it("shows the batch panel while a failure in it is undismissed", () => {
-		expect(panels({ openFailedCount: 1 }).batch).toBe(true);
+		expect(panels({ undismissedFailedCount: 1 }).batch).toBe(true);
 	});
 
 	it("drops a batch panel whose every row has been handled", () => {
 		// Three files scanned, all three reviews since saved or discarded, and
 		// both failures dismissed row by row — the loader still has the batch,
 		// but there is nothing left in it to act on.
-		expect(panels({ openOkCount: 0, openFailedCount: 0 }).batch).toBe(false);
+		expect(panels({ openOkCount: 0, undismissedFailedCount: 0 }).batch).toBe(
+			false,
+		);
 	});
 
 	it("hides the batch panel the moment Dismiss is pressed", () => {
 		expect(
-			panels({ openOkCount: 2, openFailedCount: 1, dismissing: true }).batch,
+			panels({ openOkCount: 2, undismissedFailedCount: 1, dismissing: true })
+				.batch,
 		).toBe(false);
 	});
 
@@ -68,7 +71,7 @@ describe("resolveUploadPanels", () => {
 		for (const above of [
 			{ expired: true },
 			{ openOkCount: 1 },
-			{ openFailedCount: 1 },
+			{ undismissedFailedCount: 1 },
 			{ pendingCount: 1 },
 			{ selectedCount: 1 },
 			{ scanning: true },
