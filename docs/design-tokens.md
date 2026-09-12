@@ -7,7 +7,7 @@ The per-element class mapping for the redesign screens is decided in the Claude 
 project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
 screen before implementing it. That one project holds all three flows
 (`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
-Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) and
+Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`, `toast`) and
 `app/components/upload/`, with a dev-only gallery at `/dev/flow-a`.
 
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
@@ -416,6 +416,21 @@ Tailwind inlines `@theme` values into each utility: winter tints with the
 `base-content` navy at low alpha, night with near-black at a stronger alpha (a
 hue-tinted shadow disappears on the dark ground). Set per theme in `app.css`.
 
+## Transient confirmations — `Toast`
+
+The outcome of something the user just did and has already navigated away from —
+"Receipt saved", "Receipt discarded" — is a `Toast` (`app/components/ui/toast.tsx`),
+never a `Panel` in the flow: an in-flow banner pushed the whole page down on arrival
+and then sat there for the rest of the session. daisyUI's own `toast` positioner
+(fixed, bottom-right) plus `alert` for the body, `shadow-lg` for the lift, `z-50` to
+clear the nav, and an `<output>` so the message is announced politely without taking
+focus. It dismisses itself after 6s, and by hand from the `X`.
+
+Two tones, and only two: `success` (`alert-success`) for an affirmative outcome,
+`neutral` (`alert-soft`) for one that merely happened — a discard is not a win.
+Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
+in-flow `alert`, because a toast is gone in six seconds.
+
 ## Sticky layout
 
 The app nav (`app/routes/app/layout.tsx`) is `sticky top-0` with a fixed `h-14`
@@ -424,4 +439,5 @@ measuring. The bar and its rule span the viewport, but its content sits in an in
 `mx-auto max-w-7xl` column — the dashboard's — so on a wide screen the wordmark and
 the user menu line up with the "Spending" header and the panel edges. The dashboard header pins directly below it at
 `top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
-date-range popover `z-50`**.
+date-range popover and toast `z-50`** — the popover and the toast never overlap
+(top of the page against the bottom-right corner), so they share a step.

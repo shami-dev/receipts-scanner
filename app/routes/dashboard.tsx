@@ -1,4 +1,3 @@
-import type React from "react";
 import { useEffect, useState } from "react";
 import {
 	useFetcher,
@@ -18,7 +17,7 @@ import {
 	SubcategoryList,
 } from "~/components/dashboard/subcategory-list";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import { Panel } from "~/components/ui/panel";
+import { Toast, type ToastTone } from "~/components/ui/toast";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
@@ -286,27 +285,54 @@ function SubcategoryPanel({
 
 type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 
+/**
+ * How a review that has just ended reads on the page it lands on. Both come
+ * from `upload.review.tsx`'s `nextReview`, which sends the last receipt of a
+ * queue here with the outcome in the query string.
+ */
+const CONFIRMATION: Record<
+	"saved" | "discarded",
+	{ tone: ToastTone; message: string }
+> = {
+	saved: {
+		tone: "success",
+		message: "Receipt saved. It counts towards your spending from now on.",
+	},
+	// Not a win, just a thing that happened — hence the quiet tone.
+	discarded: {
+		tone: "neutral",
+		message: "Receipt discarded. The photo and the extracted items are gone.",
+	},
+};
+
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	const [searchParams, setSearchParams] = useSearchParams();
-	// `?discarded=1` is set once, by the redirect a review's own discard action
-	// sends here (`upload.review.tsx`'s `nextReview`). Captured into state on
-	// the first render rather than read from `searchParams` on every one: the
-	// effect below strips the param right back off the URL, and left in place
-	// it would reappear on a plain refresh and get cloned into every other
-	// query-string navigation this page does (`setRange`, ...), pinning a stale
-	// confirmation to the dashboard indefinitely.
-	const [showDiscardedBanner] = useState(
-		() => searchParams.get("discarded") === "1",
-	);
+	// `?saved=1` / `?discarded=1` are set once, by the redirect a review's own
+	// save or discard action sends here (`upload.review.tsx`'s `nextReview`).
+	// Captured into state on the first render rather than read from
+	// `searchParams` on every one: the effect below strips the param right back
+	// off the URL, and left in place it would reappear on a plain refresh and
+	// get cloned into every other query-string navigation this page does
+	// (`setRange`, ...), pinning a stale confirmation to the dashboard
+	// indefinitely. State, not a ref, because dismissing the toast — by hand or
+	// on its own timer — has to re-render the page without it.
+	const [confirmation, setConfirmation] = useState<
+		keyof typeof CONFIRMATION | null
+	>(() => {
+		if (searchParams.get("saved") === "1") return "saved";
+		if (searchParams.get("discarded") === "1") return "discarded";
+		return null;
+	});
 	// Runs once, off the URL this route mounted with — not on every
 	// `searchParams`/`setSearchParams` identity change a later range switch
 	// produces.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
-		if (searchParams.has("discarded")) {
+		if (searchParams.has("saved") || searchParams.has("discarded")) {
 			setSearchParams(
 				(prev) => {
 					const next = new URLSearchParams(prev);
+					next.delete("saved");
 					next.delete("discarded");
 					return next;
 				},
@@ -315,39 +341,35 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 		}
 	}, []);
 
-	// Shown ahead of both branches below: discarding your only-ever review
-	// lands on the empty state, not the chart.
-	const discardedBanner = showDiscardedBanner && (
-		// `w-full`: inside the ready page's grid an auto margin would otherwise
-		// shrink the banner to its text. It spans both columns there.
-		<Panel
-			tone="neutral"
-			className="mx-auto w-full max-w-7xl px-5 py-4 lg:col-span-2"
+	// Rendered after both branches below, and out of the flow: it is fixed to
+	// the corner, so neither the chart nor the empty state — where discarding
+	// your only-ever review lands — moves to make room for it.
+	const toast = confirmation !== null && (
+		<Toast
+			tone={CONFIRMATION[confirmation].tone}
+			onDismiss={() => setConfirmation(null)}
 		>
-			<p className="text-sm">
-				Receipt discarded. The photo and the extracted items are gone.
-			</p>
-		</Panel>
+			{CONFIRMATION[confirmation].message}
+		</Toast>
 	);
 
 	if (!loaderData.ready) {
 		return (
 			<>
-				{discardedBanner}
 				<DashboardEmptyState />
+				{toast}
 			</>
 		);
 	}
-	return <DashboardReady data={loaderData} banner={discardedBanner} />;
+	return (
+		<>
+			<DashboardReady data={loaderData} />
+			{toast}
+		</>
+	);
 }
 
-function DashboardReady({
-	data,
-	banner,
-}: {
-	data: ReadyData;
-	banner: React.ReactNode;
-}) {
+function DashboardReady({ data }: { data: ReadyData }) {
 	const {
 		rangeButtonLabel,
 		rangeParam,
@@ -422,8 +444,6 @@ function DashboardReady({
 					isReloading ? "opacity-60" : ""
 				}`}
 			>
-				{banner}
-
 				{/* Four peer panels in the order they answer in — where the money
 				 * went beside what it bought, then where it was spent beside when —
 				 * a 2×2 from `lg` and that same order stacked below it. One weight
