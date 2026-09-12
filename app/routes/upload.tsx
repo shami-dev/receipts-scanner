@@ -38,7 +38,10 @@ import {
 	peekDailyQuota,
 	quotaResetLabel,
 } from "~/lib/rate-limit.server";
-import { ingestReceiptFile } from "~/lib/receipt-ingest.server";
+import {
+	type IngestFailureReason,
+	ingestReceiptFile,
+} from "~/lib/receipt-ingest.server";
 import {
 	ACCEPTED_EXTENSIONS,
 	ACCEPTED_MIME_TYPES,
@@ -55,6 +58,7 @@ import { requireUser } from "~/lib/require-user.server";
 import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
+	dismissBatchFailedEntry,
 	dismissLastUploadBatch,
 	getLastUploadBatch,
 	setLastUploadBatch,
@@ -141,7 +145,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 							? ("open" as const)
 							: ("handled" as const)),
 				})),
-				failed: lastBatchRow.failed,
+				// Indexed before it is filtered: the index is how a row names
+				// itself to `dismissBatchFailedEntry` (a failed entry has no token,
+				// and a filename is not unique within a batch), so it has to be the
+				// position in the stored array, not in what is left after the
+				// dismissed ones drop out.
+				failed: lastBatchRow.failed
+					.map((entry, index) => ({ ...entry, index }))
+					.filter((entry) => !entry.dismissed),
+				// What the batch actually ran, dismissed rows included — the scans
+				// were charged either way, so the counts and the "All N scans
+				// counted" line must not shrink when a row is cleared.
+				failedCount: lastBatchRow.failed.length,
 				version: lastBatchRow.version,
 			}
 		: null;
@@ -158,6 +173,18 @@ export async function action({ request }: Route.ActionArgs) {
 		const version = formData.get("version");
 		if (typeof version === "string") {
 			await dismissLastUploadBatch(user.id, version);
+		}
+		return actionResult({}, 200);
+	}
+
+	if (formData.get("intent") === "dismiss-batch-failure") {
+		const version = formData.get("version");
+		const index = formData.get("index");
+		// Both read as non-empty strings before either is used: a missing or
+		// blank `index` would otherwise pass through `Number` as 0 and clear
+		// the first row.
+		if (typeof version === "string" && typeof index === "string" && index) {
+			await dismissBatchFailedEntry(user.id, version, Number(index));
 		}
 		return actionResult({}, 200);
 	}
@@ -241,6 +268,7 @@ export async function action({ request }: Route.ActionArgs) {
 				filename: ref.filename,
 				message: result.message,
 				fix: result.fix,
+				reason: result.reason,
 			});
 		}
 	}
@@ -340,6 +368,72 @@ const BATCH_OUTCOME_BADGE: Record<
 	discarded: { label: "Discarded", tone: "neutral" },
 	handled: { label: "Handled", tone: "neutral" },
 };
+
+/**
+ * What a failed "This batch" row is called.
+ *
+ * Worded from the failure's own `reason`, not from `fix`: `fix` says only what
+ * to offer next, and four unrelated failures all ask for a different file, so
+ * picking the words from it told a correctly-read coupon and an already-saved
+ * receipt alike that the scanner "couldn't read it".
+ */
+const BATCH_FAILURE_BADGE: Record<IngestFailureReason, string> = {
+	"not-a-receipt": "Not a receipt",
+	// The same verdict the pre-flight badges in the selection list, in the same
+	// words — this is the copy that reaches ingest anyway (a second tab, a
+	// client that ignored the check), where it costs a scan.
+	duplicate: "Already scanned",
+	"too-large": "Too large",
+	unsupported: "Unsupported format",
+	transient: "Didn't go through",
+};
+
+/**
+ * The old `fix`-derived pair, kept for entries persisted before `reason`
+ * existed. Those genuinely do not say which failure they were, so they get the
+ * wording they were written with rather than a guess.
+ */
+function failureBadgeLabel(
+	entry: Pick<BatchFailedEntry, "reason" | "fix">,
+): string {
+	if (entry.reason) return BATCH_FAILURE_BADGE[entry.reason];
+	return entry.fix === "replace" ? "Couldn't read it" : "Didn't go through";
+}
+
+/**
+ * "Remove" on one failed row — its own fetcher, so a row being cleared doesn't
+ * disable the controls on every other row while the request is in flight.
+ *
+ * The blob behind a failure is already gone (every `replace` path deletes it
+ * on the way out, and a transient failure never stored one), so this clears a
+ * listing and nothing else — hence "Remove" rather than "Delete".
+ */
+function RemoveFailedRow({
+	filename,
+	version,
+	index,
+}: {
+	filename: string;
+	version: string;
+	index: number;
+}) {
+	const fetcher = useFetcher();
+	return (
+		<fetcher.Form method="post">
+			<input type="hidden" name="intent" value="dismiss-batch-failure" />
+			<input type="hidden" name="version" value={version} />
+			<input type="hidden" name="index" value={index} />
+			<button
+				type="submit"
+				className="btn btn-xs btn-ghost"
+				aria-label={`Remove ${filename}`}
+				disabled={fetcher.state !== "idle"}
+			>
+				Remove
+			</button>
+		</fetcher.Form>
+	);
+}
 
 /** "left off …" phrasing for an unfinished review, from its creation time. */
 function leftOffAge(iso: string): string {
@@ -441,7 +535,10 @@ export default function Upload({
 
 	const serverError = actionData?.error;
 	const okResults = lastBatch?.ok ?? [];
+	// The rows still listed; `failedCount` is how many the batch actually had,
+	// which is what the counts and the "all scans counted" line are about.
 	const failedResults = lastBatch?.failed ?? [];
+	const failedCount = lastBatch?.failedCount ?? 0;
 	// The rows still worth landing on — the rest were already saved or
 	// discarded, so "Start reviewing" must not point at one of those.
 	const openOkResults = okResults.filter(
@@ -890,7 +987,7 @@ export default function Upload({
 					}
 					meta={
 						<span className="flex items-center gap-3">
-							{`${okResults.length} scanned · ${failedResults.length} failed`}
+							{`${okResults.length} scanned · ${failedCount} failed`}
 							<dismissLastBatch.Form method="post">
 								<input type="hidden" name="intent" value="dismiss-last-batch" />
 								<input type="hidden" name="version" value={lastBatch.version} />
@@ -908,7 +1005,7 @@ export default function Upload({
 					footer={
 						<div className="flex flex-wrap items-center justify-between gap-4">
 							<p className="text-xs text-base-content/70">
-								All {okResults.length + failedResults.length} scans counted ·{" "}
+								All {okResults.length + failedCount} scans counted ·{" "}
 								<span className="font-mono">
 									{scansLeftLabel(quota.remaining, quota.limit)}
 								</span>
@@ -977,7 +1074,9 @@ export default function Upload({
 					)}
 					{failedResults.map((entry) => (
 						<FileRow
-							key={`${entry.filename}-${entry.message}`}
+							// The stored position, which is unique within the batch —
+							// unlike the filename, which two files can share.
+							key={entry.index}
 							align="center"
 							dimmed
 							thumb={
@@ -986,9 +1085,7 @@ export default function Upload({
 							title={entry.filename}
 							badges={
 								<StatusBadge tone="error">
-									{entry.fix === "replace"
-										? "Couldn't read it"
-										: "Didn't go through"}
+									{failureBadgeLabel(entry)}
 								</StatusBadge>
 							}
 							detail={
@@ -997,12 +1094,23 @@ export default function Upload({
 									: entry.message
 							}
 							action={
-								<label
-									htmlFor="receipt-files"
-									className="btn btn-sm btn-outline"
-								>
-									{entry.fix === "replace" ? "Replace file" : "Try again"}
-								</label>
+								// Wrapping, not shrinking: two controls in the action slot
+								// are wider than a narrow row can give them, and a nowrap
+								// flex row would let them spill past the panel edge rather
+								// than take a second line.
+								<div className="flex flex-wrap items-center justify-end gap-2">
+									<label
+										htmlFor="receipt-files"
+										className="btn btn-sm btn-outline"
+									>
+										{entry.fix === "replace" ? "Replace file" : "Try again"}
+									</label>
+									<RemoveFailedRow
+										filename={entry.filename}
+										version={lastBatch.version}
+										index={entry.index}
+									/>
+								</div>
 							}
 						/>
 					))}

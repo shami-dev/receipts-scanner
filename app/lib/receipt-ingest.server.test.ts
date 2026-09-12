@@ -16,7 +16,10 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { NON_RECEIPT_MESSAGE } from "~/lib/receipt-purchase-check";
+import {
+	NON_RECEIPT_MESSAGE,
+	NonPurchaseError,
+} from "~/lib/receipt-purchase-check";
 
 /**
  * Ingestion is where the app stops trusting the browser.
@@ -387,7 +390,10 @@ describe("what the browser is not trusted about", () => {
 			ok: false,
 			status: 400,
 			// The file itself is unreadable — a retry of the same bytes is
-			// pointless, so the results row asks for a different file.
+			// pointless, so the results row asks for a different file. The reason
+			// is what the row is *called*: "Unsupported format", not the
+			// "Couldn't read it" that every `replace` used to share.
+			reason: "unsupported",
 			fix: "replace",
 		});
 
@@ -628,6 +634,7 @@ describe("when extraction fails", () => {
 			ok: false,
 			message: "Model unavailable.",
 			status: 500,
+			reason: "transient",
 			fix: "retry",
 		});
 
@@ -635,21 +642,40 @@ describe("when extraction fails", () => {
 	});
 
 	// A coupon or information slip: Pass 2 said it is not a purchase and nothing
-	// was paid, so `extractReceiptFromFile` threw `NON_RECEIPT_MESSAGE`. Unlike a
+	// was paid, so `extractReceiptFromFile` threw a `NonPurchaseError`. Unlike a
 	// transient model error, the file itself is the problem — the row asks for a
-	// different one rather than a retry, and the blob is still reclaimed.
+	// different one rather than a retry, and the blob is still reclaimed. The
+	// reason is what lets the row say "Not a receipt" instead of claiming the
+	// scanner failed to read a slip it read correctly.
 	it("asks for a different file when the scan is not a purchase receipt", async () => {
 		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
-		extractReceiptFromFile.mockRejectedValue(new Error(NON_RECEIPT_MESSAGE));
+		extractReceiptFromFile.mockRejectedValue(new NonPurchaseError());
 
 		await expect(ingestOf(hash, fileType)).resolves.toEqual({
 			ok: false,
 			message: NON_RECEIPT_MESSAGE,
 			status: 400,
+			reason: "not-a-receipt",
 			fix: "replace",
 		});
 
 		expect(cloudinary.stored.has(publicId)).toBe(false);
+	});
+
+	// The refusal is recognised by its type, not by its wording. An ordinary
+	// model error that happens to carry the same sentence is still a transient
+	// failure — which is what frees `NON_RECEIPT_MESSAGE` to be reworded
+	// without silently turning real refusals into retries that cannot work.
+	it("does not read a plain error with the same text as a refusal", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(new Error(NON_RECEIPT_MESSAGE));
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: false,
+			status: 500,
+			reason: "transient",
+			fix: "retry",
+		});
 	});
 
 	// A failed extraction was still paid for, and its slot is not refunded —
@@ -720,6 +746,7 @@ describe("the size cap on the fetched copy", () => {
 		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
 			ok: false,
 			status: 400,
+			reason: "too-large",
 			fix: "replace",
 		});
 

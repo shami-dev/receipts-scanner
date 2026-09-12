@@ -52,7 +52,7 @@ const NOTES: Record<StateId, string> = {
 	quota:
 		'Three facts get equal weight: how much is used, when it resets in the user\'s own clock, and that this attempt cost nothing. Files stay selected and badged "On hold" so the refusal never looks like it ate the work. Nothing is promised back — quota is claimed for a whole batch or not at all, and never refunded.',
 	results:
-		"Successes stay clickable and lead straight into review; failures name a cause in plain words and offer the matching fix — retry for a timeout, replace for an unreadable photo. Each failure says plainly that its scan still counted and a retry spends another.",
+		"Successes stay clickable and lead straight into review; failures name a cause in plain words and offer the matching fix — retry for a timeout, replace for an unreadable photo. Each failure says plainly that its scan still counted and a retry spends another. A failure you have decided not to act on takes Remove, which clears that one row and leaves the rest of the panel — and its Review links — where they are.",
 };
 
 function Frame({
@@ -539,9 +539,14 @@ function Results() {
 						badges={<StatusBadge tone="error">Timed out</StatusBadge>}
 						detail="Reading stopped after 120 seconds — long receipts sometimes do this. That scan still counted, so trying again spends another one."
 						action={
-							<button type="button" className="btn btn-sm btn-outline">
-								Try again
-							</button>
+							<div className="flex flex-wrap items-center justify-end gap-2">
+								<button type="button" className="btn btn-sm btn-outline">
+									Try again
+								</button>
+								<button type="button" className="btn btn-xs btn-ghost">
+									Remove
+								</button>
+							</div>
 						}
 					/>
 					<FileRow
@@ -552,9 +557,14 @@ function Results() {
 						badges={<StatusBadge tone="error">Couldn't read it</StatusBadge>}
 						detail="The photo is too blurry to pull prices from. A flatter, better-lit shot usually works — that retry spends a scan, so it's worth taking the better photo first."
 						action={
-							<button type="button" className="btn btn-sm btn-outline">
-								Replace file
-							</button>
+							<div className="flex flex-wrap items-center justify-end gap-2">
+								<button type="button" className="btn btn-sm btn-outline">
+									Replace file
+								</button>
+								<button type="button" className="btn btn-xs btn-ghost">
+									Remove
+								</button>
+							</div>
 						}
 					/>
 				</ul>

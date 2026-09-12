@@ -17,7 +17,7 @@ import {
 	toReconciliationReceipt,
 } from "./extraction-schema";
 import {
-	NON_RECEIPT_MESSAGE,
+	NonPurchaseError,
 	shouldRefuseAsNonPurchase,
 } from "./receipt-purchase-check";
 import {
@@ -524,7 +524,7 @@ export async function extractReceiptFromFile(
 				totalPaidCents: extraction.totalPaidCents,
 			})
 		) {
-			throw new Error(NON_RECEIPT_MESSAGE);
+			throw new NonPurchaseError();
 		}
 
 		const items: ExtractedReceiptItem[] = extraction.items.map((item, i) => ({
