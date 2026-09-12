@@ -352,7 +352,7 @@ function UploadReviewForm({
 	const navigate = useNavigate();
 	const submit = useSubmit();
 
-	const isSaving = navigation.state === "submitting";
+	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const errorMessage =
 		clientError ??
 		(actionData && "error" in actionData ? actionData.error : null);
