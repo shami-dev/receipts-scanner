@@ -10,6 +10,7 @@ import {
 	FALLBACK_SUBCATEGORY,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
+import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { normalizeStoreName } from "~/lib/store-name";
 import { db, schema } from "../../db";
@@ -860,6 +861,24 @@ export async function persistExtractedReceipts(
 					`Cannot persist receipt: unparseable transaction date ${JSON.stringify(
 						receiptData.receipt.transactionDate,
 					)}`,
+				);
+			}
+
+			// Same reasoning one step further: a date that parses but names an
+			// impossible year is a misread, and it is worse than a bad row on
+			// its own — nothing edits a saved receipt, so it sits in the table
+			// as the earliest receipt on record and drags the dashboard's "All
+			// time" and "By month" anchors across centuries with it. The action
+			// refuses it with a message the user can act on; this is the floor
+			// under any caller that never goes through review.
+			const yearCheck = checkTransactionYear(
+				receiptData.receipt.transactionDate,
+			);
+			if (!yearCheck.inRange) {
+				throw new Error(
+					`Cannot persist receipt: transaction date ${JSON.stringify(
+						receiptData.receipt.transactionDate,
+					)} is outside ${yearCheck.minYear}–${yearCheck.maxYear}`,
 				);
 			}
 

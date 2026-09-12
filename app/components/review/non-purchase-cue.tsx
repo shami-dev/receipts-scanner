@@ -19,8 +19,11 @@ interface NonPurchaseCueProps {
  *
  * `error` rather than `warning`: this and `ReviewDuplicateNotice` are the two
  * cues where the likely right move is *not* to save. The amber cues
- * (`ReconciliationCue`, `DatePlausibilityCue`) say "check this"; these say
- * "you probably shouldn't keep this", so they get the stronger colour.
+ * (`ReconciliationCue`, and `DatePlausibilityCue` in its dismissible tier) say
+ * "check this"; these say "you probably shouldn't keep this", so they get the
+ * stronger colour. `DatePlausibilityCue` also turns red for a year the action
+ * refuses outright — there the colour means "this cannot be saved as it is",
+ * which is the strongest reading of the three.
  */
 export function NonPurchaseCue({
 	onDiscard,

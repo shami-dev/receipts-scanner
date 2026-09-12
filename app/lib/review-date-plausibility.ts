@@ -75,3 +75,75 @@ export function transactionDateCalendarDay(isoDate: string): Date | null {
 	if (!y || !m || !d) return null;
 	return new Date(y, m - 1, d);
 }
+
+/**
+ * The earliest year a transaction date may name. Not a guess at when the user
+ * started shopping — a floor under what could be a receipt at all, set where
+ * no real one falls below it.
+ */
+export const MIN_TRANSACTION_YEAR = 2000;
+
+export interface TransactionYearCheck {
+	inRange: boolean;
+	minYear: number;
+	maxYear: number;
+}
+
+/**
+ * The hard tier above {@link checkTransactionDatePlausibility}: is the year
+ * one a receipt could carry at all?
+ *
+ * The soft check is advisory on purpose — its bounds are loose because a false
+ * positive on a genuinely old receipt costs more than a miss, so it warns and
+ * never blocks Save. That reasoning holds for a judgement call. It does not
+ * hold for `0309`, which is not an old receipt but a misread year, and cannot
+ * be one under any reading. There is no false positive to trade against, so
+ * this tier refuses instead of asking.
+ *
+ * It matters because a saved date is not correctable anywhere: there is no
+ * receipt-edit screen, so a garbled year that gets past review is in the
+ * database until someone removes the row by hand — and until then it is the
+ * earliest receipt on record, which is what the dashboard anchors "All time"
+ * and the "By month" window to. One such row stretches All time across
+ * centuries. Refusing the write is the only cheap place to stop that.
+ *
+ * Every year this refuses the soft check already flags: the floor sits decades
+ * behind that check's five-year mark, and the ceiling carries exactly its
+ * future grace. So the review cue is always on screen by the time this
+ * applies — this tier turns that cue from a dismissible warning into a
+ * correction the user has to make, rather than adding a cue of its own.
+ *
+ * The upper bound carries {@link MAX_FUTURE_MS}'s grace rather than reading
+ * `now.getFullYear()` flat: on 31 December a receipt legitimately dated the
+ * 1st of January sits in the next year, and refusing to save it would be
+ * exactly the false positive the soft check's bounds exist to avoid.
+ */
+export function checkTransactionYear(
+	isoDate: string,
+	now: Date = new Date(),
+): TransactionYearCheck {
+	const maxYear = new Date(now.getTime() + MAX_FUTURE_MS).getFullYear();
+	// The ISO string's own digits, not `new Date(...).getFullYear()`: the same
+	// reason `transactionDateCalendarDay` reads them directly — an offset-less
+	// string parses as local midnight, which can report the year before it in
+	// a timezone ahead of UTC on 1 January.
+	//
+	// Matched against four literal digits before `Number` sees them, so what
+	// this accepts never depends on how the bounds happen to be set: `Number`
+	// reads `""` as 0 and `"-000"` as -0, both of which only fail today
+	// because the floor sits above them. An anchored shape check fails those
+	// closed on their own terms.
+	const digits = toDateInputValue(isoDate).slice(0, 4);
+	const year = /^\d{4}$/.test(digits) ? Number(digits) : Number.NaN;
+	return {
+		inRange:
+			Number.isInteger(year) && year >= MIN_TRANSACTION_YEAR && year <= maxYear,
+		minYear: MIN_TRANSACTION_YEAR,
+		maxYear,
+	};
+}
+
+/** What both the form and the action say when the year is out of range. */
+export function transactionYearMessage(check: TransactionYearCheck): string {
+	return `Enter a transaction date between ${check.minYear} and ${check.maxYear}.`;
+}
