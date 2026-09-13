@@ -5,11 +5,12 @@ import type { CategoryId } from "~/lib/receipt-taxonomy";
  * carries its colour, and the short name under its column.
  *
  * This is the app's one deliberate exception to "identity never rides on hue"
- * (`docs/design-tokens.md`). The palette was validated as a categorical palette
- * for the donut this panel used to be; the columns that replaced it are
- * labelled directly, so colour is now a lookup key — the one cue that holds
- * still across periods while a category's rank moves. It is confined to this
- * file's consumers — nothing else in the app may spend hue on identity.
+ * (`docs/design-tokens.md`). The columns are ranked by spend, so any two
+ * categories can end up side by side; the palette is searched to separate all
+ * pairs, and the columns are labelled directly, so colour is a lookup key — the
+ * one cue that holds still across periods while a category's rank moves. It is
+ * confined to this file's consumers — nothing else in the app may spend hue on
+ * identity.
  *
  * Only the token *name* lives here. The values are in `app/app.css`, in a
  * `:root` block and a night override, so a theme can restate them.
@@ -17,14 +18,14 @@ import type { CategoryId } from "~/lib/receipt-taxonomy";
 export const CATEGORY_COLOR_VAR: Record<CategoryId, string> = {
 	BABY: "--cat-baby",
 	BAKERY: "--cat-bakery",
-	BEVERAGES: "--cat-drinks",
+	BEVERAGES: "--cat-beverages",
 	DAIRY: "--cat-dairy",
-	DELI: "--cat-fish",
-	NUTRITION: "--cat-grains",
+	DELI: "--cat-deli",
+	NUTRITION: "--cat-nutrition",
 	FROZEN: "--cat-frozen",
-	MEAT_SEAFOOD: "--cat-meat",
+	MEAT_SEAFOOD: "--cat-meat-seafood",
 	PANTRY: "--cat-pantry",
-	PRODUCE: "--cat-fruit-veg",
+	PRODUCE: "--cat-produce",
 	SNACKS: "--cat-snacks",
 	OTHER: "--cat-other",
 };

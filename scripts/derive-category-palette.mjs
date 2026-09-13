@@ -1,44 +1,29 @@
 /**
- * Derive the `--cat-*` category palette and the donut's ring order.
- *
- * **The ring-order output is unused.** The donut this was written for has been
- * replaced by columns ranked by spend
- * (`app/components/dashboard/category-columns.tsx`), and `DONUT_RING_ORDER` is
- * gone. The colours it found are still the shipped `--cat-*` values;
- * `RING_ORDER` below only pins night to light's search. See
- * `docs/design-tokens.md` § "Category palette" for which pairlist binds now.
+ * Derive the `--cat-*` category palette.
  *
  *   node scripts/derive-category-palette.mjs light
  *   node scripts/derive-category-palette.mjs night
  *
  * This is the script behind the numbers in `docs/design-tokens.md` §"Category
- * palette". It is vendored so those numbers are reproducible: adding a twelfth
+ * palette". It is vendored so those numbers are reproducible: adding a
  * category, or moving one category's hue, means re-running it rather than
  * hand-picking a value and hoping.
  *
- * `light` searches colours *and* the ring order together. `night` keeps both
- * fixed — each category within `HUE_SLACK` of its winter hue, the ring order
- * exactly as shipped — and re-derives only lightness and chroma against night's
- * ground, so the two themes are one palette rather than two. So: run `light`
- * first, paste its output into `app/app.css` and `LIGHT` below and the order
- * into `RING_ORDER`, then run `night`.
+ * `light` searches hue, lightness and chroma inside each category's semantic
+ * window. `night` holds each category within `HUE_SLACK` of its winter hue and
+ * re-derives only lightness and chroma against night's ground, so the two
+ * themes are one palette rather than two. So: run `light` first, paste its
+ * output into `app/app.css` and into `LIGHT` below, then run `night`.
  *
- * What it optimises, and why the ring order is part of it: the donut is an
- * *adjacent-pairs* form — a 2px gap means only neighbouring slices touch — so
- * fixing the order fixes which pairs have to separate. The objective is the
- * worst of three pairlists, each normalised against its own thresholds:
- *
- *   - ring neighbours          CVD ΔE ≥ 8,  normal ΔE ≥ 15   (the gate)
- *   - one-away neighbours      CVD ΔE ≥ 6,  normal ΔE ≥ 12   (a category with
- *                              no spend in the period collapses, and its two
- *                              neighbours meet)
- *   - all pairs                CVD ΔE ≥ 6,  normal ΔE ≥ 12   (a legend swatch
- *                              is compared to its slice wherever it sits)
- *
- * Eleven series cannot clear the *ring* thresholds pairwise — the dataviz skill
- * caps all-pairs forms at about three — so the all-pairs term runs at the floor
- * thresholds. Without it the search cheerfully collapses two never-adjacent
- * slices onto the same colour.
+ * What it optimises: the worst separation over **all pairs**. "By category" is
+ * columns ranked by spend (`app/components/dashboard/category-columns.tsx`), so
+ * any two categories can sit side by side from one period to the next and no
+ * pair is privileged — the donut this was first written for had a fixed ring
+ * order, which made only neighbours binding; that term is gone with it. Each
+ * pair scores the worse of CVD ΔE / 6 and normal ΔE / 12, the floor thresholds.
+ * Twelve series cannot clear them pairwise — the dataviz skill caps all-pairs
+ * forms at about three — so the result is the least-bad arrangement, and the
+ * chart carries secondary encoding (labels, glyphs, gaps) for the rest.
  *
  * ΔE is Euclidean distance in OKLab ×100. CVD is simulated with Machado,
  * Oliveira & Fernandes (2009) at severity 1.0, per pair the *worse* of
@@ -46,12 +31,12 @@
  * from the `dataviz` skill's `scripts/validate_palette.js`, which is the tool
  * that has the final say — check a result with it before shipping:
  *
- *   node validate_palette.js "<hexes, in ring order>" --mode light --surface "#ffffff"
- *   node validate_palette.js "<hexes, in ring order>" --mode dark  --surface "#0f172a"
+ *   node validate_palette.js "<hexes>" --mode light --surface "#ffffff" --pairs all
+ *   node validate_palette.js "<hexes>" --mode dark  --surface "#0f172a" --pairs all
  *
  * Annealing from a random start, so runs differ; it takes a few minutes and the
- * result is a good one, not the optimum. Re-run it if the objective comes back
- * below ~0.85 (the shipped light run scored 0.948, night 0.853).
+ * result is a good one, not the optimum. Re-run if a result looks worse than
+ * the one recorded in the doc.
  */
 
 const MODE = process.argv[2] === "night" ? "night" : "light";
@@ -68,57 +53,45 @@ const HUE_SLACK = 8;
 
 /** The shipped winter palette — night's starting point. Keep in sync with `app/app.css`. */
 const LIGHT = {
-	FRUIT_VEG: "#20683c",
-	MEAT: "#c1153f",
-	FISH: "#40579d",
-	DAIRY: "#957200",
-	BAKERY: "#d47800",
-	GRAINS: "#7c4d01",
-	PANTRY: "#859d55",
-	FROZEN: "#409dc3",
-	SNACKS: "#943077",
-	DRINKS: "#0d8c76",
-	OTHER: "#7e4cd8",
+	BABY: "#e6428a",
+	BAKERY: "#b87150",
+	BEVERAGES: "#0d907c",
+	DAIRY: "#a29500",
+	DELI: "#7e4300",
+	NUTRITION: "#0e51bd",
+	FROZEN: "#1d9ed1",
+	MEAT_SEAFOOD: "#ac2848",
+	PANTRY: "#727200",
+	PRODUCE: "#08633d",
+	SNACKS: "#774184",
+	OTHER: "#7b15f4",
 };
-
-/** The ring order light's search shipped — night holds it fixed. Nothing in the app reads it since the donut went. */
-const RING_ORDER = [
-	"DRINKS",
-	"BAKERY",
-	"FISH",
-	"DAIRY",
-	"FROZEN",
-	"GRAINS",
-	"OTHER",
-	"FRUIT_VEG",
-	"SNACKS",
-	"PANTRY",
-	"MEAT",
-];
 
 /**
  * The semantic hue window per category, and the lightness window inside it.
  *
- * The hue window is the intent — fruit & veg green, meat crimson, fish blue,
- * dairy gold, bakery orange, grains brown, pantry olive, frozen ice-blue,
- * snacks magenta, drinks teal, other violet. The lightness window is what keeps
- * the four warm categories off one mustard: left free, the search notices they
- * are never ring-neighbours and happily makes two of them the same colour.
- * `light` uses both; `night` uses neither (it inherits the hue and re-derives
- * lightness across the whole band).
+ * The hue window is the intent — produce green, meat & seafood crimson, deli
+ * roast brown, dairy gold, bakery orange, pantry olive, frozen ice-blue,
+ * beverages teal, nutrition indigo, other violet, snacks plum, baby pink. The
+ * lightness window is what keeps neighbouring hues apart: the warm run
+ * (Deli/Bakery/Dairy/Pantry) and the pink end (Snacks/Baby) alternate dark and
+ * light, so two adjacent hue windows can't settle on one colour. `light` uses
+ * both; `night` uses neither (it inherits the hue and re-derives lightness
+ * across the whole band). Windows must not straddle 0°.
  */
 const CATEGORIES = {
-	FRUIT_VEG: { hue: [128, 155], light: [0.44, 0.62] },
-	MEAT: { hue: [16, 34], light: [0.44, 0.58] },
-	FISH: { hue: [248, 268], light: [0.46, 0.64] },
+	BABY: { hue: [344, 359], light: [0.58, 0.66] },
+	BAKERY: { hue: [46, 62], light: [0.58, 0.66] },
+	BEVERAGES: { hue: [168, 190], light: [0.5, 0.62] },
 	DAIRY: { hue: [86, 103], light: [0.56, 0.66] },
-	BAKERY: { hue: [48, 68], light: [0.5, 0.66] },
-	GRAINS: { hue: [70, 88], light: [0.44, 0.58] },
-	PANTRY: { hue: [104, 124], light: [0.48, 0.66] },
+	DELI: { hue: [58, 80], light: [0.44, 0.54] },
+	NUTRITION: { hue: [248, 272], light: [0.44, 0.6] },
 	FROZEN: { hue: [205, 232], light: [0.54, 0.66] },
-	SNACKS: { hue: [340, 358], light: [0.46, 0.62] },
-	DRINKS: { hue: [168, 190], light: [0.5, 0.62] },
-	OTHER: { hue: [285, 315], light: [0.46, 0.6] },
+	MEAT_SEAFOOD: { hue: [12, 32], light: [0.44, 0.56] },
+	PANTRY: { hue: [106, 126], light: [0.46, 0.66] },
+	PRODUCE: { hue: [132, 158], light: [0.44, 0.6] },
+	SNACKS: { hue: [318, 340], light: [0.44, 0.54] },
+	OTHER: { hue: [282, 306], light: [0.46, 0.6] },
 };
 
 const NAMES = Object.keys(CATEGORIES);
@@ -249,7 +222,6 @@ function feasible(candidate, name) {
 	if (L < band[0] - 0.006 || L > band[1] + 0.006) return null;
 	if (C < CHROMA_FLOOR) return null;
 	// Compared as a signed angle, so a hue that rounded past 360 still matches.
-	// Windows themselves must not straddle 0° — the generator clamps linearly.
 	const [h0, h1] = hueBand(name);
 	const centre = (h0 + h1) / 2;
 	const halfWidth = (h1 - h0) / 2;
@@ -259,30 +231,18 @@ function feasible(candidate, name) {
 	return hex;
 }
 
-const pairScore = (a, b, cvdTarget, normalFloor) =>
-	Math.min(cvdSep(a, b) / cvdTarget, deltaE(a, b) / normalFloor);
+const pairScore = (a, b) => Math.min(cvdSep(a, b) / 6, deltaE(a, b) / 12);
 
-function score(palette, order) {
+function score(palette) {
 	const hexes = palette.map(hexOf);
 	if (hexes.some((hex) => hex === null)) return -1;
-	let neighbours = Number.POSITIVE_INFINITY;
-	let oneAway = Number.POSITIVE_INFINITY;
-	let allPairs = Number.POSITIVE_INFINITY;
-	// Cyclic: a donut wraps, so last-to-first is a real neighbour pair.
-	for (let i = 0; i < N; i++) {
-		const a = hexes[order[i]];
-		neighbours = Math.min(
-			neighbours,
-			pairScore(a, hexes[order[(i + 1) % N]], 8, 15),
-		);
-		oneAway = Math.min(oneAway, pairScore(a, hexes[order[(i + 2) % N]], 6, 12));
-	}
+	let worst = Number.POSITIVE_INFINITY;
 	for (let i = 0; i < N; i++) {
 		for (let j = i + 1; j < N; j++) {
-			allPairs = Math.min(allPairs, pairScore(hexes[i], hexes[j], 6, 12));
+			worst = Math.min(worst, pairScore(hexes[i], hexes[j]));
 		}
 	}
-	return Math.min(neighbours, oneAway, allPairs);
+	return worst;
 }
 
 function seed() {
@@ -306,39 +266,18 @@ function seed() {
 
 const RUNS = 12;
 const STEPS = 60000;
-/** Fraction of steps that try a ring swap rather than a colour nudge. */
-const SWAP_RATE = MODE === "night" ? 0 : 0.35;
 
 let best = null;
-let bestOrder = null;
 let bestScore = -1;
 
 for (let run = 0; run < RUNS; run++) {
 	const palette = seed();
 	if (palette === null) continue;
-	let order =
-		MODE === "night"
-			? RING_ORDER.map((name) => NAMES.indexOf(name))
-			: [...Array(N).keys()];
-	let current = score(palette, order);
+	let current = score(palette);
 
 	for (let step = 0; step < STEPS; step++) {
 		// Linear cooling: wide moves early, fine ones as it settles.
 		const temp = 0.05 * (1 - step / STEPS) + 0.002;
-
-		if (Math.random() < SWAP_RATE) {
-			const i = Math.floor(Math.random() * N);
-			let j = Math.floor(Math.random() * N);
-			while (j === i) j = Math.floor(Math.random() * N);
-			const next = [...order];
-			[next[i], next[j]] = [next[j], next[i]];
-			const s = score(palette, next);
-			if (s >= current) {
-				current = s;
-				order = next;
-			}
-			continue;
-		}
 
 		const i = Math.floor(Math.random() * N);
 		const name = NAMES[i];
@@ -357,7 +296,7 @@ for (let run = 0; run < RUNS; run++) {
 		if (feasible(candidate, name) === null) continue;
 
 		palette[i] = candidate;
-		const s = score(palette, order);
+		const s = score(palette);
 		if (s >= current) current = s;
 		else palette[i] = previous;
 	}
@@ -365,7 +304,6 @@ for (let run = 0; run < RUNS; run++) {
 	if (current > bestScore) {
 		bestScore = current;
 		best = palette.map((p) => ({ ...p }));
-		bestOrder = [...order];
 	}
 }
 
@@ -382,42 +320,27 @@ if (best === null) {
 
 const hexes = best.map(hexOf);
 console.log(
-	`mode=${MODE}  surface=${SURFACE}  objective=${bestScore.toFixed(3)}  (>= 1.0 clears every threshold)\n`,
+	`mode=${MODE}  surface=${SURFACE}  objective=${bestScore.toFixed(3)}  (>= 1.0 clears the all-pairs floor)\n`,
 );
 NAMES.forEach((name, i) => {
 	const [L, C, h] = oklch(hexes[i]);
 	console.log(
-		`${name.padEnd(10)} oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})  ${hexes[i]}  ${contrast(hexes[i], SURFACE).toFixed(2)}:1`,
+		`${name.padEnd(12)} oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})  ${hexes[i]}  ${contrast(hexes[i], SURFACE).toFixed(2)}:1`,
 	);
 });
 
-console.log(`\nring order: ${bestOrder.map((i) => NAMES[i]).join(" -> ")}`);
-
-const worstOf = (pairs) => {
-	let cvd = [Number.POSITIVE_INFINITY, ""];
-	let normal = [Number.POSITIVE_INFINITY, ""];
-	for (const [i, j] of pairs) {
+let cvd = [Number.POSITIVE_INFINITY, ""];
+let normal = [Number.POSITIVE_INFINITY, ""];
+for (let i = 0; i < N; i++) {
+	for (let j = i + 1; j < N; j++) {
 		const label = `${NAMES[i]} / ${NAMES[j]}`;
 		const c = cvdSep(hexes[i], hexes[j]);
 		if (c < cvd[0]) cvd = [c, label];
 		const n = deltaE(hexes[i], hexes[j]);
 		if (n < normal[0]) normal = [n, label];
 	}
-	return `worst CVD ${cvd[0].toFixed(1)} (${cvd[1]}) · worst normal ${normal[0].toFixed(1)} (${normal[1]})`;
-};
-const cyclic = (distance) =>
-	Array.from({ length: N }, (_, i) => [
-		bestOrder[i],
-		bestOrder[(i + distance) % N],
-	]);
-const everyPair = [];
-for (let i = 0; i < N; i++) {
-	for (let j = i + 1; j < N; j++) everyPair.push([i, j]);
 }
-
-console.log(`ring neighbours (>= 8 / >= 15): ${worstOf(cyclic(1))}`);
-console.log(`one away        (>= 6 / >= 12): ${worstOf(cyclic(2))}`);
-console.log(`all pairs       (>= 6 / >= 12): ${worstOf(everyPair)}`);
 console.log(
-	`\nfor validate_palette.js, in ring order:\n${bestOrder.map((i) => hexes[i]).join(",")}`,
+	`\nall pairs: worst CVD ${cvd[0].toFixed(1)} (${cvd[1]}) · worst normal ${normal[0].toFixed(1)} (${normal[1]})`,
 );
+console.log(`\nfor validate_palette.js --pairs all:\n${hexes.join(",")}`);

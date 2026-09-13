@@ -48,7 +48,7 @@ describe("buildCategoryBreakdown", () => {
 			label: "Produce",
 			shortLabel: "Produce",
 			categoryId: "PRODUCE",
-			colorVar: "--cat-fruit-veg",
+			colorVar: "--cat-produce",
 			hatched: false,
 		});
 	});

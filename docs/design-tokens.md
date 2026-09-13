@@ -155,89 +155,83 @@ new multi-part mark should assume the same — two steps read, four do not.
 ## Category palette — `--cat-*`
 
 The one place in this app where hue carries identity, and the exception the
-section above exists to hold the line against. It was derived for the "By
-category" donut, where eleven food categories in one part-to-whole mark could be
-told apart by nothing else. That chart is now ranked columns
-(`app/components/dashboard/category-columns.tsx`), separated by position and
-length and labelled directly, so colour no longer carries identity alone. It
-stays as the one cue that holds still across periods: a category's rank, and
-with it its position, moves from month to month; its colour does not.
+section above exists to hold the line against. "By category"
+(`app/components/dashboard/category-columns.tsx`) is twelve columns ranked by
+spend, separated by position and length and labelled directly, so colour never
+carries identity alone. It stays as the one cue that holds still across
+periods: a category's rank, and with it its position, moves from month to
+month; its colour does not.
 
 Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED` in
 [`app/lib/category-visuals.ts`](../app/lib/category-visuals.ts). Like
 `--spend-*` these are applied as `var(--cat-…)` on a mark; there is no `bg-*`
-utility, and they are never text or surface colours.
+utility, and they are never text or surface colours. Token names follow the
+taxonomy's category ids (`MEAT_SEAFOOD` → `--cat-meat-seafood`).
 
 ### The values
 
-| Token | winter (light) | on `base-100` | night (dark) | on `base-100` |
-| --- | --- | --- | --- | --- |
-| `--cat-fruit-veg` | `46.1% 0.101 152.8` | 6.76:1 | `49.6% 0.107 159.6` | 3.09:1 |
-| `--cat-meat` | `52.2% 0.199 16.4` | 6.09:1 | `65.9% 0.215 12.1` | 5.14:1 |
-| `--cat-fish` | `47.4% 0.116 268.1` | 6.84:1 | `53% 0.124 269.8` | 3.31:1 |
-| `--cat-dairy` | `57.1% 0.117 87.2` | 4.48:1 | `66.6% 0.137 95.3` | 5.88:1 |
-| `--cat-bakery` | `66.1% 0.154 60.9` | 3.24:1 | `50.8% 0.103 69.2` | 3.01:1 |
-| `--cat-grains` | `46.3% 0.100 69.7` | 7.19:1 | `60.3% 0.139 61.2` | 4.40:1 |
-| `--cat-pantry` | `66.0% 0.102 124.2` | 3.02:1 | `59.9% 0.101 129.9` | 4.66:1 |
-| `--cat-frozen` | `65.7% 0.103 228.5` | 3.08:1 | `65.7% 0.11 233.6` | 5.80:1 |
-| `--cat-snacks` | `48.1% 0.156 341.2` | 7.12:1 | `58.6% 0.223 347.1` | 3.78:1 |
-| `--cat-drinks` | `57.3% 0.105 176.1` | 4.17:1 | `65.2% 0.119 177.4` | 5.90:1 |
-| `--cat-other` | `54.8% 0.204 295.3` | 5.37:1 | `59.9% 0.169 296.8` | 4.21:1 |
-| `--cat-uncategorised` | `58% 0.012 255.8` | 4.26:1 | `56% 0.014 255.8` | 3.84:1 |
+| Token | Hue intent | winter (light) | on `base-100` | night (dark) | on `base-100` |
+| --- | --- | --- | --- | --- | --- |
+| `--cat-baby` | pink | `63.6% 0.208 358.2` | 3.81:1 | `65.9% 0.272 349.9` | 4.96:1 |
+| `--cat-bakery` | terracotta | `61.8% 0.102 45.3` | 3.81:1 | `51.6% 0.100 36.6` | 3.04:1 |
+| `--cat-beverages` | teal | `58.6% 0.105 178.1` | 3.96:1 | `54.6% 0.100 177.7` | 3.81:1 |
+| `--cat-dairy` | gold | `66.0% 0.139 103.3` | 3.07:1 | `55.4% 0.116 101.6` | 3.77:1 |
+| `--cat-deli` | roast brown | `44.7% 0.106 59.0` | 7.81:1 | `63.0% 0.101 53.0` | 4.94:1 |
+| `--cat-nutrition` | blue | `46.7% 0.182 260.5` | 7.17:1 | `58.6% 0.171 262.9` | 4.17:1 |
+| `--cat-frozen` | ice blue | `65.8% 0.127 231.6` | 3.06:1 | `64.5% 0.118 227.2` | 5.57:1 |
+| `--cat-meat-seafood` | crimson | `49.7% 0.168 12.2` | 6.66:1 | `58.7% 0.209 6.1` | 3.84:1 |
+| `--cat-pantry` | olive | `53.4% 0.116 109.8` | 5.09:1 | `66.7% 0.146 110.2` | 6.00:1 |
+| `--cat-produce` | green | `44.1% 0.100 158.1` | 7.34:1 | `66.6% 0.136 161.5` | 6.25:1 |
+| `--cat-snacks` | plum | `46.9% 0.120 319.6` | 7.31:1 | `54.6% 0.246 325.6` | 3.15:1 |
+| `--cat-other` | violet | `52.0% 0.278 293.7` | 6.45:1 | `53.9% 0.269 292.3` | 3.04:1 |
+| `--cat-uncategorised` | — (achromatic) | `58% 0.012 255.8` | 4.26:1 | `56% 0.014 255.8` | 3.84:1 |
 
-Every value clears the `dataviz` gates that apply per-colour: OKLCH lightness
+Every value clears the `dataviz` gates that apply per colour: OKLCH lightness
 inside the mode's band (0.43–0.77 light, 0.48–0.67 dark), chroma ≥ 0.10, and
 ≥ 3:1 against that theme's `base-100`. Night keeps each category within 8° of
 its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
 
 `base-100` is the surface these were validated against because that is what the
-category chart's panel sits on. Two of the lighter winter tokens (`--cat-pantry`
-2.81:1, `--cat-frozen` 2.86:1) fall just under 3:1 on `base-200`, so the
-`/dev/flow-c` gallery — whose own ground is a wash tint — previews the chart on
-a `base-100` block.
+category chart's panel sits on. Two of the lighter winter tokens (`--cat-dairy`
+2.85:1, `--cat-frozen` 2.84:1) fall just under 3:1 on `base-200`, so the `/dev/flow-c` gallery — whose own ground is a wash tint —
+previews the chart on a `base-100` block.
 
 ### Which pairs the palette has to separate
 
-The colours came out of a search run for the donut, together with a fixed ring
-order for it (annealing over hue-window, lightness and chroma per category plus
-the ring permutation), maximising the worst neighbour separation under
-protanopia and deuteranopia simulated with Machado-Oliveira-Fernandes 2009 at
-severity 1.0 — the same model `validate_palette.js` uses, with its thresholds.
-Measured on the shipped values:
+All of them. The columns are ranked by spend, so any two categories can end up
+side by side from one period to the next. The search
+(annealing over hue window, lightness and chroma per category) maximises the
+worst pair over **all 66 pairs**, each scored as the worse of CVD ΔE / 6 and
+normal ΔE / 12. CVD is protanopia and deuteranopia simulated with
+Machado-Oliveira-Fernandes 2009 at severity 1.0 — the same model
+`validate_palette.js` uses, with its thresholds. Measured on the shipped values
+with `validate_palette.js --pairs all`:
 
-| Pairlist | worst CVD ΔE | worst normal ΔE | gate |
+| Pairlist | worst CVD ΔE | worst normal ΔE | validator |
 | --- | --- | --- | --- |
-| ring neighbours, winter | 8.1 (Snacks / Fruit & Veg) | 22.5 (Frozen / Dairy) | ≥ 8 / ≥ 15 — **passes** |
-| ring neighbours, night | 7.2 (Meat / Pantry) | 22.5 (Fish / Bakery) | **WARN**, floor band 6–8 / ≥ 15 passes |
-| one-away, winter | 5.7 (Bakery / Dairy) | 11.4 (Dairy / Grains) | floor 6 / 12 |
-| one-away, night | 6.0 (Dairy / Grains) | 10.2 (Dairy / Grains) | floor 6 / 12 |
-| all pairs, winter | 5.7 (Dairy / Bakery) | 11.4 (Dairy / Grains) | fails, by construction |
-| all pairs, night | 5.2 (Fruit & Veg / Meat) | 10.2 (Dairy / Grains) | fails, by construction |
+| all pairs, winter | 6.4 (Bakery / Beverages) | 12.8 (Bakery / Dairy) | CVD WARN (floor band), normal FAIL |
+| all pairs, night | 5.8 (Bakery / Dairy) | 11.7 (Baby / Meat & Seafood) | CVD FAIL, normal FAIL |
 
-The ring rows are the record of what the values were searched for, and on the
-donut they were the gate. (`validate_palette.js`'s adjacent pairlist is linear;
-the ring rows come from a cyclic one that also tests the last-to-first pair.)
+For comparison, the eleven-colour palette this replaced — searched for a donut's
+ring neighbours, not all pairs — measured 5.7 / 11.4 (winter) and 5.2 / 10.2
+(night) on the same pairlist.
 
-**For the columns, the all-pairs row is the one that applies.** They are ranked
-by spend, so any two categories can end up side by side from one period to the
-next, and the ring order that made the neighbour rows binding is gone with the
-donut. All pairs fails the floor in both modes, **by construction, and that is
-not a defect to fix**: the skill caps all-pairs forms at about three series, and
-no re-stepping makes eleven colours pairwise-distinct. It is acceptable because
-the chart never asks colour to tell two categories apart on its own:
+All pairs fails the normal-vision floor in both modes, **by construction, and
+that is not a defect to fix**: the skill caps all-pairs forms at about three
+series, and no re-stepping makes twelve colours pairwise-distinct. It is
+acceptable because the chart never asks colour to tell two categories apart on
+its own:
 
 - **Bars never touch.** Each is 60% of its column (at most 48px), so at least
-  two-fifths of a column of panel ground separates any two fills — far more
-  than the donut's 2px gaps.
+  two-fifths of a column of panel ground separates any two fills.
 - **Every column is labelled on the mark:** its share over the bar, its food
   glyph under it, a short name wherever the columns are wide enough, and the
   full name, amount and share in the tooltip on hover and on keyboard focus.
   Below `sm` the chart is a ranked list printing the full name, amount and share
   on every row.
 
-Those are the secondary encoding the validator's 6–8 **floor band** asks for,
-which is what night's ring-neighbour CVD (7.2) sat in on the donut.
+Those are the secondary encoding the validator's floor band asks for.
 
 ### The uncategorised column is hatched, not grey
 
@@ -245,11 +239,11 @@ which is what night's ring-neighbour CVD (7.2) sat in on the donut.
 category and must not read as one. For the same reason it is always the **last**
 column, whatever its size, rather than ranked among the categories. But grey is
 the one value that cannot be told from the teal/green end under simulated
-protanopia at *any* lightness (measured across L 0.46–0.66: the best worst-pair
-is ΔE 6.1, and at L 0.58 it collapses to 1.5 against `--cat-drinks`). So the
-chart draws that column — and a category id the taxonomy no longer knows, which
-wears the same grey — as a 45° hatch rather than a flat fill: texture, the same
-channel `ColumnChart` uses for the in-progress month, which survives both a
+protanopia at *any* lightness (against the shipped values its worst CVD ΔE is
+0.9 winter / 1.9 night, both against `--cat-beverages`). So the chart draws that
+column — and a category id the taxonomy no longer knows, which wears the same
+grey — as a 45° hatch rather than a flat fill: texture, the same channel
+`ColumnChart` uses for the in-progress month, which survives both a
 colour-blind check and greyscale.
 
 ### Re-running the search
@@ -259,22 +253,21 @@ is the search, vendored so the table above is reproducible rather than merely
 recorded:
 
 ```
-node scripts/derive-category-palette.mjs light   # colours (+ a ring order, unused)
+node scripts/derive-category-palette.mjs light   # hues, lightness, chroma
 node scripts/derive-category-palette.mjs night   # night, on light's hues
 ```
 
 Light goes first: it decides the hues, and night is derived from them. Paste
 light's output into `app/app.css` and into the script's own `LIGHT` constant,
-then run night. The script still searches a ring order and weights ring
-neighbours, because it was written for the donut; nothing in the app reads that
-order any more, and a re-derivation for the columns should make the all-pairs
-term the objective rather than a floor. Check either result with the `dataviz`
-skill's own `validate_palette.js` — that tool has the final say — passing the
+then run night. Annealing starts at random, so runs differ; the shipped night
+values are the best of three runs (0.973, against 0.964 and 0.955), light is a
+single run (1.069). Check either result with the `dataviz` skill's own
+`validate_palette.js --pairs all` — that tool has the final say — passing the
 hexes and the theme's `base-100` as the surface.
 
 Changing one token by hand invalidates every row of both tables above. Adding a
-twelfth category means a hue window for it in the script and a full re-derivation
-of both modes.
+category means a hue window for it in the script and a full re-derivation of
+both modes.
 
 ## Typography — IBM Plex
 
