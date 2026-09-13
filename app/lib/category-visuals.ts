@@ -15,16 +15,17 @@ import type { CategoryId } from "~/lib/receipt-taxonomy";
  * `:root` block and a night override, so a theme can restate them.
  */
 export const CATEGORY_COLOR_VAR: Record<CategoryId, string> = {
-	FRUIT_VEG: "--cat-fruit-veg",
-	MEAT: "--cat-meat",
-	FISH: "--cat-fish",
-	DAIRY: "--cat-dairy",
+	BABY: "--cat-baby",
 	BAKERY: "--cat-bakery",
-	GRAINS: "--cat-grains",
-	PANTRY: "--cat-pantry",
+	BEVERAGES: "--cat-drinks",
+	DAIRY: "--cat-dairy",
+	DELI: "--cat-fish",
+	NUTRITION: "--cat-grains",
 	FROZEN: "--cat-frozen",
+	MEAT_SEAFOOD: "--cat-meat",
+	PANTRY: "--cat-pantry",
+	PRODUCE: "--cat-fruit-veg",
 	SNACKS: "--cat-snacks",
-	DRINKS: "--cat-drinks",
 	OTHER: "--cat-other",
 };
 
@@ -34,16 +35,17 @@ export const CATEGORY_COLOR_VAR: Record<CategoryId, string> = {
  * label is in the column's tooltip and in the phone list.
  */
 export const CATEGORY_SHORT_NAMES: Record<CategoryId, string> = {
-	FRUIT_VEG: "Produce",
-	MEAT: "Meat",
-	FISH: "Fish",
-	DAIRY: "Dairy",
+	BABY: "Baby",
 	BAKERY: "Bakery",
-	GRAINS: "Grains",
-	PANTRY: "Pantry",
+	BEVERAGES: "Drinks",
+	DAIRY: "Dairy",
+	DELI: "Deli",
+	NUTRITION: "Dietary",
 	FROZEN: "Frozen",
+	MEAT_SEAFOOD: "Meat",
+	PANTRY: "Pantry",
+	PRODUCE: "Produce",
 	SNACKS: "Snacks",
-	DRINKS: "Drinks",
 	OTHER: "Other",
 };
 

@@ -146,8 +146,8 @@ const extracted: ExtractedReceipt = {
 		items: [
 			{
 				rawName: "Banana",
-				category: "FRUIT_VEG",
-				subcategory: "Fruit",
+				category: "PRODUCE",
+				subcategory: "Fresh Fruit",
 				productType: "Banana",
 				quantity: 1,
 				unit: "pieces",

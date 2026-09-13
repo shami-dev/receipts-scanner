@@ -15,10 +15,14 @@ const row = (
 describe("buildCategoryBreakdown", () => {
 	it("ranks the bars by spend, largest first", () => {
 		const { bars } = buildCategoryBreakdown(
-			[row("MEAT", 500), row("DRINKS", 1000), row("FISH", 250)],
+			[row("MEAT_SEAFOOD", 500), row("BEVERAGES", 1000), row("DELI", 250)],
 			1750,
 		);
-		expect(bars.map((b) => b.id)).toEqual(["DRINKS", "MEAT", "FISH"]);
+		expect(bars.map((b) => b.id)).toEqual([
+			"BEVERAGES",
+			"MEAT_SEAFOOD",
+			"DELI",
+		]);
 	});
 
 	it("breaks a tie by label, whatever order the rows arrived in", () => {
@@ -26,24 +30,24 @@ describe("buildCategoryBreakdown", () => {
 			[row("DAIRY", 500), row("BAKERY", 500)],
 			1000,
 		);
-		// "Bakery" sorts before "Dairy & Eggs".
+		// "Bakery" sorts before "Dairy & Refrigerated".
 		expect(bars.map((b) => b.id)).toEqual(["BAKERY", "DAIRY"]);
 	});
 
 	it("leaves out a category with no spend in the period", () => {
 		const { bars } = buildCategoryBreakdown(
-			[row("BAKERY", 800), row("FISH", 0)],
+			[row("BAKERY", 800), row("DELI", 0)],
 			800,
 		);
 		expect(bars.map((b) => b.id)).toEqual(["BAKERY"]);
 	});
 
 	it("carries the category's names, glyph id and colour token", () => {
-		const { bars } = buildCategoryBreakdown([row("FRUIT_VEG", 800)], 800);
+		const { bars } = buildCategoryBreakdown([row("PRODUCE", 800)], 800);
 		expect(bars[0]).toMatchObject({
-			label: "Fruit & Vegetables",
+			label: "Produce",
 			shortLabel: "Produce",
-			categoryId: "FRUIT_VEG",
+			categoryId: "PRODUCE",
 			colorVar: "--cat-fruit-veg",
 			hatched: false,
 		});
@@ -51,7 +55,7 @@ describe("buildCategoryBreakdown", () => {
 
 	it("scales heights to the largest bar and shares to the whole", () => {
 		const { bars } = buildCategoryBreakdown(
-			[row("MEAT", 750), row("BAKERY", 250)],
+			[row("MEAT_SEAFOOD", 750), row("BAKERY", 250)],
 			1000,
 		);
 		expect(bars[0]).toMatchObject({ heightFraction: 1, sharePercent: 75 });
@@ -62,7 +66,7 @@ describe("buildCategoryBreakdown", () => {
 	// The bars are only honest if they add up to the total the header prints.
 	it("makes up the difference to the paid total with an uncategorised bar", () => {
 		const { bars, totalCents } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("BAKERY", 500)],
+			[row("MEAT_SEAFOOD", 1000), row("BAKERY", 500)],
 			1750,
 		);
 		expect(bars.at(-1)).toMatchObject({
@@ -79,15 +83,15 @@ describe("buildCategoryBreakdown", () => {
 
 	// The remainder is not a category, so it is not ranked among them.
 	it("puts the remainder last even when it is the largest bar", () => {
-		const { bars } = buildCategoryBreakdown([row("MEAT", 300)], 1000);
-		expect(bars.map((b) => b.id)).toEqual(["MEAT", UNCATEGORISED.id]);
+		const { bars } = buildCategoryBreakdown([row("MEAT_SEAFOOD", 300)], 1000);
+		expect(bars.map((b) => b.id)).toEqual(["MEAT_SEAFOOD", UNCATEGORISED.id]);
 		expect(bars[1]?.heightFraction).toBe(1);
 		expect(bars[0]?.heightFraction).toBeCloseTo(3 / 7);
 	});
 
 	it("adds no remainder bar when the lines account for the whole total", () => {
 		const { bars } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("BAKERY", 750)],
+			[row("MEAT_SEAFOOD", 1000), row("BAKERY", 750)],
 			1750,
 		);
 		expect(bars.map((b) => b.id)).not.toContain(UNCATEGORISED.id);
@@ -98,7 +102,7 @@ describe("buildCategoryBreakdown", () => {
 	// the bars still reconcile with it.
 	it("falls back to the line sum when the lines overshoot the paid total", () => {
 		const { bars, totalCents } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("BAKERY", 900)],
+			[row("MEAT_SEAFOOD", 1000), row("BAKERY", 900)],
 			1750,
 		);
 		expect(totalCents).toBe(1900);
@@ -111,18 +115,18 @@ describe("buildCategoryBreakdown", () => {
 	// total the header prints (it used to, through an inflated remainder).
 	it("keeps the bars summing to the total when a category nets negative", () => {
 		const exact = buildCategoryBreakdown(
-			[row("MEAT", 500), row("DRINKS", -100)],
+			[row("MEAT_SEAFOOD", 500), row("BEVERAGES", -100)],
 			500,
 		);
-		expect(exact.bars.map((b) => b.id)).toEqual(["MEAT"]);
+		expect(exact.bars.map((b) => b.id)).toEqual(["MEAT_SEAFOOD"]);
 		expect(exact.totalCents).toBe(500);
 
 		const withRemainder = buildCategoryBreakdown(
-			[row("MEAT", 500), row("DRINKS", -100)],
+			[row("MEAT_SEAFOOD", 500), row("BEVERAGES", -100)],
 			700,
 		);
 		expect(withRemainder.bars.map((b) => [b.id, b.cents])).toEqual([
-			["MEAT", 500],
+			["MEAT_SEAFOOD", 500],
 			[UNCATEGORISED.id, 200],
 		]);
 
@@ -136,10 +140,10 @@ describe("buildCategoryBreakdown", () => {
 	// place by spend, and must not wear a live category's hue.
 	it("ranks in a category id the taxonomy no longer knows, hatched", () => {
 		const { bars } = buildCategoryBreakdown(
-			[row("MEAT", 1000), row("PRODUCE", 1400, "Produce (old)")],
+			[row("MEAT_SEAFOOD", 1000), row("FRUIT_VEG", 1400, "Produce (old)")],
 			2400,
 		);
-		expect(bars.map((b) => b.id)).toEqual(["PRODUCE", "MEAT"]);
+		expect(bars.map((b) => b.id)).toEqual(["FRUIT_VEG", "MEAT_SEAFOOD"]);
 		expect(bars[0]).toMatchObject({
 			label: "Produce (old)",
 			shortLabel: "Produce (old)",
@@ -159,7 +163,7 @@ describe("buildCategoryBreakdown", () => {
 
 	// Nothing drawable and nothing paid: the panel's empty state, not an empty chart.
 	it("reports no data when every category nets negative and nothing was paid", () => {
-		expect(buildCategoryBreakdown([row("DRINKS", -100)], 0)).toMatchObject({
+		expect(buildCategoryBreakdown([row("BEVERAGES", -100)], 0)).toMatchObject({
 			bars: [],
 			totalCents: 0,
 			hasData: false,

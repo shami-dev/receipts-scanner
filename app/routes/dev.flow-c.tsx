@@ -85,16 +85,17 @@ const UNCATEGORISED_CENTS = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
 // remainder — enough to show every `--cat-*` token at a realistic spread
 // (a fat leader, a long tail, one bar under 1%).
 const CATEGORY_CENTS: Record<CategoryId, number> = {
-	FRUIT_VEG: 98_620,
-	MEAT: 74_255,
+	PRODUCE: 98_620,
+	MEAT_SEAFOOD: 74_255,
 	DAIRY: 69_840,
 	PANTRY: 65_130,
 	BAKERY: 41_285,
-	DRINKS: 35_860,
+	BEVERAGES: 35_860,
 	SNACKS: 30_200,
 	FROZEN: 26_840,
-	GRAINS: 24_615,
-	FISH: 17_210,
+	NUTRITION: 24_615,
+	DELI: 17_210,
+	BABY: 9_450,
 	OTHER: 1_100,
 };
 /** Seed rows for these categories, in the shape the aggregate query returns. */
@@ -114,17 +115,17 @@ const FULL_CATEGORIES = buildCategoryBreakdown(
 	PERIOD_TOTAL,
 );
 const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
-	{ name: "11 categories + remainder", breakdown: FULL_CATEGORIES },
+	{ name: "12 categories + remainder", breakdown: FULL_CATEGORIES },
 	{
 		name: "7 categories + remainder",
 		breakdown: buildCategoryBreakdown(
 			categoryRows([
-				"FRUIT_VEG",
-				"MEAT",
+				"PRODUCE",
+				"MEAT_SEAFOOD",
 				"DAIRY",
 				"PANTRY",
 				"BAKERY",
-				"DRINKS",
+				"BEVERAGES",
 				"SNACKS",
 			]),
 			450_000,
@@ -133,7 +134,7 @@ const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
 	{
 		name: "4 categories",
 		breakdown: buildCategoryBreakdown(
-			categoryRows(["FRUIT_VEG", "MEAT", "DAIRY", "BAKERY"]),
+			categoryRows(["PRODUCE", "MEAT_SEAFOOD", "DAIRY", "BAKERY"]),
 			284_000,
 		),
 	},
@@ -377,15 +378,15 @@ const STORES_ALL_GROUPED = buildStoreTableRows(
 // route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
 // current vocabulary on purpose: it keeps its stored name and loses its glyph.
 const SUBCATEGORY_SEED: [string, string, string, number][] = [
-	["FRUIT_VEG", "Fruit & Vegetables", "Fruit", 11_240],
-	["DAIRY", "Dairy & Eggs", "Cheese", 7_160],
-	["SNACKS", "Snacks & Sweets", "Chocolate", 5_830],
-	["MEAT", "Meat & Poultry", "Poultry", 5_490],
-	["FISH", "Fish & Seafood", "Fish", 4_820],
-	["BAKERY", "Bakery", "Bread", 4_110],
-	["DRINKS", "Drinks", "Coffee", 3_380],
-	["FRUIT_VEG", "Fruit & Vegetables", "Vegetables", 3_050],
-	["PANTRY", "Pantry & Cooking", "Oils & Vinegars", 2_140],
+	["PRODUCE", "Produce", "Fresh Fruit", 11_240],
+	["DAIRY", "Dairy & Refrigerated", "Cheese", 7_160],
+	["SNACKS", "Snacks & Confectionery", "Chocolate, Candy & Sweets", 5_830],
+	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Poultry", 5_490],
+	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh & Chilled Seafood", 4_820],
+	["BAKERY", "Bakery", "Breads, Rolls & Baguettes", 4_110],
+	["BEVERAGES", "Beverages", "Coffee, Tea & Infusions", 3_380],
+	["PRODUCE", "Produce", "Fresh Vegetables", 3_050],
+	["PANTRY", "Pantry", "Condiments, Sauces, Dressings & Oils", 2_140],
 	["HOUSEHOLD", "Household", "Cleaning", 1_180],
 ];
 const SUBCATEGORY_SPEND: SubcategorySpendInput[] = SUBCATEGORY_SEED.map(
