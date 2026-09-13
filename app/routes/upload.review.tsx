@@ -542,7 +542,7 @@ function UploadReviewForm({
 					expiresAt={expiresAt}
 				/>
 
-				{batch && (
+				{batch && batch.total > 1 && (
 					<ReviewBatchStrip
 						position={batch.position}
 						total={batch.total}
@@ -557,7 +557,7 @@ function UploadReviewForm({
 							<h1 className="text-2xl font-semibold tracking-tight">
 								Check this receipt
 							</h1>
-							{inBatch && !batch && (
+							{inBatch && (!batch || batch.total === 1) && (
 								<span className="badge badge-neutral">
 									Receipt {position} of {queueLength}
 								</span>
