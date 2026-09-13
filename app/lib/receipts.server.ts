@@ -318,10 +318,14 @@ export async function getSpendingsByProductForUserInRange(
 	if (options.subcategoryId !== undefined)
 		conditions.push(eq(productTypes.subcategoryId, options.subcategoryId));
 
+	// One row per product type ("Bananas"), not per `products` row: a product is
+	// the receipt's printed wording, so "BANANA" at one shop and "Banana kg" at
+	// another are two products but one thing bought. `products` stays joined
+	// only as the bridge from the line to its type.
 	const rows = await db
 		.select({
-			id: products.id,
-			name: products.rawName,
+			id: productTypes.id,
+			name: productTypes.name,
 			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
 			purchaseCount: sql<number>`count(${receiptItems.id})`,
 		})
@@ -330,7 +334,7 @@ export async function getSpendingsByProductForUserInRange(
 		.innerJoin(products, eq(receiptItems.productId, products.id))
 		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
 		.where(and(...conditions))
-		.groupBy(products.id, products.rawName);
+		.groupBy(productTypes.id, productTypes.name);
 
 	return rows.map((row) => ({
 		id: row.id,

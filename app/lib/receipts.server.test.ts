@@ -690,6 +690,56 @@ describe("dashboard breakdowns", () => {
 		);
 		expect(products.map((p) => p.name)).toEqual(["Banana"]);
 	});
+
+	it("merges a product printed differently across stores into its product type", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "BANANA",
+					productType: "Bananas",
+					totalPriceCents: 300,
+				}),
+				line({
+					rawName: "BANANA",
+					productType: "Bananas",
+					totalPriceCents: 150,
+				}),
+			]),
+			receipt("Pingo Doce", [
+				line({
+					rawName: "Banana kg",
+					productType: "bananas",
+					totalPriceCents: 200,
+				}),
+				line({
+					rawName: "Maçã Gala",
+					productType: "Apples",
+					totalPriceCents: 250,
+				}),
+			]),
+		);
+
+		const [fruits] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "FRUIT_VEG" },
+			);
+		const rows = await receiptsServer.getSpendingsByProductForUserInRange(
+			USER_ID,
+			undefined,
+			undefined,
+			{ subcategoryId: fruits.subcategoryId },
+		);
+
+		expect(
+			[...rows].sort((a, b) => a.name.localeCompare(b.name)),
+		).toMatchObject([
+			{ name: "Apples", purchaseCount: 1, totalCents: 250 },
+			{ name: "Bananas", purchaseCount: 3, totalCents: 650 },
+		]);
+	});
 });
 
 describe("finding the receipt a duplicate file matches", () => {

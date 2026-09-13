@@ -7,7 +7,7 @@
  * pulls the database in on the client.
  */
 
-/** One product's spend inside an expanded subcategory. */
+/** One product type's spend ("Bananas") inside an expanded subcategory. */
 export interface SubcategoryItem {
 	id: string;
 	name: string;
