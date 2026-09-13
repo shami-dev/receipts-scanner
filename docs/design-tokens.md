@@ -334,6 +334,17 @@ One known gap: iOS zooms on focus for any input under 16px, so `input-sm` at 14p
 triggers it. Fixing that means mapping `.input-sm` to `--text-base`, which the review row
 grid cannot absorb without a height rework.
 
+**daisyUI re-declares `color`, too, and that one bites inside a filled `alert`.** `.btn`
+sets `color: var(--btn-fg)` and `.btn-ghost` sets it to `--color-base-content` outright —
+the *page's* ink. A filled alert (`alert-success`, `alert-error`, …) switches its own text
+to the matching `*-content`, so a button dropped inside one is painted in a colour chosen
+for a different background. The toast's close button measured **1.15:1** on night's
+`success` fill that way. The fix is `text-current` on the button, so it inherits the
+alert's ink (10.4:1 night, 9.6:1 winter) — Tailwind's colour utilities are unlayered
+inside `@layer utilities` while daisyUI's component rules sit in a sublayer, so the
+utility wins with no `!important`. Any control inside a **filled** alert needs it; a
+tinted `bg-*/10` wash keeps `base-content` and does not.
+
 ## Spacing — the 4px grid
 
 Tailwind's scale as it ships: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =
@@ -428,6 +439,10 @@ clear the nav, and an `<output>` so the message is announced politely without ta
 focus. It dismisses itself after 6s — held while it is hovered or holds focus, so
 reading it or tabbing to its `X` never races the timer (WCAG 2.2.1; the reasoning is
 on `TOAST_DURATION_MS`).
+
+Its close button carries `text-current` so it inherits the alert's `*-content` ink rather
+than the page's — without it daisyUI paints the glyph `base-content`, which on night's
+`success` fill is 1.15:1. See § "daisyUI components" above.
 
 Two tones, and only two: `success` (`alert-success`) for an affirmative outcome,
 `neutral` (`alert-soft`) for one that merely happened — a discard is not a win.

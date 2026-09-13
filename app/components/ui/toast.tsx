@@ -97,9 +97,16 @@ export function Toast({
 			>
 				<div className="flex items-center gap-4">
 					<span className="text-sm">{children}</span>
+					{/* `text-current` is load-bearing, not decoration: daisyUI's
+					 * `.btn`/`.btn-ghost` re-declare `color` as `base-content`, which
+					 * is the *page's* ink, not the alert's. On night's `success` fill
+					 * that put a near-white glyph on bright teal at 1.15:1 — this
+					 * inherits the alert's own `success-content` instead (10.4:1
+					 * night, 9.6:1 winter). See docs/design-tokens.md § "daisyUI
+					 * components". */}
 					<button
 						type="button"
-						className="btn btn-square btn-ghost btn-xs shrink-0"
+						className="btn btn-square btn-ghost btn-xs shrink-0 text-current"
 						onClick={onDismiss}
 						aria-label="Dismiss"
 					>
