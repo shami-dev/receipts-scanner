@@ -19,6 +19,11 @@
  * `DAIRY` line proposing "Water" gets the `DAIRY` glyph, not the drink one —
  * the flat map alone would collide those. Without a `categoryId` the raw map
  * lookup is used as-is.
+ *
+ * Taxonomy v3 widened the vocabulary from 11/~65 names to 12/62 without adding
+ * any new glyphs (that's PR 3, once the right OpenMoji codes are vendored), so
+ * several subcategories below approximate with whatever already-vendored glyph
+ * is closest — more repeats than the previous vocabulary needed.
  */
 
 import {
@@ -30,116 +35,111 @@ import {
 
 /** OpenMoji codepoint for each category, used when the subcategory has no glyph. */
 export const CATEGORY_EMOJI: Record<CategoryId, string> = {
-	FRUIT_VEG: "1F966", // broccoli
-	MEAT: "1F969", // cut of meat
-	FISH: "1F41F", // fish
-	DAIRY: "1F95B", // glass of milk
+	BABY: "1F37C", // baby bottle
 	BAKERY: "1F35E", // bread
-	GRAINS: "1F35A", // cooked rice
-	PANTRY: "1F96B", // canned food
+	BEVERAGES: "1F964", // cup with straw
+	DAIRY: "1F95B", // glass of milk
+	DELI: "1F958", // shallow pan of food
+	NUTRITION: "1F4AA", // flexed biceps
 	FROZEN: "1F9CA", // ice
+	MEAT_SEAFOOD: "1F969", // cut of meat
+	PANTRY: "1F96B", // canned food
+	PRODUCE: "1F966", // broccoli
 	SNACKS: "1F36B", // chocolate bar
-	DRINKS: "1F964", // cup with straw
 	OTHER: "1F6D2", // shopping trolley
 };
 
 /**
  * OpenMoji codepoint per canonical subcategory, keyed by `subcategoryKey`.
- * Comments name the glyph. Some codes repeat where OpenMoji has no closer
- * match (e.g. baby food / infant formula both use the baby-bottle glyph) —
- * acceptable for a ~20px decoration.
+ * Comments name the glyph. Codes repeat where OpenMoji has no closer
+ * match — acceptable for a ~20px decoration, and provisional pending PR 3's
+ * proper glyph vendoring.
  */
 export const SUBCATEGORY_EMOJI: Record<string, string> = {
-	// Fruit & Vegetables
-	fruit: "1F34E", // red apple
-	vegetables: "1F955", // carrot
-	"salads-fresh-herbs": "1F96C", // leafy green
-	"prepared-fruit-vegetables": "1F957", // green salad
-	"dried-fruit": "1F347", // grapes
-
-	// Meat & Poultry
-	chicken: "1F357", // poultry leg
-	turkey: "1F983", // turkey
-	beef: "1F969", // cut of meat
-	veal: "1F404", // cow
-	"lamb-mutton": "1F411", // ewe
-	"other-meat": "1F356", // meat on bone
-	"processed-meat": "1F953", // bacon
-
-	// Fish & Seafood
-	"fresh-fish": "1F41F", // fish
-	"smoked-cured-fish": "1F363", // sushi
-	"canned-fish": "1F96B", // canned food
-	"shellfish-seafood": "1F990", // shrimp
-	"prepared-fish-seafood": "1F364", // fried shrimp
-
-	// Dairy & Eggs
-	milk: "1F95B", // glass of milk
-	yogurt: "1F368", // ice cream
-	cheese: "1F9C0", // cheese wedge
-	"butter-margarine": "1F9C8", // butter
-	cream: "1F366", // soft ice cream
-	eggs: "1F95A", // egg
-	"dairy-alternatives": "1F331", // seedling
+	// Baby & Infant Food
+	"baby-food-purees-pouches": "1F37C", // baby bottle
+	"infant-formula": "1F37C", // baby bottle
+	"infant-cereals-toddler-snacks": "1F963", // bowl with spoon
 
 	// Bakery
-	bread: "1F35E", // bread
-	"rolls-baguettes": "1F956", // baguette
-	"cakes-pastries": "1F370", // shortcake
-	biscuits: "1F36A", // biscuit
-	"other-bakery": "1F950", // croissant
+	"breads-rolls-baguettes": "1F956", // baguette
+	"cakes-pies-pastries": "1F370", // shortcake
+	"cookies-biscuits-sweet-treats": "1F36A", // biscuit
+	"tortillas-flatbreads": "1F35E", // bread
 
-	// Grains, Pasta & Cereals
-	rice: "1F35A", // cooked rice
-	pasta: "1F35D", // spaghetti
-	noodles: "1F35C", // steaming bowl
-	"oats-breakfast-cereals": "1F963", // bowl with spoon
-	"flour-baking": "1F9C1", // cupcake
-	"grains-seeds": "1F33E", // sheaf of rice
+	// Beverages
+	"alcoholic-beverages": "1F377", // wine glass
+	"coffee-tea-infusions": "2615", // hot beverage
+	"energy-sports-drinks": "1F37E", // bottle with popping cork
+	"juices-nectars": "1F9C3", // beverage box
+	"soft-drinks-mixers": "1F964", // cup with straw
+	"water-hydration": "1F4A7", // droplet
 
-	// Pantry & Cooking
-	"canned-jarred-foods": "1F96B", // canned food
-	"beans-legumes": "1FAD8", // beans
-	"sauces-condiments": "1FAD9", // jar
-	"oils-vinegars": "1FAD2", // olive
-	"spices-seasonings": "1F9C2", // salt
-	"soup-broth": "1F372", // pot of food
-	spreads: "1F36F", // honey pot
+	// Dairy & Refrigerated
+	"butter-margarine": "1F9C8", // butter
+	cheese: "1F9C0", // cheese wedge
+	"dairy-alternatives-plant-based": "1F331", // seedling
+	eggs: "1F95A", // egg
+	"milk-cream": "1F95B", // glass of milk
+	"refrigerated-doughs-desserts": "1F366", // soft ice cream
+	"yogurt-cultured-dairy": "1F368", // ice cream
+
+	// Deli & Prepared Foods
+	"prepared-ready-meals": "1F958", // shallow pan of food
+	"prepared-salads-sides": "1F96C", // leafy green
+	"rotisserie-hot-bar": "1F357", // poultry leg
+	"sliced-deli-meats-cheeses": "1F953", // bacon
+
+	// Dietary & Sports Nutrition
+	"energy-protein-bars": "1F36B", // chocolate bar
+	"food-supplements-vitamins": "1F48A", // pill
+	"meal-replacements-shakes": "1F964", // cup with straw
+	"protein-powders": "1F4AA", // flexed biceps
 
 	// Frozen Foods
-	"frozen-vegetables": "1F966", // broccoli
-	"frozen-fruit": "1F347", // grapes
-	"frozen-meat-poultry": "1F357", // poultry leg
-	"frozen-fish-seafood": "1F41F", // fish
-	"frozen-meals": "1F958", // shallow pan of food
-	"ice-cream-frozen-desserts": "1F368", // ice cream
+	"frozen-breakfast": "1F963", // bowl with spoon
+	"frozen-desserts-ice-cream": "1F368", // ice cream
+	"frozen-fruits-vegetables": "1F966", // broccoli
+	"frozen-meals-pizza": "1F958", // shallow pan of food
+	"frozen-meat-poultry-seafood": "1F357", // poultry leg
 
-	// Snacks & Sweets
-	chocolate: "1F36B", // chocolate bar
-	"sweets-candy": "1F36C", // candy
-	"crisps-savoury-snacks": "1F35F", // fried potatoes
-	"nuts-seeds": "1F95C", // peanuts
-	"snack-bars": "1F36B", // chocolate bar
-	popcorn: "1F37F", // popcorn
-	"other-snacks": "1F968", // pretzel
+	// Meat & Seafood
+	"canned-fish-seafood": "1F96B", // canned food
+	"fresh-beef-pork-veal-lamb": "1F969", // cut of meat
+	"fresh-poultry": "1F357", // poultry leg
+	"fresh-chilled-seafood": "1F41F", // fish
+	"plant-based-meat-alternatives": "1F331", // seedling
+	"processed-cured-smoked-meat-fish": "1F953", // bacon
 
-	// Drinks
-	water: "1F4A7", // droplet
-	coffee: "2615", // hot beverage
-	"tea-infusions": "1F375", // teacup without handle
-	juice: "1F9C3", // beverage box
-	"soft-drinks": "1F964", // cup with straw
-	"energy-sports-drinks": "1F37E", // bottle with popping cork
-	"other-drinks": "1F377", // wine glass
+	// Pantry
+	"baking-supplies-flour-mixes": "1F9C1", // cupcake
+	"beans-canned-jarred-goods": "1FAD8", // beans
+	"breakfast-oats-cereal": "1F963", // bowl with spoon
+	"condiments-sauces-dressings-oils": "1FAD2", // olive
+	"grains-rice-pasta-noodles": "1F35D", // spaghetti
+	"international-regional-foods": "1F35C", // steaming bowl
+	"packaged-boxed-meals": "1F958", // shallow pan of food
+	"seasonings-spices-herbs": "1F9C2", // salt
+	"soups-broths": "1F372", // pot of food
+	"spreads-jams-honey-syrups": "1F36F", // honey pot
+
+	// Produce
+	"fresh-fruit": "1F34E", // red apple
+	"fresh-herbs": "1F96C", // leafy green
+	"fresh-vegetables": "1F955", // carrot
+	"packaged-salads-greens": "1F957", // green salad
+	"prepared-fruit-vegetables": "1F347", // grapes
+
+	// Snacks & Confectionery
+	"chocolate-candy-sweets": "1F36B", // chocolate bar
+	"crackers-crispbreads": "1F36A", // biscuit
+	"crisps-chips-pretzels-popcorn": "1F968", // pretzel
+	"nuts-seeds-dried-fruit": "1F95C", // peanuts
+	"snack-granola-bars": "1F36C", // candy
 
 	// Other
-	"baby-food": "1F37C", // baby bottle
-	"infant-formula": "1F37C", // baby bottle
-	"dietary-sports-nutrition": "1F4AA", // flexed biceps
-	"plant-based-foods": "1F331", // seedling
-	"ready-meals": "1F371", // bento box
-	"food-supplements": "1F48A", // pill
 	"other-edible-products": "1F374", // fork and knife
+	"not-food": "1F6D2", // shopping trolley
 };
 
 /** Canonical subcategory keys under each category — the guard against a

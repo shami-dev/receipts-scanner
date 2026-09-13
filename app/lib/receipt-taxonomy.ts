@@ -19,16 +19,17 @@
  */
 
 export const CATEGORY_IDS = [
-	"FRUIT_VEG",
-	"MEAT",
-	"FISH",
-	"DAIRY",
+	"BABY",
 	"BAKERY",
-	"GRAINS",
-	"PANTRY",
+	"BEVERAGES",
+	"DAIRY",
+	"DELI",
+	"NUTRITION",
 	"FROZEN",
+	"MEAT_SEAFOOD",
+	"PANTRY",
+	"PRODUCE",
 	"SNACKS",
-	"DRINKS",
 	"OTHER",
 ] as const;
 
@@ -41,124 +42,116 @@ export type CategoryId = (typeof CATEGORY_IDS)[number];
  * keeps anyway lands in `OTHER`.
  */
 export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
-	FRUIT_VEG: "Fruit & Vegetables",
-	MEAT: "Meat & Poultry",
-	FISH: "Fish & Seafood",
-	DAIRY: "Dairy & Eggs",
+	BABY: "Baby & Infant Food",
 	BAKERY: "Bakery",
-	GRAINS: "Grains, Pasta & Cereals",
-	PANTRY: "Pantry & Cooking",
+	BEVERAGES: "Beverages",
+	DAIRY: "Dairy & Refrigerated",
+	DELI: "Deli & Prepared Foods",
+	NUTRITION: "Dietary & Sports Nutrition",
 	FROZEN: "Frozen Foods",
-	SNACKS: "Snacks & Sweets",
-	DRINKS: "Drinks",
+	MEAT_SEAFOOD: "Meat & Seafood",
+	PANTRY: "Pantry",
+	PRODUCE: "Produce",
+	SNACKS: "Snacks & Confectionery",
 	OTHER: "Other",
 };
 
 /**
  * The canonical subcategory vocabulary, per category. `as const` rather than a
  * plain `readonly string[]` so that `SubcategoryName` below is the literal
- * union — which is what lets `DISCRETIONARY_SUBCATEGORIES` be checked against
- * this list at compile time instead of hoping the two stay in step.
+ * union — the type `subcategory-emoji.ts` and the tests check their own maps
+ * against at compile time, instead of hoping the two stay in step.
  *
- * British English throughout ("Savoury", not "Savory"). Two rules resolve the
- * overlaps a shopper would otherwise hit: everything frozen files under
- * `FROZEN` (so there is no "Frozen Fish" here under `FISH`), and canned fish is
- * `FISH / Canned Fish` while everything else canned is
- * `PANTRY / Canned & Jarred Foods`.
+ * British English throughout ("Savoury", not "Savory"). State of matter comes
+ * first: everything frozen files under `FROZEN`, whatever it is, so there is
+ * no "Frozen Fish" here under `MEAT_SEAFOOD`. Canned or jarred fish and
+ * seafood is `MEAT_SEAFOOD / Canned Fish & Seafood`; every other canned or
+ * jarred item is `PANTRY / Beans, Canned & Jarred Goods`. The full set of
+ * overlap rules lives in `openai.server.ts`'s `buildClassificationPrompt`.
  */
 export const SUBCATEGORIES_BY_CATEGORY = {
-	FRUIT_VEG: [
-		"Fruit",
-		"Vegetables",
-		"Salads & Fresh Herbs",
-		"Prepared Fruit & Vegetables",
-		"Dried Fruit",
-	],
-	MEAT: [
-		"Chicken",
-		"Turkey",
-		"Beef",
-		"Veal",
-		"Lamb & Mutton",
-		"Other Meat",
-		"Processed Meat",
-	],
-	FISH: [
-		"Fresh Fish",
-		"Smoked & Cured Fish",
-		"Canned Fish",
-		"Shellfish & Seafood",
-		"Prepared Fish & Seafood",
-	],
-	DAIRY: [
-		"Milk",
-		"Yogurt",
-		"Cheese",
-		"Butter & Margarine",
-		"Cream",
-		"Eggs",
-		"Dairy Alternatives",
+	BABY: [
+		"Baby Food, Purees & Pouches",
+		"Infant Formula",
+		"Infant Cereals & Toddler Snacks",
 	],
 	BAKERY: [
-		"Bread",
-		"Rolls & Baguettes",
-		"Cakes & Pastries",
-		"Biscuits",
-		"Other Bakery",
+		"Breads, Rolls & Baguettes",
+		"Cakes, Pies & Pastries",
+		"Cookies, Biscuits & Sweet Treats",
+		"Tortillas & Flatbreads",
 	],
-	GRAINS: [
-		"Rice",
-		"Pasta",
-		"Noodles",
-		"Oats & Breakfast Cereals",
-		"Flour & Baking",
-		"Grains & Seeds",
+	BEVERAGES: [
+		"Alcoholic Beverages",
+		"Coffee, Tea & Infusions",
+		"Energy & Sports Drinks",
+		"Juices & Nectars",
+		"Soft Drinks & Mixers",
+		"Water & Hydration",
 	],
-	PANTRY: [
-		"Canned & Jarred Foods",
-		"Beans & Legumes",
-		"Sauces & Condiments",
-		"Oils & Vinegars",
-		"Spices & Seasonings",
-		"Soup & Broth",
-		"Spreads",
+	DAIRY: [
+		"Butter & Margarine",
+		"Cheese",
+		"Dairy Alternatives (Plant-Based)",
+		"Eggs",
+		"Milk & Cream",
+		"Refrigerated Doughs & Desserts",
+		"Yogurt & Cultured Dairy",
+	],
+	DELI: [
+		"Prepared & Ready Meals",
+		"Prepared Salads & Sides",
+		"Rotisserie & Hot Bar",
+		"Sliced Deli Meats & Cheeses",
+	],
+	NUTRITION: [
+		"Energy & Protein Bars",
+		"Food Supplements & Vitamins",
+		"Meal Replacements & Shakes",
+		"Protein Powders",
 	],
 	FROZEN: [
-		"Frozen Vegetables",
-		"Frozen Fruit",
-		"Frozen Meat & Poultry",
-		"Frozen Fish & Seafood",
-		"Frozen Meals",
-		"Ice Cream & Frozen Desserts",
+		"Frozen Breakfast",
+		"Frozen Desserts & Ice Cream",
+		"Frozen Fruits & Vegetables",
+		"Frozen Meals & Pizza",
+		"Frozen Meat, Poultry & Seafood",
+	],
+	MEAT_SEAFOOD: [
+		"Canned Fish & Seafood",
+		"Fresh Beef, Pork, Veal & Lamb",
+		"Fresh Poultry",
+		"Fresh & Chilled Seafood",
+		"Plant-Based Meat Alternatives",
+		"Processed, Cured & Smoked Meat/Fish",
+	],
+	PANTRY: [
+		"Baking Supplies, Flour & Mixes",
+		"Beans, Canned & Jarred Goods",
+		"Breakfast & Oats/Cereal",
+		"Condiments, Sauces, Dressings & Oils",
+		"Grains, Rice, Pasta & Noodles",
+		"International & Regional Foods",
+		"Packaged & Boxed Meals",
+		"Seasonings, Spices & Herbs",
+		"Soups & Broths",
+		"Spreads, Jams, Honey & Syrups",
+	],
+	PRODUCE: [
+		"Fresh Fruit",
+		"Fresh Herbs",
+		"Fresh Vegetables",
+		"Packaged Salads & Greens",
+		"Prepared Fruit & Vegetables",
 	],
 	SNACKS: [
-		"Chocolate",
-		"Sweets & Candy",
-		"Crisps & Savoury Snacks",
-		"Nuts & Seeds",
-		"Snack Bars",
-		"Popcorn",
-		"Other Snacks",
+		"Chocolate, Candy & Sweets",
+		"Crackers & Crispbreads",
+		"Crisps, Chips, Pretzels & Popcorn",
+		"Nuts, Seeds & Dried Fruit",
+		"Snack & Granola Bars",
 	],
-	DRINKS: [
-		"Water",
-		"Coffee",
-		"Tea & Infusions",
-		"Juice",
-		"Soft Drinks",
-		"Energy & Sports Drinks",
-		"Other Drinks",
-	],
-	OTHER: [
-		"Baby Food",
-		"Infant Formula",
-		"Dietary & Sports Nutrition",
-		"Plant-Based Foods",
-		"Ready Meals",
-		"Food Supplements",
-		"Other Edible Products",
-		"Uncategorized",
-	],
+	OTHER: ["Other Edible Products", "Not food", "Uncategorized"],
 } as const satisfies Record<CategoryId, readonly string[]>;
 
 /** Every name in the canonical vocabulary, as a literal union. */

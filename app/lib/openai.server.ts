@@ -160,7 +160,9 @@ function buildClassificationPrompt(
 	const categoryList = CATEGORY_IDS.join(", ");
 	const vocabulary = CATEGORY_IDS.map(
 		(id) =>
-			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId).join(", ")}`,
+			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId)
+				.map((name) => `"${name}"`)
+				.join(", ")}`,
 	).join("\n");
 
 	const numberedItems = rawNames
@@ -188,15 +190,15 @@ Rules:
 - Return exactly ${rawNames.length} objects in "items", one per product below, in the same order.
 - category must be exactly one of: ${categoryList}.
 - Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
-  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — FRUIT_VEG / Vegetables, not DRINKS / Juice.
-  - Names such as "cream crackers" (SNACKS / Crisps & Savoury Snacks), "cream soda" (DRINKS / Soft Drinks), "coconut milk" (DAIRY / Dairy Alternatives) and "peanut butter" (PANTRY / Spreads) are named after a taste or texture; file them by what they are, not by the word.
-  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / Yogurt, "lemon biscuits" are BAKERY / Biscuits.
+  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PRODUCE / "Fresh Vegetables", not BEVERAGES / "Juices & Nectars".
+  - Names such as "cream crackers" (SNACKS / "Crackers & Crispbreads"), "cream soda" (BEVERAGES / "Soft Drinks & Mixers"), "coconut milk" (DAIRY / "Dairy Alternatives (Plant-Based)") and "peanut butter" (PANTRY / "Spreads, Jams, Honey & Syrups") are named after a taste or texture; file them by what they are, not by the word.
+  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / "Yogurt & Cultured Dairy", "lemon biscuits" are BAKERY / "Cookies, Biscuits & Sweet Treats".
 - Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to category OTHER, subcategory "Uncategorized".
 - subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short British-English noun phrase in the same style as the list.
 - Disambiguation rules for the overlaps:
-  - Anything frozen goes under FROZEN, whatever it is: frozen peas are FROZEN / Frozen Vegetables, frozen cod is FROZEN / Frozen Fish & Seafood, a frozen lasagne is FROZEN / Frozen Meals.
-  - Canned or tinned fish (tuna, sardines, anchovies) is FISH / Canned Fish. Everything else canned or jarred is PANTRY / Canned & Jarred Foods.
-  - A chilled ready meal is OTHER / Ready Meals; a frozen one is FROZEN / Frozen Meals.
+  - Anything frozen goes under FROZEN, whatever it is: frozen peas are FROZEN / "Frozen Fruits & Vegetables", frozen cod is FROZEN / "Frozen Meat, Poultry & Seafood", a frozen lasagne is FROZEN / "Frozen Meals & Pizza".
+  - Canned or tinned fish (tuna, sardines, anchovies) is MEAT_SEAFOOD / "Canned Fish & Seafood". Everything else canned or jarred is PANTRY / "Beans, Canned & Jarred Goods".
+  - A chilled ready meal is DELI / "Prepared & Ready Meals"; a frozen one is FROZEN / "Frozen Meals & Pizza".
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
 - "isPurchase" is true when the receipt records goods or services actually bought — line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the products below read like real items.
 - An item's "pantryRelevant" is true when the product itself is food or drink a household consumes. It is false for cleaning products, toiletries and personal care, homeware, clothing, electronics, toys, stationery, tobacco, pet food, lottery tickets, gift cards, bags, deposits, and any non-purchase line — this app tracks food only, so review uses this flag to offer those lines for removal. A non-food line still needs a category and subcategory: use OTHER with the closest subcategory, or "Uncategorized". Judge every line on its own: a grocery receipt routinely carries a non-food item.

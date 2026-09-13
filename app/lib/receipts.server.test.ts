@@ -47,8 +47,8 @@ type Line = ExtractedReceipt["receipt"]["items"][number];
 
 function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
 	return {
-		category: "FRUIT_VEG",
-		subcategory: "Fruit",
+		category: "PRODUCE",
+		subcategory: "Fresh Fruit",
 		productType: "Banana",
 		quantity: 1,
 		unit: "pieces",
@@ -135,18 +135,18 @@ describe("subcategory canonicalisation", () => {
 		// first row already held.
 		await confirm(
 			receipt("Loja A", [
-				line({ rawName: "Alface", subcategory: "Vegetables" }),
+				line({ rawName: "Alface", subcategory: "Fresh Vegetables" }),
 			]),
 			receipt("Loja B", [
-				line({ rawName: "Cenoura", subcategory: "vegetables" }),
+				line({ rawName: "Cenoura", subcategory: "fresh vegetables" }),
 			]),
 		);
 
 		const rows = await db.select().from(schema.subcategories);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
-			id: "FRUIT_VEG:vegetables",
-			name: "Vegetables",
+			id: "PRODUCE:fresh-vegetables",
+			name: "Fresh Vegetables",
 		});
 	});
 
@@ -156,13 +156,13 @@ describe("subcategory canonicalisation", () => {
 				line({
 					rawName: "Lasanha Congelada",
 					category: "FROZEN",
-					subcategory: "frozen meals",
+					subcategory: "frozen meals & pizza",
 				}),
 			]),
 		);
 
 		const [row] = await db.select().from(schema.subcategories);
-		expect(row.name).toBe("Frozen Meals");
+		expect(row.name).toBe("Frozen Meals & Pizza");
 	});
 
 	it("keeps an off-vocabulary subcategory as the proposal it is", async () => {
@@ -400,8 +400,8 @@ describe("product resolution", () => {
 			receipt("Loja A", [
 				line({
 					rawName: "BANANA KG",
-					category: "FRUIT_VEG",
-					subcategory: "Fruit",
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
 					productType: "Banana",
 				}),
 			]),
@@ -509,7 +509,7 @@ describe("the per-line food flag", () => {
 			receipt("Lidl", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruit",
+					subcategory: "Fresh Fruit",
 					totalPriceCents: 300,
 				}),
 				line({
@@ -534,7 +534,7 @@ describe("the per-line food flag", () => {
 				undefined,
 				{ pantryOnly: true },
 			);
-		expect(foodOnly.map((row) => row.subcategoryName)).toEqual(["Fruit"]);
+		expect(foodOnly.map((row) => row.subcategoryName)).toEqual(["Fresh Fruit"]);
 	});
 
 	it("filters the subcategory breakdown only when asked", async () => {
@@ -578,17 +578,17 @@ describe("dashboard breakdowns", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruit",
+					subcategory: "Fresh Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
 					rawName: "Maçã",
-					subcategory: "Fruit",
+					subcategory: "Fresh Fruit",
 					totalPriceCents: 120,
 				}),
 				line({
 					rawName: "Alface",
-					subcategory: "Salads & Fresh Herbs",
+					subcategory: "Fresh Herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -597,7 +597,7 @@ describe("dashboard breakdowns", () => {
 		const [produce] =
 			await receiptsServer.getSpendingsByCategoryForUserInRange(USER_ID);
 		expect(produce).toMatchObject({
-			categoryId: "FRUIT_VEG",
+			categoryId: "PRODUCE",
 			totalCents: 360,
 			subcategoryCount: 2,
 		});
@@ -607,15 +607,15 @@ describe("dashboard breakdowns", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "FRUIT_VEG" },
+				{ categoryId: "PRODUCE" },
 			);
 		expect(fruits).toMatchObject({
-			subcategoryName: "Fruit",
+			subcategoryName: "Fresh Fruit",
 			totalCents: 270,
 			productCount: 2,
 		});
 		expect(salad).toMatchObject({
-			subcategoryName: "Salads & Fresh Herbs",
+			subcategoryName: "Fresh Herbs",
 			totalCents: 90,
 			productCount: 1,
 		});
@@ -626,7 +626,7 @@ describe("dashboard breakdowns", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruit",
+					subcategory: "Fresh Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
@@ -644,9 +644,9 @@ describe("dashboard breakdowns", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "FRUIT_VEG" },
+				{ categoryId: "PRODUCE" },
 			);
-		expect(produceSubs.map((r) => r.subcategoryName)).toEqual(["Fruit"]);
+		expect(produceSubs.map((r) => r.subcategoryName)).toEqual(["Fresh Fruit"]);
 
 		const dairySubs =
 			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
@@ -663,12 +663,12 @@ describe("dashboard breakdowns", () => {
 			receipt("Continente", [
 				line({
 					rawName: "Banana",
-					subcategory: "Fruit",
+					subcategory: "Fresh Fruit",
 					totalPriceCents: 150,
 				}),
 				line({
 					rawName: "Alface",
-					subcategory: "Salads & Fresh Herbs",
+					subcategory: "Fresh Herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -679,7 +679,7 @@ describe("dashboard breakdowns", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "FRUIT_VEG" },
+				{ categoryId: "PRODUCE" },
 			);
 
 		const products = await receiptsServer.getSpendingsByProductForUserInRange(
@@ -724,7 +724,7 @@ describe("dashboard breakdowns", () => {
 				USER_ID,
 				undefined,
 				undefined,
-				{ categoryId: "FRUIT_VEG" },
+				{ categoryId: "PRODUCE" },
 			);
 		const rows = await receiptsServer.getSpendingsByProductForUserInRange(
 			USER_ID,
