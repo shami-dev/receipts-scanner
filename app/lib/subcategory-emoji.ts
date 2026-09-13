@@ -19,11 +19,6 @@
  * `DAIRY` line proposing "Water" gets the `DAIRY` glyph, not the drink one —
  * the flat map alone would collide those. Without a `categoryId` the raw map
  * lookup is used as-is.
- *
- * Taxonomy v3 widened the vocabulary from 11/~65 names to 12/62 without adding
- * any new glyphs (that's PR 3, once the right OpenMoji codes are vendored), so
- * several subcategories below approximate with whatever already-vendored glyph
- * is closest — more repeats than the previous vocabulary needed.
  */
 
 import {
@@ -39,7 +34,7 @@ export const CATEGORY_EMOJI: Record<CategoryId, string> = {
 	BAKERY: "1F35E", // bread
 	BEVERAGES: "1F964", // cup with straw
 	DAIRY: "1F95B", // glass of milk
-	DELI: "1F958", // shallow pan of food
+	DELI: "1F96A", // sandwich
 	NUTRITION: "1F4AA", // flexed biceps
 	FROZEN: "1F9CA", // ice
 	MEAT_SEAFOOD: "1F969", // cut of meat
@@ -51,13 +46,14 @@ export const CATEGORY_EMOJI: Record<CategoryId, string> = {
 
 /**
  * OpenMoji codepoint per canonical subcategory, keyed by `subcategoryKey`.
- * Comments name the glyph. Codes repeat where OpenMoji has no closer
- * match — acceptable for a ~20px decoration, and provisional pending PR 3's
- * proper glyph vendoring.
+ * Comments name the glyph. A subcategory often shares its category's glyph
+ * when that is the closest picture (formula and the baby bottle, milk and the
+ * glass of milk); otherwise codes don't repeat within the map, except the one
+ * bowl every cereal wears.
  */
 export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	// Baby & Infant Food
-	"baby-food-purees-pouches": "1F37C", // baby bottle
+	"baby-food-purees-pouches": "1F476", // baby
 	"infant-formula": "1F37C", // baby bottle
 	"infant-cereals-toddler-snacks": "1F963", // bowl with spoon
 
@@ -65,12 +61,12 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"breads-rolls-baguettes": "1F956", // baguette
 	"cakes-pies-pastries": "1F370", // shortcake
 	"cookies-biscuits-sweet-treats": "1F36A", // biscuit
-	"tortillas-flatbreads": "1F35E", // bread
+	"tortillas-flatbreads": "1FAD3", // flatbread
 
 	// Beverages
 	"alcoholic-beverages": "1F377", // wine glass
 	"coffee-tea-infusions": "2615", // hot beverage
-	"energy-sports-drinks": "1F37E", // bottle with popping cork
+	"energy-sports-drinks": "26A1", // high voltage
 	"juices-nectars": "1F9C3", // beverage box
 	"soft-drinks-mixers": "1F964", // cup with straw
 	"water-hydration": "1F4A7", // droplet
@@ -81,35 +77,35 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"dairy-alternatives-plant-based": "1F331", // seedling
 	eggs: "1F95A", // egg
 	"milk-cream": "1F95B", // glass of milk
-	"refrigerated-doughs-desserts": "1F366", // soft ice cream
-	"yogurt-cultured-dairy": "1F368", // ice cream
+	"refrigerated-doughs-desserts": "1F36E", // custard
+	"yogurt-cultured-dairy": "1FAD9", // jar
 
 	// Deli & Prepared Foods
-	"prepared-ready-meals": "1F958", // shallow pan of food
-	"prepared-salads-sides": "1F96C", // leafy green
+	"prepared-ready-meals": "1F371", // bento box
+	"prepared-salads-sides": "1F957", // green salad
 	"rotisserie-hot-bar": "1F357", // poultry leg
 	"sliced-deli-meats-cheeses": "1F953", // bacon
 
 	// Dietary & Sports Nutrition
-	"energy-protein-bars": "1F36B", // chocolate bar
+	"energy-protein-bars": "1F3C5", // sports medal
 	"food-supplements-vitamins": "1F48A", // pill
-	"meal-replacements-shakes": "1F964", // cup with straw
+	"meal-replacements-shakes": "1F9CB", // bubble tea
 	"protein-powders": "1F4AA", // flexed biceps
 
 	// Frozen Foods
-	"frozen-breakfast": "1F963", // bowl with spoon
+	"frozen-breakfast": "1F9C7", // waffle
 	"frozen-desserts-ice-cream": "1F368", // ice cream
-	"frozen-fruits-vegetables": "1F966", // broccoli
-	"frozen-meals-pizza": "1F958", // shallow pan of food
-	"frozen-meat-poultry-seafood": "1F357", // poultry leg
+	"frozen-fruits-vegetables": "1FADB", // pea pod
+	"frozen-meals-pizza": "1F355", // pizza
+	"frozen-meat-poultry-seafood": "1F356", // meat on bone
 
 	// Meat & Seafood
 	"canned-fish-seafood": "1F96B", // canned food
 	"fresh-beef-pork-veal-lamb": "1F969", // cut of meat
-	"fresh-poultry": "1F357", // poultry leg
+	"fresh-poultry": "1F414", // chicken
 	"fresh-chilled-seafood": "1F41F", // fish
-	"plant-based-meat-alternatives": "1F331", // seedling
-	"processed-cured-smoked-meat-fish": "1F953", // bacon
+	"plant-based-meat-alternatives": "1F9C6", // falafel
+	"processed-cured-smoked-meat-fish": "1F32D", // hot dog
 
 	// Pantry
 	"baking-supplies-flour-mixes": "1F9C1", // cupcake
@@ -117,29 +113,29 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"breakfast-oats-cereal": "1F963", // bowl with spoon
 	"condiments-sauces-dressings-oils": "1FAD2", // olive
 	"grains-rice-pasta-noodles": "1F35D", // spaghetti
-	"international-regional-foods": "1F35C", // steaming bowl
-	"packaged-boxed-meals": "1F958", // shallow pan of food
+	"international-regional-foods": "1F359", // rice ball
+	"packaged-boxed-meals": "1F35C", // steaming bowl
 	"seasonings-spices-herbs": "1F9C2", // salt
 	"soups-broths": "1F372", // pot of food
 	"spreads-jams-honey-syrups": "1F36F", // honey pot
 
 	// Produce
 	"fresh-fruit": "1F34E", // red apple
-	"fresh-herbs": "1F96C", // leafy green
+	"fresh-herbs": "1F33F", // herb
 	"fresh-vegetables": "1F955", // carrot
-	"packaged-salads-greens": "1F957", // green salad
-	"prepared-fruit-vegetables": "1F347", // grapes
+	"packaged-salads-greens": "1F96C", // leafy green
+	"prepared-fruit-vegetables": "1F349", // watermelon
 
 	// Snacks & Confectionery
 	"chocolate-candy-sweets": "1F36B", // chocolate bar
-	"crackers-crispbreads": "1F36A", // biscuit
+	"crackers-crispbreads": "1F358", // rice cracker
 	"crisps-chips-pretzels-popcorn": "1F968", // pretzel
 	"nuts-seeds-dried-fruit": "1F95C", // peanuts
-	"snack-granola-bars": "1F36C", // candy
+	"snack-granola-bars": "1F33E", // sheaf of rice
 
 	// Other
 	"other-edible-products": "1F374", // fork and knife
-	"not-food": "1F6D2", // shopping trolley
+	"not-food": "1F9FB", // roll of paper
 };
 
 /** Canonical subcategory keys under each category — the guard against a

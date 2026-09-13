@@ -85,7 +85,7 @@ const UNCATEGORISED_CENTS = PERIOD_TOTAL - CATEGORY_SUM; // 6_185
 // remainder — enough to show every `--cat-*` token at a realistic spread
 // (a fat leader, a long tail, one bar under 1%).
 const CATEGORY_CENTS: Record<CategoryId, number> = {
-	PRODUCE: 98_620,
+	PRODUCE: 89_170,
 	MEAT_SEAFOOD: 74_255,
 	DAIRY: 69_840,
 	PANTRY: 65_130,
