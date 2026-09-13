@@ -37,6 +37,3 @@
   changes to check conventions above plus correctness, security, and maintainability.
 - End every chat by updating memory (decisions, roadmap state, feedback worth persisting)
   before stopping — whether the chat ends at a shipped PR or just an approved plan.
-  Memory is `docs/memory.md`, committed with the work, so a remote session reaches the
-  same one a local session does. Read it at the start of a chat; append to it, don't
-  rewrite it.
