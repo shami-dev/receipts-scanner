@@ -54,6 +54,39 @@ function gridTemplate(slots: TrendSlot[]): string {
 		.join(" ");
 }
 
+const slotWeight = (slot: TrendSlot) => (slot.kind === "gap" ? 0.6 : 1);
+
+/**
+ * Where the band's label sits across the band: centred over its bracket. A
+ * narrow band near either end of the plot is narrower than its own label, and
+ * centred there it would push the label past the panel, so it pins to the
+ * band's outer edge instead. The label is about 70px: that is past the edge
+ * when its centre is within the end 15% of a phone's ~230px plot, or the end
+ * 10% of the 380px-or-wider plot from `sm`.
+ *
+ * The centre is measured in track weights (a fold is 0.6 of a column), which is
+ * what the plot's `fr` tracks resolve to once no fold is held at its 2rem floor.
+ */
+export function bandLabelAlign(
+	slots: TrendSlot[],
+	band: Pick<TrendBand, "start" | "end">,
+): string {
+	const weights = slots.map(slotWeight);
+	const total = weights.reduce((sum, w) => sum + w, 0);
+	const before = weights.slice(0, band.start).reduce((sum, w) => sum + w, 0);
+	const within = weights
+		.slice(band.start, band.end + 1)
+		.reduce((sum, w) => sum + w, 0);
+	const centre = (before + within / 2) / total;
+	if (centre < 0.1) return "left-1";
+	if (centre > 0.9) return "right-1";
+	if (centre < 0.15) return "left-1 sm:left-1/2 sm:-translate-x-1/2";
+	if (centre > 0.85) {
+		return "right-1 sm:right-auto sm:left-1/2 sm:-translate-x-1/2";
+	}
+	return "left-1/2 -translate-x-1/2";
+}
+
 interface ColumnChartProps {
 	slots: TrendSlot[];
 	ticks: TrendTick[];
@@ -116,15 +149,11 @@ export function ColumnChart({
 								className="relative"
 								style={{ gridColumn: `${band.start + 1} / ${band.end + 2}` }}
 							>
-								{/* Left-aligned, as drawn — except a one- or two-slot band at
-								 * the right edge, which on a phone is narrower than its own
-								 * label and would push it past the panel. */}
 								<span
-									className={`absolute top-0 whitespace-nowrap text-base-content/70 text-xs ${
-										band.end - band.start < 2 && band.start >= count - 3
-											? "right-2"
-											: "left-2"
-									}`}
+									className={`absolute top-0 whitespace-nowrap text-base-content/70 text-xs ${bandLabelAlign(
+										slots,
+										band,
+									)}`}
 								>
 									{band.label}
 								</span>
