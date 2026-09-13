@@ -152,8 +152,14 @@ export type ReceiptClassification = {
  * subcategory row that splits a total. Shown the whole list, it picks from it,
  * and the proposals that remain are the ones that mean something — a genuine
  * gap rather than an artefact of truncation.
+ *
+ * Every rule cites its target as `CATEGORY / "Name"`, quoted exactly as the
+ * vocabulary renders it — names contain commas and slashes, so an unquoted one
+ * has no visible end. Exported for `openai.server.test.ts`, which reads each
+ * citation back and fails if one names a pair the vocabulary no longer holds.
+ * Nothing measures the rules themselves: Pass 2 has no bench.
  */
-function buildClassificationPrompt(
+export function buildClassificationPrompt(
 	storeName: string,
 	rawNames: string[],
 ): string {
@@ -191,17 +197,86 @@ Rules:
 - category must be exactly one of: ${categoryList}.
 - Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
   - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PRODUCE / "Fresh Vegetables", not BEVERAGES / "Juices & Nectars".
-  - Names such as "cream crackers" (SNACKS / "Crackers & Crispbreads"), "cream soda" (BEVERAGES / "Soft Drinks & Mixers"), "coconut milk" (DAIRY / "Dairy Alternatives (Plant-Based)") and "peanut butter" (PANTRY / "Spreads, Jams, Honey & Syrups") are named after a taste or texture; file them by what they are, not by the word.
+  - Names such as "cream crackers" (SNACKS / "Crackers & Crispbreads"), "cream soda" (BEVERAGES / "Soft Drinks & Mixers") and "peanut butter" (PANTRY / "Spreads, Jams, Honey & Syrups") are named after a taste or texture; file them by what they are, not by the word.
+  - "Tortilla chips" are SNACKS / "Crisps, Chips, Pretzels & Popcorn", not BAKERY / "Tortillas & Flatbreads".
+  - "Coconut milk" depends on the pack: a carton sold as a drink is DAIRY / "Dairy Alternatives (Plant-Based)"; a tin for cooking is PANTRY / "Beans, Canned & Jarred Goods".
   - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / "Yogurt & Cultured Dairy", "lemon biscuits" are BAKERY / "Cookies, Biscuits & Sweet Treats".
-- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to category OTHER, subcategory "Uncategorized".
+- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to OTHER / "Uncategorized".
 - subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short British-English noun phrase in the same style as the list.
-- Disambiguation rules for the overlaps:
-  - Anything frozen goes under FROZEN, whatever it is: frozen peas are FROZEN / "Frozen Fruits & Vegetables", frozen cod is FROZEN / "Frozen Meat, Poultry & Seafood", a frozen lasagne is FROZEN / "Frozen Meals & Pizza".
-  - Canned or tinned fish (tuna, sardines, anchovies) is MEAT_SEAFOOD / "Canned Fish & Seafood". Everything else canned or jarred is PANTRY / "Beans, Canned & Jarred Goods".
-  - A chilled ready meal is DELI / "Prepared & Ready Meals"; a frozen one is FROZEN / "Frozen Meals & Pizza".
+- Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not food" — no other pair, and it overrides every rule that follows, which are all about food. OTHER / "Other Edible Products" is for food or drink that has no home anywhere in the vocabulary (ice cubes, for example). OTHER / "Uncategorized" stays reserved for a name with no usable signal at all.
+- Disambiguation rules for the overlaps. Where a rule names a category and subcategory, use exactly that pair.
+  State of matter comes first: frozen beats chilled, chilled beats shelf-stable.
+  1. Anything frozen goes under FROZEN, whatever it is:
+     - peas, berries, frozen herbs → FROZEN / "Frozen Fruits & Vegetables"
+     - cod, prawns, chicken, frozen plant-based burgers → FROZEN / "Frozen Meat, Poultry & Seafood"
+     - lasagne, pizza, frozen bread, part-baked rolls sold frozen, puff pastry → FROZEN / "Frozen Meals & Pizza"
+     - pancakes, waffles, frozen croissants → FROZEN / "Frozen Breakfast"
+     - ice cream, sorbet, frozen cakes → FROZEN / "Frozen Desserts & Ice Cream"
+  2. A meal is filed by how it is stored:
+     - chilled ready meal, sandwich, wrap, chilled pizza, sushi → DELI / "Prepared & Ready Meals"
+     - frozen → FROZEN / "Frozen Meals & Pizza"
+     - shelf-stable (instant noodle cup, boxed mac & cheese, meal kit, microwave pouch) → PANTRY / "Packaged & Boxed Meals"
+  3. Desserts and doughs:
+     - chilled pot desserts (mousse, custard, panna cotta, chilled cheesecake) and chilled dough (cookie dough, pastry sheets, pizza base) → DAIRY / "Refrigerated Doughs & Desserts"
+     - baked cakes, pies and pastries → BAKERY / "Cakes, Pies & Pastries"
+     - frozen → rule 1
+  Meat, fish and deli:
+  4. Canned or jarred fish or seafood (tuna, sardines, anchovies, mussels in a tin) → MEAT_SEAFOOD / "Canned Fish & Seafood". Soup → PANTRY / "Soups & Broths". Every other canned or jarred item (tomatoes, fruit, sweetcorn, canned meat) → PANTRY / "Beans, Canned & Jarred Goods".
+  5. Raw versus processed:
+     - raw beef, pork, veal or lamb cuts, mince, raw burgers → MEAT_SEAFOOD / "Fresh Beef, Pork, Veal & Lamb"
+     - raw chicken, turkey, duck → MEAT_SEAFOOD / "Fresh Poultry"
+     - fresh or cooked-chilled fish and shellfish → MEAT_SEAFOOD / "Fresh & Chilled Seafood"
+     - bacon, sausages, lardons, whole cured pieces (a whole chorizo, a jamón), smoked salmon, surimi, dried salted cod (bacalhau) — sliced or not, since rule 6 covers meat only → MEAT_SEAFOOD / "Processed, Cured & Smoked Meat/Fish"
+  6. Sliced cold cuts:
+     - ready-to-eat sliced meat (sliced ham, turkey breast, salami, mortadella, sliced chorizo) → DELI / "Sliced Deli Meats & Cheeses"
+     - cheese of any kind, sliced or not → DAIRY / "Cheese"; only an assorted meat-and-cheese platter → DELI / "Sliced Deli Meats & Cheeses"
+  7. Hot and cooked: rotisserie chicken, hot-counter and roast items → DELI / "Rotisserie & Hot Bar". Raw chicken is never DELI.
+  8. Plant protein: tofu, tempeh, seitan, vegan mince, sausages and burgers → MEAT_SEAFOOD / "Plant-Based Meat Alternatives". Plant milk, yogurt and cheese → DAIRY / "Dairy Alternatives (Plant-Based)".
+  Produce versus deli:
+  9. Cut versus composed: raw produce that is only washed, cut or mixed (fruit pots, stir-fry mix, spiralised courgette) → PRODUCE / "Prepared Fruit & Vegetables". Once it is cooked, dressed or combined with non-produce ingredients it is DELI: a side or salad → DELI / "Prepared Salads & Sides", a meal → rule 2.
+  10. Salads:
+     - bagged leaves, spinach, rocket, salad kits of raw leaves → PRODUCE / "Packaged Salads & Greens"
+     - dressed or composed salads (potato, pasta, coleslaw, tabbouleh), hummus and chilled dips, olives from the counter → DELI / "Prepared Salads & Sides"
+     - jarred olives → PANTRY / "Beans, Canned & Jarred Goods"
+  11. Herbs: fresh → PRODUCE / "Fresh Herbs"; dried → PANTRY / "Seasonings, Spices & Herbs"; frozen → rule 1.
+  Beverages:
+  12. Alcohol: beer, wine, cider, spirits, pre-mixed alcoholic cans, cooking wine and cooking sherry → BEVERAGES / "Alcoholic Beverages". Alcohol-free beer and wine → BEVERAGES / "Soft Drinks & Mixers". Wine vinegar → PANTRY / "Condiments, Sauces, Dressings & Oils".
+  13. Mixers and waters:
+     - tonic, soda water, cola, lemonade, diluting squash and cordials, sweetened iced tea → BEVERAGES / "Soft Drinks & Mixers". Squash sold as a vegetable (butternut, acorn) is PRODUCE / "Fresh Vegetables".
+     - still, sparkling or flavoured water, coconut water → BEVERAGES / "Water & Hydration"
+     - isotonic and energy drinks → BEVERAGES / "Energy & Sports Drinks"
+  14. Juice: 100% juice, nectars, smoothies → BEVERAGES / "Juices & Nectars". Diluting squash → rule 13. Pancake or maple syrup → PANTRY / "Spreads, Jams, Honey & Syrups".
+  15. Hot drinks: coffee (beans, ground, capsules, ready-to-drink coffee), tea, herbal infusions, hot-chocolate powder → BEVERAGES / "Coffee, Tea & Infusions". Baking cocoa → PANTRY / "Baking Supplies, Flour & Mixes".
+  16. Milk-based drinks: flavoured milk → DAIRY / "Milk & Cream"; kefir and drinking yogurt → DAIRY / "Yogurt & Cultured Dairy"; ready-to-drink protein shakes → NUTRITION / "Meal Replacements & Shakes".
+  Nutrition versus snacks versus baby:
+  17. Bars:
+     - bars sold on a protein or sports claim (protein bar, energy bar) and energy gels → NUTRITION / "Energy & Protein Bars"
+     - cereal, granola and muesli bars, flapjacks → SNACKS / "Snack & Granola Bars"
+     - confectionery bars (Mars, Snickers) → SNACKS / "Chocolate, Candy & Sweets"
+  18. Protein-branded everyday food stays in its own aisle: high-protein yogurt or skyr → DAIRY / "Yogurt & Cultured Dairy"; protein bread → BAKERY / "Breads, Rolls & Baguettes". Protein powders → NUTRITION / "Protein Powders". Vitamins, fish oil, fibre and other supplements → NUTRITION / "Food Supplements & Vitamins". Energy drinks stay BEVERAGES / "Energy & Sports Drinks", not NUTRITION.
+  19. Baby, only when the name says baby, infant or toddler (an unlabelled adult equivalent files normally):
+     - baby or toddler cereals, rusks and puffs → BABY / "Infant Cereals & Toddler Snacks"
+     - formula at any stage, including growing-up milk → BABY / "Infant Formula", never DAIRY
+     - baby jars and pouches → BABY / "Baby Food, Purees & Pouches"
+  Bakery versus snacks versus pantry:
+  20. Biscuits and crackers: sweet biscuits and cookies, packaged or not (digestives, Maria, Oreo, chocolate biscuits) → BAKERY / "Cookies, Biscuits & Sweet Treats". Savoury crackers, crispbreads, rice cakes, breadsticks, tostas → SNACKS / "Crackers & Crispbreads".
+  21. Bread: loaves, rolls, baguettes, part-baked rolls kept at room temperature → BAKERY / "Breads, Rolls & Baguettes"; tortillas, wraps, pitta, naan → BAKERY / "Tortillas & Flatbreads"; breadcrumbs → PANTRY / "Baking Supplies, Flour & Mixes".
+  22. Breakfast: cereal, oats, loose granola, muesli → PANTRY / "Breakfast & Oats/Cereal". Fresh croissants → BAKERY / "Cakes, Pies & Pastries". Pancake mix → PANTRY / "Baking Supplies, Flour & Mixes".
+  23. Nuts, seeds and dried fruit, whether plain, for baking or for snacking, including chia and flax → SNACKS / "Nuts, Seeds & Dried Fruit". Nut butters and chocolate spread → PANTRY / "Spreads, Jams, Honey & Syrups".
+  24. Chocolate and popcorn: chocolate bars and sweets → SNACKS / "Chocolate, Candy & Sweets"; baking chocolate and cocoa → PANTRY / "Baking Supplies, Flour & Mixes"; popcorn, including microwave kernels → SNACKS / "Crisps, Chips, Pretzels & Popcorn".
+  Inside PANTRY:
+  25. PANTRY / "International & Regional Foods" is a last resort. File by function first: soy sauce and curry paste → PANTRY / "Condiments, Sauces, Dressings & Oils"; rice noodles → PANTRY / "Grains, Rice, Pasta & Noodles"; coconut milk → the coconut-milk example above. Use it only for cuisine-specific items with no functional home, such as nori sheets or mochi.
+  26. Pantry pairs:
+     - dried beans, lentils, chickpeas → PANTRY / "Beans, Canned & Jarred Goods"
+     - rice, quinoa, couscous, dried and fresh pasta → PANTRY / "Grains, Rice, Pasta & Noodles"
+     - stock cubes, broth, soups → PANTRY / "Soups & Broths"
+     - salt, pepper, spices, dried herbs → PANTRY / "Seasonings, Spices & Herbs"
+     - oil, vinegar, passata, pasta sauce → PANTRY / "Condiments, Sauces, Dressings & Oils"
+     - sugar, sweeteners, yeast, gelatine → PANTRY / "Baking Supplies, Flour & Mixes"
+  27. Inside DAIRY: cooking cream and whipped cream → DAIRY / "Milk & Cream"; sour cream, crème fraîche, quark, buttermilk → DAIRY / "Yogurt & Cultured Dairy"; margarine and plant spreads → DAIRY / "Butter & Margarine".
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
 - "isPurchase" is true when the receipt records goods or services actually bought — line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the products below read like real items.
-- An item's "pantryRelevant" is true when the product itself is food or drink a household consumes. It is false for cleaning products, toiletries and personal care, homeware, clothing, electronics, toys, stationery, tobacco, pet food, lottery tickets, gift cards, bags, deposits, and any non-purchase line — this app tracks food only, so review uses this flag to offer those lines for removal. A non-food line still needs a category and subcategory: use OTHER with the closest subcategory, or "Uncategorized". Judge every line on its own: a grocery receipt routinely carries a non-food item.
+- An item's "pantryRelevant" is true when the product itself is food or drink a household consumes. It is false for cleaning products, toiletries and personal care, homeware, clothing, electronics, toys, stationery, tobacco, pet food, lottery tickets, gift cards, bags, deposits, and any non-purchase line — this app tracks food only, so review uses this flag to offer those lines for removal. Alcohol is a drink, so it is true. Judge every line on its own: a grocery receipt routinely carries a non-food item.
 - Return only the JSON object, no other text.
 
 Store: ${storeName}

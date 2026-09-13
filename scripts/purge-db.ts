@@ -13,6 +13,9 @@ const {
 	verification,
 	categories,
 	stores,
+	pendingReceipts,
+	lastUploadBatch,
+	dailyUsage,
 	user,
 } = schema;
 
@@ -63,6 +66,17 @@ async function purgeDb() {
 	console.log("  deleted categories");
 	await db.delete(stores);
 	console.log("  deleted stores");
+	// Explicit rather than left to `ON DELETE CASCADE` from `user`, which only
+	// fires when libSQL is enforcing foreign keys. A pending draft that survived
+	// a purge would still carry the category IDs it was classified under, and
+	// saving it would write a retired ID back (`findOrCreateCategory` inserts
+	// whatever string it is given).
+	await db.delete(pendingReceipts);
+	console.log("  deleted pending_receipts");
+	await db.delete(lastUploadBatch);
+	console.log("  deleted last_upload_batch");
+	await db.delete(dailyUsage);
+	console.log("  deleted daily_usage");
 	await db.delete(user);
 	console.log("  deleted user");
 
