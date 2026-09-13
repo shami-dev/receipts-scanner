@@ -8,6 +8,7 @@ const LANDING: UploadPanelInput = {
 	undismissedFailedCount: 0,
 	dismissing: false,
 	pendingCount: 0,
+	pendingOutsideBatchCount: 0,
 	selectedCount: 0,
 	scanning: false,
 };
@@ -20,7 +21,7 @@ describe("resolveUploadPanels", () => {
 	it("gives the landing screen the hero dropzone and nothing else", () => {
 		expect(panels()).toEqual({
 			batch: false,
-			pending: false,
+			pending: "none",
 			dropzone: "hero",
 		});
 	});
@@ -49,22 +50,48 @@ describe("resolveUploadPanels", () => {
 		).toBe(false);
 	});
 
-	it("hides unfinished reviews behind the batch panel", () => {
-		const shown = panels({ openOkCount: 1, pendingCount: 3 });
+	it("hides unfinished reviews that the batch panel already lists", () => {
+		// Three open reviews, all three from this batch: the panel above is
+		// already offering a Review link for each one, so a second list of the
+		// same three is the duplication this rule exists to stop.
+		const shown = panels({
+			openOkCount: 3,
+			pendingCount: 3,
+			pendingOutsideBatchCount: 0,
+		});
 		expect(shown.batch).toBe(true);
-		expect(shown.pending).toBe(false);
+		expect(shown.pending).toBe("none");
 	});
 
-	it("brings unfinished reviews back once the batch panel is gone", () => {
-		// The same page one Dismiss later: the batch is optimistically hidden and
-		// the queue it was covering is on screen again.
+	it("still lists drafts from an earlier sitting under a batch panel", () => {
+		// One stuck failure row and nothing else actionable in the batch, plus two
+		// drafts it has never listed. Hiding those left no way to reach them.
+		const shown = panels({
+			undismissedFailedCount: 1,
+			pendingCount: 2,
+			pendingOutsideBatchCount: 2,
+		});
+		expect(shown.batch).toBe(true);
+		expect(shown.pending).toBe("outside-batch");
+	});
+
+	it("brings the batch's own reviews back once the batch panel is gone", () => {
+		// The same page one Dismiss later: the batch is optimistically hidden, so
+		// the rows it was covering have nowhere else to live and the queue lists
+		// everything again.
 		const dismissed = panels({
 			openOkCount: 1,
 			pendingCount: 3,
+			pendingOutsideBatchCount: 2,
 			dismissing: true,
 		});
 		expect(dismissed.batch).toBe(false);
-		expect(dismissed.pending).toBe(true);
+		expect(dismissed.pending).toBe("all");
+	});
+
+	it("shows no queue at all when there is nothing unfinished", () => {
+		expect(panels({ undismissedFailedCount: 1 }).pending).toBe("none");
+		expect(panels().pending).toBe("none");
 	});
 
 	it("keeps the dropzone compact under every panel that can sit above it", () => {

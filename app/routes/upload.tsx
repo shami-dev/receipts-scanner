@@ -63,7 +63,7 @@ import {
 	getLastUploadBatch,
 	setLastUploadBatch,
 } from "~/lib/upload-batch.server";
-import { resolveUploadPanels } from "~/lib/upload-panels";
+import { type PendingList, resolveUploadPanels } from "~/lib/upload-panels";
 
 import type { Route } from "./+types/upload";
 
@@ -545,6 +545,14 @@ export default function Upload({
 	const openOkResults = okResults.filter(
 		(entry) => entry.displayStatus === "open",
 	);
+	// Drafts from an earlier sitting: the ones "This batch" is not already
+	// offering a Review link for. Only an *open* batch row can still be in
+	// `pending` at all — a saved or discarded one had its `pending_receipts` row
+	// deleted on the way out — so those tokens are the whole overlap.
+	const batchTokens = new Set(openOkResults.map((entry) => entry.token));
+	const pendingOutsideBatch = pending.filter(
+		(entry) => !batchTokens.has(entry.token),
+	);
 	const dismissLastBatch = useFetcher();
 	// The loader revalidates after the action, so `quota.remaining` is already
 	// fresh here — the flag just distinguishes "you hit the cap on that submit"
@@ -562,9 +570,21 @@ export default function Upload({
 		undismissedFailedCount: failedResults.length,
 		dismissing: dismissLastBatch.state !== "idle",
 		pendingCount: pending.length,
+		pendingOutsideBatchCount: pendingOutsideBatch.length,
 		selectedCount: selected.length,
 		scanning,
 	});
+	// The rows that panel actually lists, and therefore what its count means.
+	// One entry per `PendingList` variant, and `satisfies Record<…>` is what
+	// makes that exhaustive: a variant added to the union fails to compile here
+	// rather than falling through to an empty panel nobody notices.
+	const pendingRows = (
+		{
+			none: [],
+			all: pending,
+			"outside-batch": pendingOutsideBatch,
+		} satisfies Record<PendingList, typeof pending>
+	)[panels.pending];
 
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its
@@ -1131,14 +1151,18 @@ export default function Upload({
 				</Panel>
 			)}
 
-			{panels.pending && (
+			{pendingRows.length > 0 && (
 				<Panel
 					tone="warning"
-					title={`Unfinished reviews · ${pending.length}`}
+					// Counted off the rows on screen, not off `pending`: under a batch
+					// panel this lists only the drafts that panel is not already
+					// showing, and a count that included the hidden ones would not
+					// match what is under it.
+					title={`Unfinished reviews · ${pendingRows.length}`}
 					meta="Already extracted — free to pick up"
 					divided
 				>
-					{pending.map((entry) => (
+					{pendingRows.map((entry) => (
 						<FileRow
 							key={entry.token}
 							align="center"

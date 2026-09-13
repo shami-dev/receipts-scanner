@@ -42,6 +42,20 @@ describe("Toast", () => {
 		);
 	});
 
+	it("paints the close button in the alert's own ink, not the page's", () => {
+		// Without `text-current`, daisyUI's `.btn-ghost` re-declares `color` as
+		// `base-content`: on night's `success` fill that is a near-white glyph on
+		// bright teal at 1.15:1. Inheriting the alert's `success-content` instead
+		// measures 10.4:1 — so this class is the fix, not decoration.
+		const html = markup(
+			<Toast tone="success" onDismiss={() => undefined}>
+				Receipt saved.
+			</Toast>,
+		);
+
+		expect(html).toMatch(/<button[^>]*class="[^"]*\btext-current\b/);
+	});
+
 	it("announces the message from a live region and names its close button", () => {
 		const html = markup(
 			<Toast onDismiss={() => undefined}>
