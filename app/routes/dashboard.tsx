@@ -9,6 +9,7 @@ import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryColumns } from "~/components/dashboard/category-columns";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
+import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreTable } from "~/components/dashboard/store-table";
@@ -146,9 +147,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		itemCount: totals.itemCount,
 		rangeLabel,
 		rangeParam,
-		// The all-time label ("First receipt … — N months") is too long for a
-		// button face; every other range's label is already button-sized.
-		rangeButtonLabel: rangeParam === "all-time" ? "All time" : rangeLabel,
+		rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
