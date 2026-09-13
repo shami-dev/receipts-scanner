@@ -154,6 +154,31 @@ describe("signReceiptUpload", () => {
 	});
 });
 
+describe("receiptOriginalUrl", () => {
+	// A bare CDN URL makes Cloudinary decode the image, and a tiled iPhone HEIC
+	// fails that with a 400; an extension converts unless it matches. The
+	// download API with no format hands back the stored bytes as they are.
+	it("reads an image through the signed download API, with no format", () => {
+		const url = new URL(cloudinary.receiptOriginalUrl("receipts/u/h"));
+
+		expect(`${url.origin}${url.pathname}`).toBe(
+			"https://api.cloudinary.com/v1_1/test-cloud/image/download",
+		);
+		expect(url.searchParams.get("public_id")).toBe("receipts/u/h");
+		expect(url.searchParams.get("type")).toBe("upload");
+		expect(url.searchParams.has("format")).toBe(false);
+		expect(url.searchParams.get("signature")).toBeTruthy();
+	});
+
+	it("leaves a raw PDF on its delivery URL, as stored", () => {
+		const url = cloudinary.receiptOriginalUrl("receipts/u/h.pdf");
+
+		expect(url).toBe(
+			"https://res.cloudinary.com/test-cloud/raw/upload/v1/receipts/u/h.pdf",
+		);
+	});
+});
+
 describe("receiptJpegUrl", () => {
 	// This replaces the eager `{ format: "jpg" }` the HEIC upload used to
 	// request: an eager entry would have to be part of the signed parameters

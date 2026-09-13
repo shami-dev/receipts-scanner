@@ -358,6 +358,40 @@ export function receiptJpegUrl(publicId: string): string {
 }
 
 /**
+ * URL a stored receipt's original bytes are read back from.
+ *
+ * An image goes through the signed download API, not a CDN delivery URL.
+ * Stored image ids are bare (see `receiptStoredPublicId`), and a bare delivery
+ * URL is not a passthrough: Cloudinary decodes the file first, so a tiled
+ * ("grid") HEIC — what recent iPhones write — comes back `400 Cannot read grid
+ * descriptor`. Naming an extension avoids the decode only when it matches the
+ * stored format; any other extension *converts*, and converted bytes no longer
+ * hash to the id, which would reject a file `ingestReceiptFile` deliberately
+ * accepts under a wrong image-format declaration. The download API with no
+ * format returns the stored bytes whatever they are (checked against the prod
+ * cloud, 2026-09-13).
+ *
+ * A PDF keeps its delivery URL: its `raw` id already ends in `.pdf`, and raw
+ * resources are served as stored.
+ */
+export function receiptOriginalUrl(publicId: string): string {
+	cloudinary.config(getConfig());
+	const resourceType = resourceTypeForPublicId(publicId);
+	if (resourceType === "image") {
+		return cloudinary.utils.private_download_url(publicId, "", {
+			resource_type: resourceType,
+			type: "upload",
+		});
+	}
+	return cloudinary.url(publicId, {
+		resource_type: resourceType,
+		type: "upload",
+		secure: true,
+		analytics: false,
+	});
+}
+
+/**
  * Reads a stored receipt back as the `Buffer` the rest of the pipeline still
  * expects — `detectFileType`, `extractReceiptFromFile` and the PDF preview
  * upload are all untouched by the browser doing the uploading.
@@ -369,15 +403,7 @@ export function receiptJpegUrl(publicId: string): string {
  * choose.
  */
 export async function fetchReceiptOriginal(publicId: string): Promise<Buffer> {
-	cloudinary.config(getConfig());
-	const url = cloudinary.url(publicId, {
-		resource_type: resourceTypeForPublicId(publicId),
-		type: "upload",
-		secure: true,
-		analytics: false,
-	});
-
-	const response = await fetch(url);
+	const response = await fetch(receiptOriginalUrl(publicId));
 	if (!response.ok) {
 		throw new Error(`Could not read the uploaded file (${response.status}).`);
 	}
