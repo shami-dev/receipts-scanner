@@ -63,7 +63,7 @@ import {
 	getLastUploadBatch,
 	setLastUploadBatch,
 } from "~/lib/upload-batch.server";
-import { resolveUploadPanels } from "~/lib/upload-panels";
+import { type PendingList, resolveUploadPanels } from "~/lib/upload-panels";
 
 import type { Route } from "./+types/upload";
 
@@ -575,12 +575,16 @@ export default function Upload({
 		scanning,
 	});
 	// The rows that panel actually lists, and therefore what its count means.
-	const pendingRows =
-		panels.pending === "all"
-			? pending
-			: panels.pending === "outside-batch"
-				? pendingOutsideBatch
-				: [];
+	// One entry per `PendingList` variant, and `satisfies Record<…>` is what
+	// makes that exhaustive: a variant added to the union fails to compile here
+	// rather than falling through to an empty panel nobody notices.
+	const pendingRows = (
+		{
+			none: [],
+			all: pending,
+			"outside-batch": pendingOutsideBatch,
+		} satisfies Record<PendingList, typeof pending>
+	)[panels.pending];
 
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its

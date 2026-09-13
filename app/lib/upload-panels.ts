@@ -24,6 +24,12 @@ export interface UploadPanelInput {
 	 * Of those, the ones the batch panel does not already list — drafts left
 	 * over from an earlier sitting. Every open row of the current batch is also
 	 * a pending review, and those are the duplicates; these are not.
+	 *
+	 * The caller owes this one an invariant, because nothing here can check it:
+	 * it must be the count of pending reviews **not** covered by an open batch
+	 * row, taken in the same render as `pendingCount` and from the same list the
+	 * panel will go on to draw. Count something else and a draft can end up in
+	 * neither panel — which is the whole failure this input exists to prevent.
 	 */
 	pendingOutsideBatchCount: number;
 	/** Files picked in the browser and not yet handed to the action. */
