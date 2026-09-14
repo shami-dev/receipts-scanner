@@ -3,23 +3,9 @@ import { Link } from "react-router";
 /** Decorative bar-chart glyph heights, tallest fourth — purely cosmetic. */
 const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 
-/** The "what unlocks at how much data" rows under the empty state. */
-const UNLOCKS_AT = [
-	{
-		when: "One receipt",
-		what: "where the money went, category by category, and the shops you bought from.",
-	},
-	{
-		when: "Three months",
-		what: "the monthly trend, with each month's spend beside the last.",
-	},
-];
-
 /**
  * Shown in place of the whole dashboard when the user has never saved a
- * receipt. The page is built entirely out of confirmed line items, so there is
- * genuinely nothing to draw until the first one — no sample data, no
- * placeholder numbers (see `docs/dashboard-design-audit.md` §2.6).
+ * receipt (see `docs/dashboard-design-audit.md` §2.6).
  */
 export function DashboardEmptyState() {
 	return (
@@ -41,31 +27,13 @@ export function DashboardEmptyState() {
 					Nothing to show you yet
 				</h1>
 				<p className="text-base text-base-content/70">
-					This page is built entirely out of receipts you've reviewed and saved
-					— so until there's a first one, there is genuinely nothing here to
-					draw. No sample data, no placeholder numbers.
+					This page is built from receipts you've saved — no sample data, no
+					placeholders.
 				</p>
 			</div>
 			<Link to="/upload" className="btn btn-primary btn-sm">
 				Scan your first receipt
 			</Link>
-			<div className="mt-2 flex w-full flex-col gap-3 rounded-box bg-wash px-5 py-4 text-left">
-				<span className="font-medium text-base-content/80 text-xs uppercase tracking-wide">
-					What shows up, and when
-				</span>
-				<ul className="flex flex-col gap-2 text-base-content/80 text-sm">
-					{UNLOCKS_AT.map((row) => (
-						<li key={row.when} className="flex gap-2">
-							<span aria-hidden="true" className="text-base-content/40">
-								•
-							</span>
-							<span>
-								<span className="font-medium">{row.when}</span> — {row.what}
-							</span>
-						</li>
-					))}
-				</ul>
-			</div>
 		</main>
 	);
 }
