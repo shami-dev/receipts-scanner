@@ -11,11 +11,13 @@ import {
 	redirect,
 	useFetcher,
 	useNavigation,
+	useSearchParams,
 	useSubmit,
 } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { StatusBadge } from "~/components/ui/status-badge";
+import { Toast } from "~/components/ui/toast";
 import { BatchFooter } from "~/components/upload/batch-footer";
 import { Dropzone } from "~/components/upload/dropzone";
 import { FileRow } from "~/components/upload/file-row";
@@ -505,9 +507,30 @@ export default function Upload({
 	actionData,
 }: Route.ComponentProps) {
 	const { expired, pending, quota, lastBatch } = loaderData;
+	const [searchParams, setSearchParams] = useSearchParams();
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
+	// Captured into state once rather than read from `expired` on every render:
+	// the effect below strips `?expired=1` right back off the URL, and left in
+	// place it would reappear on a plain refresh and pin the toast indefinitely.
+	// `expired` itself stays untouched above — `resolveUploadPanels` still needs
+	// it to pick the right dropzone/panel layout for this load.
+	const [showExpiredToast, setShowExpiredToast] = useState(expired);
+	// Runs once, off the URL this route mounted with.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
+	useEffect(() => {
+		if (searchParams.has("expired")) {
+			setSearchParams(
+				(prev) => {
+					const next = new URLSearchParams(prev);
+					next.delete("expired");
+					return next;
+				},
+				{ replace: true },
+			);
+		}
+	}, []);
 	// Checking is per row, so it is a row's status rather than a page phase.
 	// "uploading" is the browser sending files to Cloudinary — the one stretch
 	// React Router can't see. Once the files are handed to the action, the
@@ -574,6 +597,28 @@ export default function Upload({
 		selectedCount: selected.length,
 		scanning,
 	});
+	// `actionData` holds the previous submission's error until the new one
+	// lands — nothing clears it in between — so a second identical failure
+	// would otherwise look exactly like the first one still sitting there.
+	// Re-armed the instant a new submission starts (rather than only on
+	// dismiss) so the toast visibly drops out and back in around every retry,
+	// same as `clientError` already does by being nulled at the top of
+	// `handleSubmit`.
+	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
+	useEffect(() => {
+		if (navigation.state !== "idle") setServerErrorDismissed(false);
+	}, [navigation.state]);
+	// A whole-request error is suppressed only while the batch panel is
+	// actually up, where it would be saying twice what the rows already say.
+	// Gated on `panels.batch` rather than on the batch merely existing,
+	// deliberately: a stale, fully-handled batch used to swallow a fresh error
+	// about the submit that just failed.
+	const showServerError =
+		navigation.state === "idle" &&
+		serverError != null &&
+		!panels.batch &&
+		!serverErrorDismissed;
+	const activeError = clientError ?? (showServerError ? serverError : null);
 	// The rows that panel actually lists, and therefore what its count means.
 	// One entry per `PendingList` variant, and `satisfies Record<…>` is what
 	// makes that exhaustive: a variant added to the union fails to compile here
@@ -981,17 +1026,30 @@ export default function Upload({
 				</p>
 			</header>
 
-			{expired && (
-				<Panel tone="warning" className="px-5 py-4">
-					<p className="text-sm">
-						We couldn&apos;t find that review — it may have been completed or
-						replaced. Please upload your receipt again.
-					</p>
-				</Panel>
+			{showExpiredToast && (
+				<Toast tone="warning" onDismiss={() => setShowExpiredToast(false)}>
+					We couldn&apos;t find that review — it may have been completed or
+					replaced. Please upload your receipt again.
+				</Toast>
 			)}
 
+			{activeError && (
+				<Toast
+					tone="error"
+					onDismiss={() => {
+						setClientError(null);
+						setServerErrorDismissed(true);
+					}}
+				>
+					{activeError}
+				</Toast>
+			)}
+
+			{/* Needs JS to render at all, so this one stays a plain in-flow alert —
+			 * narrowed to its content rather than the old full-width bar, since it
+			 * doesn't need to read as a page-wide system notice. */}
 			<noscript>
-				<div className="alert alert-warning">
+				<div className="alert alert-warning w-fit max-w-full">
 					<span>
 						Uploading a receipt needs JavaScript: your browser sends the file to
 						our image host directly, which is what lets a full-size photo
@@ -1246,17 +1304,6 @@ export default function Upload({
 				</Panel>
 			) : (
 				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
-					{/* A whole-request error is suppressed only while the batch panel
-					 * is actually up, where it would be saying twice what the rows
-					 * already say. Gated on `panels.batch` rather than on the batch
-					 * merely existing, deliberately: a stale, fully-handled batch used
-					 * to swallow a fresh error about the submit that just failed. */}
-					{(clientError || (serverError && !panels.batch)) && (
-						<div className="alert alert-error">
-							<span>{clientError ?? serverError}</span>
-						</div>
-					)}
-
 					<Dropzone
 						variant={panels.dropzone}
 						isDragging={isDragging}

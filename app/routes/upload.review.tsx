@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
 	data,
 	redirect,
@@ -23,6 +23,7 @@ import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
+import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency, formatDayTime } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -358,9 +359,21 @@ function UploadReviewForm({
 	const submit = useSubmit();
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
-	const errorMessage =
-		clientError ??
-		(actionData && "error" in actionData ? actionData.error : null);
+	const serverError =
+		actionData && "error" in actionData ? actionData.error : null;
+	// `actionData` holds the previous submission's error until the new one
+	// lands — nothing clears it in between — so a second identical failure
+	// would otherwise look exactly like the first one still sitting there.
+	// Re-armed the instant a save starts (rather than only on dismiss) so the
+	// toast visibly drops out and back in around every retry, same as
+	// `clientError` already does by being nulled at the top of `handleSubmit`.
+	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
+	useEffect(() => {
+		if (isSaving) setServerErrorDismissed(false);
+	}, [isSaving]);
+	const showServerError =
+		!isSaving && serverError != null && !serverErrorDismissed;
+	const errorMessage = clientError ?? (showServerError ? serverError : null);
 
 	// The receipt looks like one already saved: the loader's hit, or a fresher
 	// one the action found against the edited draft. The notice is purely
@@ -592,9 +605,15 @@ function UploadReviewForm({
 				</div>
 
 				{errorMessage && (
-					<Panel tone="warning">
-						<p className="px-5 py-4 text-sm">{errorMessage}</p>
-					</Panel>
+					<Toast
+						tone="error"
+						onDismiss={() => {
+							setClientError(null);
+							setServerErrorDismissed(true);
+						}}
+					>
+						{errorMessage}
+					</Toast>
 				)}
 
 				{showDuplicateNotice && (

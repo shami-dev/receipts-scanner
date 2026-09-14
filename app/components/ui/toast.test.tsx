@@ -42,6 +42,22 @@ describe("Toast", () => {
 		);
 	});
 
+	it("maps warning and error to daisyUI's own alert tones", () => {
+		const warning = markup(
+			<Toast tone="warning" onDismiss={() => undefined}>
+				We couldn&apos;t find that review.
+			</Toast>,
+		);
+		const error = markup(
+			<Toast tone="error" onDismiss={() => undefined}>
+				Could not convert your photo.
+			</Toast>,
+		);
+
+		expect(warning).toContain("alert alert-warning");
+		expect(error).toContain("alert alert-error");
+	});
+
 	it("paints the close button in the alert's own ink, not the page's", () => {
 		// Without `text-current`, daisyUI's `.btn-ghost` re-declares `color` as
 		// `base-content`: on night's `success` fill that is a near-white glyph on

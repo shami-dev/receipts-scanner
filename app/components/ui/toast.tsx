@@ -2,27 +2,34 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { XIcon } from "~/components/icons";
 
 /**
- * A transient confirmation, pinned to the bottom-right corner and gone a few
- * seconds later.
+ * A transient notice, pinned to the bottom-right corner instead of pushing the
+ * page down the way the old in-flow `Panel`/`alert` banners did.
  *
- * This is for the outcome of something the user just did and has already
- * navigated away from — "Receipt saved", "Receipt discarded" — where the old
- * in-flow `Panel` banner pushed the whole page down on arrival and then sat
- * there for the rest of the session. A toast is out of the flow, so nothing
- * reflows, and it takes itself away.
+ * `success`/`neutral` are for the outcome of something the user just did and
+ * has already navigated away from — "Receipt saved", "Receipt discarded" —
+ * where the outcome is also still visible elsewhere on the page (the receipt
+ * is in the spending figure, or gone from the queue). Those disappear on a
+ * timer (`TOAST_DURATION_MS`): missing one loses nothing, since the page still
+ * says the same thing.
  *
- * Not for anything the user has to act on or read at leisure: it disappears on
- * a timer (`TOAST_DURATION_MS`), so an error, a refusal or a next step stays a
- * `Panel` or an `alert` in the flow. `success` is the affirmative outcome;
- * `neutral` is one that merely happened (a discard is not a win).
+ * `warning`/`error` are for a one-shot failure or notice that is *not*
+ * reflected anywhere else — a failed save, a dead review link. Those do not
+ * auto-dismiss (see the tone check in the timer effect below): the toast is
+ * the only record of what happened, so only the close button or a fresh
+ * attempt landing clears it.
+ *
+ * Still not for anything the user has to read at leisure or that belongs next
+ * to the field it's about — a validation error sitting above the input it
+ * concerns stays inline.
  *
  * The positioner and the body are daisyUI's own `toast` + `alert`; `z-50` puts
  * it over the app nav (`z-40`) — see the z-order note in `app/app.css`.
  */
-export type ToastTone = "success" | "neutral";
+export type ToastTone = "success" | "neutral" | "warning" | "error";
 
 /**
- * How long a confirmation stays up before it dismisses itself.
+ * How long a `success`/`neutral` confirmation stays up before it dismisses
+ * itself. `warning`/`error` skip this entirely — see the tone check below.
  *
  * A self-clearing message is a time limit on content, which WCAG 2.2.1 asks
  * you to let the user turn off, adjust or extend. Two of the three: the timer
@@ -35,12 +42,17 @@ export type ToastTone = "success" | "neutral";
  */
 const TOAST_DURATION_MS = 6000;
 
+/** Tones with nothing else on the page still saying what happened — see above. */
+const PERSISTENT_TONES: ReadonlySet<ToastTone> = new Set(["warning", "error"]);
+
 const TONE_CLASS: Record<ToastTone, string> = {
 	success: "alert alert-success",
 	// The quiet grey alert rather than a bare one: daisyUI's untoned `.alert`
 	// fills with `base-200` and borders in the very same `base-200`, leaving it
 	// no edge of its own to float above the page on.
 	neutral: "alert alert-soft",
+	warning: "alert alert-warning",
+	error: "alert alert-error",
 };
 
 interface ToastProps {
@@ -71,10 +83,10 @@ export function Toast({
 	const [held, setHeld] = useState(false);
 
 	useEffect(() => {
-		if (held) return;
+		if (held || PERSISTENT_TONES.has(tone)) return;
 		const timer = window.setTimeout(() => dismiss.current(), duration);
 		return () => window.clearTimeout(timer);
-	}, [duration, held]);
+	}, [duration, held, tone]);
 
 	return (
 		<div className="toast toast-end z-50">

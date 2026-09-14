@@ -1,14 +1,34 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { Toast } from "~/components/ui/toast";
 import { authClient } from "~/lib/auth-client";
 
 export default function Login() {
-	const [searchParams] = useSearchParams();
+	const [searchParams, setSearchParams] = useSearchParams();
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
-	const resetSuccess = searchParams.get("reset") === "success";
+	// Captured into state once rather than read from `searchParams` on every
+	// render — the effect below strips `?reset=success` right back off the URL,
+	// and left in place it would reappear on a plain refresh.
+	const [resetSuccess, setResetSuccess] = useState(
+		() => searchParams.get("reset") === "success",
+	);
+	// Runs once, off the URL this route mounted with.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
+	useEffect(() => {
+		if (searchParams.has("reset")) {
+			setSearchParams(
+				(prev) => {
+					const next = new URLSearchParams(prev);
+					next.delete("reset");
+					return next;
+				},
+				{ replace: true },
+			);
+		}
+	}, []);
 
 	// Redirect when already logged in is handled by auth layout loader (server-side).
 	// We avoid client-side useSession() + navigate() to prevent redirect loops.
@@ -43,6 +63,11 @@ export default function Login() {
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
+			{resetSuccess && (
+				<Toast tone="success" onDismiss={() => setResetSuccess(false)}>
+					Your password has been reset. Sign in with your new password.
+				</Toast>
+			)}
 			<div className="card w-full max-w-md bg-base-100 shadow-xl">
 				<div className="card-body">
 					<h1 className="card-title text-2xl">Sign in</h1>
@@ -51,15 +76,8 @@ export default function Login() {
 					</p>
 
 					<form onSubmit={handleSubmit} className="space-y-4">
-						{resetSuccess && (
-							<div className="alert alert-success">
-								<span>
-									Your password has been reset. Sign in with your new password.
-								</span>
-							</div>
-						)}
 						{error && (
-							<div className="alert alert-error">
+							<div className="alert alert-error w-fit max-w-full">
 								<span>{error}</span>
 							</div>
 						)}
