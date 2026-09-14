@@ -24,9 +24,8 @@ export default function Register() {
 			callbackURL: "/dashboard",
 		});
 
-		setIsLoading(false);
-
 		if (signUpError) {
+			setIsLoading(false);
 			setError(signUpError.message ?? "Failed to sign up");
 			return;
 		}
@@ -34,7 +33,12 @@ export default function Register() {
 		if (data) {
 			// Full page redirect so the next request sends the session cookie; avoids loop.
 			window.location.replace("/dashboard");
+			return;
 		}
+
+		// Neither data nor signUpError: shouldn't happen, but don't strand the
+		// button in a permanent spinner if it does.
+		setIsLoading(false);
 	}
 
 	return (
