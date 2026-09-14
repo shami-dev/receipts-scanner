@@ -50,7 +50,7 @@ export default function Register() {
 
 					<form onSubmit={handleSubmit} className="space-y-4">
 						{error && (
-							<div className="alert alert-error">
+							<div className="alert alert-error w-fit max-w-full">
 								<span>{error}</span>
 							</div>
 						)}
