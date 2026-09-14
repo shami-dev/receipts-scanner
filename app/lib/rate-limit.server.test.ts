@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -342,6 +343,44 @@ describe("peekDailyQuota", () => {
 		await expect(
 			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: TUESDAY }),
 		).resolves.toMatchObject({ used: 0, remaining: limit });
+	});
+
+	it("shares one query across calls carrying the same request, so a layout and its page don't each pay for it", async () => {
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
+			count: 3,
+			now: MONDAY,
+		});
+		const request = new Request("https://example.test/upload");
+
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+				request,
+			}),
+		).resolves.toMatchObject({ used: 3 });
+
+		// A write behind the cache's back — standing in for what a second,
+		// uncached query on the same request would have seen.
+		await db
+			.update(schema.dailyUsage)
+			.set({ count: 10 })
+			.where(eq(schema.dailyUsage.userId, USER_ID));
+
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+				request,
+			}),
+		).resolves.toMatchObject({ used: 3 });
+
+		// A different request is a different navigation: it gets its own,
+		// fresh read rather than inheriting the first request's cache.
+		await expect(
+			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", {
+				now: MONDAY,
+				request: new Request("https://example.test/upload"),
+			}),
+		).resolves.toMatchObject({ used: 10 });
 	});
 });
 

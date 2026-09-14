@@ -12,7 +12,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// The scan allowance is computed on every upload but was never shown; an
 	// exhausted limit surfaced only as a generic error on `/upload`. The chip
 	// makes it visible from anywhere in the app.
-	const quota = await peekDailyQuota(user.id, "receipt_upload");
+	const quota = await peekDailyQuota(user.id, "receipt_upload", { request });
 	return {
 		user,
 		quota: { remaining: quota.remaining, limit: quota.limit },

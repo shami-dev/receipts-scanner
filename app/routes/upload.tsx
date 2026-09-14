@@ -98,7 +98,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// row.
 	const [pendingEntries, snapshot, lastBatchRow] = await Promise.all([
 		listPendingReceipts(user.id),
-		peekDailyQuota(user.id, "receipt_upload"),
+		peekDailyQuota(user.id, "receipt_upload", { request }),
 		// Persisted so it survives a reload, and so a fully-successful batch —
 		// which redirects straight into the first review and never returns
 		// `actionData` — is still visible on a later visit to this page.
