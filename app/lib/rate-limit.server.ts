@@ -111,26 +111,13 @@ export type QuotaSnapshot = {
 	resetAt: Date;
 };
 
-/**
- * Today's usage for `kind`, without spending any of it.
- *
- * `consumeDailyQuota` is the gate on the write path; this is the read the UI
- * needs. The navbar chip and the quota-exhausted panel both show how much is
- * left, and until now nothing surfaced `remaining` at all — so an exhausted cap
- * reached the user as a generic `alert alert-error`, indistinguishable from a
- * network failure.
- *
- * No insert and no sweep: a row left over from an earlier day is simply ignored,
- * exactly as `consumeDailyQuota` ignores it — `day` is part of the key, so
- * today's count is a fresh row.
- */
-export async function peekDailyQuota(
+async function fetchQuotaSnapshot(
 	userId: string,
 	kind: UsageKind,
-	{ now = new Date() }: { now?: Date } = {},
+	day: string,
+	now: Date,
 ): Promise<QuotaSnapshot> {
 	const limit = DAILY_LIMITS[kind];
-	const day = utcDay(now);
 
 	const row = await db.query.dailyUsage.findFirst({
 		where: and(
@@ -147,6 +134,60 @@ export async function peekDailyQuota(
 		limit,
 		resetAt: nextUtcMidnight(now),
 	};
+}
+
+/**
+ * Per-navigation cache for {@link peekDailyQuota}, keyed on the `Request`
+ * object React Router hands to every loader matched for one navigation — the
+ * app layout and `/upload` each read this user's quota in the same request,
+ * and without this they were two round trips to the same row.
+ */
+const quotaSnapshotCache = new WeakMap<
+	Request,
+	Map<string, Promise<QuotaSnapshot>>
+>();
+
+/**
+ * Today's usage for `kind`, without spending any of it.
+ *
+ * `consumeDailyQuota` is the gate on the write path; this is the read the UI
+ * needs. The navbar chip and the quota-exhausted panel both show how much is
+ * left, and until now nothing surfaced `remaining` at all — so an exhausted cap
+ * reached the user as a generic `alert alert-error`, indistinguishable from a
+ * network failure.
+ *
+ * No insert and no sweep: a row left over from an earlier day is simply ignored,
+ * exactly as `consumeDailyQuota` ignores it — `day` is part of the key, so
+ * today's count is a fresh row.
+ *
+ * `request` is optional and only enables the per-navigation cache above: pass
+ * it whenever the caller is a route loader, so a layout and its child route
+ * reading the same user's quota in one navigation share the one query.
+ */
+export async function peekDailyQuota(
+	userId: string,
+	kind: UsageKind,
+	{ now = new Date(), request }: { now?: Date; request?: Request } = {},
+): Promise<QuotaSnapshot> {
+	const day = utcDay(now);
+
+	if (!request) {
+		return fetchQuotaSnapshot(userId, kind, day, now);
+	}
+
+	let forRequest = quotaSnapshotCache.get(request);
+	if (!forRequest) {
+		forRequest = new Map();
+		quotaSnapshotCache.set(request, forRequest);
+	}
+
+	const cacheKey = `${userId}:${kind}:${day}`;
+	let snapshot = forRequest.get(cacheKey);
+	if (!snapshot) {
+		snapshot = fetchQuotaSnapshot(userId, kind, day, now);
+		forRequest.set(cacheKey, snapshot);
+	}
+	return snapshot;
 }
 
 /**
