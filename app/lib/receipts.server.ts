@@ -1,5 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	or,
+	sql,
+} from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
 import type { MonthlySpendRow } from "~/lib/monthly-trend";
@@ -92,6 +104,8 @@ export interface ReceiptListFilter {
 	to?: Date;
 	/** Case/accent-insensitive substring match against the receipt's store name. */
 	storeQuery?: string;
+	/** Restricts to receipts holding at least one line of this product type — the dashboard's "By subcategory" drill-down link. */
+	productTypeId?: string;
 }
 
 /** Conditions shared by `listReceiptsForUser` and `getReceiptMonthSubtotalsForUser` — the two must agree on what "this filter" means, or the list and its own month subtotals would disagree. */
@@ -115,8 +129,25 @@ function receiptListConditions(userId: string, filter: ReceiptListFilter) {
 			sql`lower(${stores.name}) like ${`%${escaped}%`} escape '\\'`,
 		);
 	}
+	if (filter.productTypeId !== undefined) {
+		conditions.push(sql`exists (
+			select 1 from ${receiptItems}
+			inner join ${products} on ${products.id} = ${receiptItems.productId}
+			where ${receiptItems.receiptId} = ${receipts.id}
+			and ${products.productTypeId} = ${filter.productTypeId}
+		)`);
+	}
 	return conditions;
 }
+
+/** One receipt line matching a `productTypeId` filter — the printed wording a
+ *  misread looks like, not the resolved product-type name the filter itself
+ *  ranks by. */
+export type ReceiptListMatchedLine = {
+	rawName: string;
+	quantity: number;
+	totalPriceCents: number;
+};
 
 export type ReceiptListRow = {
 	id: string;
@@ -127,6 +158,9 @@ export type ReceiptListRow = {
 	itemCount: number;
 	sourcePublicId: string | null;
 	sourceContentType: string | null;
+	/** Only populated when the filter carries a `productTypeId` — the lines on
+	 *  this receipt that matched it. */
+	matchedLines?: ReceiptListMatchedLine[];
 };
 
 export type ReceiptListPage = {
@@ -206,10 +240,113 @@ export async function listReceiptsForUser(
 	const nextCursor =
 		hasMore && last ? encodeReceiptCursor(last.transactionDate, last.id) : null;
 
+	const matchesByReceipt = await matchedLinesByReceipt(
+		page.map((row) => row.id),
+		filter.productTypeId,
+	);
+
 	return {
-		rows: page.map((row) => ({ ...row, itemCount: Number(row.itemCount) })),
+		rows: page.map((row) => ({
+			...row,
+			itemCount: Number(row.itemCount),
+			matchedLines: matchesByReceipt?.get(row.id) ?? undefined,
+		})),
 		nextCursor,
 	};
+}
+
+/**
+ * The printed lines behind a `productTypeId` filter, one page's worth of
+ * receipts at a time — the "why is milk so high" view: each matched receipt
+ * shows the exact wording it was bought under, not the product-type name the
+ * filter itself ranks by. `undefined` (not an empty map) when there is no
+ * filter at all, so the caller can tell "no filter" from "filtered, no
+ * matches on this page" — the latter can't happen since every row here came
+ * from a query already scoped to receipts holding at least one match.
+ */
+async function matchedLinesByReceipt(
+	receiptIds: string[],
+	productTypeId: string | undefined,
+): Promise<Map<string, ReceiptListMatchedLine[]> | undefined> {
+	if (productTypeId === undefined) return undefined;
+	const byReceipt = new Map<string, ReceiptListMatchedLine[]>();
+	if (receiptIds.length === 0) return byReceipt;
+
+	const rows = await db
+		.select({
+			receiptId: receiptItems.receiptId,
+			rawName: products.rawName,
+			quantity: receiptItems.quantity,
+			totalPriceCents: receiptItems.totalPriceCents,
+		})
+		.from(receiptItems)
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.where(
+			and(
+				eq(products.productTypeId, productTypeId),
+				inArray(receiptItems.receiptId, receiptIds),
+			),
+		)
+		// Unqualified `rowid` is ambiguous once `products` is joined in — unlike
+		// `getReceiptForUser`'s single-table use of the same trick.
+		.orderBy(sql`${receiptItems}.rowid`);
+
+	for (const row of rows) {
+		const lines = byReceipt.get(row.receiptId) ?? [];
+		lines.push({
+			rawName: row.rawName,
+			quantity: row.quantity,
+			totalPriceCents: row.totalPriceCents,
+		});
+		byReceipt.set(row.receiptId, lines);
+	}
+	return byReceipt;
+}
+
+/**
+ * The total lines and receipts a `productTypeId` filter matches across the
+ * *whole* filtered set, not just one page — the `/receipts` header's "N lines
+ * on M receipts" once a product-type drill-down is active. Mirrors
+ * `getReceiptMonthSubtotalsForUser`'s "whole set, not the page" shape.
+ */
+export async function getProductTypeMatchTotals(
+	userId: string,
+	filter: ReceiptListFilter & { productTypeId: string },
+): Promise<{ lineCount: number; receiptCount: number }> {
+	const conditions = receiptListConditions(userId, filter);
+	const [row] = await db
+		.select({
+			lineCount: sql<number>`count(*)`,
+			receiptCount: sql<number>`count(distinct ${receipts.id})`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.leftJoin(stores, eq(receipts.storeId, stores.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.where(
+			and(...conditions, eq(products.productTypeId, filter.productTypeId)),
+		);
+
+	return {
+		lineCount: Number(row?.lineCount ?? 0),
+		receiptCount: Number(row?.receiptCount ?? 0),
+	};
+}
+
+/**
+ * The display name of a product type, for the `/receipts` filter chip — or
+ * `null` for an id that doesn't exist (a stale or hand-edited `?productType=`),
+ * which the route reads as "ignore this filter" rather than a 404: product
+ * types are global and carry no personal data, so there's nothing to protect
+ * by refusing the lookup, only a broken link to fail softly on.
+ */
+export async function getProductTypeName(id: string): Promise<string | null> {
+	const [row] = await db
+		.select({ name: productTypes.name })
+		.from(productTypes)
+		.where(eq(productTypes.id, id))
+		.limit(1);
+	return row?.name ?? null;
 }
 
 export type ReceiptMonthSubtotal = {

@@ -1,10 +1,15 @@
+import { Link } from "react-router";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { formatCurrency } from "~/lib/format";
+import type { DashboardPeriod } from "~/lib/receipts-link";
+import { receiptsHrefForStore } from "~/lib/receipts-link";
 import type { StoreTableRow } from "~/lib/store-chain";
 
 interface StoreTableProps {
 	/** Ranked by spend, grouped tail last — `buildStoreTableRows` order. */
 	rows: StoreTableRow[];
+	/** The dashboard's selected period — carried through to a row's `/receipts` link. */
+	period: DashboardPeriod;
 }
 
 /**
@@ -25,7 +30,7 @@ interface StoreTableProps {
  * `Share` is of the period's store spend, which is the period's total spend —
  * `buildChainBreakdown` drops no cents — so it reads against By category.
  */
-export function StoreTable({ rows }: StoreTableProps) {
+export function StoreTable({ rows, period }: StoreTableProps) {
 	const maxCents = Math.max(...rows.map((row) => row.totalCents), 0);
 
 	return (
@@ -89,9 +94,21 @@ export function StoreTable({ rows }: StoreTableProps) {
 									row.grouped ? "text-base-content/70 italic" : ""
 								}`}
 							>
-								<span className="block max-w-28 truncate sm:max-w-40">
-									{row.name}
-								</span>
+								{/* The grouped tail row (`Independent / other`) folds several
+								 * shops under a label that names none of them, so it links
+								 * nowhere — only a row that is one real chain or store does. */}
+								{row.grouped ? (
+									<span className="block max-w-28 truncate sm:max-w-40">
+										{row.name}
+									</span>
+								) : (
+									<Link
+										to={receiptsHrefForStore(row.name, period)}
+										className="focus-ring block max-w-28 truncate underline decoration-hairline underline-offset-2 hover:decoration-current sm:max-w-40"
+									>
+										{row.name}
+									</Link>
+								)}
 								{describeShops(row) && (
 									<span className="block text-base-content/70 text-xs">
 										{describeShops(row)}

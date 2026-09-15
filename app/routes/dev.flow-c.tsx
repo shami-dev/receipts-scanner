@@ -32,6 +32,7 @@ import {
 	type CategoryId,
 	SUBCATEGORIES_BY_CATEGORY,
 } from "~/lib/receipt-taxonomy";
+import type { DashboardPeriod } from "~/lib/receipts-link";
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
@@ -412,6 +413,14 @@ const CHEESE_ITEMS: SubcategoryItem[] = [
 	{ id: "p4", name: "Feta", totalCents: 930, purchaseCount: 3 },
 ];
 
+/** The gallery has no dashboard URL of its own — a stand-in period for the
+ *  `/receipts` links this panel builds. */
+const DEMO_PERIOD: DashboardPeriod = {
+	rangeParam: "3months",
+	customFrom: "",
+	customTo: "",
+};
+
 /** The panel's open/closed behaviour, with the fetch stubbed out. */
 function SubcategoryListDemo() {
 	const [openId, setOpenId] = useState<string | null>("sub-Cheese");
@@ -429,6 +438,7 @@ function SubcategoryListDemo() {
 						}
 			}
 			onToggle={(id) => setOpenId((current) => (current === id ? null : id))}
+			period={DEMO_PERIOD}
 		/>
 	);
 }
@@ -540,7 +550,7 @@ export default function DevFlowC() {
 							</PanelCard>
 							<PanelCard title="By store">
 								<div className="px-5 py-3">
-									<StoreTable rows={STORES} />
+									<StoreTable rows={STORES} period={DEMO_PERIOD} />
 								</div>
 							</PanelCard>
 							<ByMonthPanel trend={yearTrend} />
@@ -717,22 +727,28 @@ export default function DevFlowC() {
 					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
 						<PanelCard title="By store">
 							<div className="px-5 py-3">
-								<StoreTable rows={STORES} />
+								<StoreTable rows={STORES} period={DEMO_PERIOD} />
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — lone independent">
 							<div className="px-5 py-3">
-								<StoreTable rows={STORES_LONE_INDEPENDENT} />
+								<StoreTable
+									rows={STORES_LONE_INDEPENDENT}
+									period={DEMO_PERIOD}
+								/>
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — independents only">
 							<div className="px-5 py-3">
-								<StoreTable rows={STORES_INDEPENDENTS_ONLY} />
+								<StoreTable
+									rows={STORES_INDEPENDENTS_ONLY}
+									period={DEMO_PERIOD}
+								/>
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — all grouped">
 							<div className="px-5 py-3">
-								<StoreTable rows={STORES_ALL_GROUPED} />
+								<StoreTable rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
 							</div>
 						</PanelCard>
 					</div>

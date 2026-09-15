@@ -17,6 +17,8 @@ function slotsOf(kinds: string): TrendSlot[] {
 					heightFraction: 0,
 					inProgress: false,
 					axis,
+					receiptCount: 0,
+					receiptsHref: null,
 				},
 	);
 }

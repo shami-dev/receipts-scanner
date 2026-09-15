@@ -1,5 +1,6 @@
 import { endOfDay } from "~/lib/date-range";
 import { formatCurrency, formatWholeCurrency } from "~/lib/format";
+import { receiptsHrefForRange } from "~/lib/receipts-link";
 
 export interface MonthlySpendRow {
 	/** `YYYY-MM`, local time — see `monthKeyOf` in `~/lib/date-range`. */
@@ -58,6 +59,10 @@ export interface TrendBucketSlot {
 	heightFraction: number;
 	inProgress: boolean;
 	axis: TrendSlotAxis;
+	/** How many receipts this slot's figure was drawn from — the tooltip's second line. */
+	receiptCount: number;
+	/** `/receipts` filtered to exactly this slot's span, or `null` with nothing to show there. */
+	receiptsHref: string | null;
 }
 
 /** A run of two or more buckets with no receipts, folded into one narrow slot. */
@@ -506,6 +511,14 @@ export function buildMonthlyTrend(
 				heightFraction: head.cents / ceiling,
 				inProgress: head.inProgress,
 				axis,
+				receiptCount: head.receipts,
+				receiptsHref:
+					head.receipts > 0
+						? receiptsHrefForRange(
+								monthBoundary(head.first, false),
+								monthBoundary(head.first + size - 1, true),
+							)
+						: null,
 			};
 		}
 		const tail = group[group.length - 1];
