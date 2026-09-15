@@ -1,4 +1,5 @@
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
+import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
@@ -63,34 +64,27 @@ export function ReviewDetailsPanel({
 	onTotalPaidChange,
 	onTotalPaidBlur,
 }: ReviewDetailsPanelProps) {
-	// A `<datalist>` of chain names the "Spend by chain" map already folds —
-	// nudges the next receipt toward an existing spelling without locking the
-	// field (it stays free text; markets and corner shops are not listed).
-	// `useId` keeps two panels on one page (the Flow B gallery) from colliding.
-	const storeNameListId = useId();
-
 	return (
 		<Panel title="Receipt details" meta="All fields editable">
 			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
-				<label className="form-control flex flex-col gap-2 sm:col-span-2">
+				<label
+					className="form-control flex flex-col gap-2 sm:col-span-2"
+					htmlFor="store-name"
+				>
 					<span className="text-sm font-medium text-base-content/70">
 						Store
 					</span>
-					<input
+					{/* Suggestions are the chain names the "Spend by chain" map
+					    already folds — a nudge toward an existing spelling without
+					    locking the field (it stays free text; markets and corner
+					    shops are not listed). */}
+					<Combobox
 						id="store-name"
-						type="text"
-						className="input input-bordered input-sm w-full"
-						list={storeNameListId}
 						value={store.name}
-						onChange={(e) => onStoreChange("name", e.target.value)}
+						options={KNOWN_CHAIN_NAMES}
+						onChange={(value) => onStoreChange("name", value)}
 						required
-						aria-required
 					/>
-					<datalist id={storeNameListId}>
-						{KNOWN_CHAIN_NAMES.map((name) => (
-							<option key={name} value={name} />
-						))}
-					</datalist>
 				</label>
 
 				<label className="form-control flex flex-col gap-2 sm:col-span-2">
