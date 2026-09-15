@@ -1,5 +1,5 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { CaretDownIcon } from "~/components/icons";
+import { CaretDownIcon, XIcon } from "~/components/icons";
 
 interface ComboboxProps {
 	id: string;
@@ -13,6 +13,7 @@ interface ComboboxProps {
 	warning?: boolean;
 	/** Shown in the panel when nothing matches what's typed. */
 	emptyMessage?: string;
+	required?: boolean;
 }
 
 /**
@@ -38,6 +39,7 @@ export function Combobox({
 	placeholder,
 	warning,
 	emptyMessage,
+	required,
 }: ComboboxProps) {
 	return (
 		<Autocomplete.Root
@@ -50,19 +52,33 @@ export function Combobox({
 				<Autocomplete.Input
 					id={id}
 					placeholder={placeholder}
-					className={`input input-sm w-full pr-8 ${
+					required={required}
+					aria-required={required}
+					className={`input input-sm w-full pr-20 ${
 						warning ? "input-warning" : "input-bordered"
 					}`}
 				/>
-				<Autocomplete.Trigger
-					aria-label="Show suggestions"
-					className="-translate-y-1/2 absolute top-1/2 right-1 flex h-7 w-7 items-center justify-center text-base-content/50"
-				>
-					<CaretDownIcon aria-hidden className="h-3 w-3" />
-				</Autocomplete.Trigger>
+				{/* `Trigger` stays last: it's the one always visible, and the row
+				    is right-anchored with no `width`, so it must be the final
+				    flex child to stay flush with the input's edge whether or not
+				    `Clear` is mounted beside it. */}
+				<div className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-1">
+					<Autocomplete.Clear
+						aria-label="Clear"
+						className="flex h-7 w-7 items-center justify-center text-base-content/50 hover:text-base-content"
+					>
+						<XIcon aria-hidden className="h-3 w-3" />
+					</Autocomplete.Clear>
+					<Autocomplete.Trigger
+						aria-label="Show suggestions"
+						className="flex h-7 w-7 items-center justify-center text-base-content/50"
+					>
+						<CaretDownIcon aria-hidden className="h-3 w-3" />
+					</Autocomplete.Trigger>
+				</div>
 			</Autocomplete.InputGroup>
 			<Autocomplete.Portal>
-				<Autocomplete.Positioner sideOffset={4} className="w-(--anchor-width)">
+				<Autocomplete.Positioner sideOffset={2} className="w-(--anchor-width)">
 					<Autocomplete.Popup className="max-h-64 overflow-y-auto rounded-box border border-hairline bg-base-100 py-1 shadow-lg">
 						<Autocomplete.Empty className="px-3 py-2 text-xs text-base-content/50">
 							{emptyMessage ?? "No matches"}

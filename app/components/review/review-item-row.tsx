@@ -108,7 +108,7 @@ export function ReviewItemRow({
 			<div className="flex items-start gap-3">
 				<span
 					aria-hidden
-					className="shrink-0 pt-7 text-right text-2xs text-base-content/40 tabular-nums"
+					className="shrink-0 pt-9 text-right text-2xs text-base-content/40 tabular-nums"
 				>
 					{index + 1}
 				</span>
