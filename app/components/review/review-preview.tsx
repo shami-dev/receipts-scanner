@@ -158,12 +158,23 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 						<button
 							type="button"
 							className={`block w-full ${fitted ? "cursor-zoom-in" : "cursor-zoom-out"}`}
-							aria-label={fitted ? "Zoom in" : "Zoom out to fit"}
-							onClick={(e) =>
-								fitted
-									? zoomTo(CLICK_ZOOM, { x: e.clientX, y: e.clientY })
-									: zoomTo(MIN_ZOOM)
-							}
+							aria-label={fitted ? `Zoom in on ${filename}` : "Zoom out to fit"}
+							onClick={(e) => {
+								if (!fitted) {
+									zoomTo(MIN_ZOOM);
+									return;
+								}
+								// A keyboard- or AT-triggered click carries `detail: 0`
+								// (a real pointer click always has `detail >= 1`) and
+								// `clientX`/`clientY` of 0 — anchoring on that would
+								// zoom into the image's top-left corner instead of
+								// preserving a sensible position, so fall back to the
+								// same center-anchor the +/- buttons use.
+								zoomTo(
+									CLICK_ZOOM,
+									e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
+								);
+							}}
 						>
 							<img
 								ref={imgRef}
