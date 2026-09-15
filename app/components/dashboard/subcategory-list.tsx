@@ -1,8 +1,11 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { CaretDownIcon, CaretRightIcon } from "~/components/icons";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import { formatCurrency } from "~/lib/format";
+import type { DashboardPeriod } from "~/lib/receipts-link";
+import { receiptsHrefForProductType } from "~/lib/receipts-link";
 import type { SubcategoryRow } from "~/lib/subcategory-breakdown";
 import type { SubcategoryItem } from "~/lib/subcategory-items";
 
@@ -21,6 +24,8 @@ interface SubcategoryListProps {
 	/** The open row's products, or `null` when nothing is open. */
 	expansion: SubcategoryExpansion | null;
 	onToggle: (id: string) => void;
+	/** The dashboard's selected period — carried through to a product's `/receipts` link. */
+	period: DashboardPeriod;
 }
 
 /** Products listed inside an expanded row before the tail is summarised. */
@@ -50,6 +55,7 @@ export function SubcategoryList({
 	cap,
 	expansion,
 	onToggle,
+	period,
 }: SubcategoryListProps) {
 	const [showAll, setShowAll] = useState(false);
 	const instance = useId();
@@ -148,7 +154,7 @@ export function SubcategoryList({
 									// `gap-3`, so the products start under the row's name.
 									className="border-hairline-soft border-t bg-wash py-3 pr-5 pl-15"
 								>
-									<ItemList expansion={expansion} />
+									<ItemList expansion={expansion} period={period} />
 								</div>
 							)}
 						</li>
@@ -172,7 +178,13 @@ export function SubcategoryList({
 }
 
 /** The open row's products, or whatever stands in for them for now. */
-function ItemList({ expansion }: { expansion: SubcategoryExpansion }) {
+function ItemList({
+	expansion,
+	period,
+}: {
+	expansion: SubcategoryExpansion;
+	period: DashboardPeriod;
+}) {
 	if (expansion.status === "loading") {
 		return (
 			<p className="text-base-content/70 text-sm">Loading what's in here…</p>
@@ -199,14 +211,19 @@ function ItemList({ expansion }: { expansion: SubcategoryExpansion }) {
 	return (
 		<ul className="flex flex-col gap-2">
 			{shown.map((item) => (
-				<li key={item.id} className="flex items-baseline gap-3 text-sm">
-					<span className="min-w-0 flex-1 truncate">{item.name}</span>
-					<span className="shrink-0 font-mono tabular-nums">
-						{formatCurrency(item.totalCents)}
-					</span>
-					<span className="w-10 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
-						×{item.purchaseCount}
-					</span>
+				<li key={item.id}>
+					<Link
+						to={receiptsHrefForProductType(item.id, period)}
+						className="focus-ring flex items-baseline gap-3 rounded-field text-sm hover:underline"
+					>
+						<span className="min-w-0 flex-1 truncate">{item.name}</span>
+						<span className="shrink-0 font-mono tabular-nums">
+							{formatCurrency(item.totalCents)}
+						</span>
+						<span className="w-10 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
+							×{item.purchaseCount}
+						</span>
+					</Link>
 				</li>
 			))}
 			{rest > 0 && (

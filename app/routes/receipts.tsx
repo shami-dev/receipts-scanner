@@ -3,7 +3,7 @@ import { Link, useFetcher, useSearchParams } from "react-router";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
-import { MagnifyingGlassIcon } from "~/components/icons";
+import { MagnifyingGlassIcon, XIcon } from "~/components/icons";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast } from "~/components/ui/toast";
 import { FileThumb } from "~/components/upload/file-thumb";
@@ -18,8 +18,11 @@ import { fileTypeFromContentType } from "~/lib/file-type";
 import { formatCurrency, formatDate } from "~/lib/format";
 import {
 	getFirstReceiptDateForUser,
+	getProductTypeMatchTotals,
+	getProductTypeName,
 	getReceiptMonthSubtotalsForUser,
 	listReceiptsForUser,
+	type ReceiptListMatchedLine,
 	type ReceiptListRow,
 	type ReceiptMonthSubtotal,
 } from "~/lib/receipts.server";
@@ -37,6 +40,8 @@ interface ReceiptRow {
 	currency: string;
 	itemCount: number;
 	thumbnailUrl: string | null;
+	/** Only present with a `?productType=` filter — the printed lines that matched it. */
+	matchedLines?: ReceiptListMatchedLine[];
 }
 
 function toReceiptRow(row: ReceiptListRow): ReceiptRow {
@@ -56,6 +61,7 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 			row.sourcePublicId && fileType
 				? receiptThumbnailUrl(row.sourcePublicId, fileType)
 				: null,
+		matchedLines: row.matchedLines,
 	};
 }
 
@@ -79,6 +85,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const storeQuery = url.searchParams.get("store") ?? "";
 	const cursor = url.searchParams.get("cursor") || undefined;
 
+	// A stale or hand-edited id resolves to no name; that is read as "ignore
+	// this filter" rather than a 404 — see `getProductTypeName`'s doc comment.
+	const productTypeIdParam = url.searchParams.get("productType") || undefined;
+	const productTypeName = productTypeIdParam
+		? await getProductTypeName(productTypeIdParam)
+		: null;
+	const productTypeId =
+		productTypeName !== null ? productTypeIdParam : undefined;
+
 	const now = new Date();
 	const {
 		from,
@@ -88,22 +103,29 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	const filter = { from, to, storeQuery: storeQuery || undefined };
+	const filter = {
+		from,
+		to,
+		storeQuery: storeQuery || undefined,
+		productTypeId,
+	};
 
 	// The month subtotals cover the whole filtered set, independent of the page
 	// below — a header must read right even before "Load more" has pulled that
 	// month's later receipts in, and the two together give the page total for
 	// free instead of a third query.
-	const [page, monthSubtotals] = await Promise.all([
+	const [page, monthSubtotals, productTypeMatch] = await Promise.all([
 		listReceiptsForUser(user.id, { ...filter, cursor }),
 		getReceiptMonthSubtotalsForUser(user.id, filter),
+		productTypeId
+			? getProductTypeMatchTotals(user.id, { ...filter, productTypeId })
+			: null,
 	]);
 
 	const totalCents = monthSubtotals.reduce((sum, m) => sum + m.totalCents, 0);
-	const receiptCount = monthSubtotals.reduce(
-		(sum, m) => sum + m.receiptCount,
-		0,
-	);
+	const receiptCount =
+		productTypeMatch?.receiptCount ??
+		monthSubtotals.reduce((sum, m) => sum + m.receiptCount, 0);
 
 	return {
 		ready: true as const,
@@ -117,6 +139,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 		storeQuery,
+		productTypeId: productTypeId ?? null,
+		productTypeName,
+		lineCount: productTypeMatch?.lineCount ?? 0,
 	};
 }
 
@@ -134,6 +159,52 @@ function monthLabelFromKey(monthKey: string): string {
 
 function describeCount(count: number, noun: string): string {
 	return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/** A removable filter, arrived at from a dashboard link — "Store: Continente ×". */
+function FilterChip({
+	label,
+	onRemove,
+}: {
+	label: string;
+	onRemove: () => void;
+}) {
+	return (
+		<span className="inline-flex items-center gap-1 rounded-field bg-track py-1 pr-1 pl-2 text-base-content/80 text-sm">
+			{label}
+			<button
+				type="button"
+				onClick={onRemove}
+				aria-label={`Remove filter: ${label}`}
+				className="focus-ring rounded-field p-0.5 hover:bg-base-content/10"
+			>
+				<XIcon aria-hidden="true" className="h-3 w-3" />
+			</button>
+		</span>
+	);
+}
+
+/** The printed lines a `?productType=` filter matched on this receipt — what a
+ *  misread looks like, under the row it happened on. */
+function MatchedLines({ lines }: { lines: ReceiptListMatchedLine[] }) {
+	return (
+		<ul className="mt-1 flex flex-col gap-0.5 pl-1">
+			{lines.map((line, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: a receipt's lines carry no id of their own, and this list never reorders under its parent
+				<li key={i} className="flex items-baseline gap-1.5 text-sm">
+					<span aria-hidden="true" className="text-base-content/50">
+						└
+					</span>
+					<span className="min-w-0 truncate text-base-content/80">
+						{line.rawName}
+					</span>
+					<span className="shrink-0 text-base-content/70">
+						×{line.quantity} · {formatCurrency(line.totalPriceCents)}
+					</span>
+				</li>
+			))}
+		</ul>
+	);
 }
 
 function ReceiptRowItem({ row }: { row: ReceiptRow }) {
@@ -157,6 +228,9 @@ function ReceiptRowItem({ row }: { row: ReceiptRow }) {
 						})}{" "}
 						· {describeCount(row.itemCount, "item")}
 					</p>
+					{row.matchedLines && row.matchedLines.length > 0 && (
+						<MatchedLines lines={row.matchedLines} />
+					)}
 				</div>
 				<span className="shrink-0 font-mono font-semibold tabular-nums">
 					{formatCurrency(row.totalPaidCents, row.currency)}
@@ -193,9 +267,12 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		monthSubtotals,
 		totalCents,
 		receiptCount,
+		productTypeId,
+		productTypeName,
+		lineCount,
 	} = data;
 
-	const filterKey = `${rangeParam}-${customFrom}-${customTo}-${storeQuery}`;
+	const filterKey = `${rangeParam}-${customFrom}-${customTo}-${storeQuery}-${productTypeId}`;
 	const [rows, setRows] = useState(data.rows);
 	const [nextCursor, setNextCursor] = useState(data.nextCursor);
 	const [storeInput, setStoreInput] = useState(storeQuery);
@@ -290,6 +367,19 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		fetcher.load(`/receipts?${next.toString()}`);
 	}
 
+	/** Drops one filter a dashboard link set — the chip's `×`. */
+	function removeFilter(param: string) {
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.delete(param);
+				next.delete("cursor");
+				return next;
+			},
+			{ replace: true },
+		);
+	}
+
 	const subtotalByMonth = new Map<string, ReceiptMonthSubtotal>(
 		monthSubtotals.map((m) => [m.monthKey, m]),
 	);
@@ -303,11 +393,43 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				</Toast>
 			)}
 
+			{(storeQuery || productTypeName) && (
+				<div className="mb-3 flex flex-wrap items-center gap-2">
+					<Link
+						to="/dashboard"
+						className="focus-ring text-base-content/70 text-sm hover:underline"
+					>
+						← Back to dashboard
+					</Link>
+					{storeQuery && (
+						<FilterChip
+							label={`Store: ${storeQuery}`}
+							onRemove={() => removeFilter("store")}
+						/>
+					)}
+					{productTypeName && (
+						<FilterChip
+							label={`Product type: ${productTypeName}`}
+							onRemove={() => removeFilter("productType")}
+						/>
+					)}
+				</div>
+			)}
+
 			<header className="mb-4">
 				<h1 className="font-semibold text-2xl tracking-tight">Receipts</h1>
 				<p className="text-base-content/70 text-sm">
-					{describeCount(receiptCount, "receipt")} ·{" "}
-					{formatCurrency(totalCents)} in this period
+					{productTypeName ? (
+						<>
+							{describeCount(lineCount, "line")} on{" "}
+							{describeCount(receiptCount, "receipt")}
+						</>
+					) : (
+						<>
+							{describeCount(receiptCount, "receipt")} ·{" "}
+							{formatCurrency(totalCents)} in this period
+						</>
+					)}
 				</p>
 			</header>
 

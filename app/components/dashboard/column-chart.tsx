@@ -1,4 +1,5 @@
 import { type CSSProperties, useId } from "react";
+import { Link } from "react-router";
 import {
 	ChartTooltip,
 	responsiveTooltipAlign,
@@ -205,31 +206,60 @@ export function ColumnChart({
 									</li>
 								);
 							}
-							return (
+							const bar = (
+								<div
+									key="bar"
+									aria-hidden="true"
+									className="w-[52%] max-w-11 rounded-t-(--radius-field) bg-primary transition-opacity group-hover:opacity-80 group-focus:opacity-80"
+									style={{
+										height: pct(slot.heightFraction),
+										...(slot.inProgress ? HATCH : {}),
+									}}
+								/>
+							);
+							const receiptsNote = slot.receiptsHref && (
+								<span className="block text-base-100/80 text-xs">
+									{slot.receiptCount}{" "}
+									{slot.receiptCount === 1 ? "receipt" : "receipts"} →
+								</span>
+							);
+							const tooltip = (
+								<ChartTooltip
+									key="tooltip"
+									index={i}
+									count={count}
+									align={align}
+									markBottom={pct(slot.heightFraction)}
+									title={slot.title}
+									value={slot.valueText}
+								>
+									{periodNote}
+									{receiptsNote}
+								</ChartTooltip>
+							);
+							// The group and the focusable element have to be the same
+							// node — `ChartTooltip` fades in on `group-hover`/`group-focus`,
+							// not `group-focus-within` — so a linked column moves both onto
+							// the `Link` itself instead of layering it over a `div`.
+							return slot.receiptsHref ? (
+								<li key={slot.id} className="relative h-full min-w-0">
+									<Link
+										to={slot.receiptsHref}
+										className="focus-ring group relative flex h-full w-full items-end justify-center rounded-field"
+									>
+										{bar}
+										{tooltip}
+									</Link>
+								</li>
+							) : (
 								<li
 									key={slot.id}
 									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows
 									tabIndex={0}
 									className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
 								>
-									<div
-										aria-hidden="true"
-										className="w-[52%] max-w-11 rounded-t-(--radius-field) bg-primary transition-opacity group-hover:opacity-80 group-focus:opacity-80"
-										style={{
-											height: pct(slot.heightFraction),
-											...(slot.inProgress ? HATCH : {}),
-										}}
-									/>
-									<ChartTooltip
-										index={i}
-										count={count}
-										align={align}
-										markBottom={pct(slot.heightFraction)}
-										title={slot.title}
-										value={slot.valueText}
-									>
-										{periodNote}
-									</ChartTooltip>
+									{bar}
+									{tooltip}
 								</li>
 							);
 						})}

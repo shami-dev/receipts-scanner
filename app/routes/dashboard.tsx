@@ -30,6 +30,7 @@ import {
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
+import type { DashboardPeriod } from "~/lib/receipts-link";
 import { requireUser } from "~/lib/require-user.server";
 import {
 	buildChainBreakdown,
@@ -193,10 +194,12 @@ function SubcategoryPanel({
 	breakdown,
 	fromIso,
 	toIso,
+	period,
 }: {
 	breakdown: SubcategoryBreakdown;
 	fromIso: string;
 	toIso: string;
+	period: DashboardPeriod;
 }) {
 	const [categoryId, setCategoryId] = useState("");
 	const [openId, setOpenId] = useState<string | null>(null);
@@ -269,6 +272,7 @@ function SubcategoryPanel({
 						cap={SUBCATEGORY_CAP}
 						expansion={expansion}
 						onToggle={toggle}
+						period={period}
 					/>
 				</div>
 			) : (
@@ -398,6 +402,9 @@ function DashboardReady({ data }: { data: ReadyData }) {
 	// "Show fewer" state for a period with fewer rows than the cap. Keying the
 	// capped lists on the period collapses them with it.
 	const periodKey = `${rangeParam}-${customFrom}-${customTo}`;
+	// The same three fields, shaped for a panel's `/receipts` link — carried
+	// through unresolved so `/receipts` re-resolves the period itself.
+	const period: DashboardPeriod = { rangeParam, customFrom, customTo };
 
 	function setRange(range: string) {
 		const next = new URLSearchParams(searchParams);
@@ -469,12 +476,13 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					breakdown={bySubcategory}
 					fromIso={fromIso}
 					toIso={toIso}
+					period={period}
 				/>
 
 				<PanelCard title="By store">
 					{byStore.hasData ? (
 						<div className="px-5 py-3">
-							<StoreTable rows={byStore.rows} />
+							<StoreTable rows={byStore.rows} period={period} />
 						</div>
 					) : (
 						<PanelEmpty>No receipts in this period to group.</PanelEmpty>
