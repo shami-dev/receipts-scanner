@@ -38,6 +38,7 @@ import {
 	toExtractedReceipt,
 	validateDraft,
 } from "~/lib/receipt-draft";
+import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
 	listProductTypeNamesBySubcategory,
@@ -248,15 +249,13 @@ export async function action({ request }: Route.ActionArgs) {
 		return actionError(400);
 	}
 
-	if (
-		!edited?.store?.name?.trim() ||
-		!Array.isArray(edited?.receipt?.items) ||
-		edited.receipt.items.length === 0 ||
-		// A date the client's own `validateDraft` would have caught — kept here
-		// too because the action trusts nothing from the payload, and an
-		// unparseable date crashes both the duplicate check and the insert.
-		Number.isNaN(new Date(edited.receipt.transactionDate).getTime())
-	) {
+	// The client's own `validateDraft` would have caught most of this — kept
+	// here too because the action trusts nothing from the payload. Money must
+	// be integer cents and quantities finite (both feed `toNetLine`'s
+	// arithmetic), and each line's category must be a taxonomy id, or
+	// `findOrCreateCategory` (`receipts.server.ts`) would mint a global
+	// category row from whatever string was posted.
+	if (!isWritableReceiptEdit(edited)) {
 		return actionError(400);
 	}
 
