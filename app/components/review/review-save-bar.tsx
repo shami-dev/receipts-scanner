@@ -5,6 +5,10 @@ interface ReviewSaveBarProps {
 	detail: ReactNode;
 	/** Button label — "Save · next receipt" in a batch, "Save receipt" alone. */
 	saveLabel: string;
+	/** The secondary button — "Discard" at review, "Cancel" when editing a saved receipt. */
+	discardLabel?: string;
+	/** Holds Save back without the busy state, e.g. an edit with nothing changed yet. */
+	saveDisabled?: boolean;
 	isSaving: boolean;
 	onDiscard: () => void;
 }
@@ -20,6 +24,8 @@ export function ReviewSaveBar({
 	headline,
 	detail,
 	saveLabel,
+	discardLabel = "Discard",
+	saveDisabled = false,
 	isSaving,
 	onDiscard,
 }: ReviewSaveBarProps) {
@@ -36,13 +42,13 @@ export function ReviewSaveBar({
 					onClick={onDiscard}
 					disabled={isSaving}
 				>
-					Discard
+					{discardLabel}
 				</button>
 				<button
 					id="save-receipt"
 					type="submit"
 					className="btn btn-primary btn-sm"
-					disabled={isSaving}
+					disabled={isSaving || saveDisabled}
 				>
 					{isSaving && <span className="loading loading-spinner loading-xs" />}
 					{isSaving ? "Saving…" : saveLabel}

@@ -1,0 +1,180 @@
+import { formatCurrency, formatDate } from "~/lib/format";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
+import {
+	CATEGORY_DISPLAY_NAMES,
+	isValidCategoryId,
+} from "~/lib/receipt-taxonomy";
+import type { ReceiptDetail } from "~/lib/receipts.server";
+
+/**
+ * A saved receipt in the extraction's shape, so the edit form can run through
+ * `createReceiptDraft` and reuse every review component and cue unchanged.
+ *
+ * `receipt_items` keeps only the net money pair and none of the printed
+ * detail, so what the stored row cannot say is filled in the way a
+ * hand-typed line is (`createEmptyItem` in `receipt-draft.ts`):
+ *
+ * - **No discount.** The stored total is already net, so gross = total and
+ *   `toNetLine` hands the same pair straight back on save.
+ * - **Tax class `"?"`, rate 0** — nothing printed is known any more.
+ * - **Unit** is inferred: a fractional quantity was weighed (`kg`), a whole one
+ *   was counted. It only feeds the reconciliation oracle's rounding tolerance
+ *   and is never stored, so a wrong guess costs at most half a cent of slack.
+ * - **Category** falls back to `OTHER` for an id outside today's vocabulary,
+ *   which only a row written under an older taxonomy could hold.
+ */
+export function savedReceiptToExtraction(
+	receipt: ReceiptDetail,
+): ExtractedReceipt {
+	return {
+		store: { name: receipt.storeName, address: receipt.storeAddress },
+		receipt: {
+			transactionDate: receipt.transactionDate.toISOString(),
+			totalPaidCents: receipt.totalPaidCents,
+			currency: receipt.currency,
+			items: receipt.items.map((item) => ({
+				rawName: item.rawName,
+				category: isValidCategoryId(item.categoryId)
+					? item.categoryId
+					: "OTHER",
+				subcategory: item.subcategoryName,
+				productType: item.productTypeName,
+				quantity: item.quantity,
+				unit: Number.isInteger(item.quantity) ? "pieces" : "kg",
+				unitPriceCents: item.unitPriceCents,
+				grossPriceCents: item.totalPriceCents,
+				discountCents: 0,
+				totalPriceCents: item.totalPriceCents,
+				taxClass: "?",
+				taxRatePercent: 0,
+				pantryRelevant: item.pantryRelevant,
+			})),
+		},
+	};
+}
+
+/** "13.09.2026" — the UTC day the date input shows, whatever the viewer's zone. */
+function formatChangeDate(iso: string): string {
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) return "no date";
+	return formatDate(date, "de-DE", {
+		day: "2-digit",
+		month: "2-digit",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+}
+
+function lineLabel(entry: ReceiptItemDraft): string {
+	return entry.item.rawName.trim() || "unnamed line";
+}
+
+/** Every way one line differs from how it was saved, each as one short phrase. */
+function describeLineChanges(
+	before: ReceiptItemDraft,
+	after: ReceiptItemDraft,
+	currency: string,
+): string[] {
+	const name = lineLabel(after);
+	const was = before.item;
+	const now = after.item;
+	const changes: string[] = [];
+
+	if (was.rawName.trim() !== now.rawName.trim()) {
+		changes.push(`${lineLabel(before)} → ${name}`);
+	}
+	// A subcategory name reads better than a category, so it leads — but a
+	// category switch that kept the subcategory text would then read
+	// "Fresh Fruit → Fresh Fruit", so that case names the categories instead.
+	if (was.subcategory.trim() !== now.subcategory.trim()) {
+		changes.push(`${name}: ${was.subcategory} → ${now.subcategory}`);
+	} else if (was.category !== now.category) {
+		changes.push(
+			`${name}: ${CATEGORY_DISPLAY_NAMES[was.category]} → ${CATEGORY_DISPLAY_NAMES[now.category]}`,
+		);
+	}
+	if (was.productType.trim() !== now.productType.trim()) {
+		changes.push(`${name}: ${was.productType} → ${now.productType}`);
+	}
+	if ((was.quantity ?? 1) !== (now.quantity ?? 1)) {
+		changes.push(`${name}: qty ${was.quantity ?? 1} → ${now.quantity ?? 1}`);
+	}
+	if (was.totalPriceCents !== now.totalPriceCents) {
+		changes.push(
+			`${name}: ${formatCurrency(was.totalPriceCents, currency)} → ${formatCurrency(
+				now.totalPriceCents,
+				currency,
+			)}`,
+		);
+	}
+	if ((was.pantryRelevant !== false) !== (now.pantryRelevant !== false)) {
+		changes.push(
+			`${name}: marked ${now.pantryRelevant === false ? "non-food" : "food"}`,
+		);
+	}
+	return changes;
+}
+
+/**
+ * What an edit changes, as the save bar restates it — "Total 31,70 € → 34,20 €",
+ * "Frango inteiro kg: Pork → Poultry". A diff rather than an "Are you sure?":
+ * reading back what is about to be written is the check.
+ *
+ * Lines are matched by their draft id, which `createReceiptDraft` assigns from
+ * the saved order and `addItem` never reuses, so a removal can't make the lines
+ * after it read as renamed. Only what is stored is compared — the unit and tax
+ * fields are form-only on a saved receipt and never reach the database, so
+ * touching them is not a change.
+ */
+export function describeDraftChanges(
+	before: ReceiptDraft,
+	after: ReceiptDraft,
+): string[] {
+	const { currency } = after;
+	const changes: string[] = [];
+
+	if (before.store.name.trim() !== after.store.name.trim()) {
+		changes.push(`Store ${before.store.name} → ${after.store.name}`);
+	}
+	if (
+		(before.store.address ?? "").trim() !== (after.store.address ?? "").trim()
+	) {
+		changes.push("Address edited");
+	}
+	if (
+		formatChangeDate(before.transactionDate) !==
+		formatChangeDate(after.transactionDate)
+	) {
+		changes.push(
+			`Date ${formatChangeDate(before.transactionDate)} → ${formatChangeDate(
+				after.transactionDate,
+			)}`,
+		);
+	}
+	if (before.totalPaidCents !== after.totalPaidCents) {
+		changes.push(
+			`Total ${formatCurrency(before.totalPaidCents, currency)} → ${formatCurrency(
+				after.totalPaidCents,
+				currency,
+			)}`,
+		);
+	}
+
+	const afterById = new Map(after.items.map((entry) => [entry.id, entry]));
+	const beforeIds = new Set(before.items.map((entry) => entry.id));
+
+	for (const entry of before.items) {
+		const now = afterById.get(entry.id);
+		if (!now) {
+			changes.push(`Removed ${lineLabel(entry)}`);
+			continue;
+		}
+		changes.push(...describeLineChanges(entry, now, currency));
+	}
+	for (const entry of after.items) {
+		if (!beforeIds.has(entry.id)) changes.push(`Added ${lineLabel(entry)}`);
+	}
+
+	return changes;
+}
