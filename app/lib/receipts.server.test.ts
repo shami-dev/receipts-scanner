@@ -1226,3 +1226,141 @@ describe("getFirstReceiptDateForUser", () => {
 		).resolves.toBeNull();
 	});
 });
+
+describe("listReceiptsForUser", () => {
+	it("scopes to the requesting user", async () => {
+		await confirm(
+			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
+		);
+
+		await expect(
+			receiptsServer.listReceiptsForUser("someone-else"),
+		).resolves.toEqual({ rows: [], nextCursor: null });
+	});
+
+	it("orders newest first and reports the item count and thumbnail fields", async () => {
+		await confirm(
+			receipt(
+				"Continente",
+				[
+					line({ rawName: "Banana", totalPriceCents: 150 }),
+					line({ rawName: "Apple", totalPriceCents: 200 }),
+				],
+				undefined,
+				"2026-08-10",
+			),
+			receipt(
+				"Lidl",
+				[line({ rawName: "Milk", totalPriceCents: 300 })],
+				undefined,
+				"2026-08-20",
+			),
+		);
+
+		const page = await receiptsServer.listReceiptsForUser(USER_ID);
+		expect(page.nextCursor).toBeNull();
+		expect(page.rows.map((r) => r.storeName)).toEqual(["Lidl", "Continente"]);
+		expect(page.rows[1].itemCount).toBe(2);
+		expect(page.rows[0]).toMatchObject({
+			sourcePublicId: source.publicId,
+			sourceContentType: source.contentType,
+		});
+	});
+
+	it("paginates by cursor without skipping or repeating a same-day receipt", async () => {
+		await confirm(
+			receipt("A", [line({ rawName: "Item 1" })], undefined, "2026-08-01"),
+			receipt("B", [line({ rawName: "Item 2" })], undefined, "2026-08-02"),
+			receipt("C", [line({ rawName: "Item 3" })], undefined, "2026-08-02"),
+			receipt("D", [line({ rawName: "Item 4" })], undefined, "2026-08-03"),
+		);
+
+		const first = await receiptsServer.listReceiptsForUser(USER_ID, {
+			limit: 2,
+		});
+		expect(first.rows).toHaveLength(2);
+		expect(first.nextCursor).not.toBeNull();
+
+		const second = await receiptsServer.listReceiptsForUser(USER_ID, {
+			limit: 2,
+			cursor: first.nextCursor ?? undefined,
+		});
+		expect(second.nextCursor).toBeNull();
+
+		const seenIds = [...first.rows, ...second.rows].map((r) => r.id);
+		expect(new Set(seenIds).size).toBe(4);
+	});
+
+	it("filters by a case-insensitive store substring", async () => {
+		await confirm(
+			receipt("Continente", [line({ rawName: "Milk" })]),
+			receipt("Lidl", [line({ rawName: "Bread" })]),
+		);
+
+		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
+			storeQuery: "conti",
+		});
+		expect(page.rows.map((r) => r.storeName)).toEqual(["Continente"]);
+	});
+
+	it("treats a literal % or _ in the search as text, not a LIKE wildcard", async () => {
+		await confirm(
+			receipt("100% Fresh", [line({ rawName: "Milk" })]),
+			receipt("Continente", [line({ rawName: "Bread" })]),
+		);
+
+		// An unescaped `%` would match every store name; an unescaped `_` would
+		// match any store whose name has a character in that position.
+		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
+			storeQuery: "100%",
+		});
+		expect(page.rows.map((r) => r.storeName)).toEqual(["100% Fresh"]);
+	});
+});
+
+describe("getReceiptMonthSubtotalsForUser", () => {
+	it("buckets receipts by calendar month, newest month first", async () => {
+		await confirm(
+			receipt(
+				"Continente",
+				[line({ rawName: "Milk", totalPriceCents: 500 })],
+				undefined,
+				"2026-07-15",
+			),
+			receipt(
+				"Lidl",
+				[line({ rawName: "Bread", totalPriceCents: 300 })],
+				undefined,
+				"2026-08-01",
+			),
+			receipt(
+				"Lidl",
+				[line({ rawName: "Eggs", totalPriceCents: 400 })],
+				undefined,
+				"2026-08-20",
+			),
+		);
+
+		await expect(
+			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID),
+		).resolves.toEqual([
+			{ monthKey: "2026-08", totalCents: 700, receiptCount: 2 },
+			{ monthKey: "2026-07", totalCents: 500, receiptCount: 1 },
+		]);
+	});
+
+	it("respects the same store filter the list uses", async () => {
+		await confirm(
+			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
+			receipt("Lidl", [line({ rawName: "Bread", totalPriceCents: 300 })]),
+		);
+
+		await expect(
+			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID, {
+				storeQuery: "lidl",
+			}),
+		).resolves.toEqual([
+			{ monthKey: "2026-08", totalCents: 300, receiptCount: 1 },
+		]);
+	});
+});

@@ -131,6 +131,20 @@ export const MIME_TYPE_BY_TYPE: Record<DetectableFileType, string> = {
 };
 
 /**
+ * The inverse of {@link MIME_TYPE_BY_TYPE} — recovers the format a stored
+ * `sourceContentType` names, for callers (a saved receipt's thumbnail) that
+ * only have the MIME type on hand, not the bytes {@link detectFileType} needs.
+ */
+export function fileTypeFromContentType(
+	contentType: string,
+): DetectableFileType | null {
+	const entry = Object.entries(MIME_TYPE_BY_TYPE).find(
+		([, mime]) => mime === contentType,
+	);
+	return entry ? (entry[0] as DetectableFileType) : null;
+}
+
+/**
  * Cloudinary resource type each format uploads as. PDFs are opaque binary
  * blobs to Cloudinary (`raw`); images get `image`, which is what makes
  * eager transforms (e.g. HEIC -> JPEG) available at all.

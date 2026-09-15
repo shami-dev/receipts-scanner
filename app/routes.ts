@@ -28,6 +28,7 @@ export default [
 		route("dashboard", "routes/dashboard.tsx"),
 		route("upload", "routes/upload.tsx"),
 		route("upload/review", "routes/upload.review.tsx"),
+		route("receipts", "routes/receipts.tsx"),
 	]),
 	layout("routes/auth/layout.tsx", [
 		route("login", "routes/auth/login.tsx"),

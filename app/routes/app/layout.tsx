@@ -74,6 +74,18 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 							>
 								Dashboard
 							</NavLink>
+							<NavLink
+								to="/receipts"
+								className={({ isActive }) =>
+									`focus-ring border-b-2 pb-0.5 ${
+										isActive
+											? "border-primary font-medium"
+											: "border-transparent text-base-content/70"
+									}`
+								}
+							>
+								Receipts
+							</NavLink>
 						</div>
 					</div>
 					<div className="ml-auto flex flex-none items-center gap-3 md:gap-4">
