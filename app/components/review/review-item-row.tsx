@@ -1,6 +1,6 @@
-import { useId } from "react";
 import { XIcon } from "~/components/icons";
 import { NonFoodLineCue } from "~/components/review/non-food-cue";
+import { Combobox } from "~/components/ui/combobox";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -11,7 +11,9 @@ import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	canonicalizeSubcategory,
+	FALLBACK_SUBCATEGORY,
 	isValidCategoryId,
+	subcategoryIdFor,
 	subcategoryOptions,
 } from "~/lib/receipt-taxonomy";
 import { UNITS } from "~/lib/reconciliation";
@@ -25,6 +27,9 @@ interface ReviewItemRowProps {
 	canRemove: boolean;
 	/** Subcategory names already stored, keyed by category id. */
 	knownSubcategories: Record<string, string[]>;
+	/** Product type names already stored, keyed by the subcategory's own id
+	 * (`subcategoryIdFor`). */
+	knownProductTypes: Record<string, string[]>;
 	onFieldChange: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -58,6 +63,7 @@ export function ReviewItemRow({
 	index,
 	canRemove,
 	knownSubcategories,
+	knownProductTypes,
 	onFieldChange,
 	onQuantityChange,
 	onQuantityBlur,
@@ -71,10 +77,10 @@ export function ReviewItemRow({
 	const isFlagged = item.pantryRelevant === false;
 
 	// Canonicalised only to decide the proposed/warning state and to seed the
-	// datalist's suggestions — the input itself is bound to the raw stored
-	// value below. Canonicalising trims trailing whitespace, and doing that on
-	// every keystroke would erase a just-typed trailing space before the next
-	// word starts.
+	// suggestion list — the input itself is bound to the raw stored value
+	// below. Canonicalising trims trailing whitespace, and doing that on every
+	// keystroke would erase a just-typed trailing space before the next word
+	// starts.
 	const resolved = canonicalizeSubcategory(item.category, item.subcategory);
 	const isProposed = resolved?.canonical === false;
 
@@ -84,9 +90,14 @@ export function ReviewItemRow({
 		item.subcategory,
 	);
 
-	// Each row needs its own datalist id — this component renders once per line
-	// item, unlike the single Store field on the details panel.
-	const subcategoryListId = useId();
+	// The product-type bucket to suggest from is keyed by the *subcategory's*
+	// own id, derived the same way `resolveProduct` derives it at save time —
+	// so what's offered here always matches what Save will actually write to.
+	const subcategoryDbId = subcategoryIdFor(
+		item.category,
+		resolved?.name ?? FALLBACK_SUBCATEGORY,
+	);
+	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
 
 	return (
 		<li
@@ -117,18 +128,19 @@ export function ReviewItemRow({
 							/>
 						</label>
 
-						<label className="flex flex-col gap-2">
+						<label
+							className="flex flex-col gap-2"
+							htmlFor={`item-${index}-productType`}
+						>
 							<span className="text-sm font-medium text-base-content/70">
 								Product type
 							</span>
-							<input
+							<Combobox
 								id={`item-${index}-productType`}
-								type="text"
-								className="input input-bordered input-sm w-full"
 								value={item.productType}
-								onChange={(e) =>
-									onFieldChange(id, "productType", e.target.value)
-								}
+								options={productTypeOptions}
+								onChange={(value) => onFieldChange(id, "productType", value)}
+								emptyMessage="No product types saved for this subcategory yet"
 							/>
 						</label>
 
@@ -154,28 +166,21 @@ export function ReviewItemRow({
 							</select>
 						</label>
 
-						<label className="flex flex-col gap-2">
+						<label
+							className="flex flex-col gap-2"
+							htmlFor={`item-${index}-subcategory`}
+						>
 							<span className="text-sm font-medium text-base-content/70">
 								Subcategory
 							</span>
-							<input
+							<Combobox
 								id={`item-${index}-subcategory`}
-								type="text"
-								list={subcategoryListId}
-								className={`input input-sm w-full ${
-									isProposed ? "input-warning" : "input-bordered"
-								}`}
-								placeholder="Type or pick a subcategory"
 								value={item.subcategory}
-								onChange={(e) =>
-									onFieldChange(id, "subcategory", e.target.value)
-								}
+								options={options.map((option) => option.name)}
+								onChange={(value) => onFieldChange(id, "subcategory", value)}
+								placeholder="Type or pick a subcategory"
+								warning={isProposed}
 							/>
-							<datalist id={subcategoryListId}>
-								{options.map((option) => (
-									<option key={option.name} value={option.name} />
-								))}
-							</datalist>
 						</label>
 					</div>
 

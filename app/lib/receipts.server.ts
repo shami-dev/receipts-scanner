@@ -693,6 +693,40 @@ export async function listSubcategoryNamesByCategory(): Promise<
 }
 
 /**
+ * Every product type name already stored, grouped by its subcategory's own
+ * id (`${categoryId}:${subcategoryKey}` — see `subcategoryIdFor` in
+ * `receipt-taxonomy.ts`).
+ *
+ * Feeds the review screen's product-type suggestions. Product types have no
+ * canonical vocabulary (see `findOrCreateProductType`'s doc comment) — this
+ * only offers reuse of spellings already invented for a subcategory, so
+ * "Whole Milk" typed once doesn't drift into "whole milk" next time.
+ *
+ * Not scoped by `userId`, for the same reason `listSubcategoryNamesByCategory`
+ * isn't: `product_types` is a global taxonomy table alongside
+ * `subcategories`, `categories`, `stores` and `products` — a property of the
+ * retail world, not of a household, carrying no personal data.
+ */
+export async function listProductTypeNamesBySubcategory(): Promise<
+	Record<string, string[]>
+> {
+	const rows = await db
+		.select({
+			subcategoryId: productTypes.subcategoryId,
+			name: productTypes.name,
+		})
+		.from(productTypes);
+
+	const bySubcategory: Record<string, string[]> = {};
+	for (const row of rows) {
+		const names = bySubcategory[row.subcategoryId] ?? [];
+		names.push(row.name);
+		bySubcategory[row.subcategoryId] = names;
+	}
+	return bySubcategory;
+}
+
+/**
  * Looks up the saved receipt a duplicate upload's bytes already produced, with
  * enough to show the user which one it was — not just that one exists.
  *

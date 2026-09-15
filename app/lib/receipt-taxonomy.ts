@@ -214,6 +214,19 @@ export function subcategoryKey(value: string): string {
 		.replace(/^-+|-+$/g, "");
 }
 
+/**
+ * The `subcategories` row id for a category and an already-resolved
+ * subcategory name — the same derivation `findOrCreateSubcategory` uses at
+ * write time (`receipts.server.ts`), duplicated here so the review screen can
+ * look up a subcategory's own product types before anything is saved.
+ *
+ * `name` must already be resolved (e.g. `canonicalizeSubcategory(...)?.name`),
+ * not raw typed text — that's what the write path keys on.
+ */
+export function subcategoryIdFor(categoryId: CategoryId, name: string): string {
+	return `${categoryId}:${subcategoryKey(name)}`;
+}
+
 /** Canonical names for a category, indexed by key. Built once per category. */
 const CANONICAL_BY_KEY: Map<CategoryId, Map<string, string>> = new Map(
 	CATEGORY_IDS.map((categoryId) => [
