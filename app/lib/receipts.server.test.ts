@@ -5,7 +5,15 @@ import { createClient } from "@libsql/client";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 
 /**
@@ -18,6 +26,14 @@ import type { ExtractedReceipt } from "~/lib/openai.server";
  * Every product string below is invented rather than taken from the gold set,
  * which is gitignored and holds real purchases.
  */
+
+// `deleteReceiptForUser` calls the real `deleteReceiptFile`, which needs
+// Cloudinary credentials this suite has none of — mocked the same way
+// `pending-receipt.server.test.ts` mocks it.
+const { deleteReceiptFile } = vi.hoisted(() => ({
+	deleteReceiptFile: vi.fn(async (_publicId: string) => undefined),
+}));
+vi.mock("~/lib/cloudinary.server", () => ({ deleteReceiptFile }));
 
 const directory = mkdtempSync(join(tmpdir(), "receipts-server-"));
 const databaseUrl = `file:${join(directory, "test.db")}`;
@@ -126,6 +142,7 @@ beforeEach(async () => {
 	await db.delete(schema.subcategories);
 	await db.delete(schema.categories);
 	await db.delete(schema.stores);
+	deleteReceiptFile.mockClear();
 });
 
 describe("subcategory canonicalisation", () => {
@@ -1362,5 +1379,84 @@ describe("getReceiptMonthSubtotalsForUser", () => {
 		).resolves.toEqual([
 			{ monthKey: "2026-08", totalCents: 300, receiptCount: 1 },
 		]);
+	});
+});
+
+describe("getReceiptForUser", () => {
+	it("returns the receipt with its store name and lines", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({ rawName: "Leite", subcategory: "Milk", totalPriceCents: 178 }),
+				line({ rawName: "Pão", subcategory: "Bread", totalPriceCents: 149 }),
+			]),
+		);
+		const [row] = await db.select().from(schema.receipts);
+
+		const found = await receiptsServer.getReceiptForUser(USER_ID, row.id);
+		expect(found).toMatchObject({
+			id: row.id,
+			storeName: "Lidl",
+			totalPaidCents: 327,
+		});
+		expect(found?.items.map((i) => i.rawName).sort()).toEqual(["Leite", "Pão"]);
+		expect(
+			found?.items.find((i) => i.rawName === "Leite")?.subcategoryName,
+		).toBe("Milk");
+	});
+
+	it("is undefined for another user's receipt", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const [row] = await db.select().from(schema.receipts);
+
+		await expect(
+			receiptsServer.getReceiptForUser("someone-else", row.id),
+		).resolves.toBeUndefined();
+	});
+
+	it("is undefined for an id that does not exist", async () => {
+		await expect(
+			receiptsServer.getReceiptForUser(USER_ID, "no-such-id"),
+		).resolves.toBeUndefined();
+	});
+});
+
+describe("deleteReceiptForUser", () => {
+	it("deletes the receipt, its items and its source file", async () => {
+		await confirm(
+			receipt("Lidl", [line({ rawName: "Leite" }), line({ rawName: "Pão" })]),
+		);
+		const [row] = await db.select().from(schema.receipts);
+
+		await expect(
+			receiptsServer.deleteReceiptForUser(USER_ID, row.id),
+		).resolves.toBe(true);
+
+		expect(await db.select().from(schema.receipts)).toHaveLength(0);
+		expect(
+			await db
+				.select()
+				.from(schema.receiptItems)
+				.where(eq(schema.receiptItems.receiptId, row.id)),
+		).toHaveLength(0);
+		expect(deleteReceiptFile).toHaveBeenCalledWith(source.publicId);
+	});
+
+	it("returns false and deletes nothing for another user's receipt", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const [row] = await db.select().from(schema.receipts);
+
+		await expect(
+			receiptsServer.deleteReceiptForUser("someone-else", row.id),
+		).resolves.toBe(false);
+
+		expect(await db.select().from(schema.receipts)).toHaveLength(1);
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
+	});
+
+	it("returns false for an id that does not exist", async () => {
+		await expect(
+			receiptsServer.deleteReceiptForUser(USER_ID, "no-such-id"),
+		).resolves.toBe(false);
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
 	});
 });

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { useFetcher, useSearchParams } from "react-router";
+import { Link, useFetcher, useSearchParams } from "react-router";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { MagnifyingGlassIcon } from "~/components/icons";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { Toast } from "~/components/ui/toast";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { receiptThumbnailUrl } from "~/lib/cloudinary.server";
 import {
@@ -137,25 +138,30 @@ function describeCount(count: number, noun: string): string {
 
 function ReceiptRowItem({ row }: { row: ReceiptRow }) {
 	return (
-		<li className="flex items-center gap-3 px-5 py-3">
-			<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />
-			<div className="min-w-0 flex-1">
-				<p className="truncate font-medium">{row.storeName}</p>
-				<p className="text-base-content/70 text-sm">
-					{/* Read as printed, not in the viewer's timezone — the app-wide
-					 * convention for a stored transaction date. */}
-					{formatDate(new Date(row.transactionDateIso), undefined, {
-						weekday: "short",
-						day: "numeric",
-						month: "short",
-						timeZone: "UTC",
-					})}{" "}
-					· {describeCount(row.itemCount, "item")}
-				</p>
-			</div>
-			<span className="shrink-0 font-mono font-semibold tabular-nums">
-				{formatCurrency(row.totalPaidCents, row.currency)}
-			</span>
+		<li>
+			<Link
+				to={`/receipts/${row.id}`}
+				className="focus-ring flex items-center gap-3 px-5 py-3 hover:bg-base-200/40"
+			>
+				<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />
+				<div className="min-w-0 flex-1">
+					<p className="truncate font-medium">{row.storeName}</p>
+					<p className="text-base-content/70 text-sm">
+						{/* Read as printed, not in the viewer's timezone — the app-wide
+						 * convention for a stored transaction date. */}
+						{formatDate(new Date(row.transactionDateIso), undefined, {
+							weekday: "short",
+							day: "numeric",
+							month: "short",
+							timeZone: "UTC",
+						})}{" "}
+						· {describeCount(row.itemCount, "item")}
+					</p>
+				</div>
+				<span className="shrink-0 font-mono font-semibold tabular-nums">
+					{formatCurrency(row.totalPaidCents, row.currency)}
+				</span>
+			</Link>
 		</li>
 	);
 }
@@ -194,6 +200,25 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 	const [nextCursor, setNextCursor] = useState(data.nextCursor);
 	const [storeInput, setStoreInput] = useState(storeQuery);
 	const fetcher = useFetcher<Route.ComponentProps["loaderData"]>();
+
+	// Set once from the URL a delete redirected back with, then stripped so a
+	// refresh of this page doesn't re-show it — the toast is a one-shot receipt
+	// of that navigation, not page state.
+	const [showDeletedToast, setShowDeletedToast] = useState(
+		() => searchParams.get("deleted") === "1",
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount to consume the redirect's own query param
+	useEffect(() => {
+		if (searchParams.get("deleted") !== "1") return;
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.delete("deleted");
+				return next;
+			},
+			{ replace: true },
+		);
+	}, []);
 
 	// A real filter change (range, custom dates or store) reloads the route and
 	// replaces the list from page one; a "Load more" fetch does not touch these,
@@ -272,6 +297,12 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 
 	return (
 		<div className="mx-auto max-w-3xl">
+			{showDeletedToast && (
+				<Toast tone="success" onDismiss={() => setShowDeletedToast(false)}>
+					Receipt deleted
+				</Toast>
+			)}
+
 			<header className="mb-4">
 				<h1 className="font-semibold text-2xl tracking-tight">Receipts</h1>
 				<p className="text-base-content/70 text-sm">

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
 import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -258,6 +259,111 @@ export async function getReceiptMonthSubtotalsForUser(
 	return [...byMonth.entries()]
 		.map(([monthKey, v]) => ({ monthKey, ...v }))
 		.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+}
+
+export type ReceiptDetailItem = {
+	id: string;
+	rawName: string;
+	subcategoryName: string;
+	quantity: number;
+	unitPriceCents: number;
+	totalPriceCents: number;
+};
+
+export type ReceiptDetail = {
+	id: string;
+	storeName: string;
+	transactionDate: Date;
+	totalPaidCents: number;
+	currency: string;
+	sourcePublicId: string | null;
+	sourceContentType: string | null;
+	items: ReceiptDetailItem[];
+};
+
+/**
+ * One saved receipt with its lines — the `/receipts/:id` view. `undefined`
+ * covers both "no such receipt" and "not this user's", which the route turns
+ * into the same 404 either way.
+ */
+export async function getReceiptForUser(
+	userId: string,
+	id: string,
+): Promise<ReceiptDetail | undefined> {
+	const row = await db.query.receipts.findFirst({
+		where: and(eq(receipts.id, id), eq(receipts.userId, userId)),
+		with: {
+			store: { columns: { name: true } },
+			items: {
+				with: {
+					product: {
+						columns: { rawName: true },
+						with: { productType: { with: { subcategory: true } } },
+					},
+				},
+			},
+		},
+	});
+	if (!row) return undefined;
+
+	return {
+		id: row.id,
+		storeName: row.store.name,
+		transactionDate: row.transactionDate,
+		totalPaidCents: row.totalPaidCents,
+		currency: row.currency,
+		sourcePublicId: row.sourcePublicId,
+		sourceContentType: row.sourceContentType,
+		items: row.items.map((item) => ({
+			id: item.id,
+			rawName: item.product.rawName,
+			subcategoryName: item.product.productType.subcategory.name,
+			quantity: item.quantity,
+			unitPriceCents: item.unitPriceCents,
+			totalPriceCents: item.totalPriceCents,
+		})),
+	};
+}
+
+/**
+ * Deletes a saved receipt and its lines in one userId-scoped transaction, then
+ * the Cloudinary blob it was extracted from — best-effort and outside the
+ * transaction, the same order `discardPendingReceipt` uses, since a surviving
+ * blob only costs storage while a failed delete must not leave the DB row
+ * behind.
+ *
+ * Returns whether a matching receipt existed at all, so the route can 404 a
+ * missing or someone-else's id instead of reporting success either way.
+ */
+export async function deleteReceiptForUser(
+	userId: string,
+	id: string,
+): Promise<boolean> {
+	const deleted = await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ sourcePublicId: receipts.sourcePublicId })
+			.from(receipts)
+			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
+			.limit(1);
+		if (!row) return null;
+
+		await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
+		await tx.delete(receipts).where(eq(receipts.id, id));
+		return row;
+	});
+
+	if (!deleted) return false;
+
+	if (deleted.sourcePublicId) {
+		try {
+			await deleteReceiptFile(deleted.sourcePublicId);
+		} catch {
+			// Best-effort, as `deleteBlobBestEffort` is elsewhere: the row is
+			// already gone, and a surviving blob only costs storage.
+		}
+	}
+
+	return true;
 }
 
 /**
