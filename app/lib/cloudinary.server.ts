@@ -65,6 +65,23 @@ function resourceTypeForPublicId(publicId: string): "raw" | "image" {
 }
 
 /**
+ * The `quality` a resize transform on a possibly-HEIC stored image uses —
+ * every one of them except the PDF preview, which rasterizes fresh rather
+ * than decoding a HEIC container.
+ *
+ * Not the plain `"auto"` a same-sized *unresized* transform elsewhere in this
+ * file gets away with: `q_auto`'s content-aware analysis, combined with a
+ * resize, 400s with "Cannot read grid descriptor" on a "grid" (tiled) HEIC —
+ * the layout recent iPhones write and the same underlying decode #156 worked
+ * around for the original-fetch path. `auto:good` skips that analysis pass
+ * while still compressing adaptively; confirmed against a real grid HEIC
+ * (2026-09-15, resized-transform sizes 1200w and 160x160 both), interleaved
+ * against `"auto"` on the same stored image and repeated, that the plain
+ * `"auto"` 400s where `"auto:good"` does not.
+ */
+const RESIZED_IMAGE_QUALITY = "auto:good";
+
+/**
  * The preview the review page renders beside the fields.
  *
  * Sized rather than original: an 8 MP phone photo is ~4 MB to ship and no more
@@ -76,7 +93,7 @@ function resourceTypeForPublicId(publicId: string): "raw" | "image" {
 const PREVIEW_TRANSFORM = {
 	width: 1200,
 	crop: "limit",
-	quality: "auto",
+	quality: RESIZED_IMAGE_QUALITY,
 	fetch_format: "auto",
 };
 
@@ -148,7 +165,7 @@ const THUMBNAIL_TRANSFORM = {
 	width: 160,
 	height: 160,
 	crop: "fill",
-	quality: "auto",
+	quality: RESIZED_IMAGE_QUALITY,
 	fetch_format: "auto",
 };
 

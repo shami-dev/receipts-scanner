@@ -48,7 +48,11 @@ describe("receiptPreviewUrl", () => {
 		);
 		expect(url).toContain("c_limit");
 		expect(url).toContain("w_1200");
-		expect(url).toContain("q_auto");
+		// Not plain `q_auto`: that content-aware analysis, combined with a
+		// resize, 400s with "Cannot read grid descriptor" on a "grid" (tiled)
+		// HEIC — the layout recent iPhones write. `auto:good` still compresses
+		// adaptively without tripping it (verified against a real grid HEIC).
+		expect(url).toContain("q_auto:good");
 		// HEIC is the reason this is not `f_jpg`: no browser decodes it, and
 		// `f_auto` also lets a modern one take webp instead.
 		expect(url).toContain("f_auto");
@@ -80,6 +84,34 @@ describe("receiptPreviewUrl", () => {
 
 		expect(url).toContain("f_auto");
 		expect(url).toContain("receipts/user-1/abc123.heic");
+	});
+});
+
+describe("receiptThumbnailUrl", () => {
+	it("crops a stored image to a small square, at the same safe quality as the preview", () => {
+		const url = cloudinary.receiptThumbnailUrl(
+			"receipts/user-1/abc123",
+			"heic",
+		);
+
+		expect(url).toContain("w_160");
+		expect(url).toContain("h_160");
+		expect(url).toContain("c_fill");
+		// Same resized-transform vulnerability as `receiptPreviewUrl` — a
+		// crop/resize combined with plain `q_auto` 400s on a grid HEIC.
+		expect(url).toContain("q_auto:good");
+		expect(url).toContain("f_auto");
+	});
+
+	it("points a PDF at its image-type preview copy", () => {
+		const url = cloudinary.receiptThumbnailUrl(
+			"receipts/user-1/abc123.pdf",
+			"pdf",
+		);
+
+		expect(url).toContain("receipts/user-1/abc123_preview");
+		expect(url).toContain("pg_1");
+		expect(url).toContain("dn_300");
 	});
 });
 
