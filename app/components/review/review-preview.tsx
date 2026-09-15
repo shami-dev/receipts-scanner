@@ -1,8 +1,4 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-	MagnifyingGlassMinusIcon,
-	MagnifyingGlassPlusIcon,
-} from "~/components/icons";
 
 interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
@@ -77,6 +73,12 @@ export function anchoredScrollOffset(
  * panel's own center for a button) rather than jumping the image to whatever
  * its default scroll position happens to be at the new size.
  *
+ * The scroll container and the fitted image share a fixed `h-`/`lg:h-`, not
+ * a `max-h-` — a short/wide receipt would otherwise render shorter than the
+ * cap at 100%, then grow to the cap the moment it's zoomed, shoving the
+ * filename/zoom-buttons row below it down the page. A fixed height leaves
+ * empty space under a short photo at 100% instead, which is the tradeoff.
+ *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
  */
@@ -150,61 +152,44 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 	return (
 		<div className="flex flex-col gap-3">
 			{previewUrl ? (
-				<div className="group relative">
-					<div
-						ref={containerRef}
-						className="max-h-[45vh] min-h-40 overflow-auto rounded-box border border-hairline bg-base-100 lg:max-h-[75vh]"
+				<div
+					ref={containerRef}
+					className="h-[45vh] min-h-40 overflow-auto rounded-box border border-hairline bg-base-100 lg:h-[75vh]"
+				>
+					<button
+						type="button"
+						className={`block w-full ${fitted ? "cursor-zoom-in" : "cursor-zoom-out"}`}
+						aria-label={fitted ? `Zoom in on ${filename}` : "Zoom out to fit"}
+						onClick={(e) => {
+							if (!fitted) {
+								zoomTo(MIN_ZOOM);
+								return;
+							}
+							// A keyboard- or AT-triggered click carries `detail: 0`
+							// (a real pointer click always has `detail >= 1`) and
+							// `clientX`/`clientY` of 0 — anchoring on that would
+							// zoom into the image's top-left corner instead of
+							// preserving a sensible position, so fall back to the
+							// same center-anchor the +/- buttons use.
+							zoomTo(
+								CLICK_ZOOM,
+								e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
+							);
+						}}
 					>
-						<button
-							type="button"
-							className={`block w-full ${fitted ? "cursor-zoom-in" : "cursor-zoom-out"}`}
-							aria-label={fitted ? `Zoom in on ${filename}` : "Zoom out to fit"}
-							onClick={(e) => {
-								if (!fitted) {
-									zoomTo(MIN_ZOOM);
-									return;
-								}
-								// A keyboard- or AT-triggered click carries `detail: 0`
-								// (a real pointer click always has `detail >= 1`) and
-								// `clientX`/`clientY` of 0 — anchoring on that would
-								// zoom into the image's top-left corner instead of
-								// preserving a sensible position, so fall back to the
-								// same center-anchor the +/- buttons use.
-								zoomTo(
-									CLICK_ZOOM,
-									e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
-								);
-							}}
-						>
-							<img
-								ref={imgRef}
-								src={previewUrl}
-								loading="eager"
-								alt={`Scan of ${filename}`}
-								className={
-									fitted
-										? "mx-auto max-h-[45vh] w-full object-contain lg:max-h-[75vh]"
-										: "max-w-none"
-								}
-								style={fitted ? undefined : { width: `${zoom}%` }}
-							/>
-						</button>
-					</div>
-					{/* Positioned against the outer wrapper, not the scrolling
-					    container, so it stays centered in the visible viewport
-					    rather than scrolling away with the photo. */}
-					<div
-						aria-hidden
-						className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100"
-					>
-						<span className="rounded-full bg-base-100/90 p-2 text-base-content/70 shadow-lg">
-							{fitted ? (
-								<MagnifyingGlassPlusIcon className="h-5 w-5" />
-							) : (
-								<MagnifyingGlassMinusIcon className="h-5 w-5" />
-							)}
-						</span>
-					</div>
+						<img
+							ref={imgRef}
+							src={previewUrl}
+							loading="eager"
+							alt={`Scan of ${filename}`}
+							className={
+								fitted
+									? "mx-auto h-[45vh] w-full object-contain lg:h-[75vh]"
+									: "max-w-none"
+							}
+							style={fitted ? undefined : { width: `${zoom}%` }}
+						/>
+					</button>
 				</div>
 			) : (
 				<div className="rounded-box border border-hairline bg-base-200/50 px-4 py-6 text-sm text-base-content/70">
@@ -256,10 +241,6 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 					</div>
 				)}
 			</div>
-
-			<p className="text-xs text-base-content/70">
-				The photo stays put while you scroll the form.
-			</p>
 		</div>
 	);
 }

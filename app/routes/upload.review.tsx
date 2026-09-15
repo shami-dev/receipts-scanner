@@ -226,7 +226,7 @@ export async function action({ request }: Route.ActionArgs) {
 		return redirect("/upload?expired=1");
 	}
 
-	// "This is not a receipt I want to keep" — the Discard button in the header.
+	// "This is not a receipt I want to keep" — the Discard button.
 	// Unlike saving, this takes the Cloudinary blob with it:
 	// nothing else references it, and leaving it would reserve that file's
 	// content hash as a false duplicate for the rest of the TTL.
@@ -573,44 +573,22 @@ function UploadReviewForm({
 					/>
 				)}
 
-				<div className="flex flex-wrap items-start justify-between gap-6">
-					<div className="flex flex-col gap-2">
-						<div className="flex flex-wrap items-baseline gap-3">
-							<h1 className="text-2xl font-semibold tracking-tight">
-								Check this receipt
-							</h1>
-							{inBatch && (!batch || batch.total === 1) && (
-								<span className="badge badge-neutral">
-									Receipt {position} of {queueLength}
-								</span>
-							)}
-						</div>
-						<p className="max-w-2xl text-sm text-base-content/70">
-							Everything below is what we read from the photo. Change anything
-							that doesn't match
-							{inBatch ? " — saving moves you to the next receipt." : "."}
-						</p>
+				<div className="flex flex-col gap-2">
+					<div className="flex flex-wrap items-baseline gap-3">
+						<h1 className="text-2xl font-semibold tracking-tight">
+							Check this receipt
+						</h1>
+						{inBatch && (!batch || batch.total === 1) && (
+							<span className="badge badge-neutral">
+								Receipt {position} of {queueLength}
+							</span>
+						)}
 					</div>
-					<div className="flex items-center gap-2">
-						<button
-							type="button"
-							className="btn btn-ghost btn-sm"
-							onClick={handleDiscard}
-							disabled={isSaving}
-						>
-							Discard
-						</button>
-						<button
-							type="submit"
-							className="btn btn-primary btn-sm"
-							disabled={isSaving}
-						>
-							{isSaving && (
-								<span className="loading loading-spinner loading-xs" />
-							)}
-							{isSaving ? "Saving…" : saveLabel}
-						</button>
-					</div>
+					<p className="max-w-2xl text-sm text-base-content/70">
+						Everything below is what we read from the photo. Change anything
+						that doesn't match
+						{inBatch ? " — saving moves you to the next receipt." : "."}
+					</p>
 				</div>
 
 				{errorMessage && (

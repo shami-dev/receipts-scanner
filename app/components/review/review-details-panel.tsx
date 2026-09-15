@@ -65,7 +65,7 @@ export function ReviewDetailsPanel({
 	onTotalPaidBlur,
 }: ReviewDetailsPanelProps) {
 	return (
-		<Panel title="Receipt details" meta="All fields editable">
+		<Panel title="Receipt details">
 			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
 				<label
 					className="form-control flex flex-col gap-2 sm:col-span-2"
@@ -115,8 +115,9 @@ export function ReviewDetailsPanel({
 				</label>
 
 				<div className="flex flex-col gap-2">
-					<span className="text-sm font-medium text-base-content/70">
+					<span className="flex items-center gap-2 text-sm font-medium text-base-content/70">
 						Currency
+						<span className="badge badge-ghost badge-xs">Read-only</span>
 					</span>
 					{/* Read-only. There is no draft setter for currency and multi-currency
 					    is not a feature — an editable select would invent one. */}
@@ -157,8 +158,9 @@ export function ReviewDetailsPanel({
 
 				{linesSum && (
 					<div className="flex flex-col gap-2">
-						<span className="text-sm font-medium text-base-content/70">
+						<span className="flex items-center gap-2 text-sm font-medium text-base-content/70">
 							Lines add up to
+							<span className="badge badge-ghost badge-xs">Read-only</span>
 						</span>
 						<div
 							className={`flex h-8 items-center justify-between gap-2 rounded-field border px-3 ${

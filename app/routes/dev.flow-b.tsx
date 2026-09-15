@@ -499,36 +499,14 @@ export default function DevFlowB() {
 							/>
 						)}
 
-						<div className="flex flex-wrap items-start justify-between gap-6">
-							<div className="flex flex-col gap-2">
-								<h1 className="text-2xl font-semibold tracking-tight">
-									Check this receipt
-								</h1>
-								<p className="max-w-2xl text-sm text-base-content/70">
-									Everything below is what we read from the photo. Change
-									anything that doesn't match — saving moves you to the next
-									receipt.
-								</p>
-							</div>
-							<div className="flex items-center gap-2">
-								<button
-									type="button"
-									className="btn btn-ghost btn-sm"
-									disabled={isSaving}
-								>
-									Discard
-								</button>
-								<button
-									type="button"
-									className="btn btn-primary btn-sm"
-									disabled={isSaving}
-								>
-									{isSaving && (
-										<span className="loading loading-spinner loading-xs" />
-									)}
-									{isSaving ? "Saving…" : saveLabel}
-								</button>
-							</div>
+						<div className="flex flex-col gap-2">
+							<h1 className="text-2xl font-semibold tracking-tight">
+								Check this receipt
+							</h1>
+							<p className="max-w-2xl text-sm text-base-content/70">
+								Everything below is what we read from the photo. Change anything
+								that doesn't match — saving moves you to the next receipt.
+							</p>
 						</div>
 
 						{active === "duplicate" && (
