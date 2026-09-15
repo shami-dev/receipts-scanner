@@ -105,220 +105,208 @@ export function ReviewItemRow({
 				isFlagged || isProposed ? "bg-warning/5" : ""
 			}`}
 		>
-			<div className="flex items-start gap-3">
-				<span
-					aria-hidden
-					className="shrink-0 pt-9 text-right text-2xs text-base-content/40 tabular-nums"
-				>
-					{index + 1}
-				</span>
+			<div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+				<div className="flex flex-col gap-3">
+					<label className="flex flex-col gap-2">
+						<span className="text-sm font-medium text-base-content/70">
+							{`Item ${index + 1}`}
+						</span>
+						<input
+							id={`item-${index}-rawName`}
+							type="text"
+							className="input input-bordered input-sm w-full"
+							value={item.rawName}
+							onChange={(e) => onFieldChange(id, "rawName", e.target.value)}
+						/>
+					</label>
 
-				<div className="grid min-w-0 grow grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-					<div className="flex flex-col gap-3">
+					<label
+						className="flex flex-col gap-2"
+						htmlFor={`item-${index}-productType`}
+					>
+						<span className="text-sm font-medium text-base-content/70">
+							Product type
+						</span>
+						<Combobox
+							id={`item-${index}-productType`}
+							value={item.productType}
+							options={productTypeOptions}
+							onChange={(value) => onFieldChange(id, "productType", value)}
+							emptyMessage="No product types saved for this subcategory yet"
+						/>
+					</label>
+
+					<label className="flex flex-col gap-2">
+						<span className="text-sm font-medium text-base-content/70">
+							Category
+						</span>
+						<select
+							id={`item-${index}-category`}
+							className="select select-bordered select-sm w-full"
+							value={item.category}
+							onChange={(e) => {
+								if (isValidCategoryId(e.target.value)) {
+									onFieldChange(id, "category", e.target.value);
+								}
+							}}
+						>
+							{CATEGORY_IDS.map((categoryId) => (
+								<option key={categoryId} value={categoryId}>
+									{CATEGORY_DISPLAY_NAMES[categoryId]}
+								</option>
+							))}
+						</select>
+					</label>
+
+					<label
+						className="flex flex-col gap-2"
+						htmlFor={`item-${index}-subcategory`}
+					>
+						<span className="text-sm font-medium text-base-content/70">
+							Subcategory
+						</span>
+						<Combobox
+							id={`item-${index}-subcategory`}
+							value={item.subcategory}
+							options={options.map((option) => option.name)}
+							onChange={(value) => onFieldChange(id, "subcategory", value)}
+							placeholder="Type or pick a subcategory"
+							warning={isProposed}
+						/>
+					</label>
+				</div>
+
+				<div className="flex flex-col gap-3">
+					<div className="grid grid-cols-2 gap-3">
 						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
-								Item
+								Qty
 							</span>
 							<input
-								id={`item-${index}-rawName`}
-								type="text"
-								className="input input-bordered input-sm w-full"
-								value={item.rawName}
-								onChange={(e) => onFieldChange(id, "rawName", e.target.value)}
-							/>
-						</label>
-
-						<label
-							className="flex flex-col gap-2"
-							htmlFor={`item-${index}-productType`}
-						>
-							<span className="text-sm font-medium text-base-content/70">
-								Product type
-							</span>
-							<Combobox
-								id={`item-${index}-productType`}
-								value={item.productType}
-								options={productTypeOptions}
-								onChange={(value) => onFieldChange(id, "productType", value)}
-								emptyMessage="No product types saved for this subcategory yet"
+								id={`item-${index}-quantity`}
+								type="number"
+								min={0}
+								step={0.001}
+								className="input input-bordered input-sm w-full font-mono"
+								value={entry.quantityInput}
+								onChange={(e) => onQuantityChange(id, e.target.value)}
+								onBlur={() => onQuantityBlur(id)}
 							/>
 						</label>
 
 						<label className="flex flex-col gap-2">
 							<span className="text-sm font-medium text-base-content/70">
-								Category
+								Unit
 							</span>
 							<select
-								id={`item-${index}-category`}
+								id={`item-${index}-unit`}
 								className="select select-bordered select-sm w-full"
-								value={item.category}
+								value={item.unit}
 								onChange={(e) => {
-									if (isValidCategoryId(e.target.value)) {
-										onFieldChange(id, "category", e.target.value);
-									}
+									// Narrow rather than cast — mirrors the category select
+									// above. Every option comes from `UNITS`, so this only
+									// keeps the write honest without an `as`.
+									const next = UNITS.find((u) => u === e.target.value);
+									if (next) onFieldChange(id, "unit", next);
 								}}
 							>
-								{CATEGORY_IDS.map((categoryId) => (
-									<option key={categoryId} value={categoryId}>
-										{CATEGORY_DISPLAY_NAMES[categoryId]}
+								{UNITS.map((unit) => (
+									<option key={unit} value={unit}>
+										{unit}
 									</option>
 								))}
 							</select>
 						</label>
-
-						<label
-							className="flex flex-col gap-2"
-							htmlFor={`item-${index}-subcategory`}
-						>
-							<span className="text-sm font-medium text-base-content/70">
-								Subcategory
-							</span>
-							<Combobox
-								id={`item-${index}-subcategory`}
-								value={item.subcategory}
-								options={options.map((option) => option.name)}
-								onChange={(value) => onFieldChange(id, "subcategory", value)}
-								placeholder="Type or pick a subcategory"
-								warning={isProposed}
-							/>
-						</label>
 					</div>
 
-					<div className="flex flex-col gap-3">
-						<div className="grid grid-cols-2 gap-3">
-							<label className="flex flex-col gap-2">
-								<span className="text-sm font-medium text-base-content/70">
-									Qty
-								</span>
-								<input
-									id={`item-${index}-quantity`}
-									type="number"
-									min={0}
-									step={0.001}
-									className="input input-bordered input-sm w-full font-mono"
-									value={entry.quantityInput}
-									onChange={(e) => onQuantityChange(id, e.target.value)}
-									onBlur={() => onQuantityBlur(id)}
-								/>
-							</label>
-
-							<label className="flex flex-col gap-2">
-								<span className="text-sm font-medium text-base-content/70">
-									Unit
-								</span>
-								<select
-									id={`item-${index}-unit`}
-									className="select select-bordered select-sm w-full"
-									value={item.unit}
-									onChange={(e) => {
-										// Narrow rather than cast — mirrors the category select
-										// above. Every option comes from `UNITS`, so this only
-										// keeps the write honest without an `as`.
-										const next = UNITS.find((u) => u === e.target.value);
-										if (next) onFieldChange(id, "unit", next);
-									}}
-								>
-									{UNITS.map((unit) => (
-										<option key={unit} value={unit}>
-											{unit}
-										</option>
-									))}
-								</select>
-							</label>
-						</div>
-
-						<label className="flex flex-col gap-2">
-							<span className="text-sm font-medium text-base-content/70">
-								Unit price
-							</span>
-							<input
-								id={`item-${index}-unitPrice`}
-								type="number"
-								min={0}
-								step={0.01}
-								className="input input-bordered input-sm w-full font-mono"
-								value={entry.unitInput}
-								onChange={(e) => onPriceChange(id, "unit", e.target.value)}
-								onBlur={() => onPriceBlur(id, "unit")}
-							/>
-						</label>
-
-						<label className="flex flex-col gap-2">
-							<span className="text-sm font-medium text-base-content/70">
-								Line total
-							</span>
-							<input
-								id={`item-${index}-totalPrice`}
-								type="number"
-								min={0}
-								step={0.01}
-								className="input input-bordered input-sm w-full font-mono"
-								value={entry.totalInput}
-								onChange={(e) => onPriceChange(id, "total", e.target.value)}
-								onBlur={() => onPriceBlur(id, "total")}
-							/>
-						</label>
-					</div>
-
-					{/* Full width: the checkbox and remove control share a fixed
-					    bottom bar so every row keeps the same shape regardless of
-					    which fields above it grew (e.g. the flagged explainer). */}
-					<div className="col-span-full flex items-center justify-between gap-3">
-						{/* Per line, because a grocery receipt routinely carries
-						    something that is not food. This app tracks food only —
-						    flag, never force a removal. */}
-						<label className="flex cursor-pointer flex-wrap items-center gap-2">
-							<input
-								id={`item-${index}-pantryRelevant`}
-								type="checkbox"
-								className="checkbox checkbox-xs"
-								checked={!isFlagged}
-								onChange={(e) =>
-									onFieldChange(id, "pantryRelevant", e.target.checked)
-								}
-							/>
-							<span className="text-sm text-base-content/70">
-								This is food or drink
-							</span>
-							{isFlagged && (
-								<span className="badge badge-warning badge-sm">Non-food</span>
-							)}
-						</label>
-
-						<button
-							id={`item-${index}-remove`}
-							type="button"
-							className="btn btn-ghost btn-xs btn-square text-error"
-							onClick={() => onRemove(id)}
-							disabled={!canRemove}
-							aria-label={`Remove item ${index + 1}`}
-						>
-							<XIcon aria-hidden className="h-4 w-4" />
-						</button>
-					</div>
-
-					{isFlagged && (
-						<NonFoodLineCue
-							onRemove={() => onRemove(id)}
-							disabled={!canRemove}
+					<label className="flex flex-col gap-2">
+						<span className="text-sm font-medium text-base-content/70">
+							Unit price
+						</span>
+						<input
+							id={`item-${index}-unitPrice`}
+							type="number"
+							min={0}
+							step={0.01}
+							className="input input-bordered input-sm w-full font-mono"
+							value={entry.unitInput}
+							onChange={(e) => onPriceChange(id, "unit", e.target.value)}
+							onBlur={() => onPriceBlur(id, "unit")}
 						/>
-					)}
+					</label>
 
-					{isProposed && (
-						<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
-							<span className="badge badge-warning badge-sm mt-0.5 shrink-0">
-								Proposed
-							</span>
-							<p className="text-xs text-base-content/85">
-								"{item.subcategory}" isn't a subcategory we've used before.
-								Leave it and we'll offer it from now on, or pick one that
-								already exists from the list. Match the style of the existing
-								list, e.g. "Frozen Meals" — the spelling you save is the one
-								everyone sees from now on.
-							</p>
-						</div>
-					)}
+					<label className="flex flex-col gap-2">
+						<span className="text-sm font-medium text-base-content/70">
+							Line total
+						</span>
+						<input
+							id={`item-${index}-totalPrice`}
+							type="number"
+							min={0}
+							step={0.01}
+							className="input input-bordered input-sm w-full font-mono"
+							value={entry.totalInput}
+							onChange={(e) => onPriceChange(id, "total", e.target.value)}
+							onBlur={() => onPriceBlur(id, "total")}
+						/>
+					</label>
 				</div>
+
+				{/* Full width: the checkbox and remove control share a fixed
+				    bottom bar so every row keeps the same shape regardless of
+				    which fields above it grew (e.g. the flagged explainer). */}
+				<div className="col-span-full flex items-center justify-between gap-3">
+					{/* Per line, because a grocery receipt routinely carries
+					    something that is not food. This app tracks food only —
+					    flag, never force a removal. */}
+					<label className="flex cursor-pointer flex-wrap items-center gap-2">
+						<input
+							id={`item-${index}-pantryRelevant`}
+							type="checkbox"
+							className="checkbox checkbox-xs"
+							checked={!isFlagged}
+							onChange={(e) =>
+								onFieldChange(id, "pantryRelevant", e.target.checked)
+							}
+						/>
+						<span className="text-sm text-base-content/70">
+							This is food or drink
+						</span>
+						{isFlagged && (
+							<span className="badge badge-warning badge-sm">Non-food</span>
+						)}
+					</label>
+
+					<button
+						id={`item-${index}-remove`}
+						type="button"
+						className="btn btn-ghost btn-xs btn-square text-error"
+						onClick={() => onRemove(id)}
+						disabled={!canRemove}
+						aria-label={`Remove item ${index + 1}`}
+					>
+						<XIcon aria-hidden className="h-4 w-4" />
+					</button>
+				</div>
+
+				{isFlagged && (
+					<NonFoodLineCue onRemove={() => onRemove(id)} disabled={!canRemove} />
+				)}
+
+				{isProposed && (
+					<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
+						<span className="badge badge-warning badge-sm mt-0.5 shrink-0">
+							Proposed
+						</span>
+						<p className="text-xs text-base-content/85">
+							"{item.subcategory}" isn't a subcategory we've used before. Leave
+							it and we'll offer it from now on, or pick one that already exists
+							from the list. Match the style of the existing list, e.g. "Frozen
+							Meals" — the spelling you save is the one everyone sees from now
+							on.
+						</p>
+					</div>
+				)}
 			</div>
 		</li>
 	);

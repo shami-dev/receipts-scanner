@@ -51,9 +51,8 @@ const NUDGES: Record<string, readonly string[]> = {
 	// The flag icon's top edge against the first line of its paragraph, in
 	// both the per-line cue and the once-per-receipt rollup.
 	"components/review/non-food-cue.tsx": ["mt-0.5"],
-	// The "Proposed" badge's top edge against the first line of its paragraph,
-	// plus the `aria-hidden` row ordinal — a non-reading mark, not body text.
-	"components/review/review-item-row.tsx": ["mt-0.5", "text-2xs"],
+	// The "Proposed" badge's top edge against the first line of its paragraph.
+	"components/review/review-item-row.tsx": ["mt-0.5"],
 	// The file-extension chip — a non-reading mark, not body text.
 	"components/upload/file-thumb.tsx": ["text-2xs"],
 };
