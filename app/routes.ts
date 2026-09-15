@@ -29,6 +29,7 @@ export default [
 		route("upload", "routes/upload.tsx"),
 		route("upload/review", "routes/upload.review.tsx"),
 		route("receipts", "routes/receipts.tsx"),
+		route("receipts/:id", "routes/receipts.$id.tsx"),
 	]),
 	layout("routes/auth/layout.tsx", [
 		route("login", "routes/auth/login.tsx"),
