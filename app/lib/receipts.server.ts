@@ -264,27 +264,37 @@ export async function getReceiptMonthSubtotalsForUser(
 export type ReceiptDetailItem = {
 	id: string;
 	rawName: string;
+	categoryId: string;
 	subcategoryName: string;
+	productTypeName: string;
 	quantity: number;
 	unitPriceCents: number;
 	totalPriceCents: number;
+	pantryRelevant: boolean;
 };
 
 export type ReceiptDetail = {
 	id: string;
 	storeName: string;
+	storeAddress: string | null;
 	transactionDate: Date;
 	totalPaidCents: number;
 	currency: string;
 	sourcePublicId: string | null;
+	sourceFilename: string | null;
 	sourceContentType: string | null;
 	items: ReceiptDetailItem[];
 };
 
 /**
- * One saved receipt with its lines — the `/receipts/:id` view. `undefined`
- * covers both "no such receipt" and "not this user's", which the route turns
- * into the same 404 either way.
+ * One saved receipt with its lines — the `/receipts/:id` view, and the seed of
+ * its edit form (`savedReceiptToExtraction`). `undefined` covers both "no such
+ * receipt" and "not this user's", which the route turns into the same 404
+ * either way.
+ *
+ * Lines come back in insertion order (`rowid`): `receipt_items` has no
+ * position column, but it is written in the receipt's own order, so this is
+ * the order the paper printed them in.
  */
 export async function getReceiptForUser(
 	userId: string,
@@ -293,8 +303,9 @@ export async function getReceiptForUser(
 	const row = await db.query.receipts.findFirst({
 		where: and(eq(receipts.id, id), eq(receipts.userId, userId)),
 		with: {
-			store: { columns: { name: true } },
+			store: { columns: { name: true, address: true } },
 			items: {
+				orderBy: sql`rowid`,
 				with: {
 					product: {
 						columns: { rawName: true },
@@ -309,18 +320,23 @@ export async function getReceiptForUser(
 	return {
 		id: row.id,
 		storeName: row.store.name,
+		storeAddress: row.store.address,
 		transactionDate: row.transactionDate,
 		totalPaidCents: row.totalPaidCents,
 		currency: row.currency,
 		sourcePublicId: row.sourcePublicId,
+		sourceFilename: row.sourceFilename,
 		sourceContentType: row.sourceContentType,
 		items: row.items.map((item) => ({
 			id: item.id,
 			rawName: item.product.rawName,
+			categoryId: item.product.productType.subcategory.categoryId,
 			subcategoryName: item.product.productType.subcategory.name,
+			productTypeName: item.product.productType.name,
 			quantity: item.quantity,
 			unitPriceCents: item.unitPriceCents,
 			totalPriceCents: item.totalPriceCents,
+			pantryRelevant: item.pantryRelevant,
 		})),
 	};
 }
@@ -626,6 +642,8 @@ export async function getSpendingsByProductForUserInRange(
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];
+
 async function findOrCreateStore(
 	tx: Tx,
 	store: ExtractedReceipt["store"],
@@ -841,36 +859,14 @@ async function findAliasedProduct(
 }
 
 /**
- * The product a receipt line names, resolving through the alias table and
- * teaching it the answer when it does not already know.
- *
- * Layer 0 (`normalizeProductName`) collapses the spellings of a name that
- * cannot carry identity; layer 1 looks the result up. **On a hit, the line's
- * freshly extracted classification is deliberately discarded** — the alias's
- * product, and therefore its product type, wins. That is the point of the
- * table: without it, the same string classified `Fruits` today and `Produce`
- * tomorrow becomes two products and every insight double-counts it. The
- * taxonomy find-or-creates are skipped entirely on a hit rather than being run
- * and thrown away, so a hit writes nothing but the receipt item.
- *
- * On a miss the taxonomy is walked as before and the resolution is written
- * back, globally — so the *next* sighting of that spelling, at any store, is a
- * single indexed lookup.
+ * The product a line's own name and classification name, walking the taxonomy
+ * and creating whatever level is missing. Only find-or-creates: an existing
+ * row at any level is reused as-is, never updated.
  */
-async function resolveProduct(
+async function findOrCreateClassifiedProduct(
 	tx: Tx,
-	item: ExtractedReceipt["receipt"]["items"][number],
-	storeId: string,
-): Promise<string> {
-	// An empty key would collapse every unnameable line onto one product, so
-	// those lines skip the cascade and fall back to the pre-alias behaviour.
-	const normalizedName = normalizeProductName(item.rawName);
-
-	if (normalizedName !== "") {
-		const aliased = await findAliasedProduct(tx, normalizedName, storeId);
-		if (aliased !== null) return aliased;
-	}
-
+	item: ReceiptLine,
+): Promise<{ id: string; created: boolean }> {
 	const categoryId = await findOrCreateCategory(tx, item.category);
 
 	// The write boundary is where canonicalisation has to happen, not merely
@@ -893,7 +889,41 @@ async function resolveProduct(
 		subcategoryId,
 		item.productType,
 	);
-	const product = await findOrCreateProduct(tx, productTypeId, item.rawName);
+	return findOrCreateProduct(tx, productTypeId, item.rawName);
+}
+
+/**
+ * The product a receipt line names, resolving through the alias table and
+ * teaching it the answer when it does not already know.
+ *
+ * Layer 0 (`normalizeProductName`) collapses the spellings of a name that
+ * cannot carry identity; layer 1 looks the result up. **On a hit, the line's
+ * freshly extracted classification is deliberately discarded** — the alias's
+ * product, and therefore its product type, wins. That is the point of the
+ * table: without it, the same string classified `Fruits` today and `Produce`
+ * tomorrow becomes two products and every insight double-counts it. The
+ * taxonomy find-or-creates are skipped entirely on a hit rather than being run
+ * and thrown away, so a hit writes nothing but the receipt item.
+ *
+ * On a miss the taxonomy is walked as before and the resolution is written
+ * back, globally — so the *next* sighting of that spelling, at any store, is a
+ * single indexed lookup.
+ */
+async function resolveProduct(
+	tx: Tx,
+	item: ReceiptLine,
+	storeId: string,
+): Promise<string> {
+	// An empty key would collapse every unnameable line onto one product, so
+	// those lines skip the cascade and fall back to the pre-alias behaviour.
+	const normalizedName = normalizeProductName(item.rawName);
+
+	if (normalizedName !== "") {
+		const aliased = await findAliasedProduct(tx, normalizedName, storeId);
+		if (aliased !== null) return aliased;
+	}
+
+	const product = await findOrCreateClassifiedProduct(tx, item);
 
 	if (normalizedName === "") return product.id;
 
@@ -1161,6 +1191,63 @@ export type ReceiptSource = {
 	contentType: string;
 };
 
+/**
+ * The transaction date a receipt may be written with, or a thrown error. The
+ * persistence boundary for both a first save and an edit — neither the review
+ * action nor the edit action is trusted to have checked.
+ */
+function persistableTransactionDate(raw: string): Date {
+	// The review and edit actions already turn away a payload whose date won't
+	// parse, but this is the persistence boundary: an unparseable date binds
+	// NaN into the write and corrupts the row's `transaction_date` (or fails
+	// it), so enforce it here too regardless of caller.
+	const transactionDate = new Date(raw);
+	if (Number.isNaN(transactionDate.getTime())) {
+		throw new Error(
+			`Cannot persist receipt: unparseable transaction date ${JSON.stringify(raw)}`,
+		);
+	}
+
+	// Same reasoning one step further: a date that parses but names an
+	// impossible year is a misread, and it is worse than a bad row on its own —
+	// it becomes the earliest receipt on record and drags the dashboard's "All
+	// time" and "By month" anchors across centuries with it. The actions refuse
+	// it with a message the user can act on; this is the floor under any caller
+	// that never goes through them.
+	const yearCheck = checkTransactionYear(raw);
+	if (!yearCheck.inRange) {
+		throw new Error(
+			`Cannot persist receipt: transaction date ${JSON.stringify(
+				raw,
+			)} is outside ${yearCheck.minYear}–${yearCheck.maxYear}`,
+		);
+	}
+
+	return transactionDate;
+}
+
+/** Writes one `receipt_items` row for a line already resolved to a product. */
+async function insertReceiptItem(
+	tx: Tx,
+	receiptId: string,
+	productId: string,
+	item: ReceiptLine,
+): Promise<void> {
+	// The persistence boundary: the receipt's gross price and discount are
+	// reduced to the net pair these columns hold, and go no further.
+	const net = toNetLine(item);
+
+	await tx.insert(receiptItems).values({
+		id: randomUUID(),
+		receiptId,
+		productId,
+		quantity: net.quantity,
+		unitPriceCents: net.unitPriceCents,
+		totalPriceCents: net.totalPriceCents,
+		pantryRelevant: item.pantryRelevant !== false,
+	});
+}
+
 export async function persistExtractedReceipts(
 	extracted: { data: ExtractedReceipt; source: ReceiptSource }[],
 	userId: string,
@@ -1168,37 +1255,9 @@ export async function persistExtractedReceipts(
 	for (const { data: receiptData, source } of extracted) {
 		await db.transaction(async (tx) => {
 			const storeId = await findOrCreateStore(tx, receiptData.store);
-
-			// The review action already turns away a payload whose date won't
-			// parse, but this is the persistence boundary: an unparseable date
-			// binds NaN into the insert and corrupts the row's `transaction_date`
-			// (or fails the write), so enforce it here too regardless of caller.
-			const transactionDate = new Date(receiptData.receipt.transactionDate);
-			if (Number.isNaN(transactionDate.getTime())) {
-				throw new Error(
-					`Cannot persist receipt: unparseable transaction date ${JSON.stringify(
-						receiptData.receipt.transactionDate,
-					)}`,
-				);
-			}
-
-			// Same reasoning one step further: a date that parses but names an
-			// impossible year is a misread, and it is worse than a bad row on
-			// its own — nothing edits a saved receipt, so it sits in the table
-			// as the earliest receipt on record and drags the dashboard's "All
-			// time" and "By month" anchors across centuries with it. The action
-			// refuses it with a message the user can act on; this is the floor
-			// under any caller that never goes through review.
-			const yearCheck = checkTransactionYear(
+			const transactionDate = persistableTransactionDate(
 				receiptData.receipt.transactionDate,
 			);
-			if (!yearCheck.inRange) {
-				throw new Error(
-					`Cannot persist receipt: transaction date ${JSON.stringify(
-						receiptData.receipt.transactionDate,
-					)} is outside ${yearCheck.minYear}–${yearCheck.maxYear}`,
-				);
-			}
 
 			const [receiptRow] = await tx
 				.insert(receipts)
@@ -1217,22 +1276,96 @@ export async function persistExtractedReceipts(
 
 			for (const item of receiptData.receipt.items) {
 				const productId = await resolveProduct(tx, item, storeId);
-
-				// The persistence boundary: the receipt's gross price and
-				// discount are reduced to the net pair these columns hold, and
-				// go no further.
-				const net = toNetLine(item);
-
-				await tx.insert(receiptItems).values({
-					id: randomUUID(),
-					receiptId: receiptRow.id,
-					productId,
-					quantity: net.quantity,
-					unitPriceCents: net.unitPriceCents,
-					totalPriceCents: net.totalPriceCents,
-					pantryRelevant: item.pantryRelevant !== false,
-				});
+				await insertReceiptItem(tx, receiptRow.id, productId, item);
 			}
 		});
 	}
+}
+
+/**
+ * The product a line *as the user left it* names — the edit path's resolver.
+ *
+ * Walks the taxonomy with the line's own category, subcategory, product type
+ * and printed name (`findOrCreateClassifiedProduct`), and deliberately never
+ * consults or writes `product_aliases`:
+ *
+ * - **Not read,** because an alias hit discards the line's classification
+ *   (see `resolveProduct`). On a first save that is the point; on an edit it
+ *   would silently undo the very category fix the user just made, re-pointing
+ *   the line at the product the alias already names.
+ * - **Not written,** because an alias is global — it decides every future scan
+ *   of that spelling, for every user. Whether a post-save fix should teach it
+ *   is an open decision, so an edit leaves it alone.
+ *
+ * That applies to a line *added* during an edit too, though it has no earlier
+ * classification to protect: it can land on a different product row than an
+ * alias would have picked. Accepted for now — the form can't tell the server
+ * which lines are new, and the fix belongs with the alias decision.
+ *
+ * All four taxonomy tables are global, so nothing here updates a row. An untouched line lands back on the product it already
+ * pointed at — `getReceiptForUser` reads the name and classification off that
+ * very product, and every id here is derived from exactly those.
+ */
+async function resolveEditedProduct(
+	tx: Tx,
+	item: ReceiptLine,
+): Promise<string> {
+	const product = await findOrCreateClassifiedProduct(tx, item);
+	return product.id;
+}
+
+/**
+ * Overwrites a saved receipt with an edited copy, in one userId-scoped
+ * transaction: store, date and total on the `receipts` row, and every line
+ * replaced. Currency and the source-file columns are left as they were — the
+ * edit form cannot change either.
+ *
+ * Lines are replaced rather than diffed: `receipt_items` has no identity the
+ * form could carry (a line's id never leaves the server), and a delete +
+ * re-insert inside the transaction is indistinguishable from a diff to every
+ * reader. Products a line stops pointing at are left behind; they are global
+ * rows, not this user's to delete.
+ *
+ * Returns whether a matching receipt existed, so the route can 404 a missing
+ * or someone-else's id. Throws on an unpersistable date, before anything is
+ * written.
+ */
+export async function updateReceiptForUser(
+	userId: string,
+	id: string,
+	edited: ExtractedReceipt,
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ id: receipts.id })
+			.from(receipts)
+			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
+			.limit(1);
+		if (!row) return false;
+
+		const transactionDate = persistableTransactionDate(
+			edited.receipt.transactionDate,
+		);
+		const storeId = await findOrCreateStore(tx, edited.store);
+
+		await tx
+			.update(receipts)
+			.set({
+				storeId,
+				transactionDate,
+				totalPaidCents: edited.receipt.totalPaidCents,
+			})
+			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)));
+
+		// Scoped by receipt alone, like `deleteReceiptForUser`'s: `receipt_items`
+		// has no user column, and the ownership check above — in this same
+		// transaction — is what makes `id` this user's. Keep the two together.
+		await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
+		for (const item of edited.receipt.items) {
+			const productId = await resolveEditedProduct(tx, item);
+			await insertReceiptItem(tx, id, productId, item);
+		}
+
+		return true;
+	});
 }

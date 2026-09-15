@@ -1460,3 +1460,136 @@ describe("deleteReceiptForUser", () => {
 		expect(deleteReceiptFile).not.toHaveBeenCalled();
 	});
 });
+
+describe("updateReceiptForUser", () => {
+	async function saved() {
+		const [row] = await db.select().from(schema.receipts);
+		const detail = await receiptsServer.getReceiptForUser(USER_ID, row.id);
+		if (!detail) throw new Error("expected the saved receipt");
+		return detail;
+	}
+
+	it("rewrites the store, date, total and lines, leaving no orphaned items", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({ rawName: "Leite", totalPriceCents: 178 }),
+				line({ rawName: "Pão", totalPriceCents: 149 }),
+			]),
+		);
+		const before = await saved();
+
+		const edited = receipt(
+			"Aldi",
+			[line({ rawName: "Leite", totalPriceCents: 199 })],
+			199,
+			"2026-08-21T12:00:00.000Z",
+		);
+		await expect(
+			receiptsServer.updateReceiptForUser(USER_ID, before.id, edited),
+		).resolves.toBe(true);
+
+		const after = await saved();
+		expect(after).toMatchObject({
+			id: before.id,
+			storeName: "Aldi",
+			totalPaidCents: 199,
+			sourcePublicId: source.publicId,
+		});
+		expect(after.transactionDate.toISOString()).toBe(
+			"2026-08-21T12:00:00.000Z",
+		);
+		expect(after.items.map((i) => [i.rawName, i.totalPriceCents])).toEqual([
+			["Leite", 199],
+		]);
+		expect(await db.select().from(schema.receiptItems)).toHaveLength(1);
+	});
+
+	it("re-points an untouched line at the product it already had", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const [itemBefore] = await db.select().from(schema.receiptItems);
+		const before = await saved();
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			before.id,
+			savedReceiptToExtraction(before),
+		);
+
+		const [itemAfter] = await db.select().from(schema.receiptItems);
+		expect(itemAfter.productId).toBe(itemBefore.productId);
+		expect(await db.select().from(schema.products)).toHaveLength(1);
+	});
+
+	it("honours a category fix even when an alias names the old product, and leaves the alias and old product alone", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Frango",
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
+					productType: "Chicken",
+				}),
+			]),
+		);
+		const before = await saved();
+		const [productBefore] = await db.select().from(schema.products);
+		const aliasesBefore = await db.select().from(schema.productAliases);
+
+		const extraction = receipt("Lidl", [
+			line({
+				rawName: "Frango",
+				category: "MEAT_SEAFOOD",
+				subcategory: "Poultry",
+				productType: "Chicken",
+			}),
+		]);
+		await receiptsServer.updateReceiptForUser(USER_ID, before.id, extraction);
+
+		const after = await saved();
+		expect(after.items[0]).toMatchObject({
+			categoryId: "MEAT_SEAFOOD",
+			subcategoryName: "Poultry",
+		});
+		expect(await db.select().from(schema.productAliases)).toEqual(
+			aliasesBefore,
+		);
+		const [stillThere] = await db
+			.select()
+			.from(schema.products)
+			.where(eq(schema.products.id, productBefore.id));
+		expect(stillThere).toEqual(productBefore);
+	});
+
+	it("returns false and changes nothing for another user's receipt", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const before = await saved();
+
+		await expect(
+			receiptsServer.updateReceiptForUser(
+				"someone-else",
+				before.id,
+				receipt("Aldi", [line({ rawName: "Hacked" })]),
+			),
+		).resolves.toBe(false);
+
+		expect(await saved()).toEqual(before);
+	});
+
+	it("refuses an out-of-range year before writing anything", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const before = await saved();
+
+		await expect(
+			receiptsServer.updateReceiptForUser(
+				USER_ID,
+				before.id,
+				receipt("Aldi", [line({ rawName: "Leite" })], 100, "0309-08-20"),
+			),
+		).rejects.toThrow(/outside/);
+
+		expect(await saved()).toEqual(before);
+	});
+});
