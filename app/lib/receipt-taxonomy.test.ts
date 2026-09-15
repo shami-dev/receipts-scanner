@@ -6,6 +6,7 @@ import {
 	FALLBACK_SUBCATEGORY,
 	isValidCategoryId,
 	SUBCATEGORIES_BY_CATEGORY,
+	subcategoryIdFor,
 	subcategoryKey,
 	subcategoryOptions,
 } from "~/lib/receipt-taxonomy";
@@ -138,6 +139,24 @@ describe("subcategoryKey", () => {
 			const key = subcategoryKey(name);
 			expect(subcategoryKey(key)).toBe(key);
 		}
+	});
+});
+
+describe("subcategoryIdFor", () => {
+	it("joins the category id and the subcategory key with a colon", () => {
+		expect(subcategoryIdFor("PRODUCE", "Fresh Fruit")).toBe(
+			`PRODUCE:${subcategoryKey("Fresh Fruit")}`,
+		);
+	});
+
+	it("matches the id findOrCreateSubcategory derives at write time", () => {
+		expect(subcategoryIdFor("DAIRY", "Milk")).toBe("DAIRY:milk");
+	});
+
+	it("folds case, accents and punctuation the same way subcategoryKey does", () => {
+		expect(subcategoryIdFor("PRODUCE", "fresh fruit")).toBe(
+			subcategoryIdFor("PRODUCE", "FRESH FRUIT"),
+		);
 	});
 });
 

@@ -278,6 +278,63 @@ describe("product type canonicalisation", () => {
 	});
 });
 
+describe("known product type names", () => {
+	it("groups names by their subcategory's own id", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Leite Mimosa",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "Whole Milk",
+				}),
+				line({
+					rawName: "Iogurte Grego",
+					category: "DAIRY",
+					subcategory: "Yogurt & Cultured Dairy",
+					productType: "Greek Yogurt",
+				}),
+			]),
+		);
+
+		const bySubcategory =
+			await receiptsServer.listProductTypeNamesBySubcategory();
+
+		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
+		expect(bySubcategory["DAIRY:yogurt-cultured-dairy"]).toEqual([
+			"Greek Yogurt",
+		]);
+	});
+
+	it("collapses two spellings of one product type into one entry", async () => {
+		// Same collapse `findOrCreateProductType` performs at write time — the
+		// listing must reflect the one row that survives, not both spellings.
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Leite Mimosa",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "Whole Milk",
+				}),
+			]),
+			receipt("Loja B", [
+				line({
+					rawName: "Leite Agros",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "whole milk",
+				}),
+			]),
+		);
+
+		const bySubcategory =
+			await receiptsServer.listProductTypeNamesBySubcategory();
+
+		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
+	});
+});
+
 describe("product resolution", () => {
 	it("collapses two spellings of one product onto one product row", async () => {
 		await confirm(

@@ -17,6 +17,7 @@ import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-n
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -153,6 +154,17 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 			},
 		],
 	},
+};
+
+/**
+ * Fixture for the Product type combobox's suggestion list, keyed by
+ * subcategory id (`subcategoryIdFor`) — mirrors the shape
+ * `listProductTypeNamesBySubcategory` returns from the real loader. Seeded
+ * for `GROCERY_FIXTURE`'s Milk line so this gallery demonstrates both the
+ * populated case (Milk) and the empty-state case (every other line).
+ */
+const KNOWN_PRODUCT_TYPES: Record<string, string[]> = {
+	[subcategoryIdFor("DAIRY", "Milk")]: ["Milk", "Whole Milk", "Skimmed Milk"],
 };
 
 /** A grocery run that also picked up a couple of non-food items. Pass 2 marks
@@ -604,6 +616,7 @@ export default function DevFlowB() {
 												index={index}
 												canRemove={draft.items.length > 1}
 												knownSubcategories={{}}
+												knownProductTypes={KNOWN_PRODUCT_TYPES}
 												onFieldChange={actions.setItemField}
 												onQuantityChange={actions.setItemQuantityInput}
 												onQuantityBlur={actions.commitItemQuantityInput}

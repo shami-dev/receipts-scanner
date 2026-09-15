@@ -40,6 +40,7 @@ import {
 } from "~/lib/receipt-draft";
 import {
 	findPossibleDuplicateReceipt,
+	listProductTypeNamesBySubcategory,
 	listSubcategoryNamesByCategory,
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
@@ -161,15 +162,21 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
-	// taxonomy table, no user scoping — see the query's own comment.
+	// taxonomy table, no user scoping — see the query's own comment. The
+	// product-type suggestions are the same shape, one level down.
 	//
 	// The duplicate check runs alongside it: same shop, date and total as a
 	// receipt already saved means this is probably the same purchase, whatever
 	// the two photos looked like. Advisory — the page shows it, the user decides.
-	const [knownSubcategories, possibleDuplicate] = await Promise.all([
-		listSubcategoryNamesByCategory(),
-		findPossibleDuplicateReceipt(user.id, duplicateCriteria(pending.extracted)),
-	]);
+	const [knownSubcategories, knownProductTypes, possibleDuplicate] =
+		await Promise.all([
+			listSubcategoryNamesByCategory(),
+			listProductTypeNamesBySubcategory(),
+			findPossibleDuplicateReceipt(
+				user.id,
+				duplicateCriteria(pending.extracted),
+			),
+		]);
 
 	return {
 		token,
@@ -180,6 +187,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 			? { ...batch, uploadedAtLabel: formatDayTime(batch.uploadedAt) }
 			: null,
 		knownSubcategories,
+		knownProductTypes,
 		filename: pending.filename,
 		// When the scan happened — shown in the discard dialog so the user can
 		// be sure which receipt they are throwing away.
@@ -347,6 +355,7 @@ function UploadReviewForm({
 		previewUrl,
 		extracted,
 		knownSubcategories,
+		knownProductTypes,
 		createdAt,
 		expiresAt,
 		possibleDuplicate,
@@ -704,6 +713,7 @@ function UploadReviewForm({
 									index={index}
 									canRemove={draft.items.length > 1}
 									knownSubcategories={knownSubcategories}
+									knownProductTypes={knownProductTypes}
 									onFieldChange={actions.setItemField}
 									onQuantityChange={actions.setItemQuantityInput}
 									onQuantityBlur={actions.commitItemQuantityInput}
