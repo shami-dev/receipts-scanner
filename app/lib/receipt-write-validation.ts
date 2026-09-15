@@ -1,0 +1,40 @@
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import { isValidCategoryId } from "~/lib/receipt-taxonomy";
+
+/**
+ * Whether an edited receipt is structurally something the persistence layer
+ * can write. Both `/upload/review` and `/receipts/:id`'s edit action run this
+ * on a client-supplied payload before trusting none of it further.
+ *
+ * Money must arrive as integer cents and quantities as finite numbers — both
+ * feed `toNetLine`'s arithmetic — and each line's category must be one of the
+ * taxonomy's ids: `findOrCreateCategory` (`receipts.server.ts`) would
+ * otherwise mint a global category row from whatever string was posted.
+ */
+export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
+	return (
+		typeof edited?.store?.name === "string" &&
+		edited.store.name.trim() !== "" &&
+		(edited.store.address === null ||
+			typeof edited.store.address === "string") &&
+		Number.isInteger(edited.receipt?.totalPaidCents) &&
+		edited.receipt.totalPaidCents >= 0 &&
+		Array.isArray(edited.receipt.items) &&
+		edited.receipt.items.length > 0 &&
+		!Number.isNaN(new Date(edited.receipt.transactionDate).getTime()) &&
+		edited.receipt.items.every(
+			(item) =>
+				typeof item?.rawName === "string" &&
+				typeof item.subcategory === "string" &&
+				typeof item.productType === "string" &&
+				isValidCategoryId(item.category) &&
+				(item.quantity === null ||
+					(Number.isFinite(item.quantity) && item.quantity >= 0)) &&
+				(item.unitPriceCents === null ||
+					Number.isInteger(item.unitPriceCents)) &&
+				Number.isInteger(item.grossPriceCents) &&
+				Number.isInteger(item.discountCents) &&
+				Number.isInteger(item.totalPriceCents),
+		)
+	);
+}

@@ -16,7 +16,7 @@ import { receiptPreviewUrl } from "~/lib/cloudinary.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { formatDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { isValidCategoryId } from "~/lib/receipt-taxonomy";
+import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	deleteReceiptForUser,
 	getReceiptForUser,
@@ -74,42 +74,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 	};
 }
 
-/**
- * Whether an edit payload is structurally something `updateReceiptForUser` can
- * write. The client ran `validateDraft` already; the action trusts none of it.
- * Money must arrive as integer cents and quantities as finite numbers — both
- * feed `toNetLine`'s arithmetic — and each line's category must be one of
- * the vocabulary's ids — `findOrCreateCategory` would otherwise mint a global
- * category row from whatever string was posted.
- */
-function isWritableEdit(edited: ExtractedReceipt): boolean {
-	return (
-		typeof edited?.store?.name === "string" &&
-		edited.store.name.trim() !== "" &&
-		(edited.store.address === null ||
-			typeof edited.store.address === "string") &&
-		Number.isInteger(edited.receipt?.totalPaidCents) &&
-		edited.receipt.totalPaidCents >= 0 &&
-		Array.isArray(edited.receipt.items) &&
-		edited.receipt.items.length > 0 &&
-		!Number.isNaN(new Date(edited.receipt.transactionDate).getTime()) &&
-		edited.receipt.items.every(
-			(item) =>
-				typeof item?.rawName === "string" &&
-				typeof item.subcategory === "string" &&
-				typeof item.productType === "string" &&
-				isValidCategoryId(item.category) &&
-				(item.quantity === null ||
-					(Number.isFinite(item.quantity) && item.quantity >= 0)) &&
-				(item.unitPriceCents === null ||
-					Number.isInteger(item.unitPriceCents)) &&
-				Number.isInteger(item.grossPriceCents) &&
-				Number.isInteger(item.discountCents) &&
-				Number.isInteger(item.totalPriceCents),
-		)
-	);
-}
-
 export async function action({ request, params }: Route.ActionArgs) {
 	const user = await requireUser(request);
 
@@ -143,7 +107,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 	} catch {
 		return data({ error: ERROR_MESSAGE }, { status: 400 });
 	}
-	if (!isWritableEdit(edited)) {
+	if (!isWritableReceiptEdit(edited)) {
 		return data({ error: ERROR_MESSAGE }, { status: 400 });
 	}
 
