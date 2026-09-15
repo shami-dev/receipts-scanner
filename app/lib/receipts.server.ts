@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { monthKeyOf } from "~/lib/date-range";
 import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -84,6 +84,180 @@ export async function getFirstReceiptDateForUser(
 		.limit(1);
 
 	return row?.transactionDate ?? null;
+}
+
+export interface ReceiptListFilter {
+	from?: Date;
+	to?: Date;
+	/** Case/accent-insensitive substring match against the receipt's store name. */
+	storeQuery?: string;
+}
+
+/** Conditions shared by `listReceiptsForUser` and `getReceiptMonthSubtotalsForUser` — the two must agree on what "this filter" means, or the list and its own month subtotals would disagree. */
+function receiptListConditions(userId: string, filter: ReceiptListFilter) {
+	const conditions = [eq(receipts.userId, userId)];
+	if (filter.from !== undefined)
+		conditions.push(gte(receipts.transactionDate, filter.from));
+	if (filter.to !== undefined)
+		conditions.push(lte(receipts.transactionDate, filter.to));
+	const storeQuery = filter.storeQuery?.trim();
+	if (storeQuery) {
+		// `lower()` folds ASCII case only — good enough for a live search box,
+		// unlike `normalizeStoreName`'s full accent fold used to dedupe stores.
+		// `%`/`_` are LIKE wildcards, so a store name that happens to contain one
+		// (e.g. "100% Fresh") must have it escaped or it would match more than
+		// its own literal text.
+		const escaped = storeQuery
+			.toLowerCase()
+			.replace(/[\\%_]/g, (c) => `\\${c}`);
+		conditions.push(
+			sql`lower(${stores.name}) like ${`%${escaped}%`} escape '\\'`,
+		);
+	}
+	return conditions;
+}
+
+export type ReceiptListRow = {
+	id: string;
+	storeName: string;
+	transactionDate: Date;
+	totalPaidCents: number;
+	currency: string;
+	itemCount: number;
+	sourcePublicId: string | null;
+	sourceContentType: string | null;
+};
+
+export type ReceiptListPage = {
+	rows: ReceiptListRow[];
+	/** Opaque — pass back as `cursor` for the next page. `null` past the last one. */
+	nextCursor: string | null;
+};
+
+const RECEIPTS_PAGE_SIZE = 30;
+
+function encodeReceiptCursor(date: Date, id: string): string {
+	return `${date.getTime()}:${id}`;
+}
+
+function decodeReceiptCursor(
+	cursor: string,
+): { date: Date; id: string } | null {
+	const [rawTime, id] = cursor.split(":");
+	const time = Number(rawTime);
+	if (!id || Number.isNaN(time)) return null;
+	return { date: new Date(time), id };
+}
+
+/**
+ * A page of a user's saved receipts, newest first — the `/receipts` list.
+ *
+ * Ordered by `(transactionDate, id)` both descending, so same-day receipts
+ * still have a stable order to paginate over; the cursor is that pair from the
+ * last row of the previous page, not an offset, so a receipt saved or deleted
+ * between two page loads can't shift the rest of the list. Served by
+ * `receipts_user_id_transaction_date_idx`.
+ */
+export async function listReceiptsForUser(
+	userId: string,
+	filter: ReceiptListFilter & { cursor?: string; limit?: number } = {},
+): Promise<ReceiptListPage> {
+	const limit = filter.limit ?? RECEIPTS_PAGE_SIZE;
+	const conditions = receiptListConditions(userId, filter);
+
+	if (filter.cursor) {
+		const decoded = decodeReceiptCursor(filter.cursor);
+		if (decoded) {
+			const cursorCondition = or(
+				lt(receipts.transactionDate, decoded.date),
+				and(
+					eq(receipts.transactionDate, decoded.date),
+					lt(receipts.id, decoded.id),
+				),
+			);
+			if (cursorCondition) conditions.push(cursorCondition);
+		}
+	}
+
+	const rows = await db
+		.select({
+			id: receipts.id,
+			storeName: sql<string>`coalesce(${stores.name}, '(unknown store)')`,
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+			currency: receipts.currency,
+			sourcePublicId: receipts.sourcePublicId,
+			sourceContentType: receipts.sourceContentType,
+			itemCount: sql<number>`(
+				select count(*) from ${receiptItems}
+				where ${receiptItems.receiptId} = ${receipts.id}
+			)`,
+		})
+		.from(receipts)
+		.leftJoin(stores, eq(receipts.storeId, stores.id))
+		.where(and(...conditions))
+		.orderBy(desc(receipts.transactionDate), desc(receipts.id))
+		.limit(limit + 1);
+
+	const hasMore = rows.length > limit;
+	const page = hasMore ? rows.slice(0, limit) : rows;
+	const last = page.at(-1);
+	const nextCursor =
+		hasMore && last ? encodeReceiptCursor(last.transactionDate, last.id) : null;
+
+	return {
+		rows: page.map((row) => ({ ...row, itemCount: Number(row.itemCount) })),
+		nextCursor,
+	};
+}
+
+export type ReceiptMonthSubtotal = {
+	/** `YYYY-MM`, see `monthKeyOf`. */
+	monthKey: string;
+	receiptCount: number;
+	totalCents: number;
+};
+
+/**
+ * Every month a filter's receipts fall in, with its own count and total — the
+ * `/receipts` list's month-group headers. Computed over the *whole* filtered
+ * set, not just one page, so a header reads right even before "Load more" has
+ * pulled that month's later receipts in.
+ *
+ * Bucketed in JS like `getMonthlySpendForUserInRange`, for the same reason: one
+ * user's receipts in a bounded range is a small result set, and the month frame
+ * has to be the local-time frame every other date helper here uses.
+ */
+export async function getReceiptMonthSubtotalsForUser(
+	userId: string,
+	filter: ReceiptListFilter = {},
+): Promise<ReceiptMonthSubtotal[]> {
+	const conditions = receiptListConditions(userId, filter);
+
+	const rows = await db
+		.select({
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+		})
+		.from(receipts)
+		.leftJoin(stores, eq(receipts.storeId, stores.id))
+		.where(and(...conditions));
+
+	const byMonth = new Map<
+		string,
+		{ totalCents: number; receiptCount: number }
+	>();
+	for (const row of rows) {
+		const key = monthKeyOf(row.transactionDate);
+		const bucket = byMonth.get(key) ?? { totalCents: 0, receiptCount: 0 };
+		bucket.totalCents += row.totalPaidCents;
+		bucket.receiptCount += 1;
+		byMonth.set(key, bucket);
+	}
+
+	return [...byMonth.entries()]
+		.map(([monthKey, v]) => ({ monthKey, ...v }))
+		.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
 }
 
 /**
