@@ -44,9 +44,8 @@ export function latestLinkableSlot(slots: TrendSlot[]): LinkableSlot | null {
  * The average excludes the in-progress month or quarter — it hasn't closed,
  * so folding it in would understate it against a full period. That's easy to
  * misread as the average simply ignoring the period you're looking at, so
- * whenever the window's last slot is still open, a note names it — right
- * under the average itself, in the same bottom-right corner, rather than the
- * header where it'd be a step removed from the figure it qualifies.
+ * whenever the window's last slot is still open, a short "(excl. Sep)"
+ * qualifier rides along on the same line, in the bottom-right corner.
  */
 export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 	const [activeId, setActiveId] = useState<string | null>(null);
@@ -90,14 +89,17 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 							)}
 						</div>
 						{trend.average && (
-							<div className="shrink-0 text-right text-xs">
-								<p className="text-base-content/80">{trend.average.label}</p>
+							<p className="shrink-0 text-right text-xs">
+								<span className="text-base-content/80">
+									{trend.average.label}
+								</span>
 								{openBucket && (
-									<p className="text-base-content/50">
-										Excludes {openBucket.monthLabel} — still in progress.
-									</p>
+									<span className="text-base-content/50">
+										{" "}
+										(excl. {openBucket.monthLabel.slice(0, 3)})
+									</span>
 								)}
-							</div>
+							</p>
 						)}
 					</div>
 				</div>
