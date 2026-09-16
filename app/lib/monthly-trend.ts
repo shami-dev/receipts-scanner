@@ -51,15 +51,19 @@ export interface TrendSlotAxis {
 export interface TrendBucketSlot {
 	kind: "bucket";
 	id: string;
-	/** The tooltip's heading — `August 2026`, `Q3 2026 · so far`. */
+	/** The column's full accessible label — `August 2026`, `Q3 2026 · so far`. */
 	title: string;
-	/** The tooltip's figure, formatted. */
+	/** The bare period name, no year — `September`, `Q3`. The receipts link's "from …". */
+	monthLabel: string;
+	/** The exact figure, with cents — the accessible reading a reader compares against another. */
 	valueText: string;
+	/** The figure printed above the bar — whole euros, no cents, matching the axis; a scale mark, not a reading. */
+	compactValueText: string;
 	/** 0–1 of the chart's ceiling (the top tick). */
 	heightFraction: number;
 	inProgress: boolean;
 	axis: TrendSlotAxis;
-	/** How many receipts this slot's figure was drawn from — the tooltip's second line. */
+	/** How many receipts this slot's figure was drawn from. */
 	receiptCount: number;
 	/** `/receipts` filtered to exactly this slot's span, or `null` with nothing to show there. */
 	receiptsHref: string | null;
@@ -69,7 +73,7 @@ export interface TrendBucketSlot {
 export interface TrendGapSlot {
 	kind: "gap";
 	id: string;
-	/** The tooltip's heading, in short names — `Mar – Jun 2025`. */
+	/** The slot's accessible label, in short names — `Mar – Jun 2025`. */
 	title: string;
 	/** How many buckets the slot stands for. */
 	buckets: number;
@@ -263,8 +267,8 @@ interface Bucket {
 }
 
 /**
- * A span of months or quarters as the meta line, a tooltip or the empty state
- * names it: `Sep 2026`, `Aug – Sep 2026`, `Oct 2025 – Sep 2026`.
+ * A span of months or quarters as the meta line, a slot's accessible label,
+ * or the empty state names it: `September 2026`, `August – September 2026`.
  */
 function describeSpan(
 	start: number,
@@ -293,7 +297,7 @@ const quarterName = (index: number) => `Q${quarterNumber(index)}`;
  *   Jan / Apr / Jul / Oct below it. Counting from January rather than from the
  *   first column keeps two labels from ever landing side by side. A folded run
  *   goes unlabelled — its two-month label is wider than its slot — and its
- *   break mark and tooltip say what it covers.
+ *   break mark and accessible label say what it covers.
  * - **Quarters** are narrow enough to label every one up to 20 slots from `sm`
  *   (12 below it); past that, Q1 and Q3 (Q1 alone below `sm`).
  */
@@ -430,7 +434,7 @@ export function buildMonthlyTrend(
 	const span = describeSpan(
 		start,
 		end,
-		granularity === "quarter" ? quarterName : shortMonth,
+		granularity === "quarter" ? quarterName : longMonth,
 	);
 
 	const byMonth = new Map(
@@ -507,7 +511,9 @@ export function buildMonthlyTrend(
 				kind: "bucket",
 				id: keyOfIndex(head.first),
 				title: head.inProgress ? `${title} · so far` : title,
+				monthLabel: longName(head.first),
 				valueText: formatCurrency(head.cents),
+				compactValueText: formatWholeCurrency(head.cents),
 				heightFraction: head.cents / ceiling,
 				inProgress: head.inProgress,
 				axis,
@@ -525,8 +531,7 @@ export function buildMonthlyTrend(
 		return {
 			kind: "gap",
 			id: `gap-${keyOfIndex(head.first)}`,
-			// Short names: the chart adds "No receipts" under it, and the whole
-			// tooltip has to fit beside a phone's plot.
+			// Short names, matching the axis labels this run replaces.
 			title: describeSpan(
 				head.first,
 				tail.first,
@@ -545,11 +550,7 @@ export function buildMonthlyTrend(
 			? null
 			: { start: bandStart, end: bandEnd, label: "your period" };
 
-	let metaText = span;
-	if (granularity === "quarter") metaText = `${span} · by quarter`;
-	else if (window.shortenedByFirstReceipt) {
-		metaText = `${span} · since your first receipt`;
-	}
+	const metaText = granularity === "quarter" ? `${span} · by quarter` : span;
 
 	return {
 		slots,

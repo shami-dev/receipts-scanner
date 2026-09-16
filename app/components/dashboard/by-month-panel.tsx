@@ -30,13 +30,13 @@ export function latestLinkableSlot(slots: TrendSlot[]): LinkableSlot | null {
 /**
  * "By month" — the months up to the end of the selected period, or quarters
  * when that runs past two years, with the period as a band inside them. There
- * is no table toggle: each column's tooltip is reachable by keyboard focus and
- * read as list text, so the figures do not hide behind a hover.
+ * is no table toggle and no hover tooltip: each column prints its own figure
+ * above the bar, always visible.
  *
- * A column no longer navigates on its own — tapping it should show the
- * tooltip, not jump away. Instead, the link to that month's receipts lives
- * below the chart and tracks whichever slot is hovered or focused, resting on
- * the latest month with receipts when nothing is active.
+ * A column doesn't navigate on its own — clicking or tab-focusing it picks up
+ * the link below the chart instead, which stays on that month until another
+ * column is chosen, resting on the latest month with receipts when nothing
+ * has been chosen yet.
  *
  * Shared by the route and the `/dev/flow-c` gallery, so the meta line, the
  * chart's accessible name and the empty copy come from one place: the trend.
@@ -74,7 +74,7 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 							>
 								See {linkable.receiptCount}{" "}
 								{linkable.receiptCount === 1 ? "receipt" : "receipts"} from{" "}
-								{linkable.title} →
+								{linkable.monthLabel}
 							</Link>
 						)}
 					</div>

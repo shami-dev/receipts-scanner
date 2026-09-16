@@ -13,29 +13,11 @@ export function tooltipAlign(index: number, count: number): string {
 	return "left-1/2 -translate-x-1/2";
 }
 
-/**
- * `tooltipAlign` for a chart that is also drawn at phone width. A phone's plot
- * is about 230px with only the panel's 20px padding to its right, and a tooltip
- * can be 170px, so there every slot centred in the right third pins its tooltip
- * to its right edge. From `sm` the plot is 380px or more: the slots in each
- * end fifth pin and the rest centre, and up to three slots all centre, as in
- * `tooltipAlign` — pinned over a wide column, a tooltip sits off its bar.
- */
-export function responsiveTooltipAlign(index: number, count: number): string {
-	const centre = (index + 0.5) / count;
-	if (count > 3 && centre < 0.2) return "left-0";
-	if (count > 3 && centre > 0.8) return "right-0";
-	if (centre > 0.65) {
-		return "right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2";
-	}
-	return "left-1/2 -translate-x-1/2";
-}
-
 interface ChartTooltipProps {
 	/** The column's position and the column count — see `tooltipAlign`. */
 	index: number;
 	count: number;
-	/** Alignment classes from another policy, like `responsiveTooltipAlign`. */
+	/** Alignment classes overriding the default `tooltipAlign(index, count)`. */
 	align?: string;
 	/** A CSS length from the baseline to the top of the bar: `42%`, `max(2px, 42%)`. */
 	markBottom: string;
@@ -48,8 +30,9 @@ interface ChartTooltipProps {
 }
 
 /**
- * The hover and focus readout the dashboard's column charts share: an
- * inverted-ink box above a column, and a diamond pointing down at its bar.
+ * The hover and focus readout for a column chart: an inverted-ink box above
+ * a column, and a diamond pointing down at its bar. Used by "By category";
+ * "By month" (`column-chart.tsx`) prints its figures directly instead.
  *
  * Render it inside the column's `group` — the focusable `li` — in a `relative`
  * box whose bottom edge is the chart's baseline. It is always in the DOM,

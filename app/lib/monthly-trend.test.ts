@@ -183,8 +183,10 @@ describe("buildMonthlyTrend", () => {
 			expect(shape(trend.slots)).toHaveLength(12);
 			expect(trend.slots[0].id).toBe("2025-10");
 			expect(trend.band).toEqual({ start: 11, end: 11, label: "your period" });
-			expect(trend.metaText).toBe("Oct 2025 – Sep 2026");
-			expect(trend.chartLabel).toBe("Spend per month, Oct 2025 – Sep 2026");
+			expect(trend.metaText).toBe("October 2025 – September 2026");
+			expect(trend.chartLabel).toBe(
+				"Spend per month, October 2025 – September 2026",
+			);
 		});
 
 		it("Last month: the band on August, nothing in progress", () => {
@@ -216,7 +218,7 @@ describe("buildMonthlyTrend", () => {
 				"2024-05",
 			]);
 			expect(trend.band).toMatchObject({ start: 2, end: 4 });
-			expect(trend.metaText).toBe("Jan – May 2024 · since your first receipt");
+			expect(trend.metaText).toBe("January – May 2024");
 		});
 
 		it("a 20-month range: 20 columns and no band, since it would shade them all", () => {
@@ -228,7 +230,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.slots).toHaveLength(20);
 			expect(trend.band).toBeNull();
-			expect(trend.metaText).toBe("Jan 2025 – Aug 2026");
+			expect(trend.metaText).toBe("January 2025 – August 2026");
 		});
 
 		it("All time past two years: quarters, the last one in progress", () => {
@@ -262,7 +264,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(shape(trend.slots)).toEqual(["2026-08", "2026-09"]);
 			expect(trend.band).toMatchObject({ start: 1, end: 1 });
-			expect(trend.metaText).toBe("Aug – Sep 2026 · since your first receipt");
+			expect(trend.metaText).toBe("August – September 2026");
 		});
 	});
 
@@ -289,7 +291,9 @@ describe("buildMonthlyTrend", () => {
 				now,
 			);
 			expect(trend.show).toBe(false);
-			expect(trend.emptyText).toBe("No receipts in Oct 2025 – Sep 2026.");
+			expect(trend.emptyText).toBe(
+				"No receipts in October 2025 – September 2026.",
+			);
 		});
 	});
 
@@ -307,7 +311,35 @@ describe("buildMonthlyTrend", () => {
 		expect(trend.ticks[1].label).toBe(formatWholeCurrency(15_000));
 		expect(trend.slots[1]).toMatchObject({
 			valueText: formatCurrency(15_000),
+			compactValueText: formatWholeCurrency(15_000),
 			heightFraction: 15_000 / 45_000,
+		});
+	});
+
+	it('gives a bucket\'s link its bare period name, no year or "so far"', () => {
+		const month = buildMonthlyTrend(
+			months("2025-10", "2026-09"),
+			thisMonth,
+			longAgo,
+			now,
+		);
+		expect(month.slots[0]).toMatchObject({ title: "October 2025" });
+		expect(month.slots[0]).toMatchObject({ monthLabel: "October" });
+		expect(month.slots.at(-1)).toMatchObject({
+			title: "September 2026 · so far",
+			monthLabel: "September",
+		});
+
+		const first = new Date(2023, 8, 3);
+		const quarter = buildMonthlyTrend(
+			months("2023-09", "2026-09"),
+			{ from: first, to: now },
+			first,
+			now,
+		);
+		expect(quarter.slots.at(-1)).toMatchObject({
+			title: "Q3 2026 · so far",
+			monthLabel: "Q3",
 		});
 	});
 
@@ -573,9 +605,7 @@ describe("buildMonthlyTrend", () => {
 			expect(narrowLabels(newAccount.slots)).toEqual(["A", "S"]);
 			// No boundary to mark: the meta line carries the year instead.
 			expect(wideYears(newAccount.slots)).toEqual([null, null]);
-			expect(newAccount.metaText).toBe(
-				"Aug – Sep 2026 · since your first receipt",
-			);
+			expect(newAccount.metaText).toBe("August – September 2026");
 
 			const oldRange = buildMonthlyTrend(
 				months("2024-01", "2024-05"),
@@ -584,9 +614,7 @@ describe("buildMonthlyTrend", () => {
 				now,
 			);
 			expect(wideYears(oldRange.slots)).toEqual([null, null, null, null, null]);
-			expect(oldRange.metaText).toBe(
-				"Jan – May 2024 · since your first receipt",
-			);
+			expect(oldRange.metaText).toBe("January – May 2024");
 		});
 
 		it("drops the first column's year when January is right beside it", () => {

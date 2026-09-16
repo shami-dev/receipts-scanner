@@ -1,9 +1,5 @@
 import { type CSSProperties, useId } from "react";
 import { useNavigate } from "react-router";
-import {
-	ChartTooltip,
-	responsiveTooltipAlign,
-} from "~/components/dashboard/chart-tooltip";
 import type {
 	TrendAverage,
 	TrendAxisText,
@@ -19,19 +15,18 @@ import type {
  * alpha and survives a greyscale/colour-blind check, where a second shade of
  * the same blue would not.
  *
- * No column carries its value: the round-euro gridlines give the scale, and the
- * exact figure is one hover away. Each slot is a focusable list item whose
- * tooltip (`ChartTooltip`) is always in the DOM (faded, not hidden), so the
- * same `Month · €` readout reaches the keyboard on focus and a screen reader as
- * plain list text — which is what stands in for the table view this panel used
- * to have.
+ * Every column prints its own figure above the bar — no hover needed. The
+ * printed figure is `aria-hidden`; each slot's `<li>` carries the same
+ * `Month · €` reading as plain (visually hidden) list text instead, so a
+ * screen reader gets it without depending on focus, which is what stands in
+ * for the table view this panel used to have.
  *
  * The plot, the band overlay and the label row share one CSS grid template, so
  * a column, its shading and its label cannot drift apart. A bucket's track is
  * `minmax(0,1fr)`. A folded run of empty months gets `minmax(2rem,0.6fr)`:
- * narrower than a column, since it stands for time with nothing in it, but
- * never too narrow to focus. It draws no bar, only a break mark across the
- * baseline, and its tooltip names the months it stands for.
+ * narrower than a column, since it stands for time with nothing in it. It
+ * draws no bar, only a break mark across the baseline; its months are named
+ * in visually hidden text for a screen reader, not printed.
  *
  * Behind the columns, the page's selected period is a `primary/10` band with a
  * bracket label; across them, a dashed line marks the average of the complete
@@ -95,23 +90,21 @@ interface ColumnChartProps {
 	band: TrendBand | null;
 	/** Names the column list for assistive tech. */
 	label: string;
-	/** Fires on hover/focus enter with the slot's id, and on leave with `null`. */
+	/** Fires with the slot's id on click or keyboard focus — sticky, since there is no leave/blur handler to revert it. */
 	onActiveSlotChange?: (id: string | null) => void;
 }
 
 const pct = (fraction: number) =>
 	`${Math.max(0, Math.min(1, fraction)) * 100}%`;
 
-/** Hover/focus enter and leave handlers shared by every slot's `<li>`. */
+/** Click and keyboard-focus handlers shared by every slot's `<li>`. */
 function slotActivation(
 	id: string,
 	onActiveSlotChange: ((id: string | null) => void) | undefined,
 ) {
 	return {
-		onMouseEnter: () => onActiveSlotChange?.(id),
+		onClick: () => onActiveSlotChange?.(id),
 		onFocus: () => onActiveSlotChange?.(id),
-		onMouseLeave: () => onActiveSlotChange?.(null),
-		onBlur: () => onActiveSlotChange?.(null),
 	};
 }
 
@@ -123,10 +116,13 @@ export function ColumnChart({
 	label,
 	onActiveSlotChange,
 }: ColumnChartProps) {
-	const count = slots.length;
 	const averageId = useId();
 	const navigate = useNavigate();
 	const tracks: CSSProperties = { gridTemplateColumns: gridTemplate(slots) };
+	// A phone's ~300px plot fits about six "NNN €" labels before they crowd
+	// into each other; a denser chart hides them below `sm`, where the wider
+	// plot has room. The sr-only reading still carries the figure either way.
+	const valuesHiddenOnPhone = slots.length > 6;
 
 	return (
 		<div className="flex gap-2">
@@ -192,16 +188,11 @@ export function ColumnChart({
 							const periodNote = inBand && (
 								<span className="sr-only"> (your period)</span>
 							);
-							// By month is the one chart with tooltips on a phone.
-							const align = responsiveTooltipAlign(i, count);
 							if (slot.kind === "gap") {
 								return (
 									<li
 										key={slot.id}
-										// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the span the hover tooltip names
-										tabIndex={0}
-										{...slotActivation(slot.id, onActiveSlotChange)}
-										className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
+										className="relative flex h-full min-w-0 items-end justify-center rounded-field"
 									>
 										{/* An axis break: two slanted strokes across the baseline
 										 * where the empty months were taken out. */}
@@ -211,74 +202,72 @@ export function ColumnChart({
 											// themes (3.6:1 winter, 4.7:1 night); `/40` measured 2.2:1.
 											className="h-3 w-2 translate-y-1/2 -skew-x-12 border-base-content/60 border-x"
 										/>
-										<ChartTooltip
-											index={i}
-											count={count}
-											align={align}
-											markBottom="0.5rem"
-											title={slot.title}
-										>
-											<span className="block text-sm">No receipts</span>
+										<span className="sr-only">
+											{slot.title}: no receipts
 											{periodNote}
-										</ChartTooltip>
+										</span>
 									</li>
 								);
 							}
-							const bar = (
-								<div
-									key="bar"
-									aria-hidden="true"
-									className="w-[52%] max-w-11 rounded-t-(--radius-field) bg-primary transition-opacity group-hover:opacity-80 group-focus:opacity-80"
-									style={{
-										height: pct(slot.heightFraction),
-										...(slot.inProgress ? HATCH : {}),
-									}}
-								/>
-							);
-							const receiptsNote = slot.receiptsHref && (
-								<span className="block text-base-100/80 text-xs">
-									{slot.receiptCount}{" "}
-									{slot.receiptCount === 1 ? "receipt" : "receipts"}
-								</span>
-							);
-							const tooltip = (
-								<ChartTooltip
-									key="tooltip"
-									index={i}
-									count={count}
-									align={align}
-									markBottom={pct(slot.heightFraction)}
-									title={slot.title}
-									value={slot.valueText}
-								>
-									{periodNote}
-									{receiptsNote}
-								</ChartTooltip>
-							);
 							const receiptsHref = slot.receiptsHref;
+							const receiptsNote = receiptsHref && (
+								<>
+									{" "}
+									· {slot.receiptCount}{" "}
+									{slot.receiptCount === 1 ? "receipt" : "receipts"}
+								</>
+							);
 							return (
 								<li
 									key={slot.id}
-									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows, and Enter/Space navigates to its receipts
+									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader reaches this slot's reading, and Enter/Space navigates to its receipts
 									tabIndex={0}
-									{...slotActivation(slot.id, onActiveSlotChange)}
+									// Only a slot with somewhere to link updates the sticky
+									// selection below the chart — an empty month has nothing
+									// to show there, and clicking or tabbing past it should
+									// leave the last real selection standing, not blank it.
+									{...(receiptsHref
+										? slotActivation(slot.id, onActiveSlotChange)
+										: {})}
 									onKeyDown={(event) => {
 										if (
 											receiptsHref &&
 											(event.key === "Enter" || event.key === " ")
 										) {
-											// A column is a `<li>`, not a `<Link>`, so a tap only
-											// ever shows the tooltip — the receipts link lives
-											// below the chart. Enter/Space restores the direct
-											// keyboard equivalent a wrapping `<Link>` used to give.
+											// A column is a `<li>`, not a `<Link>`, so Enter/Space
+											// restores the direct keyboard equivalent a wrapping
+											// `<Link>` used to give — clicking or tab-focusing alone
+											// only picks up the link below the chart.
 											event.preventDefault();
 											navigate(receiptsHref);
 										}
 									}}
 									className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
 								>
-									{bar}
-									{tooltip}
+									<span
+										aria-hidden="true"
+										className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-field bg-base-100 px-1 font-mono text-base-content/80 text-xs tabular-nums ${
+											valuesHiddenOnPhone ? "hidden sm:block" : ""
+										}`}
+										style={{
+											bottom: `calc(${pct(slot.heightFraction)} + 0.25rem)`,
+										}}
+									>
+										{slot.compactValueText}
+									</span>
+									<div
+										aria-hidden="true"
+										className="w-[52%] max-w-11 rounded-t-(--radius-field) bg-primary transition-opacity group-hover:opacity-80 group-focus:opacity-80"
+										style={{
+											height: pct(slot.heightFraction),
+											...(slot.inProgress ? HATCH : {}),
+										}}
+									/>
+									<span className="sr-only">
+										{slot.title}: {slot.valueText}
+										{receiptsNote}
+										{periodNote}
+									</span>
 								</li>
 							);
 						})}
@@ -291,7 +280,10 @@ export function ColumnChart({
 						>
 							<span
 								aria-hidden="true"
-								className="absolute bottom-1 left-1 rounded-field bg-base-100 px-1 font-mono text-base-content/80 text-xs tabular-nums"
+								// `bottom-8`, not `bottom-1`: clears a same-height column's
+								// own value label, which floats 0.25rem above its bar — right
+								// where the average line sits when a bar happens to match it.
+								className="absolute bottom-8 left-1 rounded-field bg-base-100 px-1 font-mono text-base-content/80 text-xs tabular-nums"
 							>
 								{average.label}
 							</span>
