@@ -10,11 +10,21 @@ import { formatCurrency } from "~/lib/format";
  * "By category" — the period's spend as one column per category, largest
  * first, with the uncategorised remainder always last.
  *
- * There is no y-axis. Each column prints its share of the period over its bar
- * and its food glyph under it, and the tallest bar is the chart's ceiling; the
- * amount is one hover or focus away in the shared `ChartTooltip`. The short
- * name under the glyph shows only when the columns are wide enough for it
- * (`nameVisibility`) — the tooltip names every column either way.
+ * There is no y-axis. Each column prints its share over its bar, permanently
+ * — nothing here waits on a hover — joined by its amount once the column is
+ * wide enough for both (`amountVisibility`), and its food glyph underneath.
+ * The tallest bar is the chart's ceiling. The short name under the glyph
+ * shows only when the columns are wide enough for it (`nameVisibility`); a
+ * hover or focus anywhere on the column reveals the full name in a
+ * `ChartTooltip` pinned above the label at every bar height — a short bar's
+ * label sits close to the baseline, so the tooltip can't anchor to the bar
+ * itself the way "By month"'s does, only to the label's own top edge.
+ *
+ * A bar backed by a real category is also a filter: clicking it (or its
+ * ranked-list row below `sm`) scopes "By subcategory" to it, the same as
+ * picking it from that panel's own menu, and clicking the active one again
+ * clears the filter. The uncategorised remainder and an off-vocabulary id
+ * have no subcategories to scope to, so they stay inert.
  *
  * Colour is the `--cat-*` palette, the app's one place hue carries identity
  * (`app/lib/category-visuals.ts`), but here it is a lookup key and never the
@@ -26,16 +36,34 @@ import { formatCurrency } from "~/lib/format";
  * Below `sm` the columns are too narrow for their labels, so the panel shows
  * the same bars as a ranked list instead.
  */
-export function CategoryColumns({ bars }: { bars: CategoryBar[] }) {
+export function CategoryColumns({
+	bars,
+	activeCategoryId,
+	onCategoryClick,
+}: {
+	bars: CategoryBar[];
+	/** `""` for no filter. */
+	activeCategoryId: string;
+	/** Clicking the active category again is how a filter clears. */
+	onCategoryClick: (id: string) => void;
+}) {
 	return (
 		<>
 			<div className="sm:hidden">
-				<CategoryRankedList bars={bars} />
+				<CategoryRankedList
+					bars={bars}
+					activeCategoryId={activeCategoryId}
+					onCategoryClick={onCategoryClick}
+				/>
 			</div>
 			{/* Measured by the panel, not the viewport: a half-width panel at `lg`
 			 * is narrower than a full-width one at `md`. */}
 			<div className="@container hidden sm:block">
-				<CategoryColumnPlot bars={bars} />
+				<CategoryColumnPlot
+					bars={bars}
+					activeCategoryId={activeCategoryId}
+					onCategoryClick={onCategoryClick}
+				/>
 			</div>
 		</>
 	);
@@ -74,6 +102,37 @@ function nameVisibility(count: number): string {
 	return "invisible @min-[42rem]:visible";
 }
 
+/**
+ * The permanent label over each bar: amount and share together where there is
+ * room, share alone where there is not. "€891.70 · 18%", the widest realistic
+ * case, measures about 110px — more than double the short name — so it clears
+ * far fewer columns at the same width: always up to four, from 27rem for five
+ * or six, from 42rem for seven to nine. Ten or more never clears it at any
+ * width this app's panels reach, so those charts keep the plain share, same
+ * as before this label existed.
+ *
+ * Two spans occupy the same slot and swap by breakpoint rather than one
+ * span's text changing, so the whole-class-string rule above applies here
+ * too: `full` and `percentOnly` are each a complete, literal pair.
+ */
+function amountVisibility(count: number): {
+	full: string;
+	percentOnly: string;
+} {
+	if (count <= 4) return { full: "", percentOnly: "hidden" };
+	if (count <= 6)
+		return {
+			full: "hidden @min-[27rem]:inline",
+			percentOnly: "@min-[27rem]:hidden",
+		};
+	if (count <= 9)
+		return {
+			full: "hidden @min-[42rem]:inline",
+			percentOnly: "@min-[42rem]:hidden",
+		};
+	return { full: "hidden", percentOnly: "" };
+}
+
 function CategoryGlyph({ bar }: { bar: CategoryBar }) {
 	if (bar.categoryId !== null) {
 		return <SubcategoryImage subcategory={null} categoryId={bar.categoryId} />;
@@ -89,8 +148,17 @@ function CategoryGlyph({ bar }: { bar: CategoryBar }) {
  * 16px name line — so with the panel's `py-5` it comes to `PanelEmpty`'s 296px
  * and By month's chart height.
  */
-function CategoryColumnPlot({ bars }: { bars: CategoryBar[] }) {
+function CategoryColumnPlot({
+	bars,
+	activeCategoryId,
+	onCategoryClick,
+}: {
+	bars: CategoryBar[];
+	activeCategoryId: string;
+	onCategoryClick: (id: string) => void;
+}) {
 	const names = nameVisibility(bars.length);
+	const amountLabel = amountVisibility(bars.length);
 	return (
 		<ol
 			aria-label="Spend by category, largest first"
@@ -101,53 +169,76 @@ function CategoryColumnPlot({ bars }: { bars: CategoryBar[] }) {
 				// has a column, a label and a tooltip, so it gets a visible stub.
 				const height = `max(2px, ${bar.heightFraction * 100}%)`;
 				const share = formatShareLabel(bar.sharePercent);
+				const clickable = bar.categoryId !== null;
+				const active = clickable && bar.id === activeCategoryId;
+				// Once a filter is active, every bar it doesn't name fades — the
+				// remainder and an off-vocabulary bar included — so the chart itself
+				// shows what "By subcategory" is scoped to.
+				const dimmed = activeCategoryId !== "" && bar.id !== activeCategoryId;
 				return (
-					<li
-						key={bar.id}
-						// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the amount the hover tooltip shows
-						tabIndex={0}
-						className="focus-ring group flex min-w-0 flex-col items-center rounded-field"
-					>
-						<div className="relative h-52 w-full">
-							{/* The bars' scale. `top-5` is the tallest bar's headroom: its
-							 * 16px share label plus the 4px between label and bar. */}
-							<div className="absolute inset-x-0 top-5 bottom-0">
-								<span
-									aria-hidden="true"
-									// Out of the tooltip's way — the tooltip repeats it.
-									className="absolute inset-x-0 whitespace-nowrap text-center font-mono text-base-content/70 text-xs leading-4 tabular-nums transition-opacity group-hover:opacity-0 group-focus:opacity-0"
-									style={{ bottom: `calc(${height} + 0.25rem)` }}
-								>
-									{share}
-								</span>
-								<div
-									aria-hidden="true"
-									className="absolute bottom-0 left-1/2 w-[60%] max-w-12 -translate-x-1/2 rounded-t-(--radius-field) transition-opacity group-hover:opacity-80 group-focus:opacity-80"
-									style={{ height, ...fill(bar) }}
-								/>
-								<ChartTooltip
-									index={i}
-									count={bars.length}
-									markBottom={height}
-									title={bar.label}
-									value={`${formatCurrency(bar.cents)} · ${share}`}
-								/>
+					<li key={bar.id} className="flex min-w-0 flex-col items-center">
+						<button
+							type="button"
+							aria-label={`${bar.label}, ${formatCurrency(bar.cents)}, ${share}`}
+							className={`focus-ring group flex w-full min-w-0 flex-col items-center rounded-field ${clickable ? "cursor-pointer" : "cursor-default"}`}
+							{...(clickable
+								? {
+										"aria-pressed": active,
+										onClick: () => onCategoryClick(bar.id),
+									}
+								: {})}
+						>
+							<div className="relative h-52 w-full">
+								{/* The bars' scale. `top-5` is the tallest bar's headroom: its
+								 * 16px amount/share label plus the 4px between label and bar. */}
+								<div className="absolute inset-x-0 top-5 bottom-0">
+									<span
+										aria-hidden="true"
+										className={`absolute inset-x-0 whitespace-nowrap text-center font-mono text-base-content/70 text-xs leading-4 tabular-nums ${amountLabel.full}`}
+										style={{ bottom: `calc(${height} + 0.25rem)` }}
+									>
+										{formatCurrency(bar.cents)} · {share}
+									</span>
+									<span
+										aria-hidden="true"
+										className={`absolute inset-x-0 whitespace-nowrap text-center font-mono text-base-content/70 text-xs leading-4 tabular-nums ${amountLabel.percentOnly}`}
+										style={{ bottom: `calc(${height} + 0.25rem)` }}
+									>
+										{share}
+									</span>
+									<div
+										aria-hidden="true"
+										className={`absolute bottom-0 left-1/2 w-[60%] max-w-12 -translate-x-1/2 rounded-t-(--radius-field) transition-opacity group-hover:opacity-80 group-focus:opacity-80 ${dimmed ? "opacity-40" : ""}`}
+										style={{ height, ...fill(bar) }}
+									/>
+									{/* Anchored in the same box as the label above, at the
+									 * label's own top edge (its 16px line plus the 4px gap under
+									 * it) rather than the bar's: the label is permanent now, so
+									 * the tooltip has to clear it at every bar height, not just
+									 * clear the bar. */}
+									<ChartTooltip
+										index={i}
+										count={bars.length}
+										markBottom={`calc(${height} + 1.5rem)`}
+										title={bar.label}
+									/>
+								</div>
 							</div>
-						</div>
-						{/* The glyph's box is reserved even when there is no glyph, so an
-						 * off-vocabulary column's name stays on the others' line. */}
-						<span
-							aria-hidden="true"
-							className="mt-2 flex size-5 items-center justify-center"
-						>
-							<CategoryGlyph bar={bar} />
-						</span>
-						<span
-							aria-hidden="true"
-							className={`mt-1 max-w-full truncate text-xs leading-4 ${names}`}
-						>
-							{bar.shortLabel}
-						</span>
+							{/* The glyph's box is reserved even when there is no glyph, so an
+							 * off-vocabulary column's name stays on the others' line. */}
+							<span
+								aria-hidden="true"
+								className="mt-2 flex size-5 items-center justify-center"
+							>
+								<CategoryGlyph bar={bar} />
+							</span>
+							<span
+								aria-hidden="true"
+								className={`mt-1 max-w-full truncate text-xs leading-4 ${names}`}
+							>
+								{bar.shortLabel}
+							</span>
+						</button>
 					</li>
 				);
 			})}
@@ -158,33 +249,59 @@ function CategoryColumnPlot({ bars }: { bars: CategoryBar[] }) {
 /**
  * The phone layout, and the gallery's preview of it: the same bars as ranked
  * rows — swatch, full name, amount, share. Every figure is printed, so nothing
- * here waits on a hover.
+ * here waits on a hover. A row backed by a real category is the same filter
+ * as a column's click — there is no separate hover state to lose down here.
  */
-export function CategoryRankedList({ bars }: { bars: CategoryBar[] }) {
+export function CategoryRankedList({
+	bars,
+	activeCategoryId,
+	onCategoryClick,
+}: {
+	bars: CategoryBar[];
+	activeCategoryId: string;
+	onCategoryClick: (id: string) => void;
+}) {
 	return (
 		<ol
 			aria-label="Spend by category, largest first"
 			className="flex flex-col gap-2"
 		>
-			{bars.map((bar) => (
-				<li
-					key={bar.id}
-					className="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_2.75rem] items-center gap-3 text-sm"
-				>
-					<span
-						aria-hidden="true"
-						className="size-3 rounded-sm"
-						style={fill(bar)}
-					/>
-					<span className="truncate">{bar.label}</span>
-					<span className="font-mono tabular-nums">
-						{formatCurrency(bar.cents)}
-					</span>
-					<span className="text-right font-mono text-base-content/70 tabular-nums">
-						{formatShareLabel(bar.sharePercent)}
-					</span>
-				</li>
-			))}
+			{bars.map((bar) => {
+				const clickable = bar.categoryId !== null;
+				const active = clickable && bar.id === activeCategoryId;
+				// Same rule as the columns: once a filter is active, every swatch it
+				// doesn't name fades. Only the swatch, not the figures beside it —
+				// every row's numbers stay exactly as legible as the doc comment
+				// above promises, filtered or not.
+				const dimmed = activeCategoryId !== "" && bar.id !== activeCategoryId;
+				return (
+					<li key={bar.id}>
+						<button
+							type="button"
+							className={`grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto_2.75rem] items-center gap-3 rounded-field px-1 py-1 text-sm ${active ? "bg-wash" : ""} ${clickable ? "cursor-pointer" : "cursor-default"}`}
+							{...(clickable
+								? {
+										"aria-pressed": active,
+										onClick: () => onCategoryClick(bar.id),
+									}
+								: {})}
+						>
+							<span
+								aria-hidden="true"
+								className={`size-3 rounded-sm transition-opacity ${dimmed ? "opacity-40" : ""}`}
+								style={fill(bar)}
+							/>
+							<span className="truncate">{bar.label}</span>
+							<span className="font-mono tabular-nums">
+								{formatCurrency(bar.cents)}
+							</span>
+							<span className="text-right font-mono text-base-content/70 tabular-nums">
+								{formatShareLabel(bar.sharePercent)}
+							</span>
+						</button>
+					</li>
+				);
+			})}
 		</ol>
 	);
 }

@@ -143,12 +143,41 @@ const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
 	{ name: "Remainder only", breakdown: buildCategoryBreakdown([], 12_480) },
 ];
 
-/** By category as the route renders it. */
+/** By category as the route renders it — click-to-filter included. */
 function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
+	const [categoryId, setCategoryId] = useState("");
 	return (
 		<PanelCard title="By category">
 			<div className="px-5 py-5">
-				<CategoryColumns bars={breakdown.bars} />
+				<CategoryColumns
+					bars={breakdown.bars}
+					activeCategoryId={categoryId}
+					onCategoryClick={(id) =>
+						setCategoryId((current) => (current === id ? "" : id))
+					}
+				/>
+			</div>
+		</PanelCard>
+	);
+}
+
+/** The phone-width ranked list, with its own click-to-filter state. */
+function CategoryRankedPreview({
+	breakdown,
+}: {
+	breakdown: CategoryBreakdown;
+}) {
+	const [categoryId, setCategoryId] = useState("");
+	return (
+		<PanelCard title="By category">
+			<div className="px-5 py-5">
+				<CategoryRankedList
+					bars={breakdown.bars}
+					activeCategoryId={categoryId}
+					onCategoryClick={(id) =>
+						setCategoryId((current) => (current === id ? "" : id))
+					}
+				/>
 			</div>
 		</PanelCard>
 	);
@@ -587,7 +616,7 @@ export default function DevFlowC() {
 					</Block>
 					<Block
 						title="CategoryColumns"
-						note="By category: one column per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Share over each bar, the category glyph under it, and a short name where the columns have room — always up to six, from a 27rem plot for seven or eight, from 42rem for nine or more. Hover or tab to a column for its full name, amount and share. Widths: a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Below sm the route swaps the chart for the ranked list at the end. Shown on base-100, the ground the palette is validated against."
+						note="By category: one column per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Share over each bar, permanently, joined by the amount where the columns have room — always up to four, from 27rem for five or six, from 42rem for seven to nine — and the category glyph under it, with a short name where the columns have room for that too. Hover or tab to a column for its full name; click a real category to filter By subcategory to it, click again to clear. Widths: a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Below sm the route swaps the chart for the ranked list at the end. Shown on base-100, the ground the palette is validated against."
 					>
 						<div className="flex flex-col gap-8">
 							{CATEGORY_DATASETS.map(({ name, breakdown }) => (
@@ -613,11 +642,7 @@ export default function DevFlowC() {
 								<div className="flex flex-wrap items-start gap-5">
 									{CATEGORY_DATASETS.map(({ name, breakdown }) => (
 										<div key={name} className="w-full max-w-[343px]">
-											<PanelCard title="By category">
-												<div className="px-5 py-5">
-													<CategoryRankedList bars={breakdown.bars} />
-												</div>
-											</PanelCard>
+											<CategoryRankedPreview breakdown={breakdown} />
 										</div>
 									))}
 								</div>

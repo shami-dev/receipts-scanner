@@ -12,7 +12,10 @@ import { StoreTable } from "~/components/dashboard/store-table";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast, type ToastTone } from "~/components/ui/toast";
-import { buildCategoryBreakdown } from "~/lib/category-breakdown";
+import {
+	buildCategoryBreakdown,
+	type CategoryBreakdown,
+} from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
 import {
@@ -205,7 +208,8 @@ function describeBasis(receiptCount: number, itemCount: number): string {
 /**
  * "By subcategory" — the ranked list and its category filter. Each row fetches
  * and opens independently now (`SubcategoryList` owns that), so this only
- * owns the filter's scope.
+ * reads the filter's scope; `CategoryPanels` owns the state, since "By
+ * category"'s columns are the other way into the same filter.
  *
  * The filter is client-side over rows the loader already sent: scoping the
  * list is a reading of data that is on the page, not a different question, and
@@ -217,10 +221,6 @@ function describeBasis(receiptCount: number, itemCount: number): string {
  * `preloadedItems` covers the loader's unfiltered top `SUBCATEGORY_CAP` rows —
  * a filtered view can surface a row outside that set, and that row just
  * fetches for itself like a "Show all" row does.
- *
- * The caller keys this on the period: a period switch replaces this whole
- * subtree, so every row remounts and preloads fresh rather than needing to
- * notice the bounds moved under it.
  */
 function SubcategoryPanel({
 	breakdown,
@@ -228,15 +228,18 @@ function SubcategoryPanel({
 	toIso,
 	period,
 	preloadedItems,
+	categoryId,
+	onCategoryChange,
 }: {
 	breakdown: SubcategoryBreakdown;
 	fromIso: string;
 	toIso: string;
 	period: DashboardPeriod;
 	preloadedItems: Record<string, SubcategoryItem[]>;
+	/** `""` for "All categories" — shared with the "By category" columns. */
+	categoryId: string;
+	onCategoryChange: (id: string) => void;
 }) {
-	const [categoryId, setCategoryId] = useState("");
-
 	const rows =
 		categoryId === ""
 			? breakdown.rows
@@ -250,7 +253,7 @@ function SubcategoryPanel({
 					<CategoryFilterMenu
 						categories={breakdown.categories}
 						activeId={categoryId}
-						onChange={setCategoryId}
+						onChange={onCategoryChange}
 					/>
 				)
 			}
@@ -274,6 +277,65 @@ function SubcategoryPanel({
 				</PanelEmpty>
 			)}
 		</PanelCard>
+	);
+}
+
+/**
+ * "By category" and "By subcategory" together: clicking a category column
+ * scopes the subcategory list beside it, exactly as picking it from that
+ * panel's own menu does, so the two panels share one filter rather than each
+ * keeping its own. Keyed by the caller on the period, like `SubcategoryPanel`
+ * used to be — a period switch remounts this and the filter resets with it.
+ */
+function CategoryPanels({
+	byCategory,
+	bySubcategory,
+	fromIso,
+	toIso,
+	period,
+	preloadedItems,
+}: {
+	byCategory: CategoryBreakdown;
+	bySubcategory: SubcategoryBreakdown;
+	fromIso: string;
+	toIso: string;
+	period: DashboardPeriod;
+	preloadedItems: Record<string, SubcategoryItem[]>;
+}) {
+	const [categoryId, setCategoryId] = useState("");
+
+	// A column's own click is a toggle — clicking the active category again
+	// clears the filter, same as picking "All categories" from the menu.
+	function toggleCategory(id: string) {
+		setCategoryId((current) => (current === id ? "" : id));
+	}
+
+	return (
+		<>
+			<PanelCard title="By category">
+				{byCategory.hasData ? (
+					<div className="px-5 py-5">
+						<CategoryColumns
+							bars={byCategory.bars}
+							activeCategoryId={categoryId}
+							onCategoryClick={toggleCategory}
+						/>
+					</div>
+				) : (
+					<PanelEmpty>No spend in this period to break down.</PanelEmpty>
+				)}
+			</PanelCard>
+
+			<SubcategoryPanel
+				breakdown={bySubcategory}
+				fromIso={fromIso}
+				toIso={toIso}
+				period={period}
+				preloadedItems={preloadedItems}
+				categoryId={categoryId}
+				onCategoryChange={setCategoryId}
+			/>
+		</>
 	);
 }
 
@@ -451,21 +513,12 @@ function DashboardReady({ data }: { data: ReadyData }) {
 				 * by side are always one height, and an empty panel's body grows to
 				 * match its neighbour. A panel with nothing to show drops its meta
 				 * and renders `PanelEmpty`. */}
-				<PanelCard title="By category">
-					{byCategory.hasData ? (
-						<div className="px-5 py-5">
-							<CategoryColumns bars={byCategory.bars} />
-						</div>
-					) : (
-						<PanelEmpty>No spend in this period to break down.</PanelEmpty>
-					)}
-				</PanelCard>
-
 				{/* The page's one drill-down: sixty rows that each open into a
-				 * product list. */}
-				<SubcategoryPanel
+				 * product list, filterable from either panel. */}
+				<CategoryPanels
 					key={periodKey}
-					breakdown={bySubcategory}
+					byCategory={byCategory}
+					bySubcategory={bySubcategory}
 					fromIso={fromIso}
 					toIso={toIso}
 					period={period}
