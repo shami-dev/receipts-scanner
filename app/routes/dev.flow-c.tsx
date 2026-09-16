@@ -858,7 +858,11 @@ export default function DevFlowC() {
 					<div className="flex items-center gap-3 rounded-box border border-hairline bg-base-100 px-4 py-3">
 						<ThemeMenu />
 						<span className="h-4 w-px bg-hairline" aria-hidden="true" />
-						<UserMenu name="Jane Doe" email="jane@example.com" />
+						<UserMenu
+							name="Jane Doe"
+							email="jane@example.com"
+							quota={{ remaining: 47, limit: 50 }}
+						/>
 					</div>
 				</Block>
 			</div>
