@@ -11,8 +11,9 @@ import { formatCurrency } from "~/lib/format";
  * first, with the uncategorised remainder always last.
  *
  * There is no y-axis. Each column prints its share over its bar, permanently
- * — nothing here waits on a hover — joined by its amount once the column is
- * wide enough for both (`amountVisibility`), and its food glyph underneath.
+ * — nothing here waits on a hover — joined above by its amount, stacked on
+ * its own line, once the column is wide enough for both (`amountVisibility`),
+ * and its food glyph underneath.
  * The tallest bar is the chart's ceiling. The short name under the glyph
  * shows only when the columns are wide enough for it (`nameVisibility`); a
  * hover or focus anywhere on the column reveals the full name in a
@@ -103,32 +104,50 @@ function nameVisibility(count: number): string {
 }
 
 /**
- * The permanent label over each bar: amount and share together where there is
- * room, share alone where there is not. "€891.70 · 18%", the widest realistic
- * case, measures about 110px — more than double the short name — so it clears
- * far fewer columns at the same width: always up to four, from 27rem for five
- * or six, from 42rem for seven to nine. Ten or more never clears it at any
- * width this app's panels reach, so those charts keep the plain share, same
- * as before this label existed.
+ * The permanent label over each bar: amount above share, stacked, where there
+ * is room for both lines; share alone where there is not. Stacked rather than
+ * on one line ("€891.70 · 18%") so each line only has to clear a column on
+ * its own — "€1,234.56", the widest realistic amount, measures about 76px,
+ * against ~110px for the two joined on one line — which is what lets this
+ * clear far more of this app's own 12-category-plus-remainder charts: always
+ * up to four columns, from 27rem for five or six, from 42rem for seven to
+ * nine, from 53rem for ten to twelve, from 57rem for thirteen (this app's
+ * taxonomy ceiling: twelve categories plus the remainder). Below each
+ * threshold the chart keeps the plain share, same as before this label
+ * existed — as does anything past thirteen: a stale category id the taxonomy
+ * no longer knows draws its own hatched bar rather than folding into another
+ * one, so a chart carrying pre-migration rows can in principle exceed the
+ * ceiling, and there is no width this app's panels reach that fourteen-plus
+ * narrow columns could show two lines in anyway.
  *
- * Two spans occupy the same slot and swap by breakpoint rather than one
- * span's text changing, so the whole-class-string rule above applies here
+ * Two blocks occupy the same slot and swap by breakpoint rather than one
+ * block's content changing, so the whole-class-string rule above applies here
  * too: `full` and `percentOnly` are each a complete, literal pair.
  */
 function amountVisibility(count: number): {
 	full: string;
 	percentOnly: string;
 } {
-	if (count <= 4) return { full: "", percentOnly: "hidden" };
+	if (count <= 4) return { full: "flex", percentOnly: "hidden" };
 	if (count <= 6)
 		return {
-			full: "hidden @min-[27rem]:inline",
+			full: "hidden @min-[27rem]:flex",
 			percentOnly: "@min-[27rem]:hidden",
 		};
 	if (count <= 9)
 		return {
-			full: "hidden @min-[42rem]:inline",
+			full: "hidden @min-[42rem]:flex",
 			percentOnly: "@min-[42rem]:hidden",
+		};
+	if (count <= 12)
+		return {
+			full: "hidden @min-[53rem]:flex",
+			percentOnly: "@min-[53rem]:hidden",
+		};
+	if (count <= 13)
+		return {
+			full: "hidden @min-[57rem]:flex",
+			percentOnly: "@min-[57rem]:hidden",
 		};
 	return { full: "hidden", percentOnly: "" };
 }
@@ -189,16 +208,24 @@ function CategoryColumnPlot({
 								: {})}
 						>
 							<div className="relative h-52 w-full">
-								{/* The bars' scale. `top-5` is the tallest bar's headroom: its
-								 * 16px amount/share label plus the 4px between label and bar. */}
-								<div className="absolute inset-x-0 top-5 bottom-0">
-									<span
+								{/* The bars' scale. `top-9` is the tallest bar's headroom: the
+								 * label's two 16px lines plus the 4px between label and bar —
+								 * reserved whether or not this chart is wide enough to show
+								 * both lines, so the chart is one height whatever the tier. */}
+								<div className="absolute inset-x-0 top-9 bottom-0">
+									<div
 										aria-hidden="true"
-										className={`absolute inset-x-0 whitespace-nowrap text-center font-mono text-base-content/70 text-xs leading-4 tabular-nums ${amountLabel.full}`}
+										className={`absolute inset-x-0 flex-col items-center whitespace-nowrap text-center font-mono text-xs leading-4 tabular-nums ${amountLabel.full}`}
 										style={{ bottom: `calc(${height} + 0.25rem)` }}
 									>
-										{formatCurrency(bar.cents)} · {share}
-									</span>
+										{/* Full strength, not muted like the share below it: stacked,
+										 * the amount reads as the headline figure and the share as
+										 * its secondary line — deliberately unlike the joined single
+										 * line this replaced, where both were muted together because
+										 * neither could out-rank the other on one line. */}
+										<div>{formatCurrency(bar.cents)}</div>
+										<div className="text-base-content/70">{share}</div>
+									</div>
 									<span
 										aria-hidden="true"
 										className={`absolute inset-x-0 whitespace-nowrap text-center font-mono text-base-content/70 text-xs leading-4 tabular-nums ${amountLabel.percentOnly}`}
@@ -211,15 +238,15 @@ function CategoryColumnPlot({
 										className={`absolute bottom-0 left-1/2 w-[60%] max-w-12 -translate-x-1/2 rounded-t-(--radius-field) transition-opacity group-hover:opacity-80 group-focus:opacity-80 ${dimmed ? "opacity-40" : ""}`}
 										style={{ height, ...fill(bar) }}
 									/>
-									{/* Anchored in the same box as the label above, at the
-									 * label's own top edge (its 16px line plus the 4px gap under
-									 * it) rather than the bar's: the label is permanent now, so
-									 * the tooltip has to clear it at every bar height, not just
-									 * clear the bar. */}
+									{/* Anchored in the same box as the label above, clearing the
+									 * label's full two-line height (32px) plus its 4px gap under
+									 * it, not just the bar: the label is permanent now, so the
+									 * tooltip has to clear it at every bar height, whichever tier
+									 * is showing. */}
 									<ChartTooltip
 										index={i}
 										count={bars.length}
-										markBottom={`calc(${height} + 1.5rem)`}
+										markBottom={`calc(${height} + 2.5rem)`}
 										title={bar.label}
 									/>
 								</div>
