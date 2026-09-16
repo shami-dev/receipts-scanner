@@ -25,8 +25,11 @@ import {
 	type ReceiptListMatchedLine,
 	type ReceiptListRow,
 	type ReceiptMonthSubtotal,
+	storeIdsForUser,
 } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
+import { chainOf } from "~/lib/store-chain";
+import { normalizeStoreName } from "~/lib/store-name";
 
 import type { Route } from "./+types/receipts";
 
@@ -82,6 +85,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const rangeParam = RANGE_IDS.has(rawRange) ? rawRange : "3months";
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
+	const chain = url.searchParams.get("chain") ?? "";
 	const storeQuery = url.searchParams.get("store") ?? "";
 	const cursor = url.searchParams.get("cursor") || undefined;
 
@@ -103,10 +107,29 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
+	// `?chain=` (a "By store" dashboard link) and `?store=` (this page's own
+	// search box) can both be set at once, so a search typed after arriving
+	// from a chain link narrows within it rather than replacing it. Resolved
+	// once, over this user's own stores — `chainOf`/`normalizeStoreName` are JS
+	// functions SQLite cannot run.
+	const normalizedStoreQuery = normalizeStoreName(storeQuery.trim());
+	const storeIds =
+		chain || normalizedStoreQuery
+			? await storeIdsForUser(user.id, (name) => {
+					if (chain && chainOf(name) !== chain) return false;
+					if (
+						normalizedStoreQuery &&
+						!normalizeStoreName(name).includes(normalizedStoreQuery)
+					)
+						return false;
+					return true;
+				})
+			: undefined;
+
 	const filter = {
 		from,
 		to,
-		storeQuery: storeQuery || undefined,
+		storeIds,
 		productTypeId,
 	};
 
@@ -138,6 +161,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
+		chain: chain || null,
 		storeQuery,
 		productTypeId: productTypeId ?? null,
 		productTypeName,
@@ -259,6 +283,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		rangeButtonLabel,
 		customFrom,
 		customTo,
+		chain,
 		storeQuery,
 		monthSubtotals,
 		totalCents,
@@ -268,7 +293,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		lineCount,
 	} = data;
 
-	const filterKey = `${rangeParam}-${customFrom}-${customTo}-${storeQuery}-${productTypeId}`;
+	const filterKey = `${rangeParam}-${customFrom}-${customTo}-${chain}-${storeQuery}-${productTypeId}`;
 	const [rows, setRows] = useState(data.rows);
 	const [nextCursor, setNextCursor] = useState(data.nextCursor);
 	const [storeInput, setStoreInput] = useState(storeQuery);
@@ -389,7 +414,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				</Toast>
 			)}
 
-			{(storeQuery || productTypeName) && (
+			{(chain || productTypeName) && (
 				<div className="mb-3 flex flex-wrap items-center gap-2">
 					<Link
 						to="/dashboard"
@@ -397,10 +422,10 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 					>
 						← Back to dashboard
 					</Link>
-					{storeQuery && (
+					{chain && (
 						<FilterChip
-							label={`Store: ${storeQuery}`}
-							onRemove={() => removeFilter("store")}
+							label={`Store: ${chain}`}
+							onRemove={() => removeFilter("chain")}
 						/>
 					)}
 					{productTypeName && (

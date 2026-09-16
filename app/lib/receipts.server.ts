@@ -102,10 +102,31 @@ export async function getFirstReceiptDateForUser(
 export interface ReceiptListFilter {
 	from?: Date;
 	to?: Date;
-	/** Case/accent-insensitive substring match against the receipt's store name. */
-	storeQuery?: string;
+	/** Store ids already resolved from a `?chain=` or `?store=` filter — see `storeIdsForUser`. An empty array matches no receipts, distinct from `undefined`'s "no store filter". */
+	storeIds?: string[];
 	/** Restricts to receipts holding at least one line of this product type — the dashboard's "By subcategory" drill-down link. */
 	productTypeId?: string;
+}
+
+/**
+ * The store ids a `?chain=`/`?store=` filter resolves to, for `ReceiptListFilter.storeIds`.
+ *
+ * Resolved against the stores this user has actually bought from, not the
+ * whole `stores` table: a user's distinct stores are a small set, so folding
+ * `predicate` over that set in JS is cheap and lets the caller use
+ * `chainOf`/`normalizeStoreName` — neither of which SQLite can compute — same
+ * as `findOrCreateStore` and `findPossibleDuplicateReceipt` already do.
+ */
+export async function storeIdsForUser(
+	userId: string,
+	predicate: (storeName: string) => boolean,
+): Promise<string[]> {
+	const rows = await db
+		.selectDistinct({ id: stores.id, name: stores.name })
+		.from(receipts)
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
+		.where(eq(receipts.userId, userId));
+	return rows.filter((row) => predicate(row.name)).map((row) => row.id);
 }
 
 /** Conditions shared by `listReceiptsForUser` and `getReceiptMonthSubtotalsForUser` — the two must agree on what "this filter" means, or the list and its own month subtotals would disagree. */
@@ -115,19 +136,10 @@ function receiptListConditions(userId: string, filter: ReceiptListFilter) {
 		conditions.push(gte(receipts.transactionDate, filter.from));
 	if (filter.to !== undefined)
 		conditions.push(lte(receipts.transactionDate, filter.to));
-	const storeQuery = filter.storeQuery?.trim();
-	if (storeQuery) {
-		// `lower()` folds ASCII case only — good enough for a live search box,
-		// unlike `normalizeStoreName`'s full accent fold used to dedupe stores.
-		// `%`/`_` are LIKE wildcards, so a store name that happens to contain one
-		// (e.g. "100% Fresh") must have it escaped or it would match more than
-		// its own literal text.
-		const escaped = storeQuery
-			.toLowerCase()
-			.replace(/[\\%_]/g, (c) => `\\${c}`);
-		conditions.push(
-			sql`lower(${stores.name}) like ${`%${escaped}%`} escape '\\'`,
-		);
+	if (filter.storeIds !== undefined) {
+		// `inArray` already resolves an empty array to `sql`false``, so a filter
+		// that matched no stores correctly returns no rows rather than every row.
+		conditions.push(inArray(receipts.storeId, filter.storeIds));
 	}
 	if (filter.productTypeId !== undefined) {
 		conditions.push(sql`exists (
