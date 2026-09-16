@@ -27,9 +27,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			{/* One fixed-height row at every width, so the sticky dashboard header
 			 * can pin at a constant `--app-nav-h` below it (no measuring). Below
 			 * `sm` the wordmark is dropped — it points at `/dashboard`, the same
-			 * as the Dashboard link right beside it — so the links and the quota
-			 * chip (which must stay visible at every width) fit one line on a
-			 * ~343px phone. `ml-auto` keeps the identity group right-aligned.
+			 * as the Dashboard link right beside it — so the links and the user
+			 * menu fit one line on a ~343px phone. The quota chip and theme
+			 * toggle are `md`+-only there; below that they're reachable inside
+			 * the user menu instead (see `UserMenu`). `ml-auto` keeps the
+			 * identity group right-aligned.
 			 *
 			 * The bar and its border span the viewport; its content sits in the
 			 * dashboard's centred `max-w-7xl` column, so on a wide screen the
@@ -89,13 +91,12 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						</div>
 					</div>
 					<div className="ml-auto flex flex-none items-center gap-3 md:gap-4">
-						<QuotaChip remaining={quota.remaining} limit={quota.limit} />
-						<ThemeMenu />
-						<span
-							className="hidden h-4 w-px bg-hairline md:block"
-							aria-hidden="true"
-						/>
-						<UserMenu name={user?.name} email={user?.email} />
+						<div className="hidden items-center gap-3 md:flex md:gap-4">
+							<QuotaChip remaining={quota.remaining} limit={quota.limit} />
+							<ThemeMenu />
+							<span className="h-4 w-px bg-hairline" aria-hidden="true" />
+						</div>
+						<UserMenu name={user?.name} email={user?.email} quota={quota} />
 					</div>
 				</div>
 			</nav>
