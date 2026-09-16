@@ -1,5 +1,5 @@
 import { type CSSProperties, useId } from "react";
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
 import {
 	ChartTooltip,
 	responsiveTooltipAlign,
@@ -95,10 +95,25 @@ interface ColumnChartProps {
 	band: TrendBand | null;
 	/** Names the column list for assistive tech. */
 	label: string;
+	/** Fires on hover/focus enter with the slot's id, and on leave with `null`. */
+	onActiveSlotChange?: (id: string | null) => void;
 }
 
 const pct = (fraction: number) =>
 	`${Math.max(0, Math.min(1, fraction)) * 100}%`;
+
+/** Hover/focus enter and leave handlers shared by every slot's `<li>`. */
+function slotActivation(
+	id: string,
+	onActiveSlotChange: ((id: string | null) => void) | undefined,
+) {
+	return {
+		onMouseEnter: () => onActiveSlotChange?.(id),
+		onFocus: () => onActiveSlotChange?.(id),
+		onMouseLeave: () => onActiveSlotChange?.(null),
+		onBlur: () => onActiveSlotChange?.(null),
+	};
+}
 
 export function ColumnChart({
 	slots,
@@ -106,9 +121,11 @@ export function ColumnChart({
 	average,
 	band,
 	label,
+	onActiveSlotChange,
 }: ColumnChartProps) {
 	const count = slots.length;
 	const averageId = useId();
+	const navigate = useNavigate();
 	const tracks: CSSProperties = { gridTemplateColumns: gridTemplate(slots) };
 
 	return (
@@ -183,6 +200,7 @@ export function ColumnChart({
 										key={slot.id}
 										// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the span the hover tooltip names
 										tabIndex={0}
+										{...slotActivation(slot.id, onActiveSlotChange)}
 										className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
 									>
 										{/* An axis break: two slanted strokes across the baseline
@@ -220,7 +238,7 @@ export function ColumnChart({
 							const receiptsNote = slot.receiptsHref && (
 								<span className="block text-base-100/80 text-xs">
 									{slot.receiptCount}{" "}
-									{slot.receiptCount === 1 ? "receipt" : "receipts"} →
+									{slot.receiptCount === 1 ? "receipt" : "receipts"}
 								</span>
 							);
 							const tooltip = (
@@ -237,25 +255,26 @@ export function ColumnChart({
 									{receiptsNote}
 								</ChartTooltip>
 							);
-							// The group and the focusable element have to be the same
-							// node — `ChartTooltip` fades in on `group-hover`/`group-focus`,
-							// not `group-focus-within` — so a linked column moves both onto
-							// the `Link` itself instead of layering it over a `div`.
-							return slot.receiptsHref ? (
-								<li key={slot.id} className="relative h-full min-w-0">
-									<Link
-										to={slot.receiptsHref}
-										className="focus-ring group relative flex h-full w-full items-end justify-center rounded-field"
-									>
-										{bar}
-										{tooltip}
-									</Link>
-								</li>
-							) : (
+							const receiptsHref = slot.receiptsHref;
+							return (
 								<li
 									key={slot.id}
-									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows
+									// biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reader gets the value the hover tooltip shows, and Enter/Space navigates to its receipts
 									tabIndex={0}
+									{...slotActivation(slot.id, onActiveSlotChange)}
+									onKeyDown={(event) => {
+										if (
+											receiptsHref &&
+											(event.key === "Enter" || event.key === " ")
+										) {
+											// A column is a `<li>`, not a `<Link>`, so a tap only
+											// ever shows the tooltip — the receipts link lives
+											// below the chart. Enter/Space restores the direct
+											// keyboard equivalent a wrapping `<Link>` used to give.
+											event.preventDefault();
+											navigate(receiptsHref);
+										}
+									}}
 									className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
 								>
 									{bar}
