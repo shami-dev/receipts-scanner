@@ -246,7 +246,7 @@ function SubcategoryPanel({
 					<label className="flex items-center gap-2 text-base-content/70 text-sm">
 						Filtered by
 						<select
-							className="select select-bordered select-sm w-auto"
+							className="select select-bordered select-sm w-auto cursor-pointer"
 							value={categoryId}
 							onChange={(e) => {
 								setCategoryId(e.target.value);

@@ -65,13 +65,13 @@ export function Combobox({
 				<div className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-1">
 					<Autocomplete.Clear
 						aria-label="Clear"
-						className="flex h-7 w-7 items-center justify-center text-base-content/50 hover:text-base-content"
+						className="flex h-7 w-7 cursor-pointer items-center justify-center text-base-content/50 hover:text-base-content"
 					>
 						<XIcon aria-hidden className="h-3 w-3" />
 					</Autocomplete.Clear>
 					<Autocomplete.Trigger
 						aria-label="Show suggestions"
-						className="flex h-7 w-7 items-center justify-center text-base-content/50"
+						className="flex h-7 w-7 cursor-pointer items-center justify-center text-base-content/50"
 					>
 						<CaretDownIcon aria-hidden className="h-3 w-3" />
 					</Autocomplete.Trigger>

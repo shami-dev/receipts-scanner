@@ -196,7 +196,7 @@ function FilterChip({
 				type="button"
 				onClick={onRemove}
 				aria-label={`Remove filter: ${label}`}
-				className="focus-ring rounded-field p-0.5 hover:bg-base-content/10"
+				className="focus-ring cursor-pointer rounded-field p-0.5 hover:bg-base-content/10"
 			>
 				<XIcon aria-hidden="true" className="h-3 w-3" />
 			</button>

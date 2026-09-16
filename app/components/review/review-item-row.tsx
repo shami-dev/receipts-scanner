@@ -142,7 +142,7 @@ export function ReviewItemRow({
 						</span>
 						<select
 							id={`item-${index}-category`}
-							className="select select-bordered select-sm w-full"
+							className="select select-bordered select-sm w-full cursor-pointer"
 							value={item.category}
 							onChange={(e) => {
 								if (isValidCategoryId(e.target.value)) {
@@ -200,7 +200,7 @@ export function ReviewItemRow({
 							</span>
 							<select
 								id={`item-${index}-unit`}
-								className="select select-bordered select-sm w-full"
+								className="select select-bordered select-sm w-full cursor-pointer"
 								value={item.unit}
 								onChange={(e) => {
 									// Narrow rather than cast — mirrors the category select

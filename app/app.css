@@ -307,6 +307,7 @@
 /* which is blue and bold and matches nothing else in the app.                */
 /* -------------------------------------------------------------------------- */
 @utility text-link {
+	cursor: pointer;
 	text-decoration-line: underline;
 	text-decoration-color: var(--color-hairline);
 	text-underline-offset: 2px;

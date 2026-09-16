@@ -72,7 +72,7 @@ export function UserMenu({ name, email }: UserMenuProps) {
 				<button
 					type="button"
 					disabled={signingOut}
-					className="focus-ring-inset flex w-full items-center gap-2 rounded-field px-3 py-2 text-left text-sm hover:bg-wash disabled:opacity-60"
+					className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
 					onClick={() => void handleSignOut()}
 				>
 					<SignOutIcon aria-hidden className="h-4 w-4" />

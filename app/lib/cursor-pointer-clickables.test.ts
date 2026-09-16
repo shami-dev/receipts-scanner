@@ -4,32 +4,40 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * A `<button>` gets `cursor: pointer` for free from Tailwind's preflight, and
- * a real `<a href>` gets it natively from the browser, so most clickable
- * elements need nothing. But a DOM element standing in for one of those —
- * a `<li>` chart slot, a toggle row, a custom widget — doesn't, and this app
- * had exactly one: the by-month chart's slot (`column-chart.tsx`), fixed
- * alongside this guard. `className="btn ..."` is also exempt: daisyUI's
- * `.btn` sets `cursor: pointer` on whatever element it's applied to,
- * independent of tag (confirmed in the built CSS).
+ * A plain `<button>` does NOT get `cursor: pointer` for free — Tailwind v4's
+ * preflight doesn't set it, so an unstyled button shows `cursor: default`
+ * (confirmed by reading the app's own compiled CSS: no bare `button{cursor:
+ * pointer}` rule exists). What actually grants it: daisyUI's `.btn` class,
+ * its `.tab` class (scoped to a `.tabs` ancestor, but every use in this app
+ * is inside one), and a real `<a href>`'s native browser behaviour. A plain
+ * custom-styled `<button>` or `<select>` needs its own `cursor-pointer` —
+ * this sprawled across the app (the date-range trigger and its presets, the
+ * by-subcategory row toggle, both category/unit selects, the theme and user
+ * menus, two modal-backdrop close buttons, a filter chip's remove button)
+ * before this guard, all fixed alongside it. `.text-link` (app.css) now
+ * carries `cursor: pointer` on the utility itself, since every use of it is
+ * a click target.
  *
- * Coverage is a literal `onClick=` on a lowercase (real DOM) opening tag.
- * A capitalized component (`<Panel onClick={...}>`) is out of scope — the
- * cursor is whichever element it forwards the handler to, which this can't
- * see — and so is a dotted one (`<fetcher.Form>`, a component, not a DOM
- * tag), and so is a handler attached by spreading a helper's return value
+ * Coverage is a literal `onClick=` on a lowercase (real DOM) opening tag, or
+ * a literal `onChange=` on a `<select>` (native selects don't get a pointer
+ * cursor from the browser either, and this app wants one for consistency
+ * with everything else clickable). A capitalized component
+ * (`<Panel onClick={...}>`) is out of scope — the cursor is whichever
+ * element it forwards the handler to, which this can't see — and so is a
+ * dotted one (`<fetcher.Form>`, a component, not a DOM tag), and so is a
+ * handler attached by spreading a helper's return value
  * (`{...slotActivation(...)}`), the pattern `column-chart.tsx` used before
- * this guard. A class this scan can't see the text of — read from a named
- * constant (`className={ROW_CLASS}`) rather than spelled out on the tag —
- * is out of scope the same way. If any of these becomes the norm, widen the
- * scan rather than let the guard go quiet.
+ * a prior pass of this guard. A class this scan can't see the text of —
+ * read from a named constant (`className={ROW_CLASS}`) rather than spelled
+ * out on the tag — is out of scope the same way. If any of these becomes
+ * the norm, widen the scan rather than let the guard go quiet.
  */
 
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
 
 /**
- * Per file, the `onClick`-bearing tags allowed to skip `cursor-pointer` —
- * each a documented exception, not an oversight.
+ * Per file, the `onClick`/`onChange`-bearing tags allowed to skip
+ * `cursor-pointer` — each a documented exception, not an oversight.
  */
 const ALLOWED: Record<string, readonly string[]> = {};
 
@@ -105,12 +113,22 @@ function findTagEnd(src: string, start: number): number {
 // A leading `(?:[\w-]+:)*` absorbs responsive/state variants (`sm:`,
 // `group-hover:`, …) the same way spacing-rhythm.test.ts's own checks do.
 const CURSOR_CLASS = /(?:^|[\s"'`{])(?:[\w-]+:)*cursor-[a-z]+/;
-const BTN_CLASS = /(?:^|[\s"'`{])(?:[\w-]+:)*btn(?:-[a-z]+)*(?:["'\s`}]|$)/;
+/** A class token (`btn`/`btn-primary`/`tab`/`tab-active`, …) whose daisyUI
+ *  rule sets `cursor: pointer` on its own, independent of tag. */
+function classToken(name: string): RegExp {
+	return new RegExp(
+		`(?:^|[\\s"'\`{])(?:[\\w-]+:)*${name}(?:-[a-z]+)*(?:["'\\s\`}]|$)`,
+	);
+}
+const BTN_CLASS = classToken("btn");
+const TAB_CLASS = classToken("tab");
+const TEXT_LINK_CLASS = classToken("text-link");
 
-/** Lines (`file:line <tag>`) of a lowercase, `onClick`-bearing opening tag
- *  in `src` that has neither its own `cursor-pointer` nor a reason it
- *  doesn't need one (`<button>`, a `btn`-classed element, a real `<a href>`,
- *  or an explicit `cursor-*` the author chose on purpose). */
+/** Lines (`file:line <tag>`) of a lowercase, `onClick`- (or a `<select>`'s
+ *  `onChange`-) bearing opening tag in `src` that has neither its own
+ *  `cursor-pointer` nor a reason it doesn't need one (a `btn`- or
+ *  `tab`-classed element, a real `<a href>`, or an explicit `cursor-*` the
+ *  author chose on purpose). */
 function findUnpointedClickables(
 	src: string,
 	allowed: readonly string[] = [],
@@ -125,11 +143,15 @@ function findUnpointedClickables(
 		if (name.includes(".")) continue;
 		const end = findTagEnd(src, start);
 		const text = src.slice(start, end);
-		if (!/\bonClick=/.test(text)) continue;
-		if (name === "button") continue;
+		const isClickable =
+			/\bonClick=/.test(text) ||
+			(name === "select" && /\bonChange=/.test(text));
+		if (!isClickable) continue;
 		if (name === "a" && /\bhref=/.test(text)) continue;
 		if (CURSOR_CLASS.test(text)) continue;
 		if (BTN_CLASS.test(text)) continue;
+		if (TAB_CLASS.test(text)) continue;
+		if (TEXT_LINK_CLASS.test(text)) continue;
 		if (allowed.includes(name)) continue;
 		const line = src.slice(0, start).split("\n").length;
 		offenders.push(`${line} <${name}>`);
@@ -144,10 +166,10 @@ describe("findUnpointedClickables", () => {
 		).toEqual(["1 <li>"]);
 	});
 
-	it("accepts a button — Tailwind preflight already makes it pointer", () => {
+	it("flags a plain button — Tailwind's preflight doesn't make it pointer", () => {
 		expect(
 			findUnpointedClickables(`<button onClick={dismiss}>Close</button>`),
-		).toEqual([]);
+		).toEqual(["1 <button>"]);
 	});
 
 	it("accepts an element with its own cursor-pointer, in a plain or template className", () => {
@@ -163,10 +185,23 @@ describe("findUnpointedClickables", () => {
 		).toEqual([]);
 	});
 
-	it("accepts a btn-classed element regardless of tag — daisyUI sets its own cursor", () => {
+	it("accepts a btn- or tab-classed element regardless of tag — daisyUI sets its own cursor", () => {
 		expect(
 			findUnpointedClickables(
 				`<label className="btn btn-primary btn-sm" onClick={onPick}>Pick</label>`,
+			),
+		).toEqual([]);
+		expect(
+			findUnpointedClickables(
+				`<button role="tab" className="tab" onClick={onPick}>Tab</button>`,
+			),
+		).toEqual([]);
+	});
+
+	it("accepts a text-link-classed element — the utility carries its own cursor", () => {
+		expect(
+			findUnpointedClickables(
+				`<button className="text-link focus-ring" onClick={onPick}>Jump</button>`,
 			),
 		).toEqual([]);
 	});
@@ -203,6 +238,17 @@ describe("findUnpointedClickables", () => {
 		).toEqual([]);
 	});
 
+	it("flags a select with onChange and no cursor-pointer, but not other onChange elements", () => {
+		expect(
+			findUnpointedClickables(
+				`<select className="select" onChange={onPick} />`,
+			),
+		).toEqual(["1 <select>"]);
+		expect(
+			findUnpointedClickables(`<input type="text" onChange={onType} />`),
+		).toEqual([]);
+	});
+
 	it("ignores a capitalized component's onClick — the cursor is on whatever it forwards to", () => {
 		expect(
 			findUnpointedClickables(`<Panel onClick={onPick}>{children}</Panel>`),
@@ -222,7 +268,7 @@ describe("findUnpointedClickables", () => {
 			findUnpointedClickables(
 				`<Panel footer={<button onClick={add}>Add</button>} />`,
 			),
-		).toEqual([]);
+		).toEqual(["1 <button>"]);
 	});
 
 	it("respects a per-file allow-list", () => {
@@ -232,7 +278,7 @@ describe("findUnpointedClickables", () => {
 	});
 });
 
-describe("onClick-bearing DOM elements in app/", () => {
+describe("onClick/onChange-bearing DOM elements in app/", () => {
 	it("all carry, or don't need, cursor-pointer", () => {
 		const files = readdirSync(APP_DIR, { recursive: true, encoding: "utf8" })
 			.filter((file) => file.endsWith(".tsx"))
