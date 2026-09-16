@@ -23,27 +23,33 @@ export const RANGE_PRESETS: readonly RangePreset[] = [
 
 /**
  * The date-range trigger's face. The all-time label ("First receipt … — N
- * months") is too long for a button, so it's overridden, and so is
- * current-month's ("This month · September 2026" ran long and wrapped on
- * mobile) — both just show the preset's own name. For any other preset whose
- * resolved label names an actual window ("last-month" → "August 2026"), the
- * preset's own name is prefixed so the trigger still says what was picked:
- * "Last month · August 2026". Most presets resolve to their own name
- * verbatim ("last-30-days" → "Last 30 days"), so prefixing there would just
- * repeat it — skipped whenever the two already match. Custom has no
- * `RANGE_PRESETS` entry, so it falls back to its own already-descriptive
- * label.
+ * months") is too long for a button, so it's overridden, and so are
+ * current-month's and last-month's ("This month · September 2026", "Last
+ * month · August 2026" both ran long and wrapped on mobile) — all three just
+ * show the preset's own name. For any other preset whose resolved label
+ * names an actual window (e.g. a would-be "3 months · Jun–Aug 2026"), the
+ * preset's own name is prefixed so the trigger still says what was picked.
+ * Most presets resolve to their own name verbatim ("last-30-days" → "Last 30
+ * days"), so prefixing there would just repeat it — skipped whenever the two
+ * already match. Custom has no `RANGE_PRESETS` entry, so it falls back to
+ * its own already-descriptive label.
  */
+const RANGE_IDS_WITHOUT_RESOLVED_LABEL: ReadonlySet<string> = new Set([
+	"all-time",
+	"current-month",
+	"last-month",
+]);
+
 export function buildRangeButtonLabel(
 	rangeParam: string,
 	rangeLabel: string,
 ): string {
-	if (rangeParam === "all-time") return "All time";
-	if (rangeParam === "current-month") return "This month";
 	const presetLabel = RANGE_PRESETS.find(
 		(preset) => preset.id === rangeParam,
 	)?.label;
-	return presetLabel === undefined || presetLabel === rangeLabel
+	if (presetLabel === undefined) return rangeLabel;
+	if (RANGE_IDS_WITHOUT_RESOLVED_LABEL.has(rangeParam)) return presetLabel;
+	return presetLabel === rangeLabel
 		? rangeLabel
 		: `${presetLabel} · ${rangeLabel}`;
 }
