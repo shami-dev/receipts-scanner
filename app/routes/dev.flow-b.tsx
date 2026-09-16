@@ -15,7 +15,7 @@ import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency } from "~/lib/format";
+import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
@@ -424,6 +424,24 @@ export default function DevFlowB() {
 		NON_PURCHASE_FIXTURE.receipt.isPurchase === false &&
 		!dismissedNonPurchase;
 
+	// Same readback + "still open" logic as the live route (sketch 5).
+	const saveReadback = `${draft.store.name} · ${formatReceiptDate(
+		draft.transactionDate,
+	)} · ${formatCurrency(draft.totalPaidCents, draft.currency)} · ${describeCount(
+		draft.items.length,
+		"item",
+	)}`;
+	const openCheckIds = [
+		showNonPurchaseCue && "non-purchase-cue",
+		showDateCue && "date-plausibility-cue",
+		showCue && "reconciliation-cue",
+	].filter((id): id is string => typeof id === "string");
+	function handleJumpToCheck() {
+		const target = document.getElementById(openCheckIds[0]);
+		target?.scrollIntoView({ behavior: "smooth", block: "center" });
+		target?.focus({ preventScroll: true });
+	}
+
 	const gapLabel = formatCurrency(
 		Math.abs(reconciliation.gapCents),
 		draft.currency,
@@ -618,16 +636,30 @@ export default function DevFlowB() {
 
 								<ReviewSaveBar
 									headline={
-										isSaving
-											? "Saving…"
-											: showCue
-												? "Ready to save · the lines don't add up"
-												: "Ready to save · 1 suggestion to look at"
+										isSaving ? (
+											"Saving…"
+										) : openCheckIds.length > 0 ? (
+											<>
+												{openCheckIds.length}{" "}
+												{openCheckIds.length === 1 ? "check" : "checks"} still
+												open ·{" "}
+												<button
+													type="button"
+													className="link link-primary font-medium"
+													onClick={handleJumpToCheck}
+												>
+													Jump to{" "}
+													{openCheckIds.length === 1 ? "it" : "the first"} ↑
+												</button>
+											</>
+										) : (
+											"Ready to save"
+										)
 									}
 									detail={
 										isSaving
 											? "Writing the receipt and opening the next one."
-											: "Saving stores this receipt and opens the next one."
+											: saveReadback
 									}
 									saveLabel={saveLabel}
 									isSaving={isSaving}

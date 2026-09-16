@@ -15,7 +15,7 @@ import {
 	resolveDateRange,
 } from "~/lib/date-range";
 import { fileTypeFromContentType } from "~/lib/file-type";
-import { formatCurrency, formatDate } from "~/lib/format";
+import { describeCount, formatCurrency, formatDate } from "~/lib/format";
 import {
 	getFirstReceiptDateForUser,
 	getProductTypeMatchTotals,
@@ -155,10 +155,6 @@ function monthLabelFromKey(monthKey: string): string {
 		year: "numeric",
 		timeZone: "UTC",
 	});
-}
-
-function describeCount(count: number, noun: string): string {
-	return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
 
 /** A removable filter, arrived at from a dashboard link — "Store: Continente ×". */

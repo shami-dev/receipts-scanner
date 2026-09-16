@@ -71,3 +71,25 @@ export function formatDayTime(date: Date, timeZone = "Europe/Berlin"): string {
 	});
 	return `${day}, ${time}`;
 }
+
+/** "3 items" / "1 item" — pluralizes `noun` by appending "s". */
+export function describeCount(count: number, noun: string): string {
+	return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/**
+ * "27. Aug. 2026" from an ISO transaction-date string, read as a plain
+ * calendar date (no timezone shift) — the receipt reading used wherever a
+ * store/date/total summary is restated back to the user (the discard dialog,
+ * the review save bar).
+ */
+export function formatReceiptDate(iso: string): string {
+	const datePart = iso.slice(0, 10);
+	const [y, m, d] = datePart.split("-").map(Number);
+	if (!y || !m || !d) return datePart;
+	return formatDate(new Date(y, m - 1, d), "de-DE", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+}

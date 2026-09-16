@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { formatCurrency, formatDate, formatDayTime } from "~/lib/format";
-import { toDateInputValue } from "~/lib/receipt-draft";
+import { formatCurrency, formatDayTime, formatReceiptDate } from "~/lib/format";
 
 interface DiscardDialogProps {
 	open: boolean;
@@ -22,17 +21,6 @@ interface DiscardDialogProps {
 	onConfirm: () => void;
 	/** A discard (or a save) is in flight; freeze the controls. */
 	isSaving: boolean;
-}
-
-/** "27. Aug. 2026" from an ISO string, parsed as a plain calendar date. */
-function formatReceiptDate(iso: string): string {
-	const [y, m, d] = toDateInputValue(iso).split("-").map(Number);
-	if (!y || !m || !d) return toDateInputValue(iso);
-	return formatDate(new Date(y, m - 1, d), "de-DE", {
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-	});
 }
 
 /**
