@@ -26,13 +26,13 @@ function periodParams({
 	return params;
 }
 
-/** "By store" row → `/receipts` filtered to that store, keeping the dashboard's period. */
+/** "By store" row → `/receipts` filtered to that chain (or lone store), keeping the dashboard's period. */
 export function receiptsHrefForStore(
-	storeName: string,
+	chainName: string,
 	period: DashboardPeriod,
 ): string {
 	const params = periodParams(period);
-	params.set("store", storeName);
+	params.set("chain", chainName);
 	return `/receipts?${params}`;
 }
 

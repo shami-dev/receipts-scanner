@@ -15,6 +15,8 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { chainOf } from "~/lib/store-chain";
+import { normalizeStoreName } from "~/lib/store-name";
 
 /**
  * Entity resolution is a property of what ends up in the database after a
@@ -1244,6 +1246,54 @@ describe("getFirstReceiptDateForUser", () => {
 	});
 });
 
+describe("storeIdsForUser", () => {
+	it("scopes the candidate stores to the requesting user", async () => {
+		await confirm(receipt("Continente", [line({ rawName: "Milk" })]));
+
+		await expect(
+			receiptsServer.storeIdsForUser("someone-else", () => true),
+		).resolves.toEqual([]);
+	});
+
+	it("lets the predicate fold a chain across its branch names, via chainOf", async () => {
+		await confirm(
+			receipt("Continente Bom Dia Benfica", [line({ rawName: "Milk" })]),
+			receipt("MODELO Continente Amadora", [line({ rawName: "Bread" })]),
+			receipt("Lidl", [line({ rawName: "Eggs" })]),
+		);
+
+		const ids = await receiptsServer.storeIdsForUser(
+			USER_ID,
+			(name) => chainOf(name) === "Continente",
+		);
+
+		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
+			storeIds: ids,
+		});
+		expect(page.rows.map((r) => r.storeName).sort()).toEqual([
+			"Continente Bom Dia Benfica",
+			"MODELO Continente Amadora",
+		]);
+	});
+
+	it("lets the predicate fold accents and case, via normalizeStoreName", async () => {
+		await confirm(
+			receipt("MINIPREÇO", [line({ rawName: "Milk" })]),
+			receipt("Lidl", [line({ rawName: "Bread" })]),
+		);
+
+		const key = normalizeStoreName("minipreco");
+		const ids = await receiptsServer.storeIdsForUser(USER_ID, (name) =>
+			normalizeStoreName(name).includes(key),
+		);
+
+		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
+			storeIds: ids,
+		});
+		expect(page.rows.map((r) => r.storeName)).toEqual(["MINIPREÇO"]);
+	});
+});
+
 describe("listReceiptsForUser", () => {
 	it("scopes to the requesting user", async () => {
 		await confirm(
@@ -1308,30 +1358,24 @@ describe("listReceiptsForUser", () => {
 		expect(new Set(seenIds).size).toBe(4);
 	});
 
-	it("filters by a case-insensitive store substring", async () => {
+	it("filters to a set of resolved storeIds, and an empty set matches nothing", async () => {
 		await confirm(
 			receipt("Continente", [line({ rawName: "Milk" })]),
 			receipt("Lidl", [line({ rawName: "Bread" })]),
 		);
+		const [continente] = await db
+			.select()
+			.from(schema.stores)
+			.where(eq(schema.stores.name, "Continente"));
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeQuery: "conti",
+			storeIds: [continente.id],
 		});
 		expect(page.rows.map((r) => r.storeName)).toEqual(["Continente"]);
-	});
 
-	it("treats a literal % or _ in the search as text, not a LIKE wildcard", async () => {
-		await confirm(
-			receipt("100% Fresh", [line({ rawName: "Milk" })]),
-			receipt("Continente", [line({ rawName: "Bread" })]),
-		);
-
-		// An unescaped `%` would match every store name; an unescaped `_` would
-		// match any store whose name has a character in that position.
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeQuery: "100%",
-		});
-		expect(page.rows.map((r) => r.storeName)).toEqual(["100% Fresh"]);
+		await expect(
+			receiptsServer.listReceiptsForUser(USER_ID, { storeIds: [] }),
+		).resolves.toEqual({ rows: [], nextCursor: null });
 	});
 
 	it("filters by productTypeId to only the receipts holding a matching line, and attaches the matched lines", async () => {
@@ -1483,10 +1527,14 @@ describe("getReceiptMonthSubtotalsForUser", () => {
 			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
 			receipt("Lidl", [line({ rawName: "Bread", totalPriceCents: 300 })]),
 		);
+		const [lidl] = await db
+			.select()
+			.from(schema.stores)
+			.where(eq(schema.stores.name, "Lidl"));
 
 		await expect(
 			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID, {
-				storeQuery: "lidl",
+				storeIds: [lidl.id],
 			}),
 		).resolves.toEqual([
 			{ monthKey: "2026-08", totalCents: 300, receiptCount: 1 },
