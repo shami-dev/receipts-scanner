@@ -44,8 +44,9 @@ export function latestLinkableSlot(slots: TrendSlot[]): LinkableSlot | null {
  * The average excludes the in-progress month or quarter — it hasn't closed,
  * so folding it in would understate it against a full period. That's easy to
  * misread as the average simply ignoring the period you're looking at, so
- * whenever the window's last slot is still open, a note beneath the chart
- * names it.
+ * whenever the window's last slot is still open, a note names it — right
+ * under the average itself, in the same bottom-right corner, rather than the
+ * header where it'd be a step removed from the figure it qualifies.
  */
 export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 	const [activeId, setActiveId] = useState<string | null>(null);
@@ -61,10 +62,7 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 			title="By month"
 			meta={
 				trend.show && (
-					<span className="text-base-content/70 text-xs">
-						{trend.metaText}
-						{trend.average && ` • ${trend.average.label}`}
-					</span>
+					<span className="text-base-content/70 text-xs">{trend.metaText}</span>
 				)
 			}
 		>
@@ -78,23 +76,30 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 						label={trend.chartLabel}
 						onActiveSlotChange={setActiveId}
 					/>
-					<div className="mt-3 h-5">
-						{linkable && (
-							<Link
-								to={linkable.receiptsHref}
-								className="focus-ring text-base-content/70 text-xs underline decoration-hairline underline-offset-2 hover:decoration-current"
-							>
-								See {linkable.receiptCount}{" "}
-								{linkable.receiptCount === 1 ? "receipt" : "receipts"} from{" "}
-								{linkable.monthLabel}
-							</Link>
+					<div className="mt-3 flex items-start justify-between gap-3">
+						<div className="h-5">
+							{linkable && (
+								<Link
+									to={linkable.receiptsHref}
+									className="focus-ring text-base-content/70 text-xs underline decoration-hairline underline-offset-2 hover:decoration-current"
+								>
+									See {linkable.receiptCount}{" "}
+									{linkable.receiptCount === 1 ? "receipt" : "receipts"} from{" "}
+									{linkable.monthLabel}
+								</Link>
+							)}
+						</div>
+						{trend.average && (
+							<div className="shrink-0 text-right text-xs">
+								<p className="text-base-content/80">{trend.average.label}</p>
+								{openBucket && (
+									<p className="text-base-content/50">
+										Excludes {openBucket.monthLabel} — still in progress.
+									</p>
+								)}
+							</div>
 						)}
 					</div>
-					{trend.average && openBucket && (
-						<p className="mt-1 text-base-content/50 text-xs">
-							Excludes {openBucket.monthLabel} — still in progress.
-						</p>
-					)}
 				</div>
 			) : (
 				<PanelEmpty>{trend.emptyText}</PanelEmpty>
