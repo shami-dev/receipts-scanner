@@ -130,7 +130,7 @@ export function DateRangePicker({
 			<button
 				ref={triggerRef}
 				type="button"
-				className="field-trigger focus-ring gap-2 whitespace-nowrap text-sm"
+				className="field-trigger focus-ring cursor-pointer gap-2 whitespace-nowrap text-sm"
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				aria-controls={open ? panelId : undefined}

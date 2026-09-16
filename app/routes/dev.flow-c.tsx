@@ -448,7 +448,7 @@ function FilterStub() {
 	return (
 		<label className="flex items-center gap-2 text-base-content/70 text-sm">
 			Filtered by
-			<select className="select select-bordered select-sm w-auto">
+			<select className="select select-bordered select-sm w-auto cursor-pointer">
 				<option>All categories</option>
 			</select>
 		</label>

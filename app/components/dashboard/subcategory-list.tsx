@@ -98,7 +98,7 @@ export function SubcategoryList({
 								//
 								// `py-2` around the 44px label column (a 20px name line,
 								// `gap-1`, the 20px tag) makes the row 60px — on the grid.
-								className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-5 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem]"
+								className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-5 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
 							>
 								{/* Reserves the glyph column whether or not there is a
 								 * glyph: `SubcategoryImage` renders nothing for a name it

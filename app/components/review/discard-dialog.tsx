@@ -205,7 +205,7 @@ export function DiscardDialog({
 			    stays the single source of truth, not the dialog's own close. */}
 			<button
 				type="button"
-				className="modal-backdrop"
+				className="modal-backdrop cursor-pointer"
 				aria-label="Close"
 				tabIndex={-1}
 				onClick={dismiss}

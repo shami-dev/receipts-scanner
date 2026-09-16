@@ -116,7 +116,7 @@ export function DeleteReceiptDialog({
 			</div>
 			<button
 				type="button"
-				className="modal-backdrop"
+				className="modal-backdrop cursor-pointer"
 				aria-label="Close"
 				tabIndex={-1}
 				onClick={dismiss}
