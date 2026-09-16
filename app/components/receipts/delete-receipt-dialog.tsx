@@ -52,7 +52,7 @@ export function DeleteReceiptDialog({
 		return () => dialog.close();
 	}, [open]);
 
-	const summary = `${storeName} · ${formatDate(transactionDate, "de-DE", {
+	const summary = `${storeName} · ${formatDate(transactionDate, "en-GB", {
 		weekday: "short",
 		day: "numeric",
 		month: "short",

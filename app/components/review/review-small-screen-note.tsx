@@ -97,7 +97,7 @@ export function ReviewSmallScreenNote({
 						You can check this receipt here, but it means comparing the photo
 						against {itemCount} {itemCount === 1 ? "line" : "lines"} on a narrow
 						screen. This link works until{" "}
-						{formatDate(expiresAt, "de-DE", {
+						{formatDate(expiresAt, "en-GB", {
 							day: "numeric",
 							month: "short",
 							year: "numeric",

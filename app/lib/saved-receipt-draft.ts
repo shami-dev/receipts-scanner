@@ -54,11 +54,11 @@ export function savedReceiptToExtraction(
 	};
 }
 
-/** "13.09.2026" — the UTC day the date input shows, whatever the viewer's zone. */
+/** "13/09/2026" — the UTC day the date input shows, whatever the viewer's zone. */
 function formatChangeDate(iso: string): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "no date";
-	return formatDate(date, "de-DE", {
+	return formatDate(date, "en-GB", {
 		day: "2-digit",
 		month: "2-digit",
 		year: "numeric",
@@ -117,7 +117,7 @@ function describeLineChanges(
 }
 
 /**
- * What an edit changes, as the save bar restates it — "Total 31,70 € → 34,20 €",
+ * What an edit changes, as the save bar restates it — "Total €31.70 → €34.20",
  * "Frango inteiro kg: Pork → Poultry". A diff rather than an "Are you sure?":
  * reading back what is about to be written is the check.
  *

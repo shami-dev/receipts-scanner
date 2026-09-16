@@ -174,7 +174,7 @@ type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 /** "September 2026" from a `YYYY-MM` key, read in UTC so no viewer's timezone can roll it onto a neighbouring month. */
 function monthLabelFromKey(monthKey: string): string {
 	const [year, month] = monthKey.split("-").map(Number);
-	return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("de-DE", {
+	return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-GB", {
 		month: "long",
 		year: "numeric",
 		timeZone: "UTC",

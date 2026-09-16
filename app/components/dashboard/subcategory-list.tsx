@@ -37,7 +37,7 @@ const ITEM_CAP = 8;
  *
  * The expansion is the only thing on the dashboard that drills. Everything
  * else the page shows is a whole; this is the one place a reader can ask "what
- * *is* that €71,60 of cheese", and the answer arrives in place rather than on
+ * *is* that €71.60 of cheese", and the answer arrives in place rather than on
  * another screen, so the ranking it came from stays on the page beside it.
  *
  * Bars are **max-relative**: the widest row fills the track. Share-of-total

@@ -3,7 +3,7 @@ const currencyFormatters = new Map<string, Intl.NumberFormat>();
 export function formatCurrency(
 	cents: number,
 	currency = "EUR",
-	locale = "de-DE",
+	locale = "en-GB",
 ): string {
 	const key = `${locale}:${currency}`;
 	let formatter = currencyFormatters.get(key);
@@ -22,7 +22,7 @@ export function formatCurrency(
 export function formatWholeCurrency(
 	cents: number,
 	currency = "EUR",
-	locale = "de-DE",
+	locale = "en-GB",
 ): string {
 	const key = `${locale}:${currency}:whole`;
 	let formatter = currencyFormatters.get(key);
@@ -41,7 +41,7 @@ const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function formatDate(
 	date: Date,
-	locale = "de-DE",
+	locale = "en-GB",
 	options: Intl.DateTimeFormatOptions = {},
 ): string {
 	const key = `${locale}:${JSON.stringify(options)}`;
@@ -54,17 +54,17 @@ export function formatDate(
 }
 
 /**
- * "27. Aug., 20:14" — a day-and-time stamp, for "when the scan happened" /
+ * "27 Aug, 20:14" — a day-and-time stamp, for "when the scan happened" /
  * "when you uploaded". Pins the timezone so the server (UTC on Vercel) and the
  * browser render the same string and hydration does not mismatch.
  */
 export function formatDayTime(date: Date, timeZone = "Europe/Berlin"): string {
-	const day = formatDate(date, "de-DE", {
+	const day = formatDate(date, "en-GB", {
 		day: "numeric",
 		month: "short",
 		timeZone,
 	});
-	const time = formatDate(date, "de-DE", {
+	const time = formatDate(date, "en-GB", {
 		hour: "2-digit",
 		minute: "2-digit",
 		timeZone,
@@ -78,7 +78,7 @@ export function describeCount(count: number, noun: string): string {
 }
 
 /**
- * "Sa., 13. Sept. 2026" — the one receipt-date reading used everywhere a
+ * "Sat, 13 Sept 2026" — the one receipt-date reading used everywhere a
  * transaction date is restated to the user (the receipts list, the receipt
  * detail page, the discard dialog, the review save bar). Takes either a
  * `Date` (already UTC-midnight, as stored) or the first 10 characters of an
@@ -92,7 +92,7 @@ export function formatReceiptDate(
 ): string {
 	const resolved = typeof date === "string" ? parseIsoDateOnly(date) : date;
 	if (!resolved || Number.isNaN(resolved.getTime())) return "no date";
-	return formatDate(resolved, "de-DE", {
+	return formatDate(resolved, "en-GB", {
 		weekday: "short",
 		day: "numeric",
 		month: "short",

@@ -130,13 +130,13 @@ describe("getAllTimeRange", () => {
 		);
 		expect(from).toEqual(new Date(2025, 3, 12, 0, 0, 0, 0));
 		expect(to).toEqual(endOfDay(now));
-		expect(label).toBe("First receipt Apr 12, 2025 — 17 months");
+		expect(label).toBe("First receipt 12 Apr 2025 — 17 months");
 		expect(periodMonths).toBe(17);
 	});
 
 	it("uses singular 'month' for a first receipt this month", () => {
 		const { label, periodMonths } = getAllTimeRange(new Date(2026, 7, 3), now);
-		expect(label).toBe("First receipt Aug 3, 2026 — 1 month");
+		expect(label).toBe("First receipt 3 Aug 2026 — 1 month");
 		expect(periodMonths).toBe(1);
 	});
 
@@ -200,7 +200,7 @@ describe("resolveDateRange", () => {
 		const range = resolveDateRange("custom", "2026-01-05", "2026-01-10", now);
 		expect(range.from).toEqual(new Date(2026, 0, 5, 0, 0, 0, 0));
 		expect(range.to).toEqual(new Date(2026, 0, 10, 23, 59, 59, 999));
-		expect(range.label).toBe("Jan 5, 2026 – Jan 10, 2026");
+		expect(range.label).toBe("5 Jan 2026 – 10 Jan 2026");
 		// ~6 days elapsed → floored to 1.
 		expect(range.periodMonths).toBe(1);
 	});
