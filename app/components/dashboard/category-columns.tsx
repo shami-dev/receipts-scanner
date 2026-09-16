@@ -305,7 +305,7 @@ export function CategoryRankedList({
 					<li key={bar.id}>
 						<button
 							type="button"
-							className={`grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto_2.75rem] items-center gap-3 rounded-field px-1 py-1 text-sm ${active ? "bg-wash" : ""} ${clickable ? "cursor-pointer" : "cursor-default"}`}
+							className={`grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto_2.75rem] items-center gap-3 rounded-field px-1 py-1 text-left text-sm ${active ? "bg-wash" : ""} ${clickable ? "cursor-pointer" : "cursor-default"}`}
 							{...(clickable
 								? {
 										"aria-pressed": active,
