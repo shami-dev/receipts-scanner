@@ -244,7 +244,9 @@ export function ColumnChart({
 											navigate(receiptsHref);
 										}
 									}}
-									className="focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field"
+									className={`focus-ring group relative flex h-full min-w-0 items-end justify-center rounded-field ${
+										receiptsHref ? "cursor-pointer" : ""
+									}`}
 								>
 									<span
 										aria-hidden="true"
