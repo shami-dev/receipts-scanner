@@ -183,7 +183,7 @@ describe("buildMonthlyTrend", () => {
 			expect(shape(trend.slots)).toHaveLength(12);
 			expect(trend.slots[0].id).toBe("2025-10");
 			expect(trend.band).toEqual({ start: 11, end: 11, label: "your period" });
-			expect(trend.metaText).toBe("October 2025 – September 2026");
+			expect(trend.metaText).toBe("Oct 2025 – Sep 2026");
 			expect(trend.chartLabel).toBe(
 				"Spend per month, October 2025 – September 2026",
 			);
@@ -218,7 +218,7 @@ describe("buildMonthlyTrend", () => {
 				"2024-05",
 			]);
 			expect(trend.band).toMatchObject({ start: 2, end: 4 });
-			expect(trend.metaText).toBe("January – May 2024");
+			expect(trend.metaText).toBe("Jan – May 2024");
 		});
 
 		it("a 20-month range: 20 columns and no band, since it would shade them all", () => {
@@ -230,7 +230,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.slots).toHaveLength(20);
 			expect(trend.band).toBeNull();
-			expect(trend.metaText).toBe("January 2025 – August 2026");
+			expect(trend.metaText).toBe("Jan 2025 – Aug 2026");
 		});
 
 		it("All time past two years: quarters, the last one in progress", () => {
@@ -264,7 +264,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(shape(trend.slots)).toEqual(["2026-08", "2026-09"]);
 			expect(trend.band).toMatchObject({ start: 1, end: 1 });
-			expect(trend.metaText).toBe("August – September 2026");
+			expect(trend.metaText).toBe("Aug – Sep 2026");
 		});
 	});
 
@@ -490,7 +490,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.average).toMatchObject({
 				cents: 30_000,
-				label: `avg ${formatWholeCurrency(30_000)}`,
+				label: `Average ${formatWholeCurrency(30_000)}`,
 				description: `Average of 11 complete months: ${formatCurrency(30_000)}`,
 			});
 		});
@@ -544,7 +544,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.average).toMatchObject({
 				cents: 30_000,
-				label: `avg / quarter ${formatWholeCurrency(30_000)}`,
+				label: `Average / quarter ${formatWholeCurrency(30_000)}`,
 				description: `Average of 11 complete quarters: ${formatCurrency(30_000)}`,
 			});
 		});
@@ -605,7 +605,7 @@ describe("buildMonthlyTrend", () => {
 			expect(narrowLabels(newAccount.slots)).toEqual(["A", "S"]);
 			// No boundary to mark: the meta line carries the year instead.
 			expect(wideYears(newAccount.slots)).toEqual([null, null]);
-			expect(newAccount.metaText).toBe("August – September 2026");
+			expect(newAccount.metaText).toBe("Aug – Sep 2026");
 
 			const oldRange = buildMonthlyTrend(
 				months("2024-01", "2024-05"),
@@ -614,7 +614,7 @@ describe("buildMonthlyTrend", () => {
 				now,
 			);
 			expect(wideYears(oldRange.slots)).toEqual([null, null, null, null, null]);
-			expect(oldRange.metaText).toBe("January – May 2024");
+			expect(oldRange.metaText).toBe("Jan – May 2024");
 		});
 
 		it("drops the first column's year when January is right beside it", () => {

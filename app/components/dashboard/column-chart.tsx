@@ -29,9 +29,11 @@ import type {
  * in visually hidden text for a screen reader, not printed.
  *
  * Behind the columns, the page's selected period is a `primary/10` band with a
- * bracket label; across them, a dashed line marks the average of the complete
- * buckets. Both are drawn as fractions of the top tick, which the caller makes
- * the chart's ceiling.
+ * bracket label, drawn as a fraction of the top tick, which the caller makes
+ * the chart's ceiling. The average of the complete buckets isn't drawn on the
+ * chart — it would compete with the columns' own printed figures — it's
+ * printed beside the panel's meta line instead (`ByMonthPanel`); this list
+ * still carries it for a screen reader via `aria-describedby`.
  */
 
 // A token reference, not a colour literal — `--color-base-100` is the theme's.
@@ -274,23 +276,9 @@ export function ColumnChart({
 					</ol>
 
 					{average && (
-						<div
-							className="pointer-events-none absolute inset-x-0 border-base-content/50 border-t border-dashed"
-							style={{ bottom: pct(average.fraction) }}
-						>
-							<span
-								aria-hidden="true"
-								// `bottom-8`, not `bottom-1`: clears a same-height column's
-								// own value label, which floats 0.25rem above its bar — right
-								// where the average line sits when a bar happens to match it.
-								className="absolute bottom-8 left-1 rounded-field bg-base-100 px-1 font-mono text-base-content/80 text-xs tabular-nums"
-							>
-								{average.label}
-							</span>
-							<span id={averageId} className="sr-only">
-								{average.description}
-							</span>
-						</div>
+						<span id={averageId} className="sr-only">
+							{average.description}
+						</span>
 					)}
 				</div>
 

@@ -89,14 +89,13 @@ export interface TrendTick {
 	fraction: number;
 }
 
-/** The dashed reference line across the columns. */
+/** The average of the complete buckets, printed beside the panel's meta line. */
 export interface TrendAverage {
 	cents: number;
-	/** Drawn on the line — `avg 313 €`. */
+	/** Printed next to the period, e.g. "Average 313 €". */
 	label: string;
-	/** Read to a screen reader in place of the line. */
+	/** Read to a screen reader alongside the chart. */
 	description: string;
-	fraction: number;
 }
 
 /** The selected period as a shaded run of slots, `start`–`end` inclusive. */
@@ -436,6 +435,13 @@ export function buildMonthlyTrend(
 		end,
 		granularity === "quarter" ? quarterName : longMonth,
 	);
+	// The meta line's own span, in short month names — "Aug – Sep 2026" reads
+	// better beside the average than the full "August – September 2026".
+	const metaSpan = describeSpan(
+		start,
+		end,
+		granularity === "quarter" ? quarterName : shortMonth,
+	);
 
 	const byMonth = new Map(
 		monthly.map((row) => [indexOfKey(row.monthKey), row]),
@@ -550,7 +556,8 @@ export function buildMonthlyTrend(
 			? null
 			: { start: bandStart, end: bandEnd, label: "your period" };
 
-	const metaText = granularity === "quarter" ? `${span} · by quarter` : span;
+	const metaText =
+		granularity === "quarter" ? `${metaSpan} · by quarter` : metaSpan;
 
 	return {
 		slots,
@@ -566,12 +573,11 @@ export function buildMonthlyTrend(
 						cents: averageCents,
 						label:
 							granularity === "quarter"
-								? `avg / quarter ${formatWholeCurrency(averageCents)}`
-								: `avg ${formatWholeCurrency(averageCents)}`,
+								? `Average / quarter ${formatWholeCurrency(averageCents)}`
+								: `Average ${formatWholeCurrency(averageCents)}`,
 						description: `Average of ${complete.length} complete ${granularity}${
 							complete.length === 1 ? "" : "s"
 						}${quiet > 0 ? ` (${quiet} with no receipts)` : ""}: ${formatCurrency(averageCents)}`,
-						fraction: averageCents / ceiling,
 					},
 		band,
 		metaText,

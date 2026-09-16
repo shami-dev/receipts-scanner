@@ -3,11 +3,17 @@ import { buildRangeButtonLabel } from "./presets";
 
 describe("buildRangeButtonLabel", () => {
 	it("prefixes a preset's own name onto its resolved label when they differ", () => {
-		expect(buildRangeButtonLabel("last-month", "August 2026")).toBe(
-			"Last month · August 2026",
+		expect(buildRangeButtonLabel("3months", "Jun 1 – Aug 31, 2026")).toBe(
+			"Last 3 months · Jun 1 – Aug 31, 2026",
 		);
+	});
+
+	it("shows current-month and last-month as just their preset name, no resolved date", () => {
 		expect(buildRangeButtonLabel("current-month", "September 2026")).toBe(
-			"This month · September 2026",
+			"This month",
+		);
+		expect(buildRangeButtonLabel("last-month", "August 2026")).toBe(
+			"Last month",
 		);
 	});
 
