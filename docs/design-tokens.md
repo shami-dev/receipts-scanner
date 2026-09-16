@@ -338,6 +338,29 @@ inside `@layer utilities` while daisyUI's component rules sit in a sublayer, so 
 utility wins with no `!important`. Any control inside a **filled** alert needs it; a
 tinted `bg-*/10` wash keeps `base-content` and does not.
 
+### Filter controls
+
+The `/receipts` search box, the dashboard date-range trigger and the "All categories"
+select share one quiet field look: a field border, regular `text-sm`, `h-8` (32px).
+`input-sm`/`select-sm` already land there via the sizing block above; the date-range
+trigger is a plain `<button>`, not an `input`/`select`, so it reads the same geometry
+off daisyUI's own field variables through the `field-trigger` utility in `app/app.css`
+instead. `focus-ring` covers its keyboard focus, replacing the input focus style it
+opts out of by not being a real `.input`.
+
+### Text link
+
+An inline action inside running text — the review save bar's "Jump to it", the
+receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
+weight, a hairline underline that solidifies to the current colour on hover,
+`focus-ring` for keyboard focus. It is the store table's link look, pulled into a
+shared recipe. `link-primary` (blue, bold) isn't used in any app route; the `/dev/flow-a`
+gallery has leftovers from before this pass and is left alone.
+
+A standalone back link ("← Receipts", "Back to dashboard") keeps its own muted
+`text-base-content/70` with underline-on-hover look — it is not running prose, so it
+does not switch to `text-link`.
+
 ## Spacing — the 4px grid
 
 Tailwind's scale as it ships: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =

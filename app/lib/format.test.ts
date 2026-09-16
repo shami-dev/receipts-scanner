@@ -13,11 +13,26 @@ describe("describeCount", () => {
 });
 
 describe("formatReceiptDate", () => {
-	it("reads the calendar date, not the local timezone", () => {
-		expect(formatReceiptDate("2026-08-27T23:00:00.000Z")).toBe("27. Aug. 2026");
+	it("reads an ISO string's calendar date, not the local timezone", () => {
+		expect(formatReceiptDate("2026-09-13T23:00:00.000Z")).toBe(
+			"So., 13. Sept. 2026",
+		);
 	});
 
-	it("falls back to the raw date slice when it can't parse", () => {
-		expect(formatReceiptDate("not-a-date")).toBe("not-a-date");
+	it("reads a Date in UTC", () => {
+		expect(formatReceiptDate(new Date(Date.UTC(2026, 8, 13)))).toBe(
+			"So., 13. Sept. 2026",
+		);
+	});
+
+	it("drops the year when overridden", () => {
+		expect(formatReceiptDate("2026-09-13", { year: undefined })).toBe(
+			"So., 13. Sept.",
+		);
+	});
+
+	it("falls back to 'no date' when it can't parse", () => {
+		expect(formatReceiptDate("not-a-date")).toBe("no date");
+		expect(formatReceiptDate(new Date(Number.NaN))).toBe("no date");
 	});
 });

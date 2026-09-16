@@ -104,7 +104,7 @@ export function StoreTable({ rows, period }: StoreTableProps) {
 								) : (
 									<Link
 										to={receiptsHrefForStore(row.name, period)}
-										className="focus-ring block max-w-28 truncate underline decoration-hairline underline-offset-2 hover:decoration-current sm:max-w-40"
+										className="text-link focus-ring block max-w-28 truncate sm:max-w-40"
 									>
 										{row.name}
 									</Link>

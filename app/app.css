@@ -274,6 +274,47 @@
 	}
 }
 
+/* -------------------------------------------------------------------------- */
+/* Quiet field controls — one look for the search box, the date-range         */
+/* trigger and the category select: field border, `text-sm`, `h-8`.          */
+/*                                                                            */
+/* `input-sm`/`select-sm` already land on this look via the daisyUI sizing    */
+/* block above. `field-trigger` gives a plain `<button>` (the date-range      */
+/* picker's trigger) the same geometry, read off daisyUI's own field         */
+/* variables rather than literals, since it can't take `input`/`select`      */
+/* themselves. `focus-ring` covers keyboard focus in place of daisyUI's own   */
+/* input focus style, which this opts out of.                                */
+/* -------------------------------------------------------------------------- */
+@utility field-trigger {
+	display: inline-flex;
+	align-items: center;
+	height: calc(var(--size-field) * 8);
+	padding-inline: 0.75rem;
+	border: var(--border) solid
+		color-mix(in oklab, var(--color-base-content) 20%, transparent);
+	border-radius: var(--radius-field);
+	background-color: var(--color-base-100);
+	font-weight: 400;
+	&:hover {
+		background-color: var(--color-base-200);
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inline text link — the store table's look (inherited colour/weight, a      */
+/* hairline underline that solidifies on hover), pulled out so any inline     */
+/* action inside running text can share it instead of daisyUI's `.link`,      */
+/* which is blue and bold and matches nothing else in the app.                */
+/* -------------------------------------------------------------------------- */
+@utility text-link {
+	text-decoration-line: underline;
+	text-decoration-color: var(--color-hairline);
+	text-underline-offset: 2px;
+	&:hover {
+		text-decoration-color: currentColor;
+	}
+}
+
 /* Shadow tint — see the `@theme` elevation note. Winter: the base-content navy
  * at low alpha (re-tinted for winter in PR #124). Night: near-black, stronger
  * alpha, since a hue-tinted shadow disappears on the dark ground. */

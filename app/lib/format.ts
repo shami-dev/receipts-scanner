@@ -78,18 +78,32 @@ export function describeCount(count: number, noun: string): string {
 }
 
 /**
- * "27. Aug. 2026" from an ISO transaction-date string, read as a plain
- * calendar date (no timezone shift) — the receipt reading used wherever a
- * store/date/total summary is restated back to the user (the discard dialog,
- * the review save bar).
+ * "Sa., 13. Sept. 2026" — the one receipt-date reading used everywhere a
+ * transaction date is restated to the user (the receipts list, the receipt
+ * detail page, the discard dialog, the review save bar). Takes either a
+ * `Date` (already UTC-midnight, as stored) or the first 10 characters of an
+ * ISO string, and always reads/prints in UTC so the viewer's timezone can't
+ * shift the calendar day. An unparseable string reads back as "no date"
+ * rather than the raw input, matching `describeDraftChanges`' fallback.
  */
-export function formatReceiptDate(iso: string): string {
-	const datePart = iso.slice(0, 10);
-	const [y, m, d] = datePart.split("-").map(Number);
-	if (!y || !m || !d) return datePart;
-	return formatDate(new Date(y, m - 1, d), "de-DE", {
+export function formatReceiptDate(
+	date: Date | string,
+	options: Intl.DateTimeFormatOptions = {},
+): string {
+	const resolved = typeof date === "string" ? parseIsoDateOnly(date) : date;
+	if (!resolved || Number.isNaN(resolved.getTime())) return "no date";
+	return formatDate(resolved, "de-DE", {
+		weekday: "short",
 		day: "numeric",
 		month: "short",
 		year: "numeric",
+		timeZone: "UTC",
+		...options,
 	});
+}
+
+function parseIsoDateOnly(iso: string): Date | null {
+	const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+	if (!y || !m || !d) return null;
+	return new Date(Date.UTC(y, m - 1, d));
 }
