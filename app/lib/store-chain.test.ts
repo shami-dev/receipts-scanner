@@ -11,18 +11,18 @@ import {
 
 describe("chainOf", () => {
 	it("folds legacy branch strings onto one chain", () => {
-		expect(chainOf("PINGO DOCE - LOJA 0421")).toBe("Pingo Doce");
-		expect(chainOf("Continente Bom Dia Benfica")).toBe("Continente");
-		expect(chainOf("LIDL PORTO 12")).toBe("Lidl");
+		expect(chainOf("PINGO DOCE - LOJA 0421")).toBe("PINGO DOCE");
+		expect(chainOf("Continente Bom Dia Benfica")).toBe("CONTINENTE");
+		expect(chainOf("LIDL PORTO 12")).toBe("LIDL");
 	});
 
 	it("is case- and accent-insensitive", () => {
-		expect(chainOf("minipreço")).toBe("Minipreço");
-		expect(chainOf("INTERMARCHÉ CONTACT")).toBe("Intermarché");
+		expect(chainOf("minipreço")).toBe("MINIPREÇO");
+		expect(chainOf("INTERMARCHÉ CONTACT")).toBe("INTERMARCHÉ");
 	});
 
 	it("maps a renamed chain onto its current name", () => {
-		expect(chainOf("Jumbo Cascais")).toBe("Auchan");
+		expect(chainOf("Jumbo Cascais")).toBe("AUCHAN");
 	});
 
 	it("keeps an unknown name as itself, trimmed", () => {
@@ -70,11 +70,11 @@ describe("buildChainBreakdown", () => {
 
 		expect(totalCents).toBe(12_500);
 		expect(rows.map((r) => r.name)).toEqual([
-			"Continente",
-			"Pingo Doce",
-			"Lidl",
+			"CONTINENTE",
+			"PINGO DOCE",
+			"LIDL",
 		]);
-		const pingoDoce = rows.find((r) => r.name === "Pingo Doce");
+		const pingoDoce = rows.find((r) => r.name === "PINGO DOCE");
 		expect(pingoDoce).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,
@@ -90,7 +90,7 @@ describe("buildChainBreakdown", () => {
 			input("Aldi Seixal", 1000, 1),
 		]);
 
-		expect(rows.map((r) => r.name)).toContain("Aldi");
+		expect(rows.map((r) => r.name)).toContain("ALDI");
 		expect(rows.every((r) => !r.grouped)).toBe(true);
 	});
 
@@ -153,7 +153,7 @@ describe("buildStoreTableRows", () => {
 			]),
 		);
 
-		expect(rows.map((r) => r.name)).toEqual(["Pingo Doce", "Lidl"]);
+		expect(rows.map((r) => r.name)).toEqual(["PINGO DOCE", "LIDL"]);
 		expect(rows[0]).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,

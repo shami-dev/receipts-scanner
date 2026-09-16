@@ -3,9 +3,9 @@
  * one, and the trip economics that fall out of it.
  *
  * The store name is a field the user confirms at review (`review-details-panel`),
- * so five Lidl branches are already five `stores` rows carrying one name and
+ * so five LIDL branches are already five `stores` rows carrying one name and
  * grouping by `stores.name` is most of the way to a chain grouping. What is left
- * is legacy noise — `PINGO DOCE - LOJA 0421`, `Continente Bom Dia Benfica` — and
+ * is legacy noise — `PINGO DOCE - LOJA 0421`, `CONTINENTE BOM DIA BENFICA` — and
  * that is what `chainOf` normalises away, at read time, with no migration.
  *
  * An unmatched name keeps *itself* rather than being thrown away: a name the map
@@ -35,26 +35,26 @@ function normalize(name: string): string {
  * merge is not.
  */
 const CHAIN_PATTERNS: ReadonlyArray<readonly [string, readonly string[]]> = [
-	["Continente", ["CONTINENTE", "MODELO"]],
-	["Pingo Doce", ["PINGO DOCE"]],
-	["Lidl", ["LIDL"]],
-	["Auchan", ["AUCHAN", "JUMBO"]],
+	["CONTINENTE", ["CONTINENTE", "MODELO"]],
+	["PINGO DOCE", ["PINGO DOCE"]],
+	["LIDL", ["LIDL"]],
+	["AUCHAN", ["AUCHAN", "JUMBO"]],
 	// "ECOMARCHE" (Écomarché) is a distinct Intermarché fascia, not subsumed by
 	// the "INTERMARCHE" needle — one token each, matched as whole tokens.
-	["Intermarché", ["INTERMARCHE", "ECOMARCHE"]],
-	["Minipreço", ["MINIPRECO"]],
-	["Mercadona", ["MERCADONA"]],
-	["Froiz", ["FROIZ"]],
-	["Aldi", ["ALDI"]],
-	["El Corte Inglés", ["CORTE INGLES"]],
-	["Recheio", ["RECHEIO"]],
-	["Makro", ["MAKRO"]],
-	["Spar", ["SPAR", "EUROSPAR"]],
-	["Amanhecer", ["AMANHECER"]],
-	["Meu Super", ["MEU SUPER"]],
-	["Coviran", ["COVIRAN"]],
-	["Celeiro", ["CELEIRO"]],
-	["Go Natural", ["GO NATURAL"]],
+	["INTERMARCHÉ", ["INTERMARCHE", "ECOMARCHE"]],
+	["MINIPREÇO", ["MINIPRECO"]],
+	["MERCADONA", ["MERCADONA"]],
+	["FROIZ", ["FROIZ"]],
+	["ALDI", ["ALDI"]],
+	["EL CORTE INGLÉS", ["CORTE INGLES"]],
+	["RECHEIO", ["RECHEIO"]],
+	["MAKRO", ["MAKRO"]],
+	["SPAR", ["SPAR", "EUROSPAR"]],
+	["AMANHECER", ["AMANHECER"]],
+	["MEU SUPER", ["MEU SUPER"]],
+	["COVIRAN", ["COVIRAN"]],
+	["CELEIRO", ["CELEIRO"]],
+	["GO NATURAL", ["GO NATURAL"]],
 ];
 
 /** The chain names the map can produce — for the "nudge toward an existing

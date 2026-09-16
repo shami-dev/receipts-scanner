@@ -311,27 +311,27 @@ const STORE_SPEND: StoreSpendInput[] = [
 		receiptCount: 13,
 	},
 	{
-		storeName: "Frutaria Central",
+		storeName: "FRUTARIA CENTRAL",
 		totalCents: 8_420,
 		receiptCount: 2,
 	},
 	{
-		storeName: "Talho do Bairro",
+		storeName: "TALHO DO BAIRRO",
 		totalCents: 6_910,
 		receiptCount: 2,
 	},
 	{
-		storeName: "Mercearia São Bento",
+		storeName: "MERCEARIA SÃO BENTO",
 		totalCents: 5_240,
 		receiptCount: 1,
 	},
 	{
-		storeName: "Padaria Portuguesa Saldanha",
+		storeName: "PADARIA PORTUGUESA SALDANHA",
 		totalCents: 3_180,
 		receiptCount: 1,
 	},
 	{
-		storeName: "Feira de Carcavelos",
+		storeName: "FEIRA DE CARCAVELOS",
 		totalCents: 2_222,
 		receiptCount: 1,
 	},
@@ -348,7 +348,7 @@ const STORES_LONE_INDEPENDENT = buildStoreTableRows(
 			totalCents: 131_331,
 			receiptCount: 34,
 		},
-		{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
+		{ storeName: "FRUTARIA CENTRAL", totalCents: 8_420, receiptCount: 2 },
 	]),
 );
 
@@ -356,9 +356,9 @@ const STORES_LONE_INDEPENDENT = buildStoreTableRows(
 // its own, so every row is named and ranked.
 const STORES_INDEPENDENTS_ONLY = buildStoreTableRows(
 	buildChainBreakdown([
-		{ storeName: "Frutaria Central", totalCents: 8_420, receiptCount: 2 },
-		{ storeName: "Talho do Bairro", totalCents: 6_910, receiptCount: 2 },
-		{ storeName: "Mercearia São Bento", totalCents: 5_240, receiptCount: 1 },
+		{ storeName: "FRUTARIA CENTRAL", totalCents: 8_420, receiptCount: 2 },
+		{ storeName: "TALHO DO BAIRRO", totalCents: 6_910, receiptCount: 2 },
+		{ storeName: "MERCEARIA SÃO BENTO", totalCents: 5_240, receiptCount: 1 },
 	]),
 );
 

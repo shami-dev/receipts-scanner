@@ -614,7 +614,7 @@ describe("classifying a stored file", () => {
 		).resolves.toEqual({
 			kind: "saved",
 			receipt: {
-				store: extracted.store.name,
+				store: extracted.store.name.toUpperCase(),
 				transactionDate: new Date(
 					extracted.receipt.transactionDate,
 				).toISOString(),

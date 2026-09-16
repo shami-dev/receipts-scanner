@@ -18,7 +18,8 @@
  * Returns `""` for a name with no letters or digits (the shared schema admits a
  * blank one); callers treat an empty key as "no usable name to match on".
  *
- * Never a display string: `stores.name` keeps the first spelling that was seen.
+ * Still needed alongside `canonicalStoreName`: it also folds accents, and it is
+ * what matches a row written before `canonicalStoreName` existed.
  */
 export function normalizeStoreName(name: string): string {
 	return name
@@ -29,4 +30,21 @@ export function normalizeStoreName(name: string): string {
 		.replace(/^[^\p{L}\p{N}]+/u, "")
 		.replace(/[^\p{L}\p{N}]+$/u, "")
 		.toLowerCase();
+}
+
+/**
+ * The display/storage casing for a store name: uppercase, like the receipt
+ * header it was read from. Applied where a store name is first captured from
+ * a scan (`createReceiptDraft`) and again where it is persisted
+ * (`findOrCreateStore`), so `stores.name` is uppercase regardless of which
+ * casing the model or a manual correction used.
+ *
+ * The trailing `normalize("NFC")` guards against a model output in
+ * decomposed (NFD) form — `toUpperCase` uppercases the base letter but leaves
+ * a combining accent mark as-is, and SQL's `GROUP BY`/`=` compare bytes, not
+ * grapheme-equivalence, so two visually-identical names in different forms
+ * would otherwise stay split.
+ */
+export function canonicalStoreName(name: string): string {
+	return name.trim().toUpperCase().normalize("NFC");
 }
