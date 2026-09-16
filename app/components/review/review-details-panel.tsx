@@ -14,7 +14,7 @@ import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
  * or one that cannot be judged yet (no total entered).
  */
 export interface LinesSum {
-	/** Pre-formatted, e.g. `68,14 €`. */
+	/** Pre-formatted, e.g. `€68.14`. */
 	text: string;
 	badge: { label: string; tone: "success" | "warning" | "neutral" };
 }

@@ -60,7 +60,7 @@ export function getCurrentMonthRange(now: Date): DateRange {
 	const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 	const from = startOfDay(firstOfThisMonth);
 	const to = endOfDay(now);
-	const label = now.toLocaleDateString("en-US", {
+	const label = now.toLocaleDateString("en-GB", {
 		month: "long",
 		year: "numeric",
 	});
@@ -98,7 +98,7 @@ export function getLastMonthRange(now: Date): DateRange {
 	return {
 		from: startOfDay(firstOfLastMonth),
 		to: endOfDay(lastOfLastMonth),
-		label: firstOfLastMonth.toLocaleDateString("en-US", {
+		label: firstOfLastMonth.toLocaleDateString("en-GB", {
 			month: "long",
 			year: "numeric",
 		}),
@@ -173,7 +173,7 @@ export function getAllTimeRange(
 	const from = startOfDay(firstReceiptDate);
 	const to = endOfDay(now);
 	const months = monthsInRange(from, to);
-	const fromLabel = from.toLocaleDateString("en-US", {
+	const fromLabel = from.toLocaleDateString("en-GB", {
 		day: "numeric",
 		month: "short",
 		year: "numeric",
@@ -255,7 +255,7 @@ export function resolveDateRange(
 			}
 			const from = startOfDay(new Date(fromParsed));
 			const to = endOfDay(new Date(toParsed));
-			const label = `${from.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+			const label = `${from.toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })}`;
 			// Elapsed span in average months, not calendar months the window
 			// touches — so a 30-day pick that straddles a month boundary is ~1,
 			// not 2. Floored at 1 so a sub-month pick shows the raw total rather

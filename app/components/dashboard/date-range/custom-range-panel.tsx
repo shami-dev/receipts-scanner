@@ -84,11 +84,11 @@ export function CustomRangePanel({
 
 			<p className="text-base-content/70 text-xs">
 				{range?.from
-					? formatDate(range.from, "en-US", SUMMARY_FORMAT)
+					? formatDate(range.from, "en-GB", SUMMARY_FORMAT)
 					: "Pick a start date"}
 				{" – "}
 				{range?.to
-					? formatDate(range.to, "en-US", SUMMARY_FORMAT)
+					? formatDate(range.to, "en-GB", SUMMARY_FORMAT)
 					: "pick an end date"}
 			</p>
 

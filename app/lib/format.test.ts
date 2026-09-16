@@ -15,19 +15,19 @@ describe("describeCount", () => {
 describe("formatReceiptDate", () => {
 	it("reads an ISO string's calendar date, not the local timezone", () => {
 		expect(formatReceiptDate("2026-09-13T23:00:00.000Z")).toBe(
-			"So., 13. Sept. 2026",
+			"Sun, 13 Sept 2026",
 		);
 	});
 
 	it("reads a Date in UTC", () => {
 		expect(formatReceiptDate(new Date(Date.UTC(2026, 8, 13)))).toBe(
-			"So., 13. Sept. 2026",
+			"Sun, 13 Sept 2026",
 		);
 	});
 
 	it("drops the year when overridden", () => {
 		expect(formatReceiptDate("2026-09-13", { year: undefined })).toBe(
-			"So., 13. Sept.",
+			"Sun 13 Sept",
 		);
 	});
 

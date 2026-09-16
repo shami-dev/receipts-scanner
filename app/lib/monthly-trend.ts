@@ -92,7 +92,7 @@ export interface TrendTick {
 /** The average of the complete buckets, printed beside the panel's meta line. */
 export interface TrendAverage {
 	cents: number;
-	/** Printed next to the period, e.g. "Average 313 €". */
+	/** Printed next to the period, e.g. "Average €313". */
 	label: string;
 	/** Read to a screen reader alongside the chart. */
 	description: string;
