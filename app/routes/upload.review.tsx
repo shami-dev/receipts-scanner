@@ -25,7 +25,12 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency, formatDayTime } from "~/lib/format";
+import {
+	describeCount,
+	formatCurrency,
+	formatDayTime,
+	formatReceiptDate,
+} from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -452,6 +457,32 @@ function UploadReviewForm({
 	const showNonPurchaseCue =
 		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
 
+	// What saving will actually store, in the same words the `/receipts` history
+	// list uses for a row — so a wrong year or store shows up right next to Save,
+	// not only after the fact on that list.
+	const saveReadback = `${draft.store.name} · ${formatReceiptDate(
+		draft.transactionDate,
+	)} · ${formatCurrency(draft.totalPaidCents, draft.currency)} · ${describeCount(
+		draft.items.length,
+		"item",
+	)}`;
+
+	// The still-open dismissible cues, in the order they sit on the page —
+	// "Jump to it" always lands on the first one. A duplicate/non-purchase
+	// notice with no numeric cue never "un-blocks" this list; it is answered by
+	// Save itself ("Save anyway"), not by scrolling to it.
+	const openCheckIds = [
+		showNonPurchaseCue && "non-purchase-cue",
+		showDateCue && "date-plausibility-cue",
+		showReconciliationCue && "reconciliation-cue",
+	].filter((id): id is string => typeof id === "string");
+
+	function handleJumpToCheck() {
+		const target = document.getElementById(openCheckIds[0]);
+		target?.scrollIntoView({ behavior: "smooth", block: "center" });
+		target?.focus({ preventScroll: true });
+	}
+
 	const gapLabel = `${formatCurrency(
 		Math.abs(reconciliation.gapCents),
 		draft.currency,
@@ -702,15 +733,32 @@ function UploadReviewForm({
 						</Panel>
 
 						<ReviewSaveBar
-							headline={isSaving ? "Saving…" : "Ready to save"}
+							headline={
+								isSaving ? (
+									"Saving…"
+								) : openCheckIds.length > 0 ? (
+									<>
+										{openCheckIds.length}{" "}
+										{openCheckIds.length === 1 ? "check" : "checks"} still open
+										·{" "}
+										<button
+											type="button"
+											className="link link-primary font-medium"
+											onClick={handleJumpToCheck}
+										>
+											Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
+										</button>
+									</>
+								) : (
+									"Ready to save"
+								)
+							}
 							detail={
 								isSaving
 									? inBatch
 										? "Writing the receipt and opening the next one."
 										: "Writing the receipt."
-									: inBatch
-										? "Saving stores this receipt and opens the next one."
-										: "Saving stores this receipt."
+									: saveReadback
 							}
 							saveLabel={saveLabel}
 							isSaving={isSaving}

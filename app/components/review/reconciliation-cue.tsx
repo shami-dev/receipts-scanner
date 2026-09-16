@@ -36,8 +36,13 @@ export function ReconciliationCue({
 	return (
 		// `<output>` carries an implicit `role="status"` / `aria-live="polite"`,
 		// so the cue is announced when it appears mid-edit — and it genuinely is
-		// the result of a calculation.
-		<output className="block rounded-field border border-warning bg-warning/10 px-4 py-4">
+		// the result of a calculation. `id` + `tabIndex` are the save bar's
+		// "Jump to it" landing spot (`upload.review.tsx`).
+		<output
+			id="reconciliation-cue"
+			tabIndex={-1}
+			className="focus-ring block rounded-field border border-warning bg-warning/10 px-4 py-4"
+		>
 			<p className="text-sm font-medium">
 				The items don't add up to the total paid
 			</p>

@@ -32,7 +32,11 @@ export function NonPurchaseCue({
 	return (
 		// Same `<output>` convention as the other review cues — announced when it
 		// appears, since it is the result of a check.
-		<output className="block rounded-box border border-error bg-error/10 px-5 py-4">
+		<output
+			id="non-purchase-cue"
+			tabIndex={-1}
+			className="focus-ring block rounded-box border border-error bg-error/10 px-5 py-4"
+		>
 			<p className="text-sm font-medium">
 				This doesn&apos;t look like a purchase receipt
 			</p>
