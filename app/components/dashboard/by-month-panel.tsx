@@ -40,12 +40,21 @@ export function latestLinkableSlot(slots: TrendSlot[]): LinkableSlot | null {
  *
  * Shared by the route and the `/dev/flow-c` gallery, so the meta line, the
  * chart's accessible name and the empty copy come from one place: the trend.
+ *
+ * The average excludes the in-progress month or quarter — it hasn't closed,
+ * so folding it in would understate it against a full period. That's easy to
+ * misread as the average simply ignoring the period you're looking at, so
+ * whenever the window's last slot is still open, a note beneath the chart
+ * names it.
  */
 export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const linkable = activeId
 		? linkableOf(trend.slots.find((slot) => slot.id === activeId))
 		: latestLinkableSlot(trend.slots);
+	const lastSlot = trend.slots.at(-1);
+	const openBucket =
+		lastSlot?.kind === "bucket" && lastSlot.inProgress ? lastSlot : null;
 
 	return (
 		<PanelCard
@@ -81,6 +90,11 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 							</Link>
 						)}
 					</div>
+					{trend.average && openBucket && (
+						<p className="mt-1 text-base-content/50 text-xs">
+							Excludes {openBucket.monthLabel} — still in progress.
+						</p>
+					)}
 				</div>
 			) : (
 				<PanelEmpty>{trend.emptyText}</PanelEmpty>
