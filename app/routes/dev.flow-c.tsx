@@ -4,6 +4,7 @@ import {
 	CategoryColumns,
 	CategoryRankedList,
 } from "~/components/dashboard/category-columns";
+import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
@@ -405,13 +406,21 @@ const SUBCATEGORIES = buildSubcategoryBreakdown(
 );
 
 // Stands in for `resources/subcategory-items`, which the gallery has no user
-// to call it as. Only Cheese is seeded — every other row shows the empty case.
+// session to call as. Every row gets an entry — even an empty one — so
+// `SubcategoryList` never falls back to a real fetch for any of them; only
+// Cheese's is seeded, every other row shows the empty case.
 const CHEESE_ITEMS: SubcategoryItem[] = [
 	{ id: "p1", name: "Gouda slices", totalCents: 2_240, purchaseCount: 8 },
 	{ id: "p2", name: "Parmesan wedge", totalCents: 1_810, purchaseCount: 5 },
 	{ id: "p3", name: "Mozzarella", totalCents: 1_460, purchaseCount: 9 },
 	{ id: "p4", name: "Feta", totalCents: 930, purchaseCount: 3 },
 ];
+const SUBCATEGORY_ITEMS: Record<string, SubcategoryItem[]> = Object.fromEntries(
+	SUBCATEGORY_SPEND.map((row) => [
+		row.subcategoryId,
+		row.subcategoryId === "sub-Cheese" ? CHEESE_ITEMS : [],
+	]),
+);
 
 /** The gallery has no dashboard URL of its own — a stand-in period for the
  *  `/receipts` links this panel builds. */
@@ -421,37 +430,41 @@ const DEMO_PERIOD: DashboardPeriod = {
 	customTo: "",
 };
 
-/** The panel's open/closed behaviour, with the fetch stubbed out. */
-function SubcategoryListDemo() {
-	const [openId, setOpenId] = useState<string | null>("sub-Cheese");
-	return (
-		<SubcategoryList
-			rows={SUBCATEGORIES.rows}
-			cap={7}
-			expansion={
-				openId === null
-					? null
-					: {
-							id: openId,
-							status: "ready",
-							items: openId === "sub-Cheese" ? CHEESE_ITEMS : [],
-						}
-			}
-			onToggle={(id) => setOpenId((current) => (current === id ? null : id))}
-			period={DEMO_PERIOD}
-		/>
-	);
-}
+/**
+ * The full "By subcategory" panel — filter and list together, since the real
+ * `CategoryFilterMenu` needs somewhere to write its choice to scope the rows
+ * beside it. Passes `SUBCATEGORY_ITEMS` as every row's `preloadedItems`,
+ * standing in for the dashboard loader's real SSR preload.
+ */
+function SubcategoryPanelDemo() {
+	const [categoryId, setCategoryId] = useState("");
+	const rows =
+		categoryId === ""
+			? SUBCATEGORIES.rows
+			: SUBCATEGORIES.rows.filter((row) => row.categoryId === categoryId);
 
-/** The By subcategory filter's face — the gallery has no rows to scope. */
-function FilterStub() {
 	return (
-		<label className="flex items-center gap-2 text-base-content/70 text-sm">
-			Filtered by
-			<select className="select select-bordered select-sm w-auto cursor-pointer">
-				<option>All categories</option>
-			</select>
-		</label>
+		<PanelCard
+			title="By subcategory"
+			meta={
+				<CategoryFilterMenu
+					categories={SUBCATEGORIES.categories}
+					activeId={categoryId}
+					onChange={setCategoryId}
+				/>
+			}
+		>
+			<div className="py-2">
+				<SubcategoryList
+					rows={rows}
+					cap={7}
+					period={DEMO_PERIOD}
+					fromIso=""
+					toIso=""
+					preloadedItems={SUBCATEGORY_ITEMS}
+				/>
+			</div>
+		</PanelCard>
 	);
 }
 
@@ -543,11 +556,7 @@ export default function DevFlowC() {
 					>
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 							<CategoryPanel breakdown={FULL_CATEGORIES} />
-							<PanelCard title="By subcategory" meta={<FilterStub />}>
-								<div className="py-2">
-									<SubcategoryListDemo />
-								</div>
-							</PanelCard>
+							<SubcategoryPanelDemo />
 							<PanelCard title="By store">
 								<div className="px-5 py-3">
 									<StoreTable rows={STORES} period={DEMO_PERIOD} />
@@ -812,13 +821,9 @@ export default function DevFlowC() {
 				</Block>
 				<Block
 					title="SubcategoryList"
-					note="By subcategory. Ranked rows — glyph, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. One row is open at a time and its products are fetched, so the open row also has a loading and an error state. The last row's category is off the current vocabulary: it keeps its stored name and shows no glyph."
+					note="By subcategory. Ranked rows — glyph, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. Every row preloads its products on mount and opens independently, so several can be open at once with no wait. The last row's category is off the current vocabulary: it keeps its stored name and shows no glyph."
 				>
-					<PanelCard title="By subcategory" meta={<FilterStub />}>
-						<div className="py-2">
-							<SubcategoryListDemo />
-						</div>
-					</PanelCard>
+					<SubcategoryPanelDemo />
 				</Block>
 
 				<Block

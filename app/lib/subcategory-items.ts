@@ -18,17 +18,37 @@ export interface SubcategoryItem {
 
 export interface SubcategoryItemsResponse {
 	/**
-	 * Echoed back from the request. One fetcher serves every row, so its `data`
-	 * still holds the previous row's items for the render or two before the next
-	 * `load` reports itself in flight; the caller matches this against the row it
-	 * has open rather than showing one subcategory's products under another's
-	 * name.
+	 * Echoed back from the request. Each row owns its own fetcher (see
+	 * `SubcategoryListRow` in `subcategory-list.tsx`), so nothing on the client
+	 * needs to match this against an open row any more — it's kept as part of
+	 * the API contract, not for client-side disambiguation.
 	 */
 	subcategoryId: string;
 	items: SubcategoryItem[];
 }
 
 export const SUBCATEGORY_ITEMS_PATH = "/resources/subcategory-items";
+
+/**
+ * Shapes a subcategory's raw product-spend rows into the ranked list both the
+ * resource route and the dashboard loader's own SSR preload show — a product
+ * with nothing spent (a receipt line reconciled to zero) drops out, and the
+ * rest rank by spend, name breaking a tie.
+ *
+ * Takes anything structurally shaped like `SubcategoryItem` — including
+ * `SpendingByProductRow` from `receipts.server.ts` — without importing that
+ * server-only module here, which would pull the database into the client
+ * bundle this file is shared with.
+ */
+export function rankSubcategoryItems(
+	items: readonly SubcategoryItem[],
+): SubcategoryItem[] {
+	return [...items]
+		.filter((item) => item.totalCents > 0)
+		.sort(
+			(a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name),
+		);
+}
 
 /**
  * The period is passed as two instants rather than as the page's `?range=`,

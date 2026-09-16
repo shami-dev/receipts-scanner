@@ -1,7 +1,10 @@
 import { data } from "react-router";
 import { getSpendingsByProductForUserInRange } from "~/lib/receipts.server";
 import { requireUser } from "~/lib/require-user.server";
-import type { SubcategoryItemsResponse } from "~/lib/subcategory-items";
+import {
+	rankSubcategoryItems,
+	type SubcategoryItemsResponse,
+} from "~/lib/subcategory-items";
 
 import type { Route } from "./+types/resources.subcategory-items";
 
@@ -14,13 +17,16 @@ function parseInstant(value: string | null): Date | undefined {
 }
 
 /**
- * The products behind one subcategory in one period — what the "By
- * subcategory" panel loads when a row is expanded. There is no page.
+ * The products behind one subcategory in one period — what a "By subcategory"
+ * row fetches for itself when its id wasn't part of the dashboard loader's own
+ * SSR preload of its initially-visible top rows (`dashboard.tsx`'s `loader`).
+ * There is no page.
  *
- * Fetched on expansion rather than shipped with the dashboard loader: the
+ * That preload only covers a bounded top-N, not every subcategory: the
  * dashboard would otherwise carry every product of every subcategory on every
- * load, for an expansion most visits never open, and an all-time range makes
- * that the whole product table.
+ * load — for a "Show all" row most visits never reveal, or a row a category
+ * filter surfaces from outside that top-N, over an all-time range that's the
+ * whole product table. This endpoint is what those rows fall back to.
  */
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
@@ -50,13 +56,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const response: SubcategoryItemsResponse = {
 		subcategoryId,
-		// Ranked like every other list on the page; name breaks the tie so the
-		// order does not depend on SQLite's.
-		items: rows
-			.filter((row) => row.totalCents > 0)
-			.sort(
-				(a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name),
-			),
+		items: rankSubcategoryItems(rows),
 	};
 	return response;
 }

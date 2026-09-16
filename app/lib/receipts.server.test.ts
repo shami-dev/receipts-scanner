@@ -816,6 +816,63 @@ describe("dashboard breakdowns", () => {
 			{ name: "Bananas", purchaseCount: 3, totalCents: 650 },
 		]);
 	});
+
+	it("groups products across several subcategories in one call", async () => {
+		await confirm(
+			receipt("Continente", [
+				line({
+					rawName: "Banana",
+					subcategory: "Fresh Fruit",
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Alface",
+					subcategory: "Fresh Herbs",
+					productType: "Lettuce",
+					totalPriceCents: 90,
+				}),
+				line({
+					rawName: "Milk",
+					category: "DAIRY",
+					subcategory: "Milk",
+					productType: "Milk",
+					totalPriceCents: 200,
+				}),
+			]),
+		);
+
+		const [fruits, herbs] =
+			await receiptsServer.getSpendingsBySubcategoryForUserInRange(
+				USER_ID,
+				undefined,
+				undefined,
+				{ categoryId: "PRODUCE" },
+			);
+
+		// Milk's subcategory is deliberately left out of the request — the
+		// grouped query should return only the two asked for, not every
+		// subcategory the user has spend in.
+		const rows =
+			await receiptsServer.getSpendingsByProductForUserInSubcategories(
+				USER_ID,
+				undefined,
+				undefined,
+				{ subcategoryIds: [fruits.subcategoryId, herbs.subcategoryId] },
+			);
+
+		expect(
+			rows
+				.map((row) => ({
+					name: row.name,
+					totalCents: row.totalCents,
+					subcategoryId: row.subcategoryId,
+				}))
+				.sort((a, b) => a.name.localeCompare(b.name)),
+		).toEqual([
+			{ name: "Banana", totalCents: 150, subcategoryId: fruits.subcategoryId },
+			{ name: "Lettuce", totalCents: 90, subcategoryId: herbs.subcategoryId },
+		]);
+	});
 });
 
 describe("finding the receipt a duplicate file matches", () => {

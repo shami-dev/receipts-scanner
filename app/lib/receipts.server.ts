@@ -789,6 +789,56 @@ export async function getSpendingsByProductForUserInRange(
 	}));
 }
 
+export type SpendingByProductInSubcategoryRow = SpendingByProductRow & {
+	subcategoryId: string;
+};
+
+/**
+ * The same product breakdown as `getSpendingsByProductForUserInRange`, grouped
+ * across several subcategories in one round trip instead of one query per
+ * subcategory — for the dashboard loader's SSR preload of its initially
+ * visible "By subcategory" rows, where `db` is a remote (Turso) connection and
+ * each query is its own network round trip.
+ */
+export async function getSpendingsByProductForUserInSubcategories(
+	userId: string,
+	from: Date | undefined,
+	to: Date | undefined,
+	options: { subcategoryIds: string[] },
+): Promise<SpendingByProductInSubcategoryRow[]> {
+	// `inArray` resolves an empty array to `sql`false``, so an empty request
+	// just returns no rows rather than erroring or matching everything.
+	const conditions = [
+		eq(receipts.userId, userId),
+		inArray(productTypes.subcategoryId, options.subcategoryIds),
+	];
+	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
+	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
+
+	const rows = await db
+		.select({
+			id: productTypes.id,
+			name: productTypes.name,
+			subcategoryId: productTypes.subcategoryId,
+			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
+			purchaseCount: sql<number>`count(${receiptItems.id})`,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.where(and(...conditions))
+		.groupBy(productTypes.id, productTypes.name, productTypes.subcategoryId);
+
+	return rows.map((row) => ({
+		id: row.id,
+		name: row.name,
+		subcategoryId: row.subcategoryId,
+		totalCents: Number(row.totalCents ?? 0),
+		purchaseCount: Number(row.purchaseCount ?? 0),
+	}));
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];
