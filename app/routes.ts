@@ -26,6 +26,7 @@ export default [
 	index("routes/marketing.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
+		route("inbox", "routes/inbox.tsx"),
 		route("upload", "routes/upload.tsx"),
 		route("upload/review", "routes/upload.review.tsx"),
 		route("receipts", "routes/receipts.tsx"),
