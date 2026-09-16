@@ -82,6 +82,7 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 					<p className="px-3 py-2 font-mono text-xs text-base-content/70">
 						{scansLeftLabel(quota.remaining, quota.limit)}
 					</p>
+					<hr className="my-1 border-hairline-soft" />
 					<ThemeOptions onSelect={() => panelRef.current?.hidePopover()} />
 					<hr className="my-1 border-hairline-soft" />
 				</div>
