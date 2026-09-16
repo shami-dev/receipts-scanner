@@ -1,22 +1,15 @@
 import { useEffect, useState } from "react";
-import {
-	useFetcher,
-	useLocation,
-	useNavigation,
-	useSearchParams,
-} from "react-router";
+import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryColumns } from "~/components/dashboard/category-columns";
+import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreTable } from "~/components/dashboard/store-table";
-import {
-	type SubcategoryExpansion,
-	SubcategoryList,
-} from "~/components/dashboard/subcategory-list";
+import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { buildCategoryBreakdown } from "~/lib/category-breakdown";
@@ -27,6 +20,7 @@ import {
 	getMonthlySpendForUserInRange,
 	getSpendingByStoreForUserInRange,
 	getSpendingsByCategoryForUserInRange,
+	getSpendingsByProductForUserInSubcategories,
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
@@ -43,8 +37,8 @@ import {
 	type SubcategoryBreakdown,
 } from "~/lib/subcategory-breakdown";
 import {
-	type SubcategoryItemsResponse,
-	subcategoryItemsUrl,
+	rankSubcategoryItems,
+	type SubcategoryItem,
 } from "~/lib/subcategory-items";
 
 import type { Route } from "./+types/dashboard";
@@ -53,6 +47,10 @@ interface ByStore {
 	rows: StoreTableRow[];
 	hasData: boolean;
 }
+
+/** How many subcategories the list shows before asking — and how many of the
+ *  top rows the loader preloads products for, see `loader` below. */
+const SUBCATEGORY_CAP = 7;
 
 /**
  * "By store" — the period's store rows folded onto chains
@@ -134,13 +132,51 @@ export async function loader({ request }: Route.LoaderArgs) {
 		byCategory.totalCents,
 	);
 
+	// The panel shows these `SUBCATEGORY_CAP` rows before "Show all", so their
+	// products are worth shipping with the page rather than making every visit
+	// wait on a client round trip, after hydration, for something already known
+	// to be on screen. Sequential after `bySubcategory`: which rows are "the
+	// top ones" is exactly what that just computed. A row beyond the cap, or
+	// one only visible because a category filter surfaced it from outside this
+	// unfiltered top set, still fetches for itself — see `SubcategoryListRow`.
+	//
+	// One grouped query, not one per row: `db` is a remote connection, so seven
+	// queries would be seven network round trips. And guarded on its own — a
+	// failed preload should not take the whole dashboard down with it, so every
+	// row just falls back to fetching itself when its id isn't a key below.
+	const preloadIds = bySubcategory.rows
+		.slice(0, SUBCATEGORY_CAP)
+		.map((row) => row.id);
+	const subcategoryPreload: Record<string, SubcategoryItem[]> = {};
+	try {
+		const preloadedProducts = await getSpendingsByProductForUserInSubcategories(
+			user.id,
+			from,
+			to,
+			{ subcategoryIds: preloadIds },
+		);
+		const byId = new Map<string, SubcategoryItem[]>(
+			preloadIds.map((id) => [id, []]),
+		);
+		for (const row of preloadedProducts) {
+			byId.get(row.subcategoryId)?.push(row);
+		}
+		for (const [id, items] of byId) {
+			subcategoryPreload[id] = rankSubcategoryItems(items);
+		}
+	} catch (error) {
+		console.error("subcategory items preload failed", error);
+	}
+
 	return {
 		ready: true as const,
 		monthlyTrend,
 		byStore,
 		byCategory,
 		bySubcategory,
-		// The resolved window, for the expansion endpoint — see
+		subcategoryPreload,
+		// The resolved window — every row outside the preload above fetches
+		// itself from `resources/subcategory-items` with these bounds, see
 		// `subcategoryItemsUrl`.
 		fromIso: from.toISOString(),
 		toIso: to.toISOString(),
@@ -166,12 +202,10 @@ function describeBasis(receiptCount: number, itemCount: number): string {
 	return `${receipts} · ${items}`;
 }
 
-/** How many subcategories the list shows before asking. */
-const SUBCATEGORY_CAP = 7;
-
 /**
- * "By subcategory" — the ranked list, its category filter, and the fetch
- * behind an expanded row.
+ * "By subcategory" — the ranked list and its category filter. Each row fetches
+ * and opens independently now (`SubcategoryList` owns that), so this only
+ * owns the filter's scope.
  *
  * The filter is client-side over rows the loader already sent: scoping the
  * list is a reading of data that is on the page, not a different question, and
@@ -180,88 +214,44 @@ const SUBCATEGORY_CAP = 7;
  * either way — filtering changes what you are looking at, not what it is a
  * share of — so a scoped list still reads against the category columns beside it.
  *
- * One row is open at a time, so one fetcher is enough — but its `data` outlives
- * the row it was loaded for, so the response's echoed `subcategoryId` is what
- * decides whether what it holds belongs to the row that is open. `fetcher.state`
- * alone would not: a click sets `openId` in the same render that still sees the
- * previous row's settled data.
+ * `preloadedItems` covers the loader's unfiltered top `SUBCATEGORY_CAP` rows —
+ * a filtered view can surface a row outside that set, and that row just
+ * fetches for itself like a "Show all" row does.
  *
- * The caller keys this on the period: `openId`, the fetched items and the
- * list's own "show all" flag all describe a set of rows that a period switch
- * replaces wholesale.
+ * The caller keys this on the period: a period switch replaces this whole
+ * subtree, so every row remounts and preloads fresh rather than needing to
+ * notice the bounds moved under it.
  */
 function SubcategoryPanel({
 	breakdown,
 	fromIso,
 	toIso,
 	period,
+	preloadedItems,
 }: {
 	breakdown: SubcategoryBreakdown;
 	fromIso: string;
 	toIso: string;
 	period: DashboardPeriod;
+	preloadedItems: Record<string, SubcategoryItem[]>;
 }) {
 	const [categoryId, setCategoryId] = useState("");
-	const [openId, setOpenId] = useState<string | null>(null);
-	const fetcher = useFetcher<SubcategoryItemsResponse | { error: string }>();
 
 	const rows =
 		categoryId === ""
 			? breakdown.rows
 			: breakdown.rows.filter((row) => row.categoryId === categoryId);
 
-	function toggle(id: string) {
-		if (openId === id) {
-			setOpenId(null);
-			return;
-		}
-		setOpenId(id);
-		fetcher.load(subcategoryItemsUrl(id, fromIso, toIso));
-	}
-
-	let expansion: SubcategoryExpansion | null = null;
-	if (openId !== null) {
-		const loaded = fetcher.data;
-		if (loaded !== undefined && "items" in loaded) {
-			expansion =
-				loaded.subcategoryId === openId
-					? { id: openId, status: "ready", items: loaded.items }
-					: { id: openId, status: "loading", items: [] };
-		} else {
-			// An error response carries no id to match on, but the only way to
-			// provoke one is a request this component does not make.
-			expansion = {
-				id: openId,
-				status: loaded === undefined ? "loading" : "error",
-				items: [],
-			};
-		}
-	}
-
 	return (
 		<PanelCard
 			title="By subcategory"
 			meta={
 				breakdown.categories.length > 1 && (
-					<label className="flex items-center gap-2 text-base-content/70 text-sm">
-						Filtered by
-						<select
-							className="select select-bordered select-sm w-auto cursor-pointer"
-							value={categoryId}
-							onChange={(e) => {
-								setCategoryId(e.target.value);
-								// The open row may not survive the new scope.
-								setOpenId(null);
-							}}
-						>
-							<option value="">All categories</option>
-							{breakdown.categories.map((category) => (
-								<option key={category.id} value={category.id}>
-									{category.label}
-								</option>
-							))}
-						</select>
-					</label>
+					<CategoryFilterMenu
+						categories={breakdown.categories}
+						activeId={categoryId}
+						onChange={setCategoryId}
+					/>
 				)
 			}
 		>
@@ -270,9 +260,10 @@ function SubcategoryPanel({
 					<SubcategoryList
 						rows={rows}
 						cap={SUBCATEGORY_CAP}
-						expansion={expansion}
-						onToggle={toggle}
 						period={period}
+						fromIso={fromIso}
+						toIso={toIso}
+						preloadedItems={preloadedItems}
 					/>
 				</div>
 			) : (
@@ -382,6 +373,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		byStore,
 		byCategory,
 		bySubcategory,
+		subcategoryPreload,
 		fromIso,
 		toIso,
 		receiptCount,
@@ -477,6 +469,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					fromIso={fromIso}
 					toIso={toIso}
 					period={period}
+					preloadedItems={subcategoryPreload}
 				/>
 
 				<PanelCard title="By store">
