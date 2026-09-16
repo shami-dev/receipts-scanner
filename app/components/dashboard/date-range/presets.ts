@@ -23,7 +23,9 @@ export const RANGE_PRESETS: readonly RangePreset[] = [
 
 /**
  * The date-range trigger's face. The all-time label ("First receipt … — N
- * months") is too long for a button, so it's overridden. For a preset whose
+ * months") is too long for a button, so it's overridden, and so is
+ * current-month's ("This month · September 2026" ran long and wrapped on
+ * mobile) — both just show the preset's own name. For any other preset whose
  * resolved label names an actual window ("last-month" → "August 2026"), the
  * preset's own name is prefixed so the trigger still says what was picked:
  * "Last month · August 2026". Most presets resolve to their own name
@@ -37,6 +39,7 @@ export function buildRangeButtonLabel(
 	rangeLabel: string,
 ): string {
 	if (rangeParam === "all-time") return "All time";
+	if (rangeParam === "current-month") return "This month";
 	const presetLabel = RANGE_PRESETS.find(
 		(preset) => preset.id === rangeParam,
 	)?.label;

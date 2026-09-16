@@ -6,8 +6,11 @@ describe("buildRangeButtonLabel", () => {
 		expect(buildRangeButtonLabel("last-month", "August 2026")).toBe(
 			"Last month · August 2026",
 		);
+	});
+
+	it("shows current-month as just its preset name, no resolved date", () => {
 		expect(buildRangeButtonLabel("current-month", "September 2026")).toBe(
-			"This month · September 2026",
+			"This month",
 		);
 	});
 
