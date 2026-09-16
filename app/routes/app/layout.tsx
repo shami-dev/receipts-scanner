@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import { ThemeMenu } from "~/components/theme-menu";
 import { QuotaChip } from "~/components/upload/quota";
 import { UserMenu } from "~/components/user-menu";
+import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 import { requireUser } from "~/lib/require-user.server";
 
@@ -9,18 +10,25 @@ import type { Route } from "./+types/layout";
 
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
-	// The scan allowance is computed on every upload but was never shown; an
-	// exhausted limit surfaced only as a generic error on `/upload`. The chip
-	// makes it visible from anywhere in the app.
-	const quota = await peekDailyQuota(user.id, "receipt_upload", { request });
+	// Independent reads, run concurrently.
+	const [quota, pendingCount] = await Promise.all([
+		// The scan allowance is computed on every upload but was never shown; an
+		// exhausted limit surfaced only as a generic error on `/upload`. The
+		// chip makes it visible from anywhere in the app.
+		peekDailyQuota(user.id, "receipt_upload", { request }),
+		// The Inbox nav count — shared with `/inbox`'s own loader on the same
+		// request via `listPendingReceipts`'s per-navigation cache.
+		countPendingReceipts(user.id, { request }),
+	]);
 	return {
 		user,
 		quota: { remaining: quota.remaining, limit: quota.limit },
+		pendingCount,
 	};
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
-	const { user, quota } = loaderData;
+	const { user, quota, pendingCount } = loaderData;
 
 	return (
 		<div className="min-h-screen">
@@ -63,6 +71,36 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 								}
 							>
 								Upload
+							</NavLink>
+							<NavLink
+								to="/inbox"
+								className={({ isActive }) =>
+									`focus-ring whitespace-nowrap border-b-2 pb-0.5 ${
+										isActive
+											? "border-primary font-medium"
+											: "border-transparent text-base-content/70"
+									}`
+								}
+							>
+								{/* Below `sm` the parenthesised form doesn't fit a ~343px phone
+								 * alongside Upload/Dashboard/Receipts, so it drops the parens
+								 * there instead of wrapping (`whitespace-nowrap` keeps "Inbox"
+								 * and its count on one line, like every other link here).
+								 * `tabular-nums` keeps the digits from nudging the link's width
+								 * as the count changes. */}
+								Inbox
+								{pendingCount > 0 && (
+									<>
+										<span className="hidden tabular-nums sm:inline">
+											{" "}
+											({pendingCount})
+										</span>
+										<span className="tabular-nums sm:hidden">
+											{" "}
+											{pendingCount}
+										</span>
+									</>
+								)}
 							</NavLink>
 							<NavLink
 								to="/dashboard"

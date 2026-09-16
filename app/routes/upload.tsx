@@ -97,7 +97,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// Independent reads, run concurrently rather than three round trips in a
 	// row.
 	const [pendingEntries, snapshot, lastBatchRow] = await Promise.all([
-		listPendingReceipts(user.id),
+		listPendingReceipts(user.id, { request }),
 		peekDailyQuota(user.id, "receipt_upload", { request }),
 		// Persisted so it survives a reload, and so a fully-successful batch —
 		// which redirects straight into the first review and never returns

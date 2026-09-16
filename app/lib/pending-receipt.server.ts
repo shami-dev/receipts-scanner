@@ -163,6 +163,30 @@ export async function findPendingReceiptByPublicId(
 	return toEntry(row);
 }
 
+async function fetchPendingReceipts(
+	userId: string,
+): Promise<PendingReceiptEntry[]> {
+	await cleanupExpired(userId);
+
+	const rows = await db.query.pendingReceipts.findMany({
+		where: eq(pendingReceipts.userId, userId),
+		orderBy: (table, { asc }) => [asc(table.createdAt)],
+	});
+	const now = Date.now();
+	return rows.filter((row) => row.expiresAt.getTime() > now).map(toEntry);
+}
+
+/**
+ * Per-navigation cache for {@link listPendingReceipts} — the app layout's nav
+ * badge and a page under it (e.g. `/inbox`) both read this user's queue on
+ * the same request, and without this it was two round trips to the same
+ * rows. Same shape as `peekDailyQuota`'s cache in `rate-limit.server.ts`.
+ */
+const pendingReceiptsCache = new WeakMap<
+	Request,
+	Map<string, Promise<PendingReceiptEntry[]>>
+>();
+
 /**
  * Every review this user still has open, oldest first.
  *
@@ -175,18 +199,35 @@ export async function findPendingReceiptByPublicId(
  *
  * Ordered by `createdAt` so the queue matches the order the files were
  * selected in, and filtered by expiry on read like every other query here.
+ * Pass `request` to share one fetch with every other caller reading this
+ * user's queue on the same navigation.
  */
 export async function listPendingReceipts(
 	userId: string,
+	{ request }: { request?: Request } = {},
 ): Promise<PendingReceiptEntry[]> {
-	await cleanupExpired(userId);
+	if (!request) return fetchPendingReceipts(userId);
 
-	const rows = await db.query.pendingReceipts.findMany({
-		where: eq(pendingReceipts.userId, userId),
-		orderBy: (table, { asc }) => [asc(table.createdAt)],
-	});
-	const now = Date.now();
-	return rows.filter((row) => row.expiresAt.getTime() > now).map(toEntry);
+	let forRequest = pendingReceiptsCache.get(request);
+	if (!forRequest) {
+		forRequest = new Map();
+		pendingReceiptsCache.set(request, forRequest);
+	}
+	let promise = forRequest.get(userId);
+	if (!promise) {
+		promise = fetchPendingReceipts(userId);
+		forRequest.set(userId, promise);
+	}
+	return promise;
+}
+
+/** How many reviews are waiting — the nav badge's count, cached the same way. */
+export async function countPendingReceipts(
+	userId: string,
+	options: { request?: Request } = {},
+): Promise<number> {
+	const entries = await listPendingReceipts(userId, options);
+	return entries.length;
 }
 
 /**
