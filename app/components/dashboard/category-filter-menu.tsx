@@ -14,9 +14,12 @@ interface CategoryFilterMenuProps {
 
 /**
  * "By subcategory"'s category scope, as a menu button rather than the native
- * `<select>` it replaces: the trigger reads "Filtered by: <choice>" in one
- * line with a funnel glyph, instead of a separate "Filtered by" label beside
- * a bare select.
+ * `<select>` it replaces: the trigger reads just the current choice beside a
+ * funnel glyph — the glyph already says "this is a filter", so there's no
+ * "Filtered by:" label to repeat it. That label used to push the trigger wide
+ * enough to wrap onto its own line under the "By subcategory" title on a
+ * phone-width header; dropping it keeps both on one line down to the
+ * narrowest panel this app renders.
  *
  * Built on Base UI's `Menu` (the library `Combobox` already uses here) rather
  * than the CSS-anchor-positioned popover pattern in `theme-menu.tsx` — that
@@ -43,7 +46,7 @@ export function CategoryFilterMenu({
 		<Menu.Root>
 			<Menu.Trigger className="btn btn-ghost btn-sm gap-2 font-normal text-base-content/70">
 				<FunnelIcon aria-hidden className="h-4 w-4" />
-				Filtered by: {activeLabel}
+				{activeLabel}
 				<CaretDownIcon aria-hidden className="h-3 w-3" />
 			</Menu.Trigger>
 			<Menu.Portal>
