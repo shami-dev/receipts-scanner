@@ -52,7 +52,10 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 			title="By month"
 			meta={
 				trend.show && (
-					<span className="text-base-content/70 text-xs">{trend.metaText}</span>
+					<span className="text-base-content/70 text-xs">
+						{trend.metaText}
+						{trend.average && ` • ${trend.average.label}`}
+					</span>
 				)
 			}
 		>

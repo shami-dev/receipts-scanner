@@ -490,7 +490,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.average).toMatchObject({
 				cents: 30_000,
-				label: `avg ${formatWholeCurrency(30_000)}`,
+				label: `Average ${formatWholeCurrency(30_000)}`,
 				description: `Average of 11 complete months: ${formatCurrency(30_000)}`,
 			});
 		});
@@ -544,7 +544,7 @@ describe("buildMonthlyTrend", () => {
 			);
 			expect(trend.average).toMatchObject({
 				cents: 30_000,
-				label: `avg / quarter ${formatWholeCurrency(30_000)}`,
+				label: `Average / quarter ${formatWholeCurrency(30_000)}`,
 				description: `Average of 11 complete quarters: ${formatCurrency(30_000)}`,
 			});
 		});

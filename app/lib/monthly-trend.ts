@@ -89,14 +89,13 @@ export interface TrendTick {
 	fraction: number;
 }
 
-/** The dashed reference line across the columns. */
+/** The average of the complete buckets, printed beside the panel's meta line. */
 export interface TrendAverage {
 	cents: number;
-	/** Drawn on the line — `avg 313 €`. */
+	/** Printed next to the period, e.g. "Average 313 €". */
 	label: string;
-	/** Read to a screen reader in place of the line. */
+	/** Read to a screen reader alongside the chart. */
 	description: string;
-	fraction: number;
 }
 
 /** The selected period as a shaded run of slots, `start`–`end` inclusive. */
@@ -566,12 +565,11 @@ export function buildMonthlyTrend(
 						cents: averageCents,
 						label:
 							granularity === "quarter"
-								? `avg / quarter ${formatWholeCurrency(averageCents)}`
-								: `avg ${formatWholeCurrency(averageCents)}`,
+								? `Average / quarter ${formatWholeCurrency(averageCents)}`
+								: `Average ${formatWholeCurrency(averageCents)}`,
 						description: `Average of ${complete.length} complete ${granularity}${
 							complete.length === 1 ? "" : "s"
 						}${quiet > 0 ? ` (${quiet} with no receipts)` : ""}: ${formatCurrency(averageCents)}`,
-						fraction: averageCents / ceiling,
 					},
 		band,
 		metaText,
