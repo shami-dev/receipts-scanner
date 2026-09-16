@@ -109,11 +109,9 @@ export function StoreTable({ rows, period }: StoreTableProps) {
 										{row.name}
 									</Link>
 								)}
-								{describeShops(row) && (
-									<span className="block text-base-content/70 text-xs">
-										{describeShops(row)}
-									</span>
-								)}
+								<span className="block text-base-content/70 text-xs">
+									{describeShops(row)}
+								</span>
 							</th>
 							<td className="hidden pr-3 sm:table-cell lg:hidden xl:table-cell">
 								<MetricBar
@@ -145,8 +143,11 @@ export function StoreTable({ rows, period }: StoreTableProps) {
 	);
 }
 
-/** The second line under a store name, when one name is more than one shop. */
-function describeShops(row: StoreTableRow): string | null {
-	if (row.shopCount < 2) return null;
-	return row.grouped ? `${row.shopCount} shops` : `${row.shopCount} branches`;
+/** The second line under a store name — how many physical shops it covers,
+ *  singular included: a lone branch reads as confirmation, not just a count
+ *  that only shows up once there's more than one. */
+function describeShops(row: StoreTableRow): string {
+	const singular = row.grouped ? "shop" : "branch";
+	const plural = row.grouped ? "shops" : "branches";
+	return `${row.shopCount} ${row.shopCount === 1 ? singular : plural}`;
 }

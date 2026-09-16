@@ -19,6 +19,7 @@
 		"db:push": "drizzle-kit push",
 		"db:studio": "drizzle-kit studio",
 		"db:purge": "tsx scripts/purge-db.ts",
+		"db:uppercase-store-names": "tsx scripts/uppercase-store-names.ts",
 		"bench:install": "npm --prefix bench install",
 		"bench:typecheck": "npm --prefix bench run typecheck",
 		"bench:test": "npm --prefix bench test",

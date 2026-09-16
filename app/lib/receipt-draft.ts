@@ -3,6 +3,7 @@ import type {
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
 import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
+import { canonicalStoreName } from "~/lib/store-name";
 
 /**
  * The review form's model, kept deliberately separate from `ExtractedReceipt`.
@@ -205,7 +206,10 @@ export function fromDateInputValue(value: string): string {
  */
 export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 	return {
-		store: extracted.store,
+		store: {
+			...extracted.store,
+			name: canonicalStoreName(extracted.store.name),
+		},
 		transactionDate: extracted.receipt.transactionDate,
 		currency: extracted.receipt.currency,
 		totalPaidCents: extracted.receipt.totalPaidCents,

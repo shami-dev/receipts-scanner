@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeStoreName } from "~/lib/store-name";
+import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
 
 describe("normalizeStoreName", () => {
 	it("folds case", () => {
@@ -45,5 +45,39 @@ describe("normalizeStoreName", () => {
 			const once = normalizeStoreName(name);
 			expect(normalizeStoreName(once)).toBe(once);
 		}
+	});
+});
+
+describe("canonicalStoreName", () => {
+	it("trims and uppercases", () => {
+		expect(canonicalStoreName("  Pingo Doce  ")).toBe("PINGO DOCE");
+	});
+
+	it("uppercases accented letters", () => {
+		expect(canonicalStoreName("minipreço")).toBe("MINIPREÇO");
+		expect(canonicalStoreName("Mercearia São Bento")).toBe(
+			"MERCEARIA SÃO BENTO",
+		);
+	});
+
+	it("returns an empty string for blank input", () => {
+		expect(canonicalStoreName("   ")).toBe("");
+	});
+
+	it("is idempotent", () => {
+		for (const name of ["MINIPREÇO", "Lidl", "  Pão de Açúcar  "]) {
+			const once = canonicalStoreName(name);
+			expect(canonicalStoreName(once)).toBe(once);
+		}
+	});
+
+	it("recomposes a decomposed (NFD) accent onto its base letter", () => {
+		// "ç" as "c" + U+0327 COMBINING CEDILLA, the form some OCR/model output
+		// can arrive in — SQL compares bytes, not grapheme-equivalence, so this
+		// must land on the same precomposed "Ç" a normal scan produces.
+		const decomposed = "çontinente";
+		expect(canonicalStoreName(decomposed)).toBe(
+			canonicalStoreName("çontinente"),
+		);
 	});
 });

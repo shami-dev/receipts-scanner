@@ -423,7 +423,7 @@ describe("product resolution", () => {
 		const [lojaB] = await db
 			.select()
 			.from(schema.stores)
-			.where(eq(schema.stores.name, "Loja B"));
+			.where(eq(schema.stores.name, "LOJA B"));
 
 		await db.insert(schema.productAliases).values({
 			id: "alias-scoped",
@@ -838,7 +838,7 @@ describe("finding the receipt a duplicate file matches", () => {
 			transactionDate: new Date("2026-08-20"),
 			totalPaidCents: 150,
 			currency: "EUR",
-			store: { name: "Continente" },
+			store: { name: "CONTINENTE" },
 		});
 	});
 
@@ -885,7 +885,7 @@ describe("flagging a receipt that looks already saved", () => {
 				transactionDate: new Date("2026-08-22"),
 			}),
 		).resolves.toMatchObject({
-			store: "Continente",
+			store: "CONTINENTE",
 			totalPaidCents: 4210,
 			currency: "EUR",
 		});
@@ -963,9 +963,14 @@ describe("flagging a receipt that looks already saved", () => {
 	});
 
 	it("matches despite a difference in store-name casing", async () => {
-		// The receipt header is all caps; the model title-cased it on the first
-		// scan and left it alone on the re-scan. Same purchase all the same.
+		// Simulates a row written before store names were canonicalised to
+		// uppercase at write time (`findOrCreateStore`'s `canonicalStoreName`) —
+		// `normalizeStoreName`'s case fold is what still catches it here.
 		await saveOne();
+		await db
+			.update(schema.stores)
+			.set({ name: "Continente" })
+			.where(eq(schema.stores.name, "CONTINENTE"));
 
 		await expect(
 			receiptsServer.findPossibleDuplicateReceipt(USER_ID, {
@@ -983,7 +988,7 @@ describe("flagging a receipt that looks already saved", () => {
 				...saved,
 				storeName: "  Continente ",
 			}),
-		).resolves.toMatchObject({ store: "Continente" });
+		).resolves.toMatchObject({ store: "CONTINENTE" });
 	});
 
 	it("matches across an accented-letter case difference", async () => {
@@ -1039,7 +1044,7 @@ describe("flagging a receipt that looks already saved", () => {
 
 		await expect(
 			receiptsServer.findPossibleDuplicateReceipt(USER_ID, saved),
-		).resolves.toMatchObject({ store: "Continente" });
+		).resolves.toMatchObject({ store: "CONTINENTE" });
 	});
 });
 
@@ -1052,7 +1057,6 @@ describe("persisting an extracted receipt", () => {
 
 		const rows = await db.select().from(schema.stores);
 		expect(rows).toHaveLength(1);
-		// The first spelling to arrive is the one kept.
 		expect(rows[0].name).toBe("MERCADONA");
 	});
 
@@ -1075,7 +1079,7 @@ describe("persisting an extracted receipt", () => {
 		);
 
 		const [row] = await db.select().from(schema.stores);
-		expect(row.name).toBe("Pingo Doce");
+		expect(row.name).toBe("PINGO DOCE");
 	});
 
 	it("does not fold two receipts under one blank store name", async () => {
@@ -1187,8 +1191,8 @@ describe("getSpendingByStoreForUserInRange", () => {
 		expect(
 			[...rows].sort((a, b) => a.storeName.localeCompare(b.storeName)),
 		).toEqual([
-			{ storeName: "Continente", totalCents: 500, receiptCount: 1 },
-			{ storeName: "Lidl", totalCents: 2000, receiptCount: 2 },
+			{ storeName: "CONTINENTE", totalCents: 500, receiptCount: 1 },
+			{ storeName: "LIDL", totalCents: 2000, receiptCount: 2 },
 		]);
 		// Sums the same column as the totals stat, so the two reconcile.
 		const totals = await receiptsServer.getTotalsForUserInRange(USER_ID);
@@ -1264,15 +1268,15 @@ describe("storeIdsForUser", () => {
 
 		const ids = await receiptsServer.storeIdsForUser(
 			USER_ID,
-			(name) => chainOf(name) === "Continente",
+			(name) => chainOf(name) === "CONTINENTE",
 		);
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
 			storeIds: ids,
 		});
 		expect(page.rows.map((r) => r.storeName).sort()).toEqual([
-			"Continente Bom Dia Benfica",
-			"MODELO Continente Amadora",
+			"CONTINENTE BOM DIA BENFICA",
+			"MODELO CONTINENTE AMADORA",
 		]);
 	});
 
@@ -1326,7 +1330,7 @@ describe("listReceiptsForUser", () => {
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID);
 		expect(page.nextCursor).toBeNull();
-		expect(page.rows.map((r) => r.storeName)).toEqual(["Lidl", "Continente"]);
+		expect(page.rows.map((r) => r.storeName)).toEqual(["LIDL", "CONTINENTE"]);
 		expect(page.rows[1].itemCount).toBe(2);
 		expect(page.rows[0]).toMatchObject({
 			sourcePublicId: source.publicId,
@@ -1366,12 +1370,12 @@ describe("listReceiptsForUser", () => {
 		const [continente] = await db
 			.select()
 			.from(schema.stores)
-			.where(eq(schema.stores.name, "Continente"));
+			.where(eq(schema.stores.name, "CONTINENTE"));
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
 			storeIds: [continente.id],
 		});
-		expect(page.rows.map((r) => r.storeName)).toEqual(["Continente"]);
+		expect(page.rows.map((r) => r.storeName)).toEqual(["CONTINENTE"]);
 
 		await expect(
 			receiptsServer.listReceiptsForUser(USER_ID, { storeIds: [] }),
@@ -1399,18 +1403,18 @@ describe("listReceiptsForUser", () => {
 			productTypeId: milk.id,
 		});
 		expect(page.rows.map((r) => r.storeName).sort()).toEqual([
-			"Continente",
-			"Lidl",
+			"CONTINENTE",
+			"LIDL",
 		]);
 		// The full item count stays the receipt's whole line count, not just the
 		// matched ones — Continente's row still has both its lines.
-		const continente = page.rows.find((r) => r.storeName === "Continente");
+		const continente = page.rows.find((r) => r.storeName === "CONTINENTE");
 		expect(continente?.itemCount).toBe(2);
 		expect(continente?.matchedLines).toEqual([
 			{ rawName: "LEITE MG UHT 1L", quantity: 1, totalPriceCents: 100 },
 		]);
 
-		const lidl = page.rows.find((r) => r.storeName === "Lidl");
+		const lidl = page.rows.find((r) => r.storeName === "LIDL");
 		expect(lidl?.matchedLines).toEqual([
 			{ rawName: "Milbona Leite", quantity: 1, totalPriceCents: 100 },
 		]);
@@ -1530,7 +1534,7 @@ describe("getReceiptMonthSubtotalsForUser", () => {
 		const [lidl] = await db
 			.select()
 			.from(schema.stores)
-			.where(eq(schema.stores.name, "Lidl"));
+			.where(eq(schema.stores.name, "LIDL"));
 
 		await expect(
 			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID, {
@@ -1555,7 +1559,7 @@ describe("getReceiptForUser", () => {
 		const found = await receiptsServer.getReceiptForUser(USER_ID, row.id);
 		expect(found).toMatchObject({
 			id: row.id,
-			storeName: "Lidl",
+			storeName: "LIDL",
 			totalPaidCents: 327,
 		});
 		expect(found?.items.map((i) => i.rawName).sort()).toEqual(["Leite", "Pão"]);
@@ -1651,7 +1655,7 @@ describe("updateReceiptForUser", () => {
 		const after = await saved();
 		expect(after).toMatchObject({
 			id: before.id,
-			storeName: "Aldi",
+			storeName: "ALDI",
 			totalPaidCents: 199,
 			sourcePublicId: source.publicId,
 		});

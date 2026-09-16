@@ -83,11 +83,17 @@ describe("createReceiptDraft", () => {
 		expect(draft.totalPaidInput).toBe("12.50");
 	});
 
-	it("round-trips back to the extraction shape unchanged", () => {
+	it("round-trips back to the extraction shape unchanged, save for the store name's casing", () => {
 		const extracted = makeExtracted();
-		expect(toExtractedReceipt(createReceiptDraft(extracted))).toEqual(
-			extracted,
-		);
+		expect(toExtractedReceipt(createReceiptDraft(extracted))).toEqual({
+			...extracted,
+			store: { ...extracted.store, name: "REWE" },
+		});
+	});
+
+	it("uppercases the store name from the scan", () => {
+		const draft = createReceiptDraft(makeExtracted());
+		expect(draft.store.name).toBe("REWE");
 	});
 });
 

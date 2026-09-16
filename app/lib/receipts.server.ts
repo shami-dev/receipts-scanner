@@ -25,7 +25,7 @@ import {
 } from "~/lib/receipt-taxonomy";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { StoreSpendInput } from "~/lib/store-chain";
-import { normalizeStoreName } from "~/lib/store-name";
+import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
 import { db, schema } from "../../db";
 
 const {
@@ -797,18 +797,18 @@ async function findOrCreateStore(
 	tx: Tx,
 	store: ExtractedReceipt["store"],
 ): Promise<string> {
-	const name = store.name.trim();
+	const name = canonicalStoreName(store.name);
 	const { address } = store;
 
 	// Match the name case- and accent-insensitively (see `normalizeStoreName`):
-	// a receipt header is printed in all caps and the model title-cases it
-	// inconsistently between scans, so "MERCADONA" / "Mercadona" and "MINIPREÇO"
-	// / "Minipreço" must each resolve to one store row — two rows for one shop
-	// split the dashboard's spend-by-store and defeat
-	// `findPossibleDuplicateReceipt`. The address, when the model read one, still
-	// has to match exactly. Filtered in JS rather than SQL because SQLite's
-	// `lower()` cannot fold "Ç"; the candidate set is one address's rows, or the
-	// addressless ones, which stays small at this app's volume.
+	// `name` is already uppercased by `canonicalStoreName` above, but a row
+	// written before that existed can still carry title-cased or accent-varied
+	// spelling — "MERCADONA" must still resolve to an existing "Mercadona" row,
+	// and "MINIPREÇO" to "Minipreço" — or the shop fragments into two rows and
+	// defeats `findPossibleDuplicateReceipt`. The address, when the model read
+	// one, still has to match exactly. Filtered in JS rather than SQL because
+	// SQLite's `lower()` cannot fold "Ç"; the candidate set is one address's
+	// rows, or the addressless ones, which stays small at this app's volume.
 	//
 	// An empty key (a name that is all punctuation — the schema admits a blank
 	// one) matches nothing: better a stray extra row than every blank-named
