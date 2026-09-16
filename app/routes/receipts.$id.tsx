@@ -14,7 +14,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast } from "~/components/ui/toast";
 import { receiptPreviewUrl } from "~/lib/cloudinary.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
-import { formatDate } from "~/lib/format";
+import { formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
@@ -129,17 +129,6 @@ export async function action({ request, params }: Route.ActionArgs) {
 	}
 
 	return redirect(`/receipts/${encodeURIComponent(params.id)}?saved=1`);
-}
-
-/** "Sat 13 Sep 2026" — read as printed, matching every other receipt date. */
-function formatReceiptDate(date: Date): string {
-	return formatDate(date, "de-DE", {
-		weekday: "short",
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	});
 }
 
 export default function ReceiptDetail({

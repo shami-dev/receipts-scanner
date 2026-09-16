@@ -460,12 +460,12 @@ function UploadReviewForm({
 	// What saving will actually store, in the same words the `/receipts` history
 	// list uses for a row — so a wrong year or store shows up right next to Save,
 	// not only after the fact on that list.
-	const saveReadback = `${draft.store.name} · ${formatReceiptDate(
-		draft.transactionDate,
-	)} · ${formatCurrency(draft.totalPaidCents, draft.currency)} · ${describeCount(
-		draft.items.length,
-		"item",
-	)}`;
+	const saveReadback = `${
+		draft.store.name.trim() || "No store"
+	} · ${formatReceiptDate(draft.transactionDate)} · ${formatCurrency(
+		draft.totalPaidCents,
+		draft.currency,
+	)} · ${describeCount(draft.items.length, "item")}`;
 
 	// The still-open dismissible cues, in the order they sit on the page —
 	// "Jump to it" always lands on the first one. A duplicate/non-purchase
@@ -743,7 +743,7 @@ function UploadReviewForm({
 										·{" "}
 										<button
 											type="button"
-											className="link link-primary font-medium"
+											className="text-link focus-ring"
 											onClick={handleJumpToCheck}
 										>
 											Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑

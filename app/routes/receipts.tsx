@@ -15,7 +15,7 @@ import {
 	resolveDateRange,
 } from "~/lib/date-range";
 import { fileTypeFromContentType } from "~/lib/file-type";
-import { describeCount, formatCurrency, formatDate } from "~/lib/format";
+import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
 import {
 	getFirstReceiptDateForUser,
 	getProductTypeMatchTotals,
@@ -206,7 +206,13 @@ function FilterChip({
 
 /** The printed lines a `?productType=` filter matched on this receipt — what a
  *  misread looks like, under the row it happened on. */
-function MatchedLines({ lines }: { lines: ReceiptListMatchedLine[] }) {
+function MatchedLines({
+	lines,
+	currency,
+}: {
+	lines: ReceiptListMatchedLine[];
+	currency: string;
+}) {
 	return (
 		<ul className="mt-1 flex flex-col gap-0.5 pl-1">
 			{lines.map((line, i) => (
@@ -219,7 +225,7 @@ function MatchedLines({ lines }: { lines: ReceiptListMatchedLine[] }) {
 						{line.rawName}
 					</span>
 					<span className="shrink-0 text-base-content/70">
-						×{line.quantity} · {formatCurrency(line.totalPriceCents)}
+						×{line.quantity} · {formatCurrency(line.totalPriceCents, currency)}
 					</span>
 				</li>
 			))}
@@ -238,18 +244,11 @@ function ReceiptRowItem({ row }: { row: ReceiptRow }) {
 				<div className="min-w-0 flex-1">
 					<p className="truncate font-medium">{row.storeName}</p>
 					<p className="text-base-content/70 text-sm">
-						{/* Read as printed, not in the viewer's timezone — the app-wide
-						 * convention for a stored transaction date. */}
-						{formatDate(new Date(row.transactionDateIso), undefined, {
-							weekday: "short",
-							day: "numeric",
-							month: "short",
-							timeZone: "UTC",
-						})}{" "}
-						· {describeCount(row.itemCount, "item")}
+						{formatReceiptDate(row.transactionDateIso, { year: undefined })} ·{" "}
+						{describeCount(row.itemCount, "item")}
 					</p>
 					{row.matchedLines && row.matchedLines.length > 0 && (
-						<MatchedLines lines={row.matchedLines} />
+						<MatchedLines lines={row.matchedLines} currency={row.currency} />
 					)}
 				</div>
 				<span className="shrink-0 font-mono font-semibold tabular-nums">
@@ -455,7 +454,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 			</header>
 
 			<div className="mb-4 flex flex-wrap gap-2">
-				<label className="input input-bordered flex flex-1 items-center gap-2">
+				<label className="input input-bordered input-sm flex flex-1 items-center gap-2">
 					<MagnifyingGlassIcon
 						className="h-4 w-4 text-base-content/50"
 						aria-hidden="true"

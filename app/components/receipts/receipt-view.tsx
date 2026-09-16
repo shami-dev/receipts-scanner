@@ -111,7 +111,7 @@ export function ReceiptView({
 							{formatCurrency(reconciliation.linesTotalCents, receipt.currency)}{" "}
 							— {gap} {reconciliation.gapCents > 0 ? "short of" : "over"} the
 							total paid.{" "}
-							<Link to={editHref} className="link font-medium">
+							<Link to={editHref} className="text-link focus-ring">
 								Edit to fix
 							</Link>
 						</p>

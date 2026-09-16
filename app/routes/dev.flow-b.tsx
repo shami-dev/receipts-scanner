@@ -425,12 +425,12 @@ export default function DevFlowB() {
 		!dismissedNonPurchase;
 
 	// Same readback + "still open" logic as the live route (sketch 5).
-	const saveReadback = `${draft.store.name} · ${formatReceiptDate(
-		draft.transactionDate,
-	)} · ${formatCurrency(draft.totalPaidCents, draft.currency)} · ${describeCount(
-		draft.items.length,
-		"item",
-	)}`;
+	const saveReadback = `${
+		draft.store.name.trim() || "No store"
+	} · ${formatReceiptDate(draft.transactionDate)} · ${formatCurrency(
+		draft.totalPaidCents,
+		draft.currency,
+	)} · ${describeCount(draft.items.length, "item")}`;
 	const openCheckIds = [
 		showNonPurchaseCue && "non-purchase-cue",
 		showDateCue && "date-plausibility-cue",
@@ -645,7 +645,7 @@ export default function DevFlowB() {
 												open ·{" "}
 												<button
 													type="button"
-													className="link link-primary font-medium"
+													className="text-link focus-ring"
 													onClick={handleJumpToCheck}
 												>
 													Jump to{" "}
