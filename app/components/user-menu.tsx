@@ -12,9 +12,10 @@ interface UserMenuProps {
 
 /**
  * The identity control in the app nav: a daisyUI Popover-API dropdown holding
- * the signed-in user's name/email and a Sign out button. The trigger's
+ * the signed-in user's contact info and a Sign out button. The trigger's
  * accessible name is the user's name at every width, and the name is visible
- * next to the icon at every width too.
+ * next to the icon at every width too; the panel only adds the email above
+ * the fold, since the name is already shown on the trigger.
  *
  * Below `md` the panel also holds the scans-left figure and the theme
  * options — the standalone `QuotaChip`/`ThemeMenu` in the nav are hidden at
@@ -66,13 +67,17 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				popover="auto"
 				className="dropdown dropdown-end mt-2 min-w-56 rounded-box border border-hairline bg-base-100 p-2 shadow-lg [position-anchor:--user-menu]"
 			>
-				<div className="px-3 py-2">
-					<p className="truncate font-medium text-sm">{name ?? "Account"}</p>
-					{email && (
-						<p className="truncate text-base-content/70 text-xs">{email}</p>
-					)}
-				</div>
-				<hr className="my-1 border-hairline-soft" />
+				{/* The trigger already shows `label` (the name, or the email when
+				 * there's no name) — repeat only the other piece of contact info
+				 * here, so identity isn't shown twice in the same menu. */}
+				{name && email && (
+					<>
+						<p className="truncate px-3 py-2 text-base-content/70 text-sm">
+							{email}
+						</p>
+						<hr className="my-1 border-hairline-soft" />
+					</>
+				)}
 				<div className="md:hidden">
 					<p className="px-3 py-2 font-mono text-xs text-base-content/70">
 						{scansLeftLabel(quota.remaining, quota.limit)}
