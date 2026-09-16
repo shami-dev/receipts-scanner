@@ -435,6 +435,13 @@ export function buildMonthlyTrend(
 		end,
 		granularity === "quarter" ? quarterName : longMonth,
 	);
+	// The meta line's own span, in short month names — "Aug – Sep 2026" reads
+	// better beside the average than the full "August – September 2026".
+	const metaSpan = describeSpan(
+		start,
+		end,
+		granularity === "quarter" ? quarterName : shortMonth,
+	);
 
 	const byMonth = new Map(
 		monthly.map((row) => [indexOfKey(row.monthKey), row]),
@@ -549,7 +556,8 @@ export function buildMonthlyTrend(
 			? null
 			: { start: bandStart, end: bandEnd, label: "your period" };
 
-	const metaText = granularity === "quarter" ? `${span} · by quarter` : span;
+	const metaText =
+		granularity === "quarter" ? `${metaSpan} · by quarter` : metaSpan;
 
 	return {
 		slots,
