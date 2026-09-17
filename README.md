@@ -126,8 +126,34 @@ To go further you need keys, and each one gates exactly one thing:
 | `OPENAI_API_KEY` | Uploading a receipt — extraction returns an error |
 | `CLOUDINARY_*` (all three) | Saving a reviewed receipt, and duplicate detection |
 | `RESEND_API_KEY` | Password reset emails — in dev the link is logged to the console instead |
+| `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/inbox` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
 
 Every variable is documented in [`.env.example`](.env.example).
+
+### Email intake (optional)
+
+Forwarding a receipt to `receipts+<token>@<your domain>` scans it the same way an upload
+does. Setting this up is account and DNS configuration, not application config, so it's a
+one-time manual step rather than something `.env.example` alone gets you:
+
+1. **Add a receiving domain in Resend** ([resend.com/domains](https://resend.com/domains))
+   and add the MX record it gives you at your DNS provider — this is what routes mail
+   addressed to that domain to Resend instead of a real mailbox.
+2. **Set `INBOUND_EMAIL_DOMAIN`** to that domain (e.g. `in.example.com`).
+3. **Add a Resend Inbound webhook** pointing at `https://<your deployment>/api/inbound-email`,
+   subscribed to the `email.received` event. Resend gives you a signing secret when you
+   create it — set that as `RESEND_WEBHOOK_SECRET`.
+4. **`RESEND_API_KEY`** (shared with password-reset email) needs the receiving scope enabled,
+   since the webhook only carries metadata — attachments are fetched back from Resend's API.
+
+With all three set, the first view of `/inbox` creates a private address for the signed-in
+user (`receipts+<16-char-token>@<domain>`) and shows it on an address card, with a "Replace
+address" action that rotates the token if it leaks or ends up on a mailing list.
+
+Locally, without a real domain, `app/lib/inbound-email.server.test.ts` and
+`app/routes/api/inbound-email.test.ts` cover the webhook end-to-end against fixtures and a
+hand-computed Svix signature — see the fixture at
+`app/routes/api/__fixtures__/resend-email-received.json`.
 
 ## Scripts
 

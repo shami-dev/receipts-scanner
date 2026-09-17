@@ -425,3 +425,120 @@ describe("processing an email's attachments", () => {
 		});
 	});
 });
+
+describe("listing failed emails for the Inbox", () => {
+	it("surfaces a failed row with its recorded reason", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-failed",
+			userId: USER_ID,
+			providerEmailId: "provider-failed",
+			from: "shop@example.com",
+			subject: "Your receipt",
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+		});
+
+		const rows = await inbound.listFailedInboundEmails(USER_ID);
+		expect(rows).toEqual([
+			expect.objectContaining({
+				id: "email-failed",
+				from: "shop@example.com",
+				subject: "Your receipt",
+				failure: "no-attachment",
+			}),
+		]);
+	});
+
+	it("treats a `processing` row stuck past the stale window as transient", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-stuck",
+			userId: USER_ID,
+			providerEmailId: "provider-stuck",
+			from: "stuck@example.com",
+			subject: null,
+			status: "processing",
+			receivedAt: new Date(Date.now() - 15 * 60 * 1000),
+		});
+
+		const rows = await inbound.listFailedInboundEmails(USER_ID);
+		expect(rows).toEqual([
+			expect.objectContaining({ id: "email-stuck", failure: "transient" }),
+		]);
+	});
+
+	it("leaves out a `processing` row still inside the stale window", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-fresh",
+			userId: USER_ID,
+			providerEmailId: "provider-fresh",
+			from: "fresh@example.com",
+			subject: null,
+			status: "processing",
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+	});
+
+	it("leaves out a dismissed row", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-dismissed",
+			userId: USER_ID,
+			providerEmailId: "provider-dismissed",
+			from: "gone@example.com",
+			subject: null,
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+			dismissedAt: new Date(),
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+	});
+
+	it("counts the same rows listFailedInboundEmails returns", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-count",
+			userId: USER_ID,
+			providerEmailId: "provider-count",
+			from: "shop@example.com",
+			subject: null,
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+		});
+
+		expect(await inbound.countFailedInboundEmails(USER_ID)).toBe(1);
+	});
+});
+
+describe("dismissing a failed email", () => {
+	it("hides it from a later listing", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-to-dismiss",
+			userId: USER_ID,
+			providerEmailId: "provider-to-dismiss",
+			from: "shop@example.com",
+			subject: null,
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+		});
+
+		await inbound.dismissInboundEmail("email-to-dismiss", USER_ID);
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+	});
+
+	it("does nothing for another user's email", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-not-mine",
+			userId: USER_ID,
+			providerEmailId: "provider-not-mine",
+			from: "shop@example.com",
+			subject: null,
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+		});
+
+		await inbound.dismissInboundEmail("email-not-mine", "someone-else");
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toHaveLength(1);
+	});
+});

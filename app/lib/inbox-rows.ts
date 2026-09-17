@@ -1,3 +1,4 @@
+import type { FailedInboundEmail } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 
 /** Fewer days than this left on a pending row surfaces an expiry hint. */
@@ -21,6 +22,12 @@ export interface InboxRow {
 	createdAt: string;
 	expiresInDays: number;
 	expiresSoon: boolean;
+	/** How this row came to exist. */
+	source: "upload" | "email";
+	/** The sender's address, for an `"email"`-sourced row. */
+	sourceFrom: string | null;
+	/** The email's subject line, for an `"email"`-sourced row. */
+	sourceSubject: string | null;
 }
 
 /** The short label on the tile that stands in for an unrenderable format. */
@@ -54,5 +61,42 @@ export function mapPendingReceiptToInboxRow(
 		createdAt: entry.createdAt.toISOString(),
 		expiresInDays,
 		expiresSoon: expiresInDays < EXPIRY_WARNING_DAYS,
+		source: entry.source,
+		sourceFrom: entry.sourceFrom,
+		sourceSubject: entry.sourceSubject,
+	};
+}
+
+/** One `/inbox` row for an email that produced no review. */
+export interface FailedEmailRow {
+	id: string;
+	from: string;
+	subject: string | null;
+	/** "Email from X — <why>", built from the recorded failure reason. */
+	message: string;
+}
+
+/** Why an email failed, in the words the Inbox shows next to who sent it. */
+function failureReason(failure: FailedInboundEmail["failure"]): string {
+	switch (failure) {
+		case "no-attachment":
+			return "no receipt attachment found";
+		case "quota":
+			return "today's scan limit was reached — forward it again tomorrow";
+		case "attachments-failed":
+			return "the attachment couldn't be scanned";
+		case "transient":
+			return "something went wrong while processing this email";
+	}
+}
+
+export function mapInboundEmailToFailedRow(
+	entry: FailedInboundEmail,
+): FailedEmailRow {
+	return {
+		id: entry.id,
+		from: entry.from,
+		subject: entry.subject,
+		message: `Email from ${entry.from} — ${failureReason(entry.failure)}`,
 	};
 }

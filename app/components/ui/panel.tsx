@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
  * `border-warning/40 bg-warning/10` treatment shared by the unfinished-reviews
  * and quota panels; `muted` is the quiet `bg-base-200/50` framing.
  */
-type PanelTone = "neutral" | "warning" | "muted";
+type PanelTone = "neutral" | "warning" | "error" | "muted";
 
 const TONE: Record<PanelTone, { root: string; edge: string; divide: string }> =
 	{
@@ -24,6 +24,11 @@ const TONE: Record<PanelTone, { root: string; edge: string; divide: string }> =
 			root: "border-warning/40 bg-warning/10",
 			edge: "border-warning/25",
 			divide: "divide-warning/20",
+		},
+		error: {
+			root: "border-error/40 bg-error/10",
+			edge: "border-error/25",
+			divide: "divide-error/20",
 		},
 		muted: {
 			root: "border-hairline bg-base-200/50",

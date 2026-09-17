@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { Resend } from "resend";
 import { receiptContentHash } from "~/lib/cloudinary.server";
 import {
@@ -468,4 +468,122 @@ async function finish(
 			err,
 		);
 	}
+}
+
+/**
+ * An email that produced no review, as the Inbox shows it: who it was from,
+ * and why nothing came of it.
+ */
+export type FailedInboundEmail = {
+	id: string;
+	from: string;
+	subject: string | null;
+	receivedAt: Date;
+	failure: InboundEmailFailure;
+};
+
+/**
+ * How long a `processing` row is trusted before the Inbox stops waiting on it.
+ *
+ * There is no sweep that marks a stuck row `failed` — the only way it can stay
+ * `processing` forever is Vercel killing the function past its 300s ceiling,
+ * which happens well inside this window — so a row still `processing` after
+ * it is shown as failed (reason `"transient"`) without writing anything back:
+ * the background job may yet finish and overwrite it, at which point it stops
+ * matching this query on its own.
+ */
+const STALE_PROCESSING_MS = 10 * 60 * 1000;
+
+function toFailedInboundEmail(row: {
+	id: string;
+	from: string;
+	subject: string | null;
+	receivedAt: Date;
+	status: "processing" | "done" | "failed";
+	results: unknown;
+}): FailedInboundEmail {
+	const failure =
+		row.status === "failed"
+			? ((row.results as InboundEmailResults | null)?.failure ?? "transient")
+			: "transient";
+	return {
+		id: row.id,
+		from: row.from,
+		subject: row.subject,
+		receivedAt: row.receivedAt,
+		failure,
+	};
+}
+
+async function fetchFailedInboundEmails(
+	userId: string,
+): Promise<FailedInboundEmail[]> {
+	const staleBefore = new Date(Date.now() - STALE_PROCESSING_MS);
+	const rows = await db.query.inboundEmails.findMany({
+		where: and(
+			eq(inboundEmails.userId, userId),
+			isNull(inboundEmails.dismissedAt),
+			or(
+				eq(inboundEmails.status, "failed"),
+				and(
+					eq(inboundEmails.status, "processing"),
+					lt(inboundEmails.receivedAt, staleBefore),
+				),
+			),
+		),
+		orderBy: (table, { asc }) => [asc(table.receivedAt), asc(table.id)],
+	});
+	return rows.map(toFailedInboundEmail);
+}
+
+/**
+ * Per-navigation cache for {@link listFailedInboundEmails}, matching
+ * `pendingReceiptsCache` in `pending-receipt.server.ts`: the layout's nav
+ * badge and `/inbox` itself both read this on the same request.
+ */
+const failedInboundEmailsCache = new WeakMap<
+	Request,
+	Map<string, Promise<FailedInboundEmail[]>>
+>();
+
+/** This user's undismissed failed (or stuck) emails, oldest first. */
+export async function listFailedInboundEmails(
+	userId: string,
+	{ request }: { request?: Request } = {},
+): Promise<FailedInboundEmail[]> {
+	if (!request) return fetchFailedInboundEmails(userId);
+
+	let forRequest = failedInboundEmailsCache.get(request);
+	if (!forRequest) {
+		forRequest = new Map();
+		failedInboundEmailsCache.set(request, forRequest);
+	}
+	let promise = forRequest.get(userId);
+	if (!promise) {
+		promise = fetchFailedInboundEmails(userId);
+		forRequest.set(userId, promise);
+	}
+	return promise;
+}
+
+/** How many failed emails are waiting for a look — folded into the nav badge. */
+export async function countFailedInboundEmails(
+	userId: string,
+	options: { request?: Request } = {},
+): Promise<number> {
+	const rows = await listFailedInboundEmails(userId, options);
+	return rows.length;
+}
+
+/** "Dismiss" on a failed-email row — hides it without touching any receipt. */
+export async function dismissInboundEmail(
+	emailId: string,
+	userId: string,
+): Promise<void> {
+	await db
+		.update(inboundEmails)
+		.set({ dismissedAt: new Date() })
+		.where(
+			and(eq(inboundEmails.id, emailId), eq(inboundEmails.userId, userId)),
+		);
 }
