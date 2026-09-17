@@ -688,6 +688,7 @@ function InboxReviewForm({
 									<ReconciliationCue
 										linesTotalCents={reconciliation.linesTotalCents}
 										totalPaidCents={draft.totalPaidCents}
+										excludedCents={draft.excludedCents}
 										currency={draft.currency}
 										onAddLine={handleAddMissingLine}
 										onLeaveAsIs={() =>

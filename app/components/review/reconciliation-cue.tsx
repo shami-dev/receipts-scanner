@@ -5,6 +5,12 @@ interface ReconciliationCueProps {
 	linesTotalCents: number;
 	/** The receipt's printed total, in cents. */
 	totalPaidCents: number;
+	/**
+	 * Cents already explained by items the reviewer removed this session
+	 * (`ReceiptDraft.excludedCents`) — netted out of the gap shown below so a
+	 * deletion doesn't get double-counted as a mismatch.
+	 */
+	excludedCents: number;
 	currency: string;
 	/** Append a blank line and scroll it into view. Only offered when a line looks missing. */
 	onAddLine: () => void;
@@ -24,13 +30,15 @@ interface ReconciliationCueProps {
 export function ReconciliationCue({
 	linesTotalCents,
 	totalPaidCents,
+	excludedCents,
 	currency,
 	onAddLine,
 	onLeaveAsIs,
 }: ReconciliationCueProps) {
-	// Positive: the paper's total is above the lines, so a line looks missing.
-	// Negative: the lines overshoot it.
-	const gapCents = totalPaidCents - linesTotalCents;
+	// Positive: the paper's total (netted against anything removed this
+	// session) is above the lines, so a line looks missing. Negative: the
+	// lines overshoot it.
+	const gapCents = totalPaidCents - excludedCents - linesTotalCents;
 	const lineLooksMissing = gapCents > 0;
 
 	return (
@@ -48,8 +56,15 @@ export function ReconciliationCue({
 			</p>
 			<p className="mt-1 max-w-prose text-xs text-base-content/70">
 				The lines come to {formatCurrency(linesTotalCents, currency)}, but the
-				receipt's total is {formatCurrency(totalPaidCents, currency)} —{" "}
-				{formatCurrency(Math.abs(gapCents), currency)}{" "}
+				receipt's total is {formatCurrency(totalPaidCents, currency)}
+				{excludedCents > 0 && (
+					<>
+						{" "}
+						(excluding {formatCurrency(excludedCents, currency)} from items you
+						removed)
+					</>
+				)}{" "}
+				— {formatCurrency(Math.abs(gapCents), currency)}{" "}
 				{lineLooksMissing ? "more" : "less"}.{" "}
 				{lineLooksMissing
 					? "A line may be missing, or a price may be too low."

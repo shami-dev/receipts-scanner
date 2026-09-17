@@ -44,6 +44,15 @@ export type ReceiptDraft = {
 	items: ReceiptItemDraft[];
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
 	nextItemId: number;
+	/**
+	 * Sum of `totalPriceCents` for every item removed this session. Lets the
+	 * live reconciliation check (`review-reconciliation.ts`) tell a gap the
+	 * user caused on purpose (by deleting a line) apart from one the
+	 * extraction caused by mistake, without touching `totalPaidCents` itself.
+	 * Reset to zero by `commitTotalPaid` — a hand-edited total is the user
+	 * reconciling it their own way, and stacking this on top would double-count.
+	 */
+	excludedCents: number;
 };
 
 /** Which of an item's two money fields an edit refers to. */
@@ -223,6 +232,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
 		nextItemId: extracted.receipt.items.length,
+		excludedCents: 0,
 	};
 }
 
@@ -300,13 +310,19 @@ export function updateTotalPaidInput(
 	};
 }
 
-/** Blur on the total field: normalise the raw text to two decimals. */
+/**
+ * Blur on the total field: normalise the raw text to two decimals. Also
+ * clears `excludedCents` — a hand-typed total is the user's own reconciled
+ * number, so any deletions tracked before this edit no longer need to be
+ * netted against it (see `ReceiptDraft.excludedCents`).
+ */
 export function commitTotalPaid(draft: ReceiptDraft): ReceiptDraft {
 	const amount = parseAmount(draft.totalPaidInput);
 	return {
 		...draft,
 		totalPaidInput: amount.toFixed(2),
 		totalPaidCents: Math.round(amount * 100),
+		excludedCents: 0,
 	};
 }
 
@@ -457,8 +473,19 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 	};
 }
 
+/**
+ * Removing a line always drops the total out of step with the items — the
+ * line's price is added to `excludedCents` so the live reconciliation check
+ * can recognise that gap as caused by this deletion rather than by an
+ * extraction mistake.
+ */
 export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
-	return { ...draft, items: draft.items.filter((entry) => entry.id !== id) };
+	const removed = draft.items.find((entry) => entry.id === id);
+	return {
+		...draft,
+		items: draft.items.filter((entry) => entry.id !== id),
+		excludedCents: draft.excludedCents + (removed?.item.totalPriceCents ?? 0),
+	};
 }
 
 /* ---------- Validation ---------- */

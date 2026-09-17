@@ -4,7 +4,9 @@ import type {
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
 import {
+	commitTotalPaid,
 	createReceiptDraft,
+	removeItem,
 	updateItemPriceInput,
 	updateTotalPaidInput,
 } from "~/lib/receipt-draft";
@@ -140,5 +142,42 @@ describe("reconcileDraft", () => {
 		expect(result.matches).toBe(false);
 		expect(result.linesTotalCents).toBe(150);
 		expect(result.gapCents).toBe(50);
+	});
+
+	it("does not flag a gap fully explained by a line the reviewer removed", () => {
+		// Two 100-cent lines against a 200 total; removing one leaves the lines
+		// short by exactly what was removed — a self-caused, not extracted, gap.
+		let d = draft(extracted());
+		d = removeItem(d, d.items[0].id);
+
+		const result = reconcileDraft(d);
+		expect(result.linesTotalCents).toBe(100);
+		expect(result.matches).toBe(true);
+		expect(result.gapCents).toBe(0);
+	});
+
+	it("still flags a real mismatch left over after a removal explains part of it, reporting only the residual", () => {
+		let d = draft(extracted());
+		d = removeItem(d, d.items[0].id);
+		// An unrelated 30-cent error on the remaining line, on top of the removal.
+		d = updateItemPriceInput(d, d.items[0].id, "total", "0.70");
+
+		const result = reconcileDraft(d);
+		expect(result.matches).toBe(false);
+		// Not the full 130-cent raw gap (200 - 70) — the 100 already explained
+		// by the removal is netted out, leaving only the genuine 30-cent error.
+		expect(result.gapCents).toBe(30);
+	});
+
+	it("clears the removal's effect once the reviewer hand-edits the total", () => {
+		// Removing a line and then typing a total that already accounts for it
+		// must not double-subtract the removed amount.
+		let d = draft(extracted());
+		d = removeItem(d, d.items[0].id);
+		d = commitTotalPaid(updateTotalPaidInput(d, "1.00"));
+
+		const result = reconcileDraft(d);
+		expect(result.linesTotalCents).toBe(100);
+		expect(result.matches).toBe(true);
 	});
 });
