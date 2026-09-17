@@ -289,9 +289,7 @@ export function ReviewItemRow({
 					</button>
 				</div>
 
-				{isFlagged && (
-					<NonFoodLineCue onRemove={() => onRemove(id)} disabled={!canRemove} />
-				)}
+				{isFlagged && <NonFoodLineCue />}
 
 				{isProposed && (
 					<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
