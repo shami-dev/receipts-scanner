@@ -8,6 +8,8 @@ import {
 export default [
 	route("/api/auth/*", "routes/api/auth.ts"),
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
+	// Resend Inbound's webhook; answers 404 unless email intake is configured.
+	route("/api/inbound-email", "routes/api/inbound-email.ts"),
 	// Cookie-only endpoint (no page): the nav theme toggle posts here.
 	route("resources/theme", "routes/resources.theme.tsx"),
 	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
