@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 /**
- * The sticky bar under the selection list: a headline + detail on the left, the
- * Scan button on the right.
+ * The footer of the "Ready to scan" panel: a headline + detail on the left, the
+ * Scan button on the right. Content only — the `Panel` footer it sits in draws
+ * the edge and the padding, so the rows and the button read as one card.
  *
  * The scan allowance is not repeated here — the navbar `QuotaChip` shows the
  * same "N of M scans left today" from every page, and a second copy a few
@@ -40,7 +41,7 @@ export function BatchFooter({
 	const busy = state !== "idle";
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-6 rounded-box border border-hairline bg-base-200/60 px-5 py-4">
+		<div className="flex flex-wrap items-center justify-between gap-6">
 			<div className="text-sm">
 				<p className="font-medium">{headline}</p>
 				<p className="mt-1 text-xs text-base-content/70">{detail}</p>

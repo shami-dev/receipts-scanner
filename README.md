@@ -154,7 +154,7 @@ CI runs lint, typecheck, tests and build on every pull request and on `main`
 
 ```
 app/
-  routes/            marketing, dashboard, upload, upload/review, auth/*, api/*
+  routes/            marketing, dashboard, upload, inbox, inbox/review, auth/*, api/*
   components/        spending-breakdown, products-breakdown
   lib/
     *.server.ts      server-only: auth, db queries, OpenAI, Cloudinary, email

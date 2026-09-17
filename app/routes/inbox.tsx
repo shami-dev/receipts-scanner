@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { data, Link, useNavigation, useSubmit } from "react-router";
+import {
+	data,
+	Link,
+	useNavigation,
+	useSearchParams,
+	useSubmit,
+} from "react-router";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
@@ -58,7 +64,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 function reviewUrl(token: string): string {
-	return `/upload/review?token=${encodeURIComponent(token)}`;
+	return `/inbox/review?token=${encodeURIComponent(token)}`;
 }
 
 /** "Scanned 15 Sept" — drops the year, since a 30-day queue never spans one. */
@@ -114,13 +120,7 @@ function InboxRowItem({
 				/>
 			}
 			title={`${row.store} · ${formatCurrency(row.totalCents, row.currency)}`}
-			badges={
-				// A non-breaking space, not a class — `StatusBadge` takes no
-				// `className`, and letting a narrow row break the pill mid-text
-				// grows it to two lines without the row reserving room for that,
-				// overlapping the detail line underneath.
-				<StatusBadge tone="warning">Needs{" "}review</StatusBadge>
-			}
+			badges={<StatusBadge tone="warning">Needs review</StatusBadge>}
 			detail={detailParts.join(" · ")}
 			action={
 				<div className="flex items-center gap-2">
@@ -149,6 +149,27 @@ export default function Inbox({
 	const submit = useSubmit();
 	const [discardToken, setDiscardToken] = useState<string | null>(null);
 	const [discardError, setDiscardError] = useState(false);
+	const [searchParams, setSearchParams] = useSearchParams();
+	// `?expired=1` — a review link led nowhere (`/inbox/review` redirects here
+	// when its token is missing or gone). Captured into state once and stripped
+	// straight back off the URL, so a plain refresh doesn't pin the toast.
+	const [showExpiredToast, setShowExpiredToast] = useState(
+		() => searchParams.get("expired") === "1",
+	);
+	// Runs once, off the URL this route mounted with.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
+	useEffect(() => {
+		if (searchParams.has("expired")) {
+			setSearchParams(
+				(prev) => {
+					const next = new URLSearchParams(prev);
+					next.delete("expired");
+					return next;
+				},
+				{ replace: true },
+			);
+		}
+	}, []);
 
 	const isDiscarding =
 		navigation.state !== "idle" && navigation.formMethod === "POST";
@@ -188,6 +209,12 @@ export default function Inbox({
 
 	return (
 		<div className="mx-auto max-w-3xl">
+			{showExpiredToast && (
+				<Toast tone="warning" onDismiss={() => setShowExpiredToast(false)}>
+					We couldn&apos;t find that review — it may have been saved, discarded
+					or expired.
+				</Toast>
+			)}
 			{discardError && (
 				<Toast tone="error" onDismiss={() => setDiscardError(false)}>
 					{actionData && "error" in actionData

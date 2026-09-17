@@ -4,7 +4,7 @@ import { ReceiptIcon } from "~/components/icons";
 /**
  * The file picker. `hero` is the loudest thing on the landing screen, and only
  * there; `compact` is the dashed "drop more" strip for every state that has
- * something of its own above it (`resolveUploadPanels`, `~/lib/upload-panels`).
+ * something of its own above or below it (`/upload`'s `dropzoneVariant`).
  *
  * `isDragging` is a prop, not internal state, so a gallery can render both
  * halves of the drag interaction. All behaviour is callbacks out.

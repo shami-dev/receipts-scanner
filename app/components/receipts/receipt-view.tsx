@@ -26,7 +26,7 @@ function quantityLabel(quantity: number | null, unit: string): string {
 /**
  * `/receipts/:id` read-only (sketch 2a). A visit is usually "is this the right
  * one?", not a fix, so the page opens on the numbers rather than on inputs —
- * with the photo in the same place `/upload/review` puts it, and the
+ * with the photo in the same place `/inbox/review` puts it, and the
  * reconciliation check re-run over the *saved* rows, so a bad save is visible
  * here without opening the editor.
  */

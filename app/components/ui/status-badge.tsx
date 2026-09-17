@@ -1,27 +1,43 @@
 import type { ReactNode } from "react";
 
 /**
- * The verdict tones a file row can carry, from Flow A's five states.
+ * The verdict tones a file row can carry.
  *
- * `checking` is the "no verdict yet" state — pre-flight runs concurrently and
- * takes a moment — so it stays ghost with a spinner at every tone the design
- * offers. The other four map straight onto daisyUI's status colours.
+ * Each stage of a receipt's life gets its own colour, so "not done yet" never
+ * reads as "done":
+ *
+ * | Tone       | Used for                                        |
+ * |------------|-------------------------------------------------|
+ * | `checking` | pre-flight still running (spinner)              |
+ * | `info`     | "Ready to scan" — picked, nothing spent yet     |
+ * | `warning`  | "Needs review" / "Already in Inbox" — work left |
+ * | `neutral`  | "Already saved" — nothing to do, no charge      |
+ * | `error`    | a scan that failed                              |
+ * | `success`  | "Saved" — the only green, and only once done    |
+ *
+ * `checking` stays ghost with a spinner at every tone the design offers. The
+ * others map straight onto daisyUI's status colours.
  */
 export type StatusTone =
 	| "success"
+	| "info"
 	| "neutral"
 	| "warning"
 	| "error"
 	| "checking";
 
+// `whitespace-nowrap` on every tone: a multi-word label ("Ready to scan") in a
+// narrow row would otherwise break mid-pill, growing it to two lines without
+// the row reserving room for that and overlapping the detail line underneath.
 const TONE_CLASS: Record<StatusTone, string> = {
-	success: "badge badge-sm badge-success",
-	// "Already scanned" reads as the system saving you money, not a rejection —
+	success: "badge badge-sm whitespace-nowrap badge-success",
+	info: "badge badge-sm whitespace-nowrap badge-info",
+	// "Already saved" reads as the system saving you money, not a rejection —
 	// hence neutral + soft rather than warning.
-	neutral: "badge badge-sm badge-neutral badge-soft",
-	warning: "badge badge-sm badge-warning",
-	error: "badge badge-sm badge-error",
-	checking: "badge badge-sm badge-ghost gap-1",
+	neutral: "badge badge-sm whitespace-nowrap badge-neutral badge-soft",
+	warning: "badge badge-sm whitespace-nowrap badge-warning",
+	error: "badge badge-sm whitespace-nowrap badge-error",
+	checking: "badge badge-sm whitespace-nowrap badge-ghost gap-1",
 };
 
 interface StatusBadgeProps {

@@ -40,7 +40,7 @@ interface ReceiptEditFormProps {
 }
 
 /**
- * `/receipts/:id?edit` (sketch 2b): the `/upload/review` layout and components
+ * `/receipts/:id?edit` (sketch 2b): the `/inbox/review` layout and components
  * as-is, over a draft seeded from the saved rows. What differs is the ending —
  * the save bar restates exactly what will change instead of a generic "Ready
  * to save", and Cancel just drops the draft (no confirm; nothing is lost that
