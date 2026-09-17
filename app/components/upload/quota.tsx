@@ -6,15 +6,12 @@ export function scansLeftLabel(remaining: number, limit: number): string {
 }
 
 /**
- * The navbar quota chip. `consumeDailyQuota` already returns `remaining`; today
- * nothing reads it, so an exhausted limit renders as a generic error. This is
- * where it becomes visible.
+ * The quota chip, shown inside the user menu's dropdown. `consumeDailyQuota`
+ * already returns `remaining`; today nothing reads it, so an exhausted limit
+ * renders as a generic error. This is where it becomes visible.
  *
  * It is the only place the allowance appears while uploading — the batch
- * footer dropped its copy precisely because this exists. It only renders at
- * `md`+ (the nav hides it below that, where the same figure lives in the
- * profile menu instead), so there's room for the full sentence at every width
- * it actually appears.
+ * footer dropped its copy precisely because this exists.
  */
 export function QuotaChip({
 	remaining,

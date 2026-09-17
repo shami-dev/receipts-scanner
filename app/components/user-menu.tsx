@@ -12,16 +12,15 @@ interface UserMenuProps {
 
 /**
  * The identity control in the app nav: a daisyUI Popover-API dropdown holding
- * the signed-in user's contact info and a Sign out button. The trigger's
- * accessible name is the user's name at every width, and the name is visible
- * next to the icon at every width too; the panel only adds the email above
- * the fold, since the name is already shown on the trigger.
+ * the signed-in user's contact info, the scans-left figure, theme options and
+ * a Sign out button. The trigger's accessible name is the user's name at
+ * every width, and the icon + name are visible next to each other at every
+ * width too; the panel only adds the email above the fold, since the name is
+ * already shown on the trigger.
  *
- * Below `md` the panel also holds the scans-left figure and the theme
- * options — the standalone `QuotaChip`/`ThemeMenu` in the nav are hidden at
- * that width for lack of room, so this is the only place they're reachable
- * on a phone. At `md`+ that section is hidden since the same controls are
- * already visible standalone in the bar.
+ * This is the only place the scans-left figure and theme toggle live — no
+ * standalone `QuotaChip`/`ThemeMenu` in the nav bar — so it renders the same
+ * at every width instead of trimming content down for a phone.
  */
 export function UserMenu({ name, email, quota }: UserMenuProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
@@ -53,8 +52,8 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				className="btn btn-ghost btn-sm font-normal [anchor-name:--user-menu]"
 				aria-label={label}
 			>
-				<UserCircleIcon aria-hidden className="h-4 w-4 md:hidden" />
-				<span className="max-w-24 truncate text-sm md:max-w-40">{label}</span>
+				<UserCircleIcon aria-hidden className="h-5 w-5" />
+				<span className="max-w-24 truncate text-base md:max-w-40">{label}</span>
 				<CaretDownIcon
 					aria-hidden
 					className="hidden h-3 w-3 opacity-60 md:block"
@@ -71,21 +70,19 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				 * there's no name) — repeat only the other piece of contact info
 				 * here, so identity isn't shown twice in the same menu. */}
 				{name && email && (
-					<>
-						<p className="truncate px-3 py-2 text-base-content/70 text-sm">
-							{email}
-						</p>
-						<hr className="my-1 border-hairline-soft" />
-					</>
-				)}
-				<div className="md:hidden">
-					<p className="px-3 py-2 font-mono text-xs text-base-content/70">
-						{scansLeftLabel(quota.remaining, quota.limit)}
+					<p className="truncate px-3 py-2 text-base text-base-content/70">
+						{email}
 					</p>
-					<hr className="my-1 border-hairline-soft" />
-					<ThemeOptions onSelect={() => panelRef.current?.hidePopover()} />
-					<hr className="my-1 border-hairline-soft" />
-				</div>
+				)}
+				<p className="px-3 py-2 font-mono text-sm text-base-content/70">
+					{scansLeftLabel(quota.remaining, quota.limit)}
+				</p>
+				<hr className="my-1 border-hairline-soft" />
+				<p className="px-3 pt-2 pb-1 text-base-content/60 text-sm">
+					Appearance
+				</p>
+				<ThemeOptions onSelect={() => panelRef.current?.hidePopover()} />
+				<hr className="my-1 border-hairline-soft" />
 				<ul>
 					<li>
 						{/* No `hidePopover()` on click: a successful sign-out navigates
@@ -94,10 +91,10 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 						<button
 							type="button"
 							disabled={signingOut}
-							className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
+							className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-base text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
 							onClick={() => void handleSignOut()}
 						>
-							<SignOutIcon aria-hidden className="h-4 w-4" />
+							<SignOutIcon aria-hidden className="h-5 w-5" />
 							{signingOut ? "Signing out…" : "Sign out"}
 						</button>
 					</li>
