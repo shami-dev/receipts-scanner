@@ -32,7 +32,6 @@ import {
 	NOT_SUPPORTED_MESSAGE,
 } from "~/lib/file-type";
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
-import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import {
 	consumeDailyQuota,
 	dailyLimitMessage,
@@ -92,10 +91,8 @@ function actionResult(
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
-	// Independent reads, run concurrently rather than three round trips in a
-	// row. The Inbox count shares the layout loader's read (its nav count).
-	const [inboxCount, snapshot, lastBatchRow] = await Promise.all([
-		countPendingReceipts(user.id, { request }),
+	// Independent reads, run concurrently rather than two round trips in a row.
+	const [snapshot, lastBatchRow] = await Promise.all([
 		peekDailyQuota(user.id, "receipt_upload", { request }),
 		// Persisted so a batch's failures survive a reload. Its successes are
 		// not read here at all — they are reviews, and reviews live in the Inbox.
@@ -121,7 +118,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 			? { version: lastBatchRow.version, failed }
 			: null;
 
-	return { inboxCount, quota, failedBatch };
+	return { quota, failedBatch };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -442,7 +439,7 @@ export default function Upload({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { inboxCount, quota, failedBatch } = loaderData;
+	const { quota, failedBatch } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -909,14 +906,6 @@ export default function Upload({
 					Up to {MAX_BATCH_FILES} files at a time. Each one is checked against
 					your library before anything is scanned.
 				</p>
-				{inboxCount > 0 && (
-					<Link
-						to="/inbox"
-						className="link link-hover mt-2 inline-block text-sm text-base-content/70"
-					>
-						{describeCount(inboxCount, "receipt")} waiting in Inbox →
-					</Link>
-				)}
 			</header>
 
 			{showScannedToast && (

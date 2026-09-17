@@ -41,7 +41,7 @@ export function BatchFooter({
 	const busy = state !== "idle";
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-6">
+		<div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
 			<div className="text-sm">
 				<p className="font-medium">{headline}</p>
 				<p className="mt-1 text-xs text-base-content/70">{detail}</p>

@@ -108,7 +108,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 											// `ThemeOptions`'s `onSelect`).
 											onClick={() => menuPanelRef.current?.hidePopover()}
 											className={({ isActive }) =>
-												`focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-sm tabular-nums ${
+												`focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-base tabular-nums ${
 													isActive
 														? "bg-wash font-medium"
 														: "text-base-content/70 hover:bg-wash"

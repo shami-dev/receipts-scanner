@@ -139,11 +139,9 @@ function InboxEmptyState({ address }: { address: string | null }) {
 	);
 }
 
-/** The row's own detail line: "Scanned 15 Sept" for an upload, the sender and subject for an email. */
-function sourceLabel(row: InboxRow): string {
-	if (row.source !== "email") return scannedLabel(row.createdAt);
-	const subject = row.sourceSubject ? ` · ${row.sourceSubject}` : "";
-	return `Emailed${subject}`;
+/** "Emailed from x@y.com" — the second detail line, email rows only. */
+function emailedLabel(row: InboxRow): string {
+	return row.sourceFrom ? `Emailed from ${row.sourceFrom}` : "Emailed";
 }
 
 function InboxRowItem({
@@ -153,15 +151,18 @@ function InboxRowItem({
 	row: InboxRow;
 	onDiscard: (token: string) => void;
 }) {
-	const detailParts = [describeCount(row.itemCount, "item"), sourceLabel(row)];
-	if (row.source === "email" && row.sourceFrom) {
-		detailParts.push(`from ${row.sourceFrom}`);
-	}
+	// Line one always carries the scanned date, upload or email alike, plus
+	// whatever else needs surfacing; line two is only the email provenance —
+	// kept separate so it doesn't get lost in a longer joined string.
+	const lineOneParts = [
+		describeCount(row.itemCount, "item"),
+		scannedLabel(row.createdAt),
+	];
 	if (row.needsReviewCount > 0) {
-		detailParts.push(`${row.needsReviewCount} need a look`);
+		lineOneParts.push(`${row.needsReviewCount} need a look`);
 	}
 	if (row.expiresSoon) {
-		detailParts.push(
+		lineOneParts.push(
 			row.expiresInDays <= 0
 				? "expires today"
 				: `expires in ${describeCount(row.expiresInDays, "day")}`,
@@ -180,20 +181,32 @@ function InboxRowItem({
 				/>
 			}
 			title={`${row.store} · ${formatCurrency(row.totalCents, row.currency)}`}
-			badges={<StatusBadge tone="warning">Needs review</StatusBadge>}
-			detail={detailParts.join(" · ")}
+			detail={
+				<>
+					<span>{lineOneParts.join(" · ")}</span>
+					{row.source === "email" && (
+						<>
+							<br />
+							<span>{emailedLabel(row)}</span>
+						</>
+					)}
+				</>
+			}
 			action={
-				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						className="btn btn-outline btn-sm"
-						onClick={() => onDiscard(row.token)}
-					>
-						Discard
-					</button>
-					<Link className="btn btn-primary btn-sm" to={reviewUrl(row.token)}>
-						Review
-					</Link>
+				<div className="flex flex-col items-end gap-2">
+					<StatusBadge tone="warning">Needs review</StatusBadge>
+					<div className="flex items-center gap-2">
+						<button
+							type="button"
+							className="btn btn-outline btn-sm"
+							onClick={() => onDiscard(row.token)}
+						>
+							Discard
+						</button>
+						<Link className="btn btn-primary btn-sm" to={reviewUrl(row.token)}>
+							Review
+						</Link>
+					</div>
 				</div>
 			}
 		/>
@@ -388,16 +401,7 @@ export default function Inbox({
 			{rows.length === 0 ? (
 				<InboxEmptyState address={address} />
 			) : (
-				<Panel
-					tone="warning"
-					title={`To review · ${rows.length}`}
-					meta={
-						<Link to={reviewUrl(rows[0].token)} className="link link-hover">
-							Review all
-						</Link>
-					}
-					divided
-				>
+				<Panel tone="warning" title={`To review · ${rows.length}`} divided>
 					{rows.map((row) => (
 						<InboxRowItem key={row.token} row={row} onDiscard={openDiscard} />
 					))}
