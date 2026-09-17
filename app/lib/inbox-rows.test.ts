@@ -30,6 +30,9 @@ function entry(
 		cloudinaryPublicId: "public-1",
 		contentType: "application/pdf",
 		previewUrl: "https://res.cloudinary.com/receipt.jpg",
+		source: "upload",
+		sourceFrom: null,
+		sourceSubject: null,
 		createdAt: new Date("2026-09-15T09:00:00.000Z"),
 		expiresAt: new Date("2026-10-15T09:00:00.000Z"),
 		extracted: {

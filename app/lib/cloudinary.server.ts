@@ -21,7 +21,12 @@ function getConfig() {
 	};
 }
 
-function computeContentHash(data: Buffer): string {
+/**
+ * SHA-256 of `data`, as 64 lowercase hex digits — the dedupe identity every
+ * stored receipt's `public_id` is built from. Exported for callers that never
+ * see a browser-computed hash, like an email attachment.
+ */
+export function receiptContentHash(data: Buffer): string {
 	return createHash("sha256").update(data).digest("hex");
 }
 
@@ -354,6 +359,43 @@ export function signReceiptUpload(
 }
 
 /**
+ * Uploads a receipt's bytes directly, for a caller that has them in hand
+ * already — email intake, where there is no browser to sign an upload
+ * against.
+ *
+ * Mirrors {@link signReceiptUpload}'s options exactly, for the same reasons
+ * documented there: no `filename_override` (it does nothing but metadata no
+ * caller reads) and no `allowed_formats` (it 403s a HEIC upload at
+ * Cloudinary's security layer). `overwrite: true` for the same reason too —
+ * `publicId` is content-addressed, so the only bytes that can land there are
+ * these ones, and permitting the overwrite is what recovers an orphaned blob
+ * from an abandoned attempt.
+ *
+ * `publicId` is the caller's already-derived {@link receiptStoredPublicId} —
+ * bare for an image, `{hash}.pdf` for a raw resource. Cloudinary itself only
+ * accepts a bare id for a raw upload (it appends the extension), so the `.pdf`
+ * is stripped before the call and the result still lands at the id
+ * `receiptStoredPublicId` promised.
+ */
+export async function uploadReceiptBuffer(
+	publicId: string,
+	data: Buffer,
+	fileType: DetectableFileType,
+): Promise<void> {
+	cloudinary.config(getConfig());
+	const resourceType = RESOURCE_TYPE_BY_TYPE[fileType];
+	const uploadPublicId =
+		resourceType === "raw"
+			? publicId.slice(0, -(EXTENSION_BY_TYPE[fileType].length + 1))
+			: publicId;
+	await uploadStream(data, {
+		public_id: uploadPublicId,
+		overwrite: true,
+		resource_type: resourceType,
+	});
+}
+
+/**
  * Full-size JPEG delivery URL for a stored HEIC.
  *
  * OpenAI's vision API does not read HEIC, so this is the copy the model sees.
@@ -470,7 +512,7 @@ export function receiptPublicId(
 	userId: string,
 	fileType: DetectableFileType,
 ): string {
-	return receiptStoredPublicId(userId, computeContentHash(data), fileType);
+	return receiptStoredPublicId(userId, receiptContentHash(data), fileType);
 }
 
 /**

@@ -2,11 +2,13 @@ import { Buffer } from "node:buffer";
 import {
 	deleteReceiptFile,
 	fetchReceiptOriginal,
+	receiptContentHash,
 	receiptFileExists,
 	receiptJpegUrl,
 	receiptPublicId,
 	receiptStoredPublicId,
 	storeReceiptPreview,
+	uploadReceiptBuffer,
 } from "~/lib/cloudinary.server";
 import {
 	type DetectableFileType,
@@ -20,12 +22,19 @@ import {
 	findPendingReceiptByPublicId,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
+import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import { NonPurchaseError } from "~/lib/receipt-purchase-check";
 import {
 	DUPLICATE_MESSAGE,
 	FILE_TOO_LARGE_MESSAGE,
+	MAX_FILE_SIZE_BYTES,
 } from "~/lib/receipt-upload";
 import { findReceiptBySourcePublicId } from "~/lib/receipts.server";
+
+/** Where a pending receipt's row came from — threaded through to the Inbox. */
+export type ReceiptSource =
+	| { kind: "upload" }
+	| { kind: "email"; from: string; subject?: string };
 
 /**
  * Everything that happens to one receipt between "the browser finished
@@ -246,12 +255,14 @@ export async function ingestReceiptFile({
 	filename,
 	userId,
 	discardPending = false,
+	source = { kind: "upload" },
 }: {
 	hash: string;
 	fileType: DetectableFileType;
 	filename: string;
 	userId: string;
 	discardPending?: boolean;
+	source?: ReceiptSource;
 }): Promise<IngestResult> {
 	if (!HASH_PATTERN.test(hash)) {
 		return failed(UNKNOWN_FILE_MESSAGE, 400);
@@ -361,6 +372,10 @@ export async function ingestReceiptFile({
 			contentType: MIME_TYPE_BY_TYPE[fileType],
 			previewUrl: await storeReceiptPreview(data, publicId, fileType),
 			extracted: extracted[0],
+			source: source.kind,
+			...(source.kind === "email"
+				? { sourceFrom: source.from, sourceSubject: source.subject }
+				: {}),
 		});
 		return {
 			ok: true,
@@ -386,6 +401,77 @@ export async function ingestReceiptFile({
 		await deleteReceiptFile(publicId).catch(() => undefined);
 		return failed("Could not store your receipt. Please try again.", 500);
 	}
+}
+
+/**
+ * Turns raw bytes that never passed through a browser into a review — the
+ * entry point email intake uses instead of {@link ingestReceiptFile}.
+ *
+ * The browser path gets a hash and a signed upload ticket from the pre-flight
+ * before it ever reaches `ingestReceiptFile`, which is why that function takes
+ * `hash` rather than bytes. An email attachment has no pre-flight and no
+ * browser to sign anything for, so this does that work first — sniff the
+ * type, hash the content, check whether it is already known — and only then
+ * uploads the buffer itself and hands off to the same `ingestReceiptFile`
+ * that the rest of the pipeline (extraction, preview, `setPendingReceipt`)
+ * already runs, so the two intake paths cannot drift apart below this point.
+ *
+ * Quota is claimed here rather than by the caller, and only once the file is
+ * confirmed to be neither already pending nor already saved — unlike the
+ * browser batch, there is no pre-flight race to accept the cost of, so a
+ * duplicate email attachment costs the user nothing.
+ */
+export async function ingestReceiptBytes({
+	userId,
+	bytes,
+	filename,
+	source,
+}: {
+	userId: string;
+	bytes: Buffer;
+	filename: string;
+	source: ReceiptSource;
+}): Promise<IngestResult> {
+	const fileType = detectFileType(bytes);
+	if (!fileType) {
+		return failed(NOT_SUPPORTED_MESSAGE, 400, "unsupported");
+	}
+
+	if (bytes.byteLength > MAX_FILE_SIZE_BYTES) {
+		return failed(FILE_TOO_LARGE_MESSAGE, 400, "too-large");
+	}
+
+	const hash = receiptContentHash(bytes);
+	const publicId = receiptStoredPublicId(userId, hash, fileType);
+
+	let verdict: ReceiptFileVerdict;
+	try {
+		verdict = await classifyReceiptFile(userId, publicId);
+	} catch {
+		return failed("Could not read the uploaded file.", 502);
+	}
+
+	if (verdict.kind === "saved") {
+		return failed(DUPLICATE_MESSAGE, 409, "duplicate");
+	}
+	if (verdict.kind === "pending") {
+		// Same review, same content hash — nothing new to extract, and nothing
+		// to charge for a file that was already read.
+		return { ok: true, token: verdict.token, needsReviewCount: 0 };
+	}
+
+	try {
+		await uploadReceiptBuffer(publicId, bytes, fileType);
+	} catch {
+		return failed("Could not store your receipt. Please try again.", 502);
+	}
+
+	const quota = await consumeDailyQuota(userId, "receipt_upload");
+	if (!quota.allowed) {
+		return failed(dailyLimitMessage(quota, "receipt_upload"), 429);
+	}
+
+	return ingestReceiptFile({ hash, fileType, filename, userId, source });
 }
 
 /**

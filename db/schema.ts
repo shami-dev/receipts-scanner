@@ -473,6 +473,22 @@ export const pendingReceipts = sqliteTable(
 		 */
 		previewUrl: text("preview_url"),
 
+		/**
+		 * How this row came to exist. `"upload"` is the browser flow; `"email"`
+		 * is a receipt forwarded to the user's inbound address. Defaults to
+		 * `"upload"` so every row written before email intake existed reads as
+		 * what it actually was.
+		 */
+		source: text("source", { enum: ["upload", "email"] })
+			.notNull()
+			.default("upload"),
+
+		/** The sender's address, for an `"email"`-sourced row. */
+		sourceFrom: text("source_from"),
+
+		/** The email's subject line, for an `"email"`-sourced row. */
+		sourceSubject: text("source_subject"),
+
 		createdAt: integer("created_at", { mode: "timestamp" })
 			.notNull()
 			.default(sql`(unixepoch())`),
@@ -498,6 +514,98 @@ export const pendingReceiptsRelations = relations(
 		}),
 	}),
 );
+
+/* =========================
+   Inbound Address
+========================= */
+
+/**
+ * A user's private receipts address: `receipts+<token>@<INBOUND_EMAIL_DOMAIN>`.
+ *
+ * Deliberately not derived from the user's own email — matching the sender's
+ * address would let anyone who knows (or guesses) it forward receipts into a
+ * stranger's account. One row per user, created lazily on first view of the
+ * address card rather than at signup.
+ */
+export const inboundAddresses = sqliteTable("inbound_addresses", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => user.id, { onDelete: "cascade" }),
+
+	/** 16-character lowercase base32, unique across all users. */
+	token: text("token").notNull().unique(),
+
+	createdAt: integer("created_at", { mode: "timestamp" })
+		.notNull()
+		.default(sql`(unixepoch())`),
+});
+
+export const inboundAddressesRelations = relations(
+	inboundAddresses,
+	({ one }) => ({
+		user: one(user, {
+			fields: [inboundAddresses.userId],
+			references: [user.id],
+		}),
+	}),
+);
+
+/* =========================
+   Inbound Email
+========================= */
+
+/**
+ * A record of one email the Resend Inbound webhook delivered.
+ *
+ * This is not pre-charge tracking state — quota is still spent per attachment
+ * via `consumeDailyQuota`, exactly as an upload spends it. It exists so the
+ * webhook can answer a retried delivery without re-processing it, and so a
+ * failed email (no usable attachment, quota exhausted) can surface in the
+ * Inbox instead of vanishing silently.
+ */
+export const inboundEmails = sqliteTable(
+	"inbound_emails",
+	{
+		id: text("id").primaryKey(),
+
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+
+		/** Resend's id for the delivered email — the webhook's idempotency key. */
+		providerEmailId: text("provider_email_id").notNull().unique(),
+
+		from: text("from").notNull(),
+		subject: text("subject"),
+
+		receivedAt: integer("received_at", { mode: "timestamp" })
+			.notNull()
+			.default(sql`(unixepoch())`),
+
+		status: text("status", {
+			enum: ["processing", "done", "failed"],
+		})
+			.notNull()
+			.default("processing"),
+
+		/**
+		 * One entry per attachment the email carried: a filename plus either
+		 * the pending-receipt token it became or the reason it did not.
+		 */
+		results: text("results", { mode: "json" }),
+
+		/** Set by an explicit dismiss on a failed row; unset otherwise. */
+		dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
+	},
+	(table) => [index("inbound_emails_user_id_idx").on(table.userId)],
+);
+
+export const inboundEmailsRelations = relations(inboundEmails, ({ one }) => ({
+	user: one(user, {
+		fields: [inboundEmails.userId],
+		references: [user.id],
+	}),
+}));
 
 /* =========================
    Daily Usage
