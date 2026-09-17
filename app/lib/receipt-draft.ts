@@ -45,12 +45,14 @@ export type ReceiptDraft = {
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
 	nextItemId: number;
 	/**
-	 * Sum of `totalPriceCents` for every item removed this session. Lets the
-	 * live reconciliation check (`review-reconciliation.ts`) tell a gap the
-	 * user caused on purpose (by deleting a line) apart from one the
-	 * extraction caused by mistake, without touching `totalPaidCents` itself.
-	 * Reset to zero by `commitTotalPaid` — a hand-edited total is the user
-	 * reconciling it their own way, and stacking this on top would double-count.
+	 * Sum of `totalPriceCents` for every *non*-non-food line removed this
+	 * session (see `removeItem`) — a non-food-flagged removal instead
+	 * subtracts straight from `totalPaidCents`. Lets the live reconciliation
+	 * check (`review-reconciliation.ts`) tell a gap the user caused on
+	 * purpose apart from one the extraction caused by mistake, without
+	 * asserting the printed total itself changed. Reset to zero by
+	 * `commitTotalPaid` — a hand-edited total is the user reconciling it
+	 * their own way, and stacking this on top would double-count.
 	 */
 	excludedCents: number;
 };
@@ -474,17 +476,42 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 }
 
 /**
- * Removing a line always drops the total out of step with the items — the
- * line's price is added to `excludedCents` so the live reconciliation check
- * can recognise that gap as caused by this deletion rather than by an
- * extraction mistake.
+ * Removing a line always drops the total out of step with the items, but not
+ * always for the same reason, so the fix differs:
+ *
+ * - **A line the model flagged `pantryRelevant: false`** was, as far as the
+ *   model could tell, still a real, paid-for part of the purchase — the
+ *   non-food cue's own copy already promises removing it takes its price out
+ *   of the receipt total too, not just the item list. So this subtracts it
+ *   from `totalPaidCents` (and reformats `totalPaidInput` to match) rather
+ *   than leaving the total to visibly disagree with a "Matches" verdict.
+ * - **Any other line** (food-flagged, or one the model never judged) has no
+ *   such promise attached, and removing it is more often a correction — a
+ *   duplicate or hallucinated row the printed total may never have counted
+ *   in the first place. Shrinking `totalPaidCents` there could push it
+ *   *below* the real number and manufacture a fresh mismatch, so its price
+ *   goes to `excludedCents` instead: the live reconciliation check nets it
+ *   out of the gap without asserting the total itself changed.
  */
 export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 	const removed = draft.items.find((entry) => entry.id === id);
+	const removedCents = removed?.item.totalPriceCents ?? 0;
+	const items = draft.items.filter((entry) => entry.id !== id);
+
+	if (removed?.item.pantryRelevant === false) {
+		const totalPaidCents = draft.totalPaidCents - removedCents;
+		return {
+			...draft,
+			items,
+			totalPaidCents,
+			totalPaidInput: centsToInput(totalPaidCents),
+		};
+	}
+
 	return {
 		...draft,
-		items: draft.items.filter((entry) => entry.id !== id),
-		excludedCents: draft.excludedCents + (removed?.item.totalPriceCents ?? 0),
+		items,
+		excludedCents: draft.excludedCents + removedCents,
 	};
 }
 

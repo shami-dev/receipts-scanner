@@ -392,6 +392,41 @@ describe("addItem / removeItem", () => {
 		draft = removeItem(draft, 1);
 		expect(draft.excludedCents).toBe(1250);
 	});
+
+	it("shrinks totalPaidCents when removing a line flagged non-food, instead of tracking excludedCents", () => {
+		let draft = createReceiptDraft(makeExtracted());
+		draft = updateItemField(draft, 1, "pantryRelevant", false); // Bread, 852 cents.
+		draft = removeItem(draft, 1);
+
+		expect(draft.totalPaidCents).toBe(1250 - 852);
+		expect(draft.totalPaidInput).toBe("3.98");
+		expect(draft.excludedCents).toBe(0);
+	});
+
+	it("accumulates totalPaidCents shrinkage across more than one non-food removal", () => {
+		let draft = createReceiptDraft(makeExtracted());
+		draft = updateItemField(draft, 0, "pantryRelevant", false); // Milk, 398 cents.
+		draft = updateItemField(draft, 1, "pantryRelevant", false); // Bread, 852 cents.
+		draft = removeItem(draft, 0);
+		draft = removeItem(draft, 1);
+
+		expect(draft.totalPaidCents).toBe(0);
+		expect(draft.totalPaidInput).toBe("0.00");
+		expect(draft.excludedCents).toBe(0);
+	});
+
+	it("keeps a non-food removal and a regular removal from double-counting each other", () => {
+		// Bread flagged non-food (shrinks the total); Milk left food-flagged
+		// (tracked in excludedCents instead) — the two mechanisms must not
+		// touch each other's ledger.
+		let draft = createReceiptDraft(makeExtracted());
+		draft = updateItemField(draft, 1, "pantryRelevant", false); // Bread, 852 cents.
+		draft = removeItem(draft, 1); // Non-food path: shrinks the total.
+		draft = removeItem(draft, 0); // Regular path: Milk, 398 cents.
+
+		expect(draft.totalPaidCents).toBe(1250 - 852);
+		expect(draft.excludedCents).toBe(398);
+	});
 });
 
 describe("commitTotalPaid", () => {
