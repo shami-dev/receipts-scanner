@@ -372,10 +372,19 @@ export function signReceiptUpload(
  * from an abandoned attempt.
  *
  * `publicId` is the caller's already-derived {@link receiptStoredPublicId} —
- * bare for an image, `{hash}.pdf` for a raw resource. Cloudinary itself only
- * accepts a bare id for a raw upload (it appends the extension), so the `.pdf`
- * is stripped before the call and the result still lands at the id
- * `receiptStoredPublicId` promised.
+ * bare for an image, `{hash}.pdf` for a raw resource. The `.pdf` is stripped
+ * before the call because Cloudinary appends the id's extension itself — but
+ * only when it has one to append. A browser's signed form upload sends a
+ * `File` with an actual filename Cloudinary infers `.pdf` from
+ * ({@link signReceiptUpload} relies on exactly that); a `Buffer` streamed
+ * through the Node SDK carries no filename at all, so without an explicit
+ * `format` a raw upload here landed bare — one segment short of the id
+ * `receiptStoredPublicId` promised everywhere else, which made every
+ * email-forwarded PDF 404 the moment `ingestReceiptFile` looked it back up
+ * (confirmed live 2026-09-17: `receiptFileExists` on the promised id came
+ * back false, while the resource was sitting one path segment short of it).
+ * `format` closes that gap for a raw upload; images need no equivalent since
+ * their stored id was always meant to be bare.
  */
 export async function uploadReceiptBuffer(
 	publicId: string,
@@ -392,6 +401,7 @@ export async function uploadReceiptBuffer(
 		public_id: uploadPublicId,
 		overwrite: true,
 		resource_type: resourceType,
+		...(resourceType === "raw" ? { format: EXTENSION_BY_TYPE[fileType] } : {}),
 	});
 }
 

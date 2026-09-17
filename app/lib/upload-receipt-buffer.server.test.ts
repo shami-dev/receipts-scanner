@@ -62,11 +62,16 @@ describe("uploadReceiptBuffer", () => {
 		});
 	});
 
-	// Cloudinary appends the extension itself for a raw upload — passing it in
-	// `public_id` would double it up, so it is stripped before the call. The
-	// caller's `publicId` still carries it, matching what
-	// `receiptStoredPublicId` promises the file is stored at.
-	it("strips the extension before uploading a PDF as a raw resource", async () => {
+	// Cloudinary appends the extension itself for a raw upload *given one to
+	// append* — passing it in `public_id` too would double it up, so it is
+	// stripped from `public_id` and passed as `format` instead. Confirmed live
+	// against a real account (2026-09-17) that omitting `format` here landed
+	// the resource one path segment short of what `receiptStoredPublicId`
+	// promises, which made every emailed PDF 404 the moment `ingestReceiptFile`
+	// looked it back up — a browser's signed form upload doesn't need this
+	// because it sends a real filename Cloudinary infers the extension from;
+	// a bare `Buffer` streamed through the Node SDK carries none.
+	it("strips the extension from public_id and passes it as format for a PDF", async () => {
 		await cloudinary.uploadReceiptBuffer(
 			"receipts/user-1/abc123.pdf",
 			Buffer.from("%PDF-1.7"),
@@ -77,6 +82,7 @@ describe("uploadReceiptBuffer", () => {
 			public_id: "receipts/user-1/abc123",
 			overwrite: true,
 			resource_type: "raw",
+			format: "pdf",
 		});
 	});
 });
