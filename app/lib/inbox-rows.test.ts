@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mapPendingReceiptToInboxRow } from "./inbox-rows";
+import type { FailedInboundEmail } from "./inbound-email.server";
+import {
+	mapInboundEmailToFailedRow,
+	mapPendingReceiptToInboxRow,
+} from "./inbox-rows";
 import type { ExtractedReceiptItem } from "./openai.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 
@@ -129,5 +133,60 @@ describe("mapPendingReceiptToInboxRow", () => {
 		);
 		expect(row.expiresInDays).toBe(0);
 		expect(row.expiresSoon).toBe(true);
+	});
+
+	it("carries the source fields through for an email-sourced row", () => {
+		const row = mapPendingReceiptToInboxRow(
+			entry({
+				source: "email",
+				sourceFrom: "shop@example.com",
+				sourceSubject: "Your receipt",
+			}),
+			NOW,
+		);
+		expect(row.source).toBe("email");
+		expect(row.sourceFrom).toBe("shop@example.com");
+		expect(row.sourceSubject).toBe("Your receipt");
+	});
+});
+
+describe("mapInboundEmailToFailedRow", () => {
+	function failedEmail(
+		overrides: Partial<FailedInboundEmail> = {},
+	): FailedInboundEmail {
+		return {
+			id: "email-1",
+			from: "shop@example.com",
+			subject: "Your receipt",
+			receivedAt: NOW,
+			failure: "no-attachment",
+			...overrides,
+		};
+	}
+
+	it("names the sender and the missing-attachment reason", () => {
+		const row = mapInboundEmailToFailedRow(failedEmail());
+		expect(row.message).toBe(
+			"Email from shop@example.com — no receipt attachment found",
+		);
+	});
+
+	it("names the quota reason with its own next step", () => {
+		const row = mapInboundEmailToFailedRow(failedEmail({ failure: "quota" }));
+		expect(row.message).toContain("forward it again tomorrow");
+	});
+
+	it("names the attachments-failed reason", () => {
+		const row = mapInboundEmailToFailedRow(
+			failedEmail({ failure: "attachments-failed" }),
+		);
+		expect(row.message).toContain("couldn't be scanned");
+	});
+
+	it("names the transient reason", () => {
+		const row = mapInboundEmailToFailedRow(
+			failedEmail({ failure: "transient" }),
+		);
+		expect(row.message).toContain("something went wrong");
 	});
 });

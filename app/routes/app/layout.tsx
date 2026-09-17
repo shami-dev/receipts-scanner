@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import { ThemeMenu } from "~/components/theme-menu";
 import { QuotaChip } from "~/components/upload/quota";
 import { UserMenu } from "~/components/user-menu";
+import { countFailedInboundEmails } from "~/lib/inbound-email.server";
 import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 import { requireUser } from "~/lib/require-user.server";
@@ -11,7 +12,7 @@ import type { Route } from "./+types/layout";
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 	// Independent reads, run concurrently.
-	const [quota, pendingCount] = await Promise.all([
+	const [quota, pendingCount, failedEmailCount] = await Promise.all([
 		// The scan allowance is computed on every upload but was never shown; an
 		// exhausted limit surfaced only as a generic error on `/upload`. The
 		// chip makes it visible from anywhere in the app.
@@ -19,11 +20,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// The Inbox nav count — shared with `/inbox`'s own loader on the same
 		// request via `listPendingReceipts`'s per-navigation cache.
 		countPendingReceipts(user.id, { request }),
+		// A failed email is also something waiting on the user, so it counts
+		// toward the same badge rather than being invisible until `/inbox`.
+		countFailedInboundEmails(user.id, { request }),
 	]);
 	return {
 		user,
 		quota: { remaining: quota.remaining, limit: quota.limit },
-		pendingCount,
+		pendingCount: pendingCount + failedEmailCount,
 	};
 }
 

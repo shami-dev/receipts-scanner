@@ -6,6 +6,8 @@ import {
 	useSearchParams,
 	useSubmit,
 } from "react-router";
+import { AddressCard } from "~/components/inbox/address-card";
+import { ReplaceAddressDialog } from "~/components/inbox/replace-address-dialog";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
@@ -13,8 +15,23 @@ import { StatusBadge } from "~/components/ui/status-badge";
 import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
+import { readInboundEmailEnv } from "~/lib/env.server";
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
-import { type InboxRow, mapPendingReceiptToInboxRow } from "~/lib/inbox-rows";
+import {
+	getOrCreateInboundAddress,
+	inboundAddressString,
+	rotateInboundAddress,
+} from "~/lib/inbound-address.server";
+import {
+	dismissInboundEmail,
+	listFailedInboundEmails,
+} from "~/lib/inbound-email.server";
+import {
+	type FailedEmailRow,
+	type InboxRow,
+	mapInboundEmailToFailedRow,
+	mapPendingReceiptToInboxRow,
+} from "~/lib/inbox-rows";
 import {
 	discardPendingReceipt,
 	listPendingReceipts,
@@ -23,24 +40,44 @@ import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/inbox";
 
-/** One non-redirect action outcome: something went wrong, nothing was discarded. */
+/** One non-redirect action outcome: something went wrong, nothing was changed. */
 function actionError(status: number) {
 	return data(
-		{ error: "Something went wrong. Nothing was discarded. Please try again." },
+		{ error: "Something went wrong. Nothing was changed. Please try again." },
 		{ status },
 	);
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
-	const entries = await listPendingReceipts(user.id, { request });
+	const emailConfig = readInboundEmailEnv();
+	const [entries, failedEmails] = await Promise.all([
+		listPendingReceipts(user.id, { request }),
+		listFailedInboundEmails(user.id, { request }),
+	]);
+
+	// Created on this first view of the card, not at signup — most users may
+	// never forward a receipt. `emailConfig` gates it: a deployment with no
+	// receiving domain shows no card at all.
+	const address = emailConfig
+		? inboundAddressString(
+				await getOrCreateInboundAddress(user.id),
+				emailConfig.INBOUND_EMAIL_DOMAIN,
+			)
+		: null;
+
 	return {
 		rows: entries.map((entry) => mapPendingReceiptToInboxRow(entry)),
+		failedEmails: failedEmails.map((entry) =>
+			mapInboundEmailToFailedRow(entry),
+		),
+		address,
 	};
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
-	const count = loaderData?.rows.length ?? 0;
+	const count =
+		(loaderData?.rows.length ?? 0) + (loaderData?.failedEmails.length ?? 0);
 	return [
 		{
 			title:
@@ -56,9 +93,23 @@ export async function action({ request }: Route.ActionArgs) {
 	if (request.method !== "POST") return actionError(405);
 
 	const formData = await request.formData();
+	const intent = formData.get("intent");
+
+	if (intent === "replaceAddress") {
+		await rotateInboundAddress(user.id);
+		return { ok: true };
+	}
+
+	if (intent === "dismissEmail") {
+		const emailId = formData.get("emailId");
+		if (typeof emailId !== "string") return actionError(400);
+		await dismissInboundEmail(emailId, user.id);
+		return { ok: true };
+	}
+
+	if (intent !== "discard") return actionError(400);
 	const token = formData.get("token");
 	if (typeof token !== "string") return actionError(400);
-
 	await discardPendingReceipt(token, user.id);
 	return { ok: true };
 }
@@ -72,18 +123,27 @@ function scannedLabel(iso: string): string {
 	return `Scanned ${formatDate(new Date(iso), "en-GB", { day: "numeric", month: "short" })}`;
 }
 
-function InboxEmptyState() {
+function InboxEmptyState({ address }: { address: string | null }) {
 	return (
 		<div className="rounded-box border border-hairline px-5 py-14 text-center">
 			<p className="font-medium">Nothing waiting for review</p>
 			<p className="mt-1 text-sm text-base-content/70">
-				Scanned receipts land here until you review them.
+				{address
+					? `Scanned receipts land here, or forward one to ${address}.`
+					: "Scanned receipts land here until you review them."}
 			</p>
 			<Link to="/upload" className="btn btn-primary btn-sm mt-4">
 				Go to Upload
 			</Link>
 		</div>
 	);
+}
+
+/** The row's own detail line: "Scanned 15 Sept" for an upload, the sender and subject for an email. */
+function sourceLabel(row: InboxRow): string {
+	if (row.source !== "email") return scannedLabel(row.createdAt);
+	const subject = row.sourceSubject ? ` · ${row.sourceSubject}` : "";
+	return `Emailed${subject}`;
 }
 
 function InboxRowItem({
@@ -93,10 +153,10 @@ function InboxRowItem({
 	row: InboxRow;
 	onDiscard: (token: string) => void;
 }) {
-	const detailParts = [
-		describeCount(row.itemCount, "item"),
-		scannedLabel(row.createdAt),
-	];
+	const detailParts = [describeCount(row.itemCount, "item"), sourceLabel(row)];
+	if (row.source === "email" && row.sourceFrom) {
+		detailParts.push(`from ${row.sourceFrom}`);
+	}
 	if (row.needsReviewCount > 0) {
 		detailParts.push(`${row.needsReviewCount} need a look`);
 	}
@@ -140,15 +200,43 @@ function InboxRowItem({
 	);
 }
 
+function FailedEmailRowItem({
+	row,
+	onDismiss,
+	isDismissing,
+}: {
+	row: FailedEmailRow;
+	onDismiss: (id: string) => void;
+	isDismissing: boolean;
+}) {
+	return (
+		<li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+			<StatusBadge tone="error">Nothing to scan</StatusBadge>
+			<p className="min-w-0 grow text-sm">{row.message}</p>
+			<button
+				type="button"
+				className="btn btn-ghost btn-sm shrink-0"
+				onClick={() => onDismiss(row.id)}
+				disabled={isDismissing}
+			>
+				Dismiss
+			</button>
+		</li>
+	);
+}
+
 export default function Inbox({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { rows } = loaderData;
+	const { rows, failedEmails, address } = loaderData;
 	const navigation = useNavigation();
 	const submit = useSubmit();
 	const [discardToken, setDiscardToken] = useState<string | null>(null);
 	const [discardError, setDiscardError] = useState(false);
+	const [replaceOpen, setReplaceOpen] = useState(false);
+	const [replaceError, setReplaceError] = useState(false);
+	const [dismissError, setDismissError] = useState(false);
 	const [searchParams, setSearchParams] = useSearchParams();
 	// `?expired=1` — a review link led nowhere (`/inbox/review` redirects here
 	// when its token is missing or gone). Captured into state once and stripped
@@ -171,13 +259,19 @@ export default function Inbox({
 		}
 	}, []);
 
-	const isDiscarding =
-		navigation.state !== "idle" && navigation.formMethod === "POST";
+	const submittedIntent =
+		navigation.state !== "idle" ? navigation.formData?.get("intent") : null;
+	const isDiscarding = submittedIntent === "discard";
+	const isReplacing = submittedIntent === "replaceAddress";
+	const dismissingEmailId =
+		submittedIntent === "dismissEmail"
+			? String(navigation.formData?.get("emailId") ?? "")
+			: null;
 
-	// The discard action reloads this same route rather than redirecting away,
-	// so the dialog only closes itself once that round trip lands *and*
-	// succeeded — on a failure it stays open (with a toast) so the user can
-	// retry rather than losing the row silently.
+	// Every one of discard / replace / dismiss reloads this same route rather
+	// than redirecting away, so its dialog (or its own error toast) only
+	// resolves once that round trip lands *and* succeeded — on a failure it
+	// stays open so the user can retry rather than losing the change silently.
 	const wasDiscarding = useRef(false);
 	useEffect(() => {
 		if (isDiscarding) {
@@ -193,9 +287,36 @@ export default function Inbox({
 		setDiscardToken(null);
 	}, [isDiscarding, actionData]);
 
+	const wasReplacing = useRef(false);
+	useEffect(() => {
+		if (isReplacing) {
+			wasReplacing.current = true;
+			return;
+		}
+		if (!wasReplacing.current) return;
+		wasReplacing.current = false;
+		if (actionData && "error" in actionData) {
+			setReplaceError(true);
+			return;
+		}
+		setReplaceOpen(false);
+	}, [isReplacing, actionData]);
+
+	const wasDismissing = useRef(false);
+	useEffect(() => {
+		if (dismissingEmailId !== null) {
+			wasDismissing.current = true;
+			return;
+		}
+		if (!wasDismissing.current) return;
+		wasDismissing.current = false;
+		if (actionData && "error" in actionData) setDismissError(true);
+	}, [dismissingEmailId, actionData]);
+
 	function handleConfirmDiscard() {
 		if (!discardToken) return;
 		const fd = new FormData();
+		fd.set("intent", "discard");
 		fd.set("token", discardToken);
 		submit(fd, { method: "post" });
 	}
@@ -203,6 +324,20 @@ export default function Inbox({
 	function openDiscard(token: string) {
 		setDiscardError(false);
 		setDiscardToken(token);
+	}
+
+	function handleConfirmReplace() {
+		const fd = new FormData();
+		fd.set("intent", "replaceAddress");
+		submit(fd, { method: "post" });
+	}
+
+	function handleDismissEmail(emailId: string) {
+		setDismissError(false);
+		const fd = new FormData();
+		fd.set("intent", "dismissEmail");
+		fd.set("emailId", emailId);
+		submit(fd, { method: "post" });
 	}
 
 	const discarding = rows.find((row) => row.token === discardToken);
@@ -222,8 +357,36 @@ export default function Inbox({
 						: "Something went wrong. Nothing was discarded. Please try again."}
 				</Toast>
 			)}
+			{replaceError && (
+				<Toast tone="error" onDismiss={() => setReplaceError(false)}>
+					Couldn&apos;t replace your address. Please try again.
+				</Toast>
+			)}
+			{dismissError && (
+				<Toast tone="error" onDismiss={() => setDismissError(false)}>
+					Couldn&apos;t dismiss that email. Please try again.
+				</Toast>
+			)}
+
+			{address && (
+				<AddressCard email={address} onReplace={() => setReplaceOpen(true)} />
+			)}
+
+			{failedEmails.length > 0 && (
+				<Panel tone="error" title="Needs attention" divided className="mb-4">
+					{failedEmails.map((row) => (
+						<FailedEmailRowItem
+							key={row.id}
+							row={row}
+							onDismiss={handleDismissEmail}
+							isDismissing={dismissingEmailId === row.id}
+						/>
+					))}
+				</Panel>
+			)}
+
 			{rows.length === 0 ? (
-				<InboxEmptyState />
+				<InboxEmptyState address={address} />
 			) : (
 				<Panel
 					tone="warning"
@@ -255,6 +418,16 @@ export default function Inbox({
 					onKeepForLater={() => setDiscardToken(null)}
 					onConfirm={handleConfirmDiscard}
 					isSaving={isDiscarding}
+				/>
+			)}
+
+			{address && (
+				<ReplaceAddressDialog
+					open={replaceOpen}
+					email={address}
+					onCancel={() => setReplaceOpen(false)}
+					onConfirm={handleConfirmReplace}
+					isReplacing={isReplacing}
 				/>
 			)}
 		</div>
