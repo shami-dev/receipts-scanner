@@ -56,6 +56,9 @@ const { cloudinary, extractReceiptFromFile } = vi.hoisted(() => {
 			receiptJpegUrl: vi.fn(
 				(publicId: string) => `https://cdn.test/${publicId}`,
 			),
+			uploadReceiptBuffer: vi.fn(async (publicId: string, data: Buffer) => {
+				stored.set(publicId, data);
+			}),
 		},
 	};
 });
@@ -94,6 +97,8 @@ vi.mock("~/lib/cloudinary.server", async () => {
 				fileType,
 			),
 		receiptStoredPublicId: storedId,
+		receiptContentHash: (data: Buffer) =>
+			createHash("sha256").update(data).digest("hex"),
 	};
 });
 
@@ -730,6 +735,123 @@ describe("an extraction that never comes back", () => {
 		await vi.advanceTimersByTimeAsync(119_000);
 
 		expect(settled).not.toHaveBeenCalled();
+	});
+});
+
+describe("ingesting bytes with no browser involved", () => {
+	it("turns bytes into a review, tagged as an email", async () => {
+		const result = await ingest.ingestReceiptBytes({
+			userId: USER_ID,
+			bytes: JPEG,
+			filename: "receipt.jpg",
+			source: { kind: "email", from: "shop@example.com", subject: "Receipt" },
+		});
+
+		expect(result).toEqual({
+			ok: true,
+			token: expect.any(String),
+			needsReviewCount: 0,
+		});
+		if (!result.ok) return;
+		await expect(
+			pending.getPendingReceipt(result.token, USER_ID),
+		).resolves.toMatchObject({
+			source: "email",
+			sourceFrom: "shop@example.com",
+			sourceSubject: "Receipt",
+		});
+		await expect(uploadCount()).resolves.toBe(1);
+	});
+
+	it("rejects a format the app does not take, without spending quota", async () => {
+		const result = await ingest.ingestReceiptBytes({
+			userId: USER_ID,
+			bytes: TEXT,
+			filename: "receipt.txt",
+			source: { kind: "email", from: "shop@example.com" },
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			status: 400,
+			reason: "unsupported",
+		});
+		expect(cloudinary.uploadReceiptBuffer).not.toHaveBeenCalled();
+		await expect(uploadCount()).resolves.toBe(0);
+	});
+
+	it("rejects bytes over the size cap, without spending quota", async () => {
+		const big = Buffer.concat([JPEG, Buffer.alloc(11 * 1024 * 1024)]);
+
+		const result = await ingest.ingestReceiptBytes({
+			userId: USER_ID,
+			bytes: big,
+			filename: "receipt.jpg",
+			source: { kind: "email", from: "shop@example.com" },
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			status: 400,
+			reason: "too-large",
+		});
+		expect(cloudinary.uploadReceiptBuffer).not.toHaveBeenCalled();
+		await expect(uploadCount()).resolves.toBe(0);
+	});
+
+	it("refuses a duplicate of an already-saved receipt without spending quota", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: extracted,
+					source: {
+						publicId,
+						filename: "receipt.jpg",
+						contentType: "image/jpeg",
+					},
+				},
+			],
+			USER_ID,
+		);
+
+		const result = await ingest.ingestReceiptBytes({
+			userId: USER_ID,
+			bytes: JPEG,
+			filename: "receipt.jpg",
+			source: { kind: "email", from: "shop@example.com" },
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			status: 409,
+			reason: "duplicate",
+		});
+		expect(cloudinary.uploadReceiptBuffer).not.toHaveBeenCalled();
+		await expect(uploadCount()).resolves.toBe(0);
+	});
+
+	it("resolves to the open review of an already-pending file without spending quota", async () => {
+		const { publicId } = await upload(JPEG, "jpeg");
+		const token = await pending.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+		const result = await ingest.ingestReceiptBytes({
+			userId: USER_ID,
+			bytes: JPEG,
+			filename: "receipt.jpg",
+			source: { kind: "email", from: "shop@example.com" },
+		});
+
+		expect(result).toEqual({ ok: true, token, needsReviewCount: 0 });
+		expect(cloudinary.uploadReceiptBuffer).not.toHaveBeenCalled();
+		expect(extractReceiptFromFile).not.toHaveBeenCalled();
+		await expect(uploadCount()).resolves.toBe(0);
 	});
 });
 

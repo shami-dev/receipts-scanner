@@ -25,6 +25,12 @@ export type PendingReceiptEntry = {
 	 */
 	previewUrl: string | null;
 	extracted: ExtractedReceipt;
+	/** How this row came to exist. */
+	source: "upload" | "email";
+	/** The sender's address, for an `"email"`-sourced row. */
+	sourceFrom: string | null;
+	/** The email's subject line, for an `"email"`-sourced row. */
+	sourceSubject: string | null;
 	createdAt: Date;
 	expiresAt: Date;
 };
@@ -55,6 +61,9 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		// Written by `setPendingReceipt` from a parsed extraction and read back
 		// by the same process family; the column is opaque JSON to the driver.
 		extracted: row.extracted as ExtractedReceipt,
+		source: row.source,
+		sourceFrom: row.sourceFrom,
+		sourceSubject: row.sourceSubject,
 		createdAt: row.createdAt,
 		expiresAt: row.expiresAt,
 	};
@@ -106,6 +115,9 @@ export async function setPendingReceipt(entry: {
 	contentType: string;
 	previewUrl?: string;
 	extracted: ExtractedReceipt;
+	source?: "upload" | "email";
+	sourceFrom?: string;
+	sourceSubject?: string;
 }): Promise<string> {
 	await cleanupExpired(entry.userId);
 
@@ -119,6 +131,9 @@ export async function setPendingReceipt(entry: {
 		contentType: entry.contentType,
 		previewUrl: entry.previewUrl ?? null,
 		extracted: entry.extracted,
+		source: entry.source ?? "upload",
+		sourceFrom: entry.sourceFrom ?? null,
+		sourceSubject: entry.sourceSubject ?? null,
 		createdAt: now,
 		expiresAt: new Date(now.getTime() + PENDING_TTL_MS),
 	});
