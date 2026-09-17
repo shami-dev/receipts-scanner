@@ -21,17 +21,13 @@ function getConfig() {
 	};
 }
 
-function computeContentHash(data: Buffer): string {
-	return createHash("sha256").update(data).digest("hex");
-}
-
 /**
  * SHA-256 of `data`, as 64 lowercase hex digits — the dedupe identity every
  * stored receipt's `public_id` is built from. Exported for callers that never
  * see a browser-computed hash, like an email attachment.
  */
 export function receiptContentHash(data: Buffer): string {
-	return computeContentHash(data);
+	return createHash("sha256").update(data).digest("hex");
 }
 
 function getPublicId(userId: string, contentHash: string): string {
@@ -516,7 +512,7 @@ export function receiptPublicId(
 	userId: string,
 	fileType: DetectableFileType,
 ): string {
-	return receiptStoredPublicId(userId, computeContentHash(data), fileType);
+	return receiptStoredPublicId(userId, receiptContentHash(data), fileType);
 }
 
 /**
