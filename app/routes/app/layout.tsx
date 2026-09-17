@@ -7,8 +7,7 @@ import {
 	ReceiptIcon,
 	TrayIcon,
 } from "~/components/icons";
-import { ThemeMenu } from "~/components/theme-menu";
-import { QuotaChip } from "~/components/upload/quota";
+import { NavLinks } from "~/components/nav-links";
 import { UserMenu } from "~/components/user-menu";
 import { countFailedInboundEmails } from "~/lib/inbound-email.server";
 import { countPendingReceipts } from "~/lib/pending-receipt.server";
@@ -75,8 +74,8 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * edges. Pages with a narrower column of their own (review is
 			 * `max-w-6xl`) sit just inside the nav's edges. */}
 			<nav className="sticky top-0 z-40 h-14 border-hairline border-b bg-base-100 px-4">
-				<div className="mx-auto flex h-full max-w-7xl items-center gap-x-4">
-					<div className="flex items-baseline gap-4 sm:gap-8">
+				<div className="mx-auto grid h-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-x-4">
+					<div className="col-start-1 flex items-center gap-4 justify-self-start sm:gap-8">
 						<NavLink
 							to="/dashboard"
 							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
@@ -87,7 +86,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						<button
 							type="button"
 							popoverTarget={menuPanelId}
-							className="btn btn-ghost btn-sm sm:hidden [anchor-name:--nav-menu]"
+							className="btn btn-square btn-ghost h-11 min-h-11 w-11 sm:hidden [anchor-name:--nav-menu]"
 							aria-label="Open navigation menu"
 						>
 							<ListIcon aria-hidden className="h-5 w-5" />
@@ -99,60 +98,43 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 							className="dropdown dropdown-start mt-2 min-w-48 rounded-box border border-hairline bg-base-100 p-2 shadow-lg [position-anchor:--nav-menu] sm:hidden"
 						>
 							<ul>
-								{navLinks.map(({ to, label, icon: Icon }) => (
-									<li key={to}>
-										<NavLink
-											to={to}
-											// No full page load on this navigation to auto-dismiss the
-											// popover, so close it explicitly (same reasoning as
-											// `ThemeOptions`'s `onSelect`).
-											onClick={() => menuPanelRef.current?.hidePopover()}
-											className={({ isActive }) =>
-												`focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-base tabular-nums ${
-													isActive
-														? "bg-wash font-medium"
-														: "text-base-content/70 hover:bg-wash"
-												}`
-											}
-										>
-											<Icon aria-hidden className="h-4 w-4" />
-											{label}
-										</NavLink>
-									</li>
-								))}
+								<NavLinks
+									links={navLinks}
+									asListItems
+									// No full page load on this navigation to auto-dismiss the
+									// popover, so close it explicitly (same reasoning as
+									// `ThemeOptions`'s `onSelect`).
+									onNavigate={() => menuPanelRef.current?.hidePopover()}
+									className="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-base tabular-nums"
+									activeClassName="bg-wash font-medium"
+									inactiveClassName="text-base-content/70 hover:bg-wash"
+									iconClassName="h-5 w-5"
+								/>
 							</ul>
 						</div>
-
-						<div className="hidden items-baseline gap-6 text-sm sm:flex">
-							{/* The wordmark and the links share a baseline, so the links
-							 * sit on the same line as it despite the smaller type. Both
-							 * link states carry the 2px underline + padding, so
-							 * activating one never nudges its baseline — only the colour.
-							 * `tabular-nums` keeps Inbox's digits from nudging its width
-							 * as the count changes. */}
-							{navLinks.map((link) => (
-								<NavLink
-									key={link.to}
-									to={link.to}
-									className={({ isActive }) =>
-										`focus-ring whitespace-nowrap border-b-2 pb-0.5 tabular-nums ${
-											isActive
-												? "border-primary font-medium"
-												: "border-transparent text-base-content/70"
-										}`
-									}
-								>
-									{link.label}
-								</NavLink>
-							))}
-						</div>
 					</div>
-					<div className="ml-auto flex flex-none items-center gap-3 md:gap-4">
-						<div className="hidden items-center gap-3 md:flex md:gap-4">
-							<QuotaChip remaining={quota.remaining} limit={quota.limit} />
-							<ThemeMenu />
-							<span className="h-4 w-px bg-hairline" aria-hidden="true" />
-						</div>
+
+					{/* Centred in the bar independently of the wordmark and user menu
+					 * widths (a grid column, not just flexed leftover space).
+					 * Explicit `col-start-2` because a `display:none` grid item is
+					 * skipped by auto-placement below `sm` — without it the user menu
+					 * would slide into this column instead of its own. Centre-aligned
+					 * (not baseline) so each link's icon lines up with its label
+					 * instead of sitting off the text baseline. Both link states
+					 * carry the 2px underline + padding, so activating one never
+					 * nudges the row — only the colour. `tabular-nums` keeps Inbox's
+					 * digits from nudging its width as the count changes. */}
+					<div className="col-start-2 hidden items-center gap-6 text-base sm:flex">
+						<NavLinks
+							links={navLinks}
+							className="focus-ring flex items-center gap-2 whitespace-nowrap border-b-2 pb-0.5 tabular-nums"
+							activeClassName="border-primary font-medium"
+							inactiveClassName="border-transparent text-base-content/70"
+							iconClassName="h-5 w-5"
+						/>
+					</div>
+
+					<div className="col-start-3 flex flex-none items-center justify-self-end">
 						<UserMenu name={user?.name} email={user?.email} quota={quota} />
 					</div>
 				</div>
