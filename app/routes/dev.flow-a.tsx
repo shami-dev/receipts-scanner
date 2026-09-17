@@ -20,8 +20,7 @@ import type { Route } from "./+types/dev.flow-a";
  * quota — and Flow B, the Dashboard and the Demo get somewhere to land their
  * own states later.
  *
- * `upload.tsx` is deliberately untouched in this PR: these are presentational
- * pieces only, wired to the real route in the follow-up.
+ * The live route (`upload.tsx`) renders the same components with real data.
  */
 export async function loader(_: Route.LoaderArgs) {
 	if (!import.meta.env.DEV) {
@@ -37,22 +36,25 @@ const STATES = [
 	{ id: "selection", label: "2 · Mid-selection" },
 	{ id: "duplicates", label: "3 · All duplicates" },
 	{ id: "quota", label: "4 · Quota exhausted" },
-	{ id: "results", label: "5 · Batch results" },
+	{ id: "results", label: "5 · Partial failure" },
+	{ id: "badges", label: "6 · Badge tones" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	landing:
-		"The dropzone stays the loudest thing on the page. Unfinished reviews sit in warning tint, not error red, because they are work in progress, not damage — and the panel says outright that resuming is free. Each row shows the item count and how long ago it was left, both already known without extra work.",
+		"The dropzone stays the loudest thing on the page, and nothing competes with it: scanned receipts waiting for review live in the Inbox, so all this page says about them is one muted line linking there.",
 	selection:
-		'Pre-flight is hash-only, so every verdict is free. "Already scanned" gets neutral styling, a link to the receipt it matched, and the words "no charge" — it reads as the system saving you money. Only the file that genuinely cannot be read carries error styling. A file still being looked up says so with a spinner; the Scan button waits for it.',
+		'Pre-flight is hash-only, so every verdict is free. "Ready to scan" is blue, not green — green is kept for "Saved", so a file nothing has happened to yet never looks done. "Already saved" gets neutral styling and the words "no charge" — it reads as the system saving you money. A file already scanned and waiting for review says "Already in Inbox" in the same amber the Inbox uses. The rows and the Scan footer are one panel, so there is one card and one primary button.',
 	duplicates:
 		"A disabled button is a dead end, so the batch footer is replaced by a panel that states the outcome, links to the three receipts the files matched, confirms the limit is untouched, and offers the only two useful next moves.",
 	quota:
 		'Three facts get equal weight: how much is used, when it resets in the user\'s own clock, and that this attempt cost nothing. Files stay selected and badged "On hold" so the refusal never looks like it ate the work. Nothing is promised back — quota is claimed for a whole batch or not at all, and never refunded.',
 	results:
-		"Successes stay clickable and lead straight into review; failures name a cause in plain words and offer the matching fix — retry for a timeout, replace for an unreadable photo. Each failure says plainly that its scan still counted and a retry spends another. A failure you have decided not to act on takes Remove, which clears that one row and leaves the rest of the panel — and its Review links — where they are.",
+		"Only the failures stay on this page, because only they need a file picked again. Each names a cause in plain words and offers the matching fix — retry for a timeout, replace for an unreadable photo — and says plainly that its scan still counted. What did scan went to the Inbox, and a toast says so. A failure you have decided not to act on takes Remove; Dismiss all clears the panel.",
+	badges:
+		'Every stage a receipt passes through has its own colour, so "not done yet" never reads as "done". Green appears only once a receipt is saved.',
 };
 
 function Frame({
@@ -80,6 +82,9 @@ function Frame({
 					<nav className="flex items-center gap-6 text-sm">
 						<span className="border-b-2 border-primary pb-0.5 font-medium">
 							Upload
+						</span>
+						<span className="whitespace-nowrap text-base-content/70">
+							Inbox (2)
 						</span>
 						<span className="text-base-content/70">Receipts</span>
 						<span className="text-base-content/70">Dashboard</span>
@@ -117,76 +122,15 @@ function Landing() {
 					Up to 5 files at a time. Each one gets checked against your library
 					before anything is scanned.
 				</p>
+				<a
+					className="link link-hover mt-2 inline-block text-sm text-base-content/70"
+					href="/inbox"
+				>
+					2 receipts waiting in Inbox →
+				</a>
 			</div>
 
 			<Dropzone accept={ACCEPT} maxFiles={5} />
-
-			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-				<Panel
-					tone="warning"
-					title="Unfinished reviews · 2"
-					meta="Already extracted — free to pick up"
-					divided
-				>
-					<FileRow
-						align="center"
-						thumb={<FileThumb size="md" />}
-						title="Continente · 14 Aug 2026 · €63.41"
-						mono={false}
-						detail="52 items · left off 2 days ago"
-						action={
-							<button type="button" className="btn btn-sm btn-outline">
-								Resume
-							</button>
-						}
-					/>
-					<FileRow
-						align="center"
-						thumb={<FileThumb size="md" />}
-						title="Lidl · 12 Aug 2026 · €21.08"
-						mono={false}
-						detail="19 items · left off 4 days ago"
-						action={
-							<button type="button" className="btn btn-sm btn-outline">
-								Resume
-							</button>
-						}
-					/>
-				</Panel>
-
-				<Panel
-					tone="neutral"
-					title="Last batch · 12 Aug, 21:40"
-					meta="3 scanned"
-					divided
-					footer={
-						<a className="link link-primary text-xs" href="/dashboard">
-							All receipts →
-						</a>
-					}
-				>
-					{[
-						"pingo-doce-2026-08-12.pdf",
-						"auchan-2026-08-11.jpg",
-						"continente-2026-08-10.jpg",
-					].map((name) => (
-						<li
-							key={name}
-							className="flex items-center justify-between gap-4 px-5 py-3"
-						>
-							<span className="min-w-0 truncate font-mono text-xs text-base-content/80">
-								{name}
-							</span>
-							<a
-								className="link link-primary shrink-0 text-xs"
-								href="/dashboard"
-							>
-								Review →
-							</a>
-						</li>
-					))}
-				</Panel>
-			</div>
 		</div>
 	);
 }
@@ -196,27 +140,39 @@ function Selection() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="flex flex-wrap items-end justify-between gap-6">
-				<Heading
-					title="5 files selected"
-					sub="Checked against your library. Nothing has been scanned yet."
-				/>
-				<div className="flex gap-2">
-					<button type="button" className="btn btn-sm btn-ghost">
-						Clear all
-					</button>
-					<button type="button" className="btn btn-sm btn-outline">
-						Add more
-					</button>
-				</div>
-			</div>
+			<Heading
+				title="Upload receipts"
+				sub="Checked against your library. Nothing has been scanned yet."
+			/>
 
-			<ul className="divide-y divide-hairline-soft rounded-box border border-hairline">
+			<Dropzone variant="compact" accept={ACCEPT} maxFiles={5} />
+
+			<Panel
+				title="Ready to scan"
+				meta="5 files"
+				divided
+				footer={
+					<BatchFooter
+						state="idle"
+						readyCount={choice === "startover" ? 2 : 1}
+						headline={
+							choice === "startover"
+								? "2 of 5 files will be scanned"
+								: "1 of 5 files will be scanned"
+						}
+						detail={
+							choice === "startover"
+								? "1 already saved, excluded · 1 still checking"
+								: "1 already saved, excluded · 1 waiting on your choice · 1 still checking"
+						}
+					/>
+				}
+			>
 				<FileRow
 					thumb={<FileThumb size="lg" />}
 					title="continente-2026-08-27.jpg"
-					badges={<StatusBadge tone="success">Ready</StatusBadge>}
-					detail="1.8 MB · JPG · new to your library"
+					badges={<StatusBadge tone="info">Ready to scan</StatusBadge>}
+					detail="1.8 MB · new to your library"
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
 							Remove
@@ -230,21 +186,13 @@ function Selection() {
 					title="pingo-doce-2026-08-12.pdf"
 					badges={
 						<>
-							<StatusBadge tone="neutral">Already scanned</StatusBadge>
+							<StatusBadge tone="neutral">Already saved</StatusBadge>
 							<span className="text-xs text-base-content/70">
 								excluded · no charge
 							</span>
 						</>
 					}
-					detail={
-						<>
-							Same file as{" "}
-							<a className="link link-primary" href="/dashboard">
-								Pingo Doce · 12 Aug 2026 · €41.77
-							</a>{" "}
-							— scanned 12 Aug, 19 items.
-						</>
-					}
+					detail="Pingo Doce · 12 Aug · €41.77"
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
 							Remove
@@ -253,10 +201,17 @@ function Selection() {
 				/>
 
 				<FileRow
+					align="start"
 					thumb={<FileThumb size="lg" label="PNG" />}
 					title="lidl-2026-08-12.png"
-					badges={<StatusBadge tone="warning">Unfinished review</StatusBadge>}
-					detail="You started reviewing this on 25 Aug — 19 items extracted."
+					badges={
+						choice === "startover" ? (
+							<StatusBadge tone="info">Will scan again</StatusBadge>
+						) : (
+							<StatusBadge tone="warning">Already in Inbox</StatusBadge>
+						)
+					}
+					detail="Scanned earlier and waiting for your review."
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
 							Remove
@@ -280,19 +235,17 @@ function Selection() {
 						Start over
 					</button>
 					<span className="text-xs text-base-content/70">
-						{choice === "resume"
-							? "Resuming — no scan spent."
-							: choice === "startover"
-								? "Re-extracting — 1 scan."
-								: "Resume picks up where you left off — free. Start over spends 1 scan."}
+						{choice === "startover"
+							? "Re-extracting — 1 scan."
+							: "Resume picks up where you left off — free. Start over spends 1 scan."}
 					</span>
 				</FileRow>
 
 				<FileRow
 					thumb={<FileThumb size="lg" label="PDF" />}
 					title="auchan-2026-08-25.pdf"
-					badges={<StatusBadge tone="checking">Checking</StatusBadge>}
-					detail="Looking this one up in your library. Checking is free — no scan is spent until you press the button below."
+					badges={<StatusBadge tone="checking">Checking…</StatusBadge>}
+					detail="Checking against your library — free, no scan spent."
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
 							Remove
@@ -303,7 +256,7 @@ function Selection() {
 				<FileRow
 					thumb={<FileThumb size="lg" />}
 					title="scan-0004.tiff"
-					badges={<StatusBadge tone="error">Can not scan</StatusBadge>}
+					badges={<StatusBadge tone="error">Can&apos;t scan</StatusBadge>}
 					detail="TIFF isn't a format we can read. Re-save it as JPG or PDF and drop it back in."
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
@@ -311,24 +264,7 @@ function Selection() {
 						</button>
 					}
 				/>
-			</ul>
-
-			<BatchFooter
-				state="idle"
-				readyCount={choice === "startover" ? 2 : 1}
-				headline={
-					choice === "startover"
-						? "2 of 5 files will be scanned"
-						: "1 of 5 files will be scanned"
-				}
-				detail={
-					choice === "resume"
-						? "2 excluded, no charge · 1 still checking · Lidl opens as a review after this batch"
-						: choice === "startover"
-							? "2 excluded, no charge · 1 still checking · the old Lidl draft is discarded once the new scan finishes"
-							: "2 excluded, no charge · 1 waiting on your choice · 1 still checking"
-				}
-			/>
+			</Panel>
 		</div>
 	);
 }
@@ -433,9 +369,9 @@ function Quota() {
 						<button type="button" className="btn btn-primary btn-sm">
 							Keep these files selected
 						</button>
-						<button type="button" className="btn btn-sm btn-outline">
-							Finish 2 unfinished reviews instead
-						</button>
+						<a className="btn btn-sm btn-outline" href="/inbox">
+							Review 2 receipts in Inbox instead
+						</a>
 						<button type="button" className="btn btn-sm btn-ghost">
 							Clear selection
 						</button>
@@ -467,111 +403,131 @@ function Results() {
 	return (
 		<div className="flex flex-col gap-6">
 			<Heading
-				title="3 of 5 receipts scanned"
-				sub="Two didn't make it through. Those scans still count against today's limit."
+				title="Upload receipts"
+				sub="Up to 5 files at a time. Each one gets checked against your library before anything is scanned."
 			/>
 
 			<Panel
 				tone="neutral"
-				title="This batch · 27 Aug, 20:14"
-				meta="3 scanned · 2 failed · 76 items waiting for review"
+				title="Couldn't scan · 2"
+				meta={
+					<button
+						type="button"
+						className="link link-hover text-xs text-base-content/70"
+					>
+						Dismiss all
+					</button>
+				}
+				divided
 				footer={
-					<div className="flex flex-wrap items-center justify-between gap-6">
-						<p className="text-xs text-base-content/70">
-							All 5 scans counted ·{" "}
-							<span className="font-mono">
-								{scansLeftLabel(LIMIT - 5, LIMIT)}
-							</span>
-						</p>
-						<a className="btn btn-sm btn-primary" href="/dashboard">
-							Start reviewing · 3 receipts
-						</a>
-					</div>
+					<p className="text-xs text-base-content/70">
+						Failed scans still count towards today&apos;s limit ·{" "}
+						<span className="font-mono">
+							{scansLeftLabel(LIMIT - 5, LIMIT)}
+						</span>
+					</p>
 				}
 			>
-				<ul className="divide-y divide-hairline-soft">
-					<FileRow
-						align="center"
-						thumb={<FileThumb size="md" />}
-						title="continente-2026-08-27.jpg"
-						badges={<StatusBadge tone="success">Scanned</StatusBadge>}
-						detail="Continente · 27 Aug · €71.24 · 41 items · 3 need a look"
-						action={
-							<a className="btn btn-sm btn-primary" href="/dashboard">
-								Review
-							</a>
-						}
-					/>
-					<FileRow
-						align="center"
-						thumb={<FileThumb size="md" label="PNG" />}
-						title="lidl-2026-08-26.png"
-						badges={<StatusBadge tone="success">Scanned</StatusBadge>}
-						detail="Lidl · 26 Aug · €24.90 · 19 items"
-						action={
-							<a className="btn btn-sm btn-outline" href="/dashboard">
-								Review
-							</a>
-						}
-					/>
-					<FileRow
-						align="center"
-						thumb={<FileThumb size="md" label="PDF" />}
-						title="auchan-2026-08-25.pdf"
-						badges={
-							<>
-								<StatusBadge tone="success">Scanned</StatusBadge>
-								<StatusBadge tone="warning">Maybe not groceries</StatusBadge>
-							</>
-						}
-						detail="Auchan · 25 Aug · €39.10 · 16 items · looks like mostly homeware — you can decide in review"
-						action={
-							<a className="btn btn-sm btn-outline" href="/dashboard">
-								Review
-							</a>
-						}
-					/>
-					<FileRow
-						align="center"
-						dimmed
-						thumb={<FileThumb size="md" dimmed />}
-						title="pingo-doce-2026-08-24.jpg"
-						badges={<StatusBadge tone="error">Timed out</StatusBadge>}
-						detail="Reading stopped after 120 seconds — long receipts sometimes do this. That scan still counted, so trying again spends another one."
-						action={
-							<div className="flex flex-wrap items-center justify-end gap-2">
-								<button type="button" className="btn btn-sm btn-outline">
-									Try again
-								</button>
-								<button type="button" className="btn btn-xs btn-ghost">
-									Remove
-								</button>
-							</div>
-						}
-					/>
-					<FileRow
-						align="center"
-						dimmed
-						thumb={<FileThumb size="md" label="HEIC" dimmed />}
-						title="IMG_4471.HEIC"
-						badges={<StatusBadge tone="error">Couldn't read it</StatusBadge>}
-						detail="The photo is too blurry to pull prices from. A flatter, better-lit shot usually works — that retry spends a scan, so it's worth taking the better photo first."
-						action={
-							<div className="flex flex-wrap items-center justify-end gap-2">
-								<button type="button" className="btn btn-sm btn-outline">
-									Replace file
-								</button>
-								<button type="button" className="btn btn-xs btn-ghost">
-									Remove
-								</button>
-							</div>
-						}
-					/>
-				</ul>
+				<FileRow
+					align="center"
+					dimmed
+					thumb={<FileThumb size="md" dimmed />}
+					title="pingo-doce-2026-08-24.jpg"
+					badges={
+						<StatusBadge tone="error">Didn&apos;t go through</StatusBadge>
+					}
+					detail="Reading this receipt took too long. Please try it on its own. That scan still counted, so trying again spends another."
+					action={
+						<div className="flex flex-wrap items-center justify-end gap-2">
+							<button type="button" className="btn btn-sm btn-outline">
+								Try again
+							</button>
+							<button type="button" className="btn btn-xs btn-ghost">
+								Remove
+							</button>
+						</div>
+					}
+				/>
+				<FileRow
+					align="center"
+					dimmed
+					thumb={<FileThumb size="md" label="HEIC" dimmed />}
+					title="IMG_4471.HEIC"
+					badges={<StatusBadge tone="error">Not a receipt</StatusBadge>}
+					detail="This doesn't look like a purchase receipt. Try a photo of the receipt itself."
+					action={
+						<div className="flex flex-wrap items-center justify-end gap-2">
+							<button type="button" className="btn btn-sm btn-outline">
+								Replace file
+							</button>
+							<button type="button" className="btn btn-xs btn-ghost">
+								Remove
+							</button>
+						</div>
+					}
+				/>
 			</Panel>
 
 			<Dropzone variant="compact" accept={ACCEPT} maxFiles={5} />
+
+			<div role="alert" className="alert alert-soft w-fit">
+				<span>
+					3 scanned —{" "}
+					<a className="link" href="/inbox">
+						review in Inbox
+					</a>
+				</span>
+			</div>
 		</div>
+	);
+}
+
+/** Every `StatusBadge` tone, in the order a receipt passes through them. */
+function Badges() {
+	const rows: { where: string; badge: ReactNode }[] = [
+		{
+			where: "/upload · pre-flight running",
+			badge: <StatusBadge tone="checking">Checking…</StatusBadge>,
+		},
+		{
+			where: "/upload · new file",
+			badge: <StatusBadge tone="info">Ready to scan</StatusBadge>,
+		},
+		{
+			where: "/upload · review already waiting",
+			badge: <StatusBadge tone="warning">Already in Inbox</StatusBadge>,
+		},
+		{
+			where: "/upload · already saved",
+			badge: <StatusBadge tone="neutral">Already saved</StatusBadge>,
+		},
+		{
+			where: "/upload · scan failed",
+			badge: <StatusBadge tone="error">Couldn&apos;t scan</StatusBadge>,
+		},
+		{
+			where: "/inbox · awaiting review",
+			badge: <StatusBadge tone="warning">Needs review</StatusBadge>,
+		},
+		{
+			where: "saved",
+			badge: <StatusBadge tone="success">Saved</StatusBadge>,
+		},
+	];
+	return (
+		<Panel title="Status badges" divided>
+			{rows.map((row) => (
+				<li
+					key={row.where}
+					className="flex items-center justify-between gap-4 px-5 py-3"
+				>
+					<span className="font-mono text-xs text-base-content/70">
+						{row.where}
+					</span>
+					{row.badge}
+				</li>
+			))}
+		</Panel>
 	);
 }
 
@@ -581,6 +537,7 @@ const RENDER: Record<StateId, () => ReactNode> = {
 	duplicates: Duplicates,
 	quota: Quota,
 	results: Results,
+	badges: Badges,
 };
 
 export default function DevFlowA() {

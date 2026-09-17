@@ -30,7 +30,7 @@ export type PendingReceiptEntry = {
 };
 
 /**
- * The handoff between `/upload` and `/upload/review`.
+ * The handoff between `/upload` and `/inbox/review` — the Inbox's queue.
  *
  * Under `vercelPreset()` the two requests routinely land on different lambdas,
  * so this state cannot live in the process that created it. It is a
@@ -170,7 +170,11 @@ async function fetchPendingReceipts(
 
 	const rows = await db.query.pendingReceipts.findMany({
 		where: eq(pendingReceipts.userId, userId),
-		orderBy: (table, { asc }) => [asc(table.createdAt)],
+		// `createdAt` has whole-second precision, and a batch's rows are created
+		// concurrently, so ties are common. `id` breaks them — arbitrarily, but
+		// the same way on every read, so the review page's "2 of 5" and the
+		// review it moves to next always agree with the order `/inbox` shows.
+		orderBy: (table, { asc }) => [asc(table.createdAt), asc(table.id)],
 	});
 	const now = Date.now();
 	return rows.filter((row) => row.expiresAt.getTime() > now).map(toEntry);
@@ -192,10 +196,10 @@ const pendingReceiptsCache = new WeakMap<
  *
  * Five files upload as five independent rows, and until now nothing could
  * reach the second one: a review was only ever addressable by the token the
- * upload redirected to. This is what turns those rows into a queue — the
- * review page reads it to know it is "Receipt 2 of 5" and where to go next,
- * and `/upload` lists them so a batch abandoned halfway can be finished days
- * later, which PR 1's 30-day TTL is what makes safe.
+ * upload redirected to. This is what turns those rows into a queue — `/inbox`
+ * lists them, and the review page reads the same order to know it is
+ * "Receipt 2 of 5" and where to go next, so a batch abandoned halfway can be
+ * finished days later, which the 30-day TTL is what makes safe.
  *
  * Ordered by `createdAt` so the queue matches the order the files were
  * selected in, and filtered by expiry on read like every other query here.

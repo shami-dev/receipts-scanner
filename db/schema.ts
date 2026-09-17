@@ -430,13 +430,13 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
 
 /**
  * A receipt that has been extracted and stored, but not yet confirmed by the
- * user on `/upload/review`.
+ * user on `/inbox/review`.
  *
  * This lives in the database rather than in a module-level `Map` because
  * `vercelPreset()` spreads requests across lambdas: the process that handled
  * the upload is usually not the one that serves the review page, so an
  * in-memory handoff loses the extraction and the review bounces to
- * `/upload?expired=1`. The PDF itself is not stored here — it is uploaded to
+ * `/inbox?expired=1`. The PDF itself is not stored here — it is uploaded to
  * Cloudinary first and referenced by `cloudinaryPublicId`, so no request has
  * to carry the buffer.
  */
@@ -559,7 +559,11 @@ export const lastUploadBatch = sqliteTable("last_upload_batch", {
 
 	createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 
-	/** `BatchOkEntry[]` — see `app/lib/upload-batch.server.ts`. */
+	/**
+	 * `BatchOkEntry[]` — see `app/lib/upload-batch.server.ts`. Still written,
+	 * no longer read: what scanned is a review, and reviews are listed from
+	 * `pending_receipts` on `/inbox`. Left in place rather than migrated away.
+	 */
 	ok: text("ok", { mode: "json" }).notNull(),
 
 	/** `BatchFailedEntry[]` — see `app/lib/upload-batch.server.ts`. */

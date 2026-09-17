@@ -277,7 +277,7 @@ export async function ingestReceiptFile({
 	if (verdict.kind === "pending") {
 		if (!discardPending) {
 			// No fresh extraction ran, so this row's own reconciliation result
-			// (already stored, visible once "Unfinished reviews" is reached)
+			// (already stored, visible once the Inbox review is opened)
 			// isn't in hand here.
 			return { ok: true, token: verdict.token, needsReviewCount: 0 };
 		}

@@ -11,7 +11,6 @@ import {
 	redirect,
 	useFetcher,
 	useNavigation,
-	useSearchParams,
 	useSubmit,
 } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -32,8 +31,8 @@ import {
 	type DETECTABLE_FILE_TYPES,
 	NOT_SUPPORTED_MESSAGE,
 } from "~/lib/file-type";
-import { formatCurrency, formatDate } from "~/lib/format";
-import { listPendingReceipts } from "~/lib/pending-receipt.server";
+import { describeCount, formatCurrency, formatDate } from "~/lib/format";
+import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import {
 	consumeDailyQuota,
 	dailyLimitMessage,
@@ -65,23 +64,25 @@ import {
 	getLastUploadBatch,
 	setLastUploadBatch,
 } from "~/lib/upload-batch.server";
-import { type PendingList, resolveUploadPanels } from "~/lib/upload-panels";
 
 import type { Route } from "./+types/upload";
 
 /**
  * The action's non-redirect outcomes, typed once so callers need no cast.
  *
- * `error` is a whole-request failure — nothing was uploaded. The batch's own
- * results (`ok`/`failed`) are not part of this any more — they are persisted
+ * `error` is a whole-request failure — nothing was uploaded. The batch's
+ * failures are not part of this — they are persisted
  * (`~/lib/upload-batch.server`) and read back through the loader, which React
- * Router already revalidates after every action on this page.
+ * Router already revalidates after every action on this page. What scanned
+ * went to the Inbox, so all that comes back of it is the count for the toast.
  */
 function actionResult(
 	body: {
 		error?: string;
 		/** The daily cap refused the batch — the quota panel, not an alert. */
 		quotaExhausted?: boolean;
+		/** A partial success: this many scanned and are waiting in the Inbox. */
+		scannedCount?: number;
 	},
 	status: number,
 ) {
@@ -91,34 +92,15 @@ function actionResult(
 export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
-	const url = new URL(request.url);
-	const expired = url.searchParams.get("expired") === "1";
-
 	// Independent reads, run concurrently rather than three round trips in a
-	// row.
-	const [pendingEntries, snapshot, lastBatchRow] = await Promise.all([
-		listPendingReceipts(user.id, { request }),
+	// row. The Inbox count shares the layout loader's read (its nav count).
+	const [inboxCount, snapshot, lastBatchRow] = await Promise.all([
+		countPendingReceipts(user.id, { request }),
 		peekDailyQuota(user.id, "receipt_upload", { request }),
-		// Persisted so it survives a reload, and so a fully-successful batch —
-		// which redirects straight into the first review and never returns
-		// `actionData` — is still visible on a later visit to this page.
+		// Persisted so a batch's failures survive a reload. Its successes are
+		// not read here at all — they are reviews, and reviews live in the Inbox.
 		getLastUploadBatch(user.id),
 	]);
-
-	// Five files become five independent reviews, and a user who confirms two
-	// and closes the tab has no other way back to the other three. The item
-	// count and age both come free off the row the draft already is.
-	const pending = pendingEntries.map((entry) => ({
-		token: entry.id,
-		filename: entry.filename,
-		store: entry.extracted.store.name,
-		totalCents: entry.extracted.receipt.totalPaidCents,
-		currency: entry.extracted.receipt.currency,
-		itemCount: entry.extracted.receipt.items.length,
-		createdAt: entry.createdAt.toISOString(),
-		needsReviewCount:
-			entry.extracted.receipt.reconciliation?.failures.length ?? 0,
-	}));
 
 	const quota = {
 		used: snapshot.used,
@@ -127,44 +109,19 @@ export async function loader({ request }: Route.LoaderArgs) {
 		resetLabel: quotaResetLabel(snapshot.resetAt),
 	};
 
-	// `lastBatchRow.ok` is a frozen snapshot of what a batch scanned — it is
-	// never pruned when a review is saved or discarded, on purpose (see the
-	// `last_upload_batch` schema comment: it's a record of what ran, not a
-	// worklist). Its `status` (`markBatchEntryOutcome`) says how each entry's
-	// review actually ended, which is what keeps a handled file from still
-	// offering a dead "Review" link and lets the row say which way it went.
-	// `pendingIds` is only a fallback for entries written before `status`
-	// existed: enough to say whether one of those is still open, not which
-	// way a finished one went, hence "handled" rather than a guess.
-	const pendingIds = new Set(pendingEntries.map((entry) => entry.id));
-	const lastBatch = lastBatchRow
-		? {
-				createdAt: lastBatchRow.createdAt.toISOString(),
-				ok: lastBatchRow.ok.map((entry) => ({
-					...entry,
-					displayStatus:
-						entry.status ??
-						(pendingIds.has(entry.token)
-							? ("open" as const)
-							: ("handled" as const)),
-				})),
-				// Indexed before it is filtered: the index is how a row names
-				// itself to `dismissBatchFailedEntry` (a failed entry has no token,
-				// and a filename is not unique within a batch), so it has to be the
-				// position in the stored array, not in what is left after the
-				// dismissed ones drop out.
-				failed: lastBatchRow.failed
-					.map((entry, index) => ({ ...entry, index }))
-					.filter((entry) => !entry.dismissed),
-				// What the batch actually ran, dismissed rows included — the scans
-				// were charged either way, so the counts and the "All N scans
-				// counted" line must not shrink when a row is cleared.
-				failedCount: lastBatchRow.failed.length,
-				version: lastBatchRow.version,
-			}
-		: null;
+	// Indexed before it is filtered: the index is how a row names itself to
+	// `dismissBatchFailedEntry` (a failed entry has no token, and a filename is
+	// not unique within a batch), so it has to be the position in the stored
+	// array, not in what is left after the dismissed ones drop out.
+	const failed = (lastBatchRow?.failed ?? [])
+		.map((entry, index) => ({ ...entry, index }))
+		.filter((entry) => !entry.dismissed);
+	const failedBatch =
+		lastBatchRow && failed.length > 0
+			? { version: lastBatchRow.version, failed }
+			: null;
 
-	return { expired, pending, quota, lastBatch };
+	return { inboxCount, quota, failedBatch };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -287,17 +244,19 @@ export async function action({ request }: Route.ActionArgs) {
 
 	if (failed.length === 0 && ok.length > 0) {
 		// Straight into the first review, exactly as a single upload has always
-		// done. The rest are reachable from there and from this page.
+		// done. Saving it moves on through the Inbox, which holds the rest.
 		//
 		// "First" is the first file submitted, which is not necessarily the one
-		// the review page will call "Receipt 1 of 5": that ordering is by row
-		// creation, and the rows are created as concurrent extractions finish.
-		// Only the label is affected — every review in the batch is reachable
-		// either way.
-		return redirect(`/upload/review?token=${encodeURIComponent(ok[0].token)}`);
+		// the review page will call "Receipt 1 of 5": that ordering is the
+		// Inbox's, by row creation, and the rows are created as concurrent
+		// extractions finish. Only the label is affected — every review in the
+		// batch is reachable either way.
+		return redirect(`/inbox/review?token=${encodeURIComponent(ok[0].token)}`);
 	}
 
-	return actionResult({}, 200);
+	// A partial failure stays here, where the failures can be replaced or
+	// retried; what did scan is announced and waits in the Inbox.
+	return actionResult({ scannedCount: ok.length }, 200);
 }
 
 /** One file the user has picked, and what the pre-flight said about it. */
@@ -358,22 +317,7 @@ function fileLabel(name: string): string {
 }
 
 /**
- * How a "This batch" row that is no longer open reads. "saved"/"discarded"
- * come straight from `markBatchEntryOutcome`; "handled" is only the fallback
- * for a row written before that field existed, where the outcome is genuinely
- * unknown — see the loader's `displayStatus` comment.
- */
-const BATCH_OUTCOME_BADGE: Record<
-	"saved" | "discarded" | "handled",
-	{ label: string; tone: "success" | "neutral" }
-> = {
-	saved: { label: "Saved", tone: "success" },
-	discarded: { label: "Discarded", tone: "neutral" },
-	handled: { label: "Handled", tone: "neutral" },
-};
-
-/**
- * What a failed "This batch" row is called.
+ * What a row in the "Couldn't scan" panel is called.
  *
  * Worded from the failure's own `reason`, not from `fix`: `fix` says only what
  * to offer next, and four unrelated failures all ask for a different file, so
@@ -385,7 +329,7 @@ const BATCH_FAILURE_BADGE: Record<IngestFailureReason, string> = {
 	// The same verdict the pre-flight badges in the selection list, in the same
 	// words — this is the copy that reaches ingest anyway (a second tab, a
 	// client that ignored the check), where it costs a scan.
-	duplicate: "Already scanned",
+	duplicate: "Already saved",
 	"too-large": "Too large",
 	unsupported: "Unsupported format",
 	transient: "Didn't go through",
@@ -438,25 +382,17 @@ function RemoveFailedRow({
 	);
 }
 
-/** "left off …" phrasing for an unfinished review, from its creation time. */
-function leftOffAge(iso: string): string {
-	const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-	if (days <= 0) return "earlier today";
-	if (days === 1) return "yesterday";
-	return `${days} days ago`;
-}
-
 /** The badge and copy a selected row shows for each pre-flight verdict. */
 function rowBadge(row: SelectedFile) {
 	switch (row.status) {
 		case "checking":
-			return <StatusBadge tone="checking">Checking</StatusBadge>;
+			return <StatusBadge tone="checking">Checking…</StatusBadge>;
 		case "ready":
-			return <StatusBadge tone="success">Ready</StatusBadge>;
+			return <StatusBadge tone="info">Ready to scan</StatusBadge>;
 		case "duplicate":
 			return (
 				<>
-					<StatusBadge tone="neutral">Already scanned</StatusBadge>
+					<StatusBadge tone="neutral">Already saved</StatusBadge>
 					<span className="text-xs text-base-content/70">
 						excluded · no charge
 					</span>
@@ -466,9 +402,9 @@ function rowBadge(row: SelectedFile) {
 			return <StatusBadge tone="error">Can&apos;t scan</StatusBadge>;
 		case "resumable":
 			return row.startOver ? (
-				<StatusBadge tone="success">Will scan again</StatusBadge>
+				<StatusBadge tone="info">Will scan again</StatusBadge>
 			) : (
-				<StatusBadge tone="warning">Unfinished review</StatusBadge>
+				<StatusBadge tone="warning">Already in Inbox</StatusBadge>
 			);
 	}
 }
@@ -481,7 +417,7 @@ function rowDetail(row: SelectedFile): string | null {
 		case "ready":
 			return `${formatFileSize(row.file.size)} · new to your library`;
 		case "resumable":
-			return "You started reviewing this one earlier.";
+			return "Scanned earlier and waiting for your review.";
 		case "duplicate":
 			// `timeZone: "UTC"` matches this app's other date-display convention
 			// (`toDateInputValue`, `app/lib/receipt-draft.ts`) of reading the
@@ -506,31 +442,10 @@ export default function Upload({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const { expired, pending, quota, lastBatch } = loaderData;
-	const [searchParams, setSearchParams] = useSearchParams();
+	const { inboxCount, quota, failedBatch } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
-	// Captured into state once rather than read from `expired` on every render:
-	// the effect below strips `?expired=1` right back off the URL, and left in
-	// place it would reappear on a plain refresh and pin the toast indefinitely.
-	// `expired` itself stays untouched above — `resolveUploadPanels` still needs
-	// it to pick the right dropzone/panel layout for this load.
-	const [showExpiredToast, setShowExpiredToast] = useState(expired);
-	// Runs once, off the URL this route mounted with.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
-	useEffect(() => {
-		if (searchParams.has("expired")) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.delete("expired");
-					return next;
-				},
-				{ replace: true },
-			);
-		}
-	}, []);
 	// Checking is per row, so it is a row's status rather than a page phase.
 	// "uploading" is the browser sending files to Cloudinary — the one stretch
 	// React Router can't see. Once the files are handed to the action, the
@@ -558,24 +473,6 @@ export default function Upload({
 		navigation.formData?.get("intent") === "scan";
 
 	const serverError = actionData?.error;
-	const okResults = lastBatch?.ok ?? [];
-	// The rows still listed; `failedCount` is how many the batch actually had,
-	// which is what the counts and the "all scans counted" line are about.
-	const failedResults = lastBatch?.failed ?? [];
-	const failedCount = lastBatch?.failedCount ?? 0;
-	// The rows still worth landing on — the rest were already saved or
-	// discarded, so "Start reviewing" must not point at one of those.
-	const openOkResults = okResults.filter(
-		(entry) => entry.displayStatus === "open",
-	);
-	// Drafts from an earlier sitting: the ones "This batch" is not already
-	// offering a Review link for. Only an *open* batch row can still be in
-	// `pending` at all — a saved or discarded one had its `pending_receipts` row
-	// deleted on the way out — so those tokens are the whole overlap.
-	const batchTokens = new Set(openOkResults.map((entry) => entry.token));
-	const pendingOutsideBatch = pending.filter(
-		(entry) => !batchTokens.has(entry.token),
-	);
 	const dismissLastBatch = useFetcher();
 	// The loader revalidates after the action, so `quota.remaining` is already
 	// fresh here — the flag just distinguishes "you hit the cap on that submit"
@@ -583,53 +480,40 @@ export default function Upload({
 	const quotaExhausted =
 		quota.remaining <= 0 || actionData?.quotaExhausted === true;
 
-	// Which sections earn the top of the page, and how loud the dropzone is
-	// under them — see `~/lib/upload-panels` for the rules and their reasons.
-	// `state !== "idle"` covers the Dismiss POST and the revalidation behind
-	// it, which is the whole stretch the panel used to sit through.
-	const panels = resolveUploadPanels({
-		expired,
-		openOkCount: openOkResults.length,
-		undismissedFailedCount: failedResults.length,
-		dismissing: dismissLastBatch.state !== "idle",
-		pendingCount: pending.length,
-		pendingOutsideBatchCount: pendingOutsideBatch.length,
-		selectedCount: selected.length,
-		scanning,
-	});
-	// `actionData` holds the previous submission's error until the new one
+	// Hidden the moment the whole-panel Dismiss is pressed rather than after the
+	// POST, the DB write and the revalidation it takes for `failedBatch` to come
+	// back null: the panel used to sit there for that whole round trip and then
+	// vanish, reflowing the page under the cursor.
+	const showFailures =
+		failedBatch !== null && dismissLastBatch.state === "idle";
+
+	// The hero dropzone is the landing screen's one affordance. Under anything
+	// else it is a second, louder copy of "drop more" — so the failure panel,
+	// a selection or an in-flight scan all drop it to the compact strip.
+	const dropzoneVariant =
+		showFailures || selected.length > 0 || scanning ? "compact" : "hero";
+
+	// `actionData` holds the previous submission's result until the new one
 	// lands — nothing clears it in between — so a second identical failure
 	// would otherwise look exactly like the first one still sitting there.
 	// Re-armed the instant a new submission starts (rather than only on
 	// dismiss) so the toast visibly drops out and back in around every retry,
 	// same as `clientError` already does by being nulled at the top of
-	// `handleSubmit`.
+	// `handleSubmit`. The partial-success toast is re-armed the same way.
 	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
+	const [scannedToastDismissed, setScannedToastDismissed] = useState(false);
 	useEffect(() => {
-		if (navigation.state !== "idle") setServerErrorDismissed(false);
+		if (navigation.state !== "idle") {
+			setServerErrorDismissed(false);
+			setScannedToastDismissed(false);
+		}
 	}, [navigation.state]);
-	// A whole-request error is suppressed only while the batch panel is
-	// actually up, where it would be saying twice what the rows already say.
-	// Gated on `panels.batch` rather than on the batch merely existing,
-	// deliberately: a stale, fully-handled batch used to swallow a fresh error
-	// about the submit that just failed.
 	const showServerError =
-		navigation.state === "idle" &&
-		serverError != null &&
-		!panels.batch &&
-		!serverErrorDismissed;
+		navigation.state === "idle" && serverError != null && !serverErrorDismissed;
 	const activeError = clientError ?? (showServerError ? serverError : null);
-	// The rows that panel actually lists, and therefore what its count means.
-	// One entry per `PendingList` variant, and `satisfies Record<…>` is what
-	// makes that exhaustive: a variant added to the union fails to compile here
-	// rather than falling through to an empty panel nobody notices.
-	const pendingRows = (
-		{
-			none: [],
-			all: pending,
-			"outside-batch": pendingOutsideBatch,
-		} satisfies Record<PendingList, typeof pending>
-	)[panels.pending];
+	const scannedCount = actionData?.scannedCount ?? 0;
+	const showScannedToast =
+		navigation.state === "idle" && scannedCount > 0 && !scannedToastDismissed;
 
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its
@@ -648,13 +532,14 @@ export default function Upload({
 		};
 	}, []);
 
-	// Once the scan lands back on this page its outcome is in "This batch"
-	// above, so the rows still sitting below are the same files answered
-	// twice — drop them. Latched on `scanning` actually having been true so a
+	// Once the scan lands back on this page its outcome is on screen — failures
+	// in "Couldn't scan" above, the rest announced as sent to the Inbox — so
+	// the rows still sitting below are the same files answered twice — drop
+	// them. Latched on `scanning` actually having been true so a
 	// bare "not scanning yet" (the object URLs are still local, nothing
 	// submitted) can't trip it. A full success redirects into the first review
 	// and never reaches this. `useLayoutEffect` so the rows are gone in the
-	// same paint the "This batch" panel arrives in, not a frame later.
+	// same paint the "Couldn't scan" panel arrives in, not a frame later.
 	const scanningKeysRef = useRef<readonly string[]>(scanningKeys);
 	scanningKeysRef.current = scanningKeys;
 	const scanStarted = useRef(false);
@@ -967,7 +852,7 @@ export default function Upload({
 		}
 
 		// These rows are the server's to report on now — via the redirect a
-		// full success triggers, or via "This batch" (scanned, failed) for
+		// full success triggers, or via "Couldn't scan" and the Inbox toast for
 		// anything else. They stay on screen until then (see `scanningKeys`) so
 		// the list doesn't collapse to a lone footer and jump.
 		setScanningKeys(outcomes.map((outcome) => outcome.row.key));
@@ -998,7 +883,7 @@ export default function Upload({
 	).length;
 	const footerParts: string[] = [];
 	if (excludedCount > 0) {
-		footerParts.push(`${excludedCount} already scanned, excluded`);
+		footerParts.push(`${excludedCount} already saved, excluded`);
 	}
 	if (waitingCount > 0) {
 		footerParts.push(`${waitingCount} waiting on your choice`);
@@ -1024,12 +909,22 @@ export default function Upload({
 					Up to {MAX_BATCH_FILES} files at a time. Each one is checked against
 					your library before anything is scanned.
 				</p>
+				{inboxCount > 0 && (
+					<Link
+						to="/inbox"
+						className="link link-hover mt-2 inline-block text-sm text-base-content/70"
+					>
+						{describeCount(inboxCount, "receipt")} waiting in Inbox →
+					</Link>
+				)}
 			</header>
 
-			{showExpiredToast && (
-				<Toast tone="warning" onDismiss={() => setShowExpiredToast(false)}>
-					We couldn&apos;t find that review — it may have been completed or
-					replaced. Please upload your receipt again.
+			{showScannedToast && (
+				<Toast onDismiss={() => setScannedToastDismissed(true)}>
+					{scannedCount} scanned —{" "}
+					<Link to="/inbox" className="link">
+						review in Inbox
+					</Link>
 				</Toast>
 			)}
 
@@ -1058,113 +953,33 @@ export default function Upload({
 				</div>
 			</noscript>
 
-			{panels.batch && lastBatch && (
+			{showFailures && failedBatch && (
 				<Panel
 					tone="neutral"
-					title={
-						// Local time on purpose, unlike a receipt's own printed date
-						// (`rowDetail`'s "duplicate" case): this is "when the action
-						// ran," which should read in the viewer's own clock, not a
-						// fixed calendar fact that must survive a timezone change.
-						`This batch · ${formatDate(
-							new Date(lastBatch.createdAt),
-							undefined,
-							{
-								day: "numeric",
-								month: "short",
-								hour: "2-digit",
-								minute: "2-digit",
-							},
-						)}`
-					}
+					title={`Couldn't scan · ${failedBatch.failed.length}`}
 					meta={
-						<span className="flex items-center gap-3">
-							{`${okResults.length} scanned · ${failedCount} failed`}
-							<dismissLastBatch.Form method="post">
-								<input type="hidden" name="intent" value="dismiss-last-batch" />
-								<input type="hidden" name="version" value={lastBatch.version} />
-								<button
-									type="submit"
-									disabled={dismissLastBatch.state !== "idle"}
-									className="link link-hover text-xs text-base-content/70"
-								>
-									Dismiss
-								</button>
-							</dismissLastBatch.Form>
-						</span>
+						<dismissLastBatch.Form method="post">
+							<input type="hidden" name="intent" value="dismiss-last-batch" />
+							<input type="hidden" name="version" value={failedBatch.version} />
+							<button
+								type="submit"
+								className="link link-hover text-xs text-base-content/70"
+							>
+								Dismiss all
+							</button>
+						</dismissLastBatch.Form>
 					}
 					divided
 					footer={
-						<div className="flex flex-wrap items-center justify-between gap-4">
-							<p className="text-xs text-base-content/70">
-								All {okResults.length + failedCount} scans counted ·{" "}
-								<span className="font-mono">
-									{scansLeftLabel(quota.remaining, quota.limit)}
-								</span>
-							</p>
-							{openOkResults.length > 0 && (
-								<Link
-									className="btn btn-sm btn-primary"
-									to={`/upload/review?token=${encodeURIComponent(openOkResults[0].token)}`}
-								>
-									Start reviewing · {openOkResults.length}{" "}
-									{openOkResults.length === 1 ? "receipt" : "receipts"}
-								</Link>
-							)}
-						</div>
+						<p className="text-xs text-base-content/70">
+							Failed scans still count towards today&apos;s limit ·{" "}
+							<span className="font-mono">
+								{scansLeftLabel(quota.remaining, quota.limit)}
+							</span>
+						</p>
 					}
 				>
-					{okResults.map((entry) =>
-						entry.displayStatus === "open" ? (
-							<FileRow
-								key={entry.token}
-								align="center"
-								thumb={
-									<FileThumb size="md" label={fileLabel(entry.filename)} />
-								}
-								title={entry.filename}
-								badges={<StatusBadge tone="success">Scanned</StatusBadge>}
-								detail={
-									entry.needsReviewCount > 0
-										? `${entry.needsReviewCount} ${entry.needsReviewCount === 1 ? "item" : "items"} need a look`
-										: undefined
-								}
-								action={
-									<Link
-										className="btn btn-sm btn-primary"
-										to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
-									>
-										Review
-									</Link>
-								}
-							/>
-						) : (
-							// Already saved or discarded — kept in the row list because the
-							// batch is a record of what was scanned, not a worklist (see the
-							// loader), but with nothing left to click through to.
-							<FileRow
-								key={entry.token}
-								align="center"
-								dimmed
-								thumb={
-									<FileThumb
-										size="md"
-										label={fileLabel(entry.filename)}
-										dimmed
-									/>
-								}
-								title={entry.filename}
-								badges={
-									<StatusBadge
-										tone={BATCH_OUTCOME_BADGE[entry.displayStatus].tone}
-									>
-										{BATCH_OUTCOME_BADGE[entry.displayStatus].label}
-									</StatusBadge>
-								}
-							/>
-						),
-					)}
-					{failedResults.map((entry) => (
+					{failedBatch.failed.map((entry) => (
 						<FileRow
 							// The stored position, which is unique within the batch —
 							// unlike the filename, which two files can share.
@@ -1199,42 +1014,10 @@ export default function Upload({
 									</label>
 									<RemoveFailedRow
 										filename={entry.filename}
-										version={lastBatch.version}
+										version={failedBatch.version}
 										index={entry.index}
 									/>
 								</div>
-							}
-						/>
-					))}
-				</Panel>
-			)}
-
-			{pendingRows.length > 0 && (
-				<Panel
-					tone="warning"
-					// Counted off the rows on screen, not off `pending`: under a batch
-					// panel this lists only the drafts that panel is not already
-					// showing, and a count that included the hidden ones would not
-					// match what is under it.
-					title={`Unfinished reviews · ${pendingRows.length}`}
-					meta="Already extracted — free to pick up"
-					divided
-				>
-					{pendingRows.map((entry) => (
-						<FileRow
-							key={entry.token}
-							align="center"
-							mono={false}
-							thumb={<FileThumb size="md" />}
-							title={`${entry.store} · ${formatCurrency(entry.totalCents, entry.currency)}`}
-							detail={`${entry.itemCount} ${entry.itemCount === 1 ? "item" : "items"} · left off ${leftOffAge(entry.createdAt)}${entry.needsReviewCount > 0 ? ` · ${entry.needsReviewCount} need a look` : ""}`}
-							action={
-								<Link
-									className="btn btn-sm btn-outline"
-									to={`/upload/review?token=${encodeURIComponent(entry.token)}`}
-								>
-									Resume
-								</Link>
 							}
 						/>
 					))}
@@ -1305,7 +1088,7 @@ export default function Upload({
 			) : (
 				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
 					<Dropzone
-						variant={panels.dropzone}
+						variant={dropzoneVariant}
 						isDragging={isDragging}
 						accept={ACCEPTED_MIME_TYPES.join(",")}
 						maxFiles={MAX_BATCH_FILES}
@@ -1372,108 +1155,111 @@ export default function Upload({
 							</div>
 						</Panel>
 					) : selected.length > 0 ? (
-						<>
-							<ul className="divide-y divide-hairline-soft rounded-box border border-hairline">
-								{selected.map((row) => (
-									<FileRow
-										key={row.key}
-										// Centred for the common one- or two-line row; a
-										// resumable row carries an extra controls block below
-										// the detail line, where a centred thumb would float.
-										align={row.status === "resumable" ? "start" : "center"}
-										thumb={
-											<FileThumb
-												size="lg"
-												thumbnailUrl={row.thumbnailUrl}
-												objectUrl={row.objectUrl}
-												label={fileLabel(row.file.name)}
-												dimmed={row.status === "duplicate"}
-											/>
-										}
-										dimmed={row.status === "duplicate"}
-										title={row.file.name}
-										badges={rowBadge(row)}
-										detail={rowDetail(row)}
-										action={
-											<button
-												type="button"
-												className="btn btn-xs btn-ghost"
-												aria-label={`Remove ${row.file.name}`}
-												disabled={isBusy}
-												onClick={() => removeRow(row.key)}
-											>
-												Remove
-											</button>
-										}
-									>
-										{row.status === "resumable" &&
-											(row.startOver ? (
-												<>
-													<span className="text-xs text-base-content/70">
-														Re-extracting — 1 scan.
-													</span>
-													<button
-														type="button"
-														className="btn btn-xs btn-ghost"
-														disabled={isBusy}
-														onClick={() =>
-															updateRow(row.key, { startOver: false })
-														}
-													>
-														Keep existing draft
-													</button>
-												</>
-											) : (
-												<>
-													<Link
-														className="btn btn-xs btn-outline"
-														to={`/upload/review?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
-													>
-														Resume review
-													</Link>
-													<button
-														type="button"
-														className="btn btn-xs btn-outline"
-														disabled={isBusy}
-														onClick={() =>
-															updateRow(row.key, { startOver: true })
-														}
-													>
-														Start over
-													</button>
-													<span className="text-xs text-base-content/70">
-														Resume picks up where you left off — free. Start
-														over spends 1 scan.
-													</span>
-												</>
-											))}
-									</FileRow>
-								))}
-							</ul>
-
-							<BatchFooter
-								state={scanState}
-								readyCount={readyCount}
-								headline={
-									scanning
-										? `Scanning ${scanningKeys.length} ${
-												scanningKeys.length === 1 ? "receipt" : "receipts"
-											}…`
-										: `${readyCount} of ${selected.length} ${
-												selected.length === 1 ? "file" : "files"
-											} will be scanned`
-								}
-								detail={
-									scanning
-										? "This can take up to a minute — hang tight."
-										: footerParts.length > 0
-											? footerParts.join(" · ")
-											: "Nothing has been scanned yet."
-								}
-								disabled={isChecking}
-								onScan={() => void handleSubmit()}
-							/>
-						</>
+						<Panel
+							title="Ready to scan"
+							meta={describeCount(selected.length, "file")}
+							divided
+							footer={
+								<BatchFooter
+									state={scanState}
+									readyCount={readyCount}
+									headline={
+										scanning
+											? `Scanning ${scanningKeys.length} ${
+													scanningKeys.length === 1 ? "receipt" : "receipts"
+												}…`
+											: `${readyCount} of ${selected.length} ${
+													selected.length === 1 ? "file" : "files"
+												} will be scanned`
+									}
+									detail={
+										scanning
+											? "This can take up to a minute — hang tight."
+											: footerParts.length > 0
+												? footerParts.join(" · ")
+												: "Nothing has been scanned yet."
+									}
+									disabled={isChecking}
+									onScan={() => void handleSubmit()}
+								/>
+							}
+						>
+							{selected.map((row) => (
+								<FileRow
+									key={row.key}
+									// Centred for the common one- or two-line row; a
+									// resumable row carries an extra controls block below
+									// the detail line, where a centred thumb would float.
+									align={row.status === "resumable" ? "start" : "center"}
+									thumb={
+										<FileThumb
+											size="lg"
+											thumbnailUrl={row.thumbnailUrl}
+											objectUrl={row.objectUrl}
+											label={fileLabel(row.file.name)}
+											dimmed={row.status === "duplicate"}
+										/>
+									}
+									dimmed={row.status === "duplicate"}
+									title={row.file.name}
+									badges={rowBadge(row)}
+									detail={rowDetail(row)}
+									action={
+										<button
+											type="button"
+											className="btn btn-xs btn-ghost"
+											aria-label={`Remove ${row.file.name}`}
+											disabled={isBusy}
+											onClick={() => removeRow(row.key)}
+										>
+											Remove
+										</button>
+									}
+								>
+									{row.status === "resumable" &&
+										(row.startOver ? (
+											<>
+												<span className="text-xs text-base-content/70">
+													Re-extracting — 1 scan.
+												</span>
+												<button
+													type="button"
+													className="btn btn-xs btn-ghost"
+													disabled={isBusy}
+													onClick={() =>
+														updateRow(row.key, { startOver: false })
+													}
+												>
+													Keep existing draft
+												</button>
+											</>
+										) : (
+											<>
+												<Link
+													className="btn btn-xs btn-outline"
+													to={`/inbox/review?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
+												>
+													Resume review
+												</Link>
+												<button
+													type="button"
+													className="btn btn-xs btn-outline"
+													disabled={isBusy}
+													onClick={() =>
+														updateRow(row.key, { startOver: true })
+													}
+												>
+													Start over
+												</button>
+												<span className="text-xs text-base-content/70">
+													Resume picks up where you left off — free. Start over
+													spends 1 scan.
+												</span>
+											</>
+										))}
+								</FileRow>
+							))}
+						</Panel>
 					) : null}
 				</form>
 			)}
