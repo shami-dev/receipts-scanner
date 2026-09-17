@@ -21,7 +21,6 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
-import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
@@ -172,9 +171,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// When the scan happened — shown in the discard dialog so the user can
 		// be sure which receipt they are throwing away.
 		createdAt: pending.createdAt,
-		// When this pending row expires — shown in the small-screen note so the
-		// user knows how long the link stays good if they switch to a laptop.
-		expiresAt: pending.expiresAt,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
 		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 		// component could not compose this URL even if it wanted to.
@@ -213,6 +209,12 @@ export async function action({ request }: Route.ActionArgs) {
 	if (intent === "discard") {
 		const queue = await listPendingReceipts(user.id);
 		await discardPendingReceipt(token, user.id);
+		// On mobile, hopping to the next queued receipt just re-triggers the same
+		// awkward small-screen review the user is trying to get out of — send
+		// them back to the Inbox list instead. Desktop keeps advancing the queue.
+		if (formData.get("mobile") === "1") {
+			return redirect("/inbox");
+		}
 		return nextReview(queue, token, "discarded");
 	}
 
@@ -348,7 +350,6 @@ function InboxReviewForm({
 		knownSubcategories,
 		knownProductTypes,
 		createdAt,
-		expiresAt,
 		possibleDuplicate,
 	} = loaderData;
 	const { draft, actions } = useReceiptDraft(extracted);
@@ -586,6 +587,13 @@ function InboxReviewForm({
 		const fd = new FormData();
 		fd.set("token", token);
 		fd.set("intent", "discard");
+		// The action can't see viewport size — tell it whether this is the
+		// small-screen layout (same `sm` breakpoint the rest of the app hides
+		// desktop-only UI at) so it can send a mobile discard to the Inbox list
+		// instead of the next queued receipt.
+		if (!window.matchMedia("(min-width: 640px)").matches) {
+			fd.set("mobile", "1");
+		}
 		submit(fd, { method: "post" });
 	}
 
@@ -601,18 +609,14 @@ function InboxReviewForm({
 	return (
 		<main className="container mx-auto max-w-6xl">
 			<form onSubmit={handleSubmit} className="flex flex-col gap-6">
-				<ReviewSmallScreenNote
-					className="sm:hidden"
-					itemCount={draft.items.length}
-					expiresAt={expiresAt}
-				/>
-
 				{inQueue && (
-					<ReviewQueueStrip
-						position={position}
-						total={queueLength}
-						onSkip={skipToToken ? handleSkip : undefined}
-					/>
+					<div className="hidden sm:block">
+						<ReviewQueueStrip
+							position={position}
+							total={queueLength}
+							onSkip={skipToToken ? handleSkip : undefined}
+						/>
+					</div>
 				)}
 
 				<div className="flex flex-col gap-2">
