@@ -1,0 +1,427 @@
+import { Buffer } from "node:buffer";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import type {
+	AttachmentSource,
+	InboundAttachment,
+} from "~/lib/inbound-email.server";
+import type { IngestResult } from "~/lib/receipt-ingest.server";
+
+/**
+ * Email intake below the webhook: which address is whose, and what an email's
+ * attachments turn into. Ingestion itself is stubbed — it has its own tests —
+ * so these are about what this layer decides to hand it, and how its answers
+ * are written down. The database is a real temporary libSQL file, since
+ * idempotency and address lookup are both rows.
+ */
+
+const { ingestReceiptBytes } = vi.hoisted(() => ({
+	ingestReceiptBytes: vi.fn(),
+}));
+
+vi.mock("~/lib/receipt-ingest.server", () => ({ ingestReceiptBytes }));
+
+const directory = mkdtempSync(join(tmpdir(), "inbound-email-"));
+const databaseUrl = `file:${join(directory, "test.db")}`;
+
+process.env.DB_FILE_NAME = databaseUrl;
+process.env.DB_URL = "";
+process.env.USE_REMOTE_DB = "";
+
+type InboundModule = typeof import("~/lib/inbound-email.server");
+type DbModule = typeof import("../../db");
+
+let inbound: InboundModule;
+let db: DbModule["db"];
+let schema: DbModule["schema"];
+
+const USER_ID = "user-1";
+const TOKEN = "abcdefghijklmnop";
+const DOMAIN = "in.example.test";
+
+beforeAll(async () => {
+	const client = createClient({ url: databaseUrl });
+	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	client.close();
+
+	inbound = await import("~/lib/inbound-email.server");
+	({ db, schema } = await import("../../db"));
+
+	await db
+		.insert(schema.user)
+		.values({ id: USER_ID, email: "one@example.com" });
+	await db
+		.insert(schema.inboundAddresses)
+		.values({ userId: USER_ID, token: TOKEN });
+});
+
+afterAll(() => {
+	rmSync(directory, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+	vi.clearAllMocks();
+	await db.delete(schema.inboundEmails);
+});
+
+describe("reading the token out of a recipient address", () => {
+	it("takes a bare address", () => {
+		expect(
+			inbound.inboundTokenFromAddress(`receipts+${TOKEN}@${DOMAIN}`, DOMAIN),
+		).toBe(TOKEN);
+	});
+
+	it("takes the display-name form", () => {
+		expect(
+			inbound.inboundTokenFromAddress(
+				`My Receipts <receipts+${TOKEN}@${DOMAIN}>`,
+				DOMAIN,
+			),
+		).toBe(TOKEN);
+	});
+
+	it("ignores case, the way mail routing does", () => {
+		expect(
+			inbound.inboundTokenFromAddress(
+				`RECEIPTS+${TOKEN.toUpperCase()}@IN.EXAMPLE.TEST`,
+				DOMAIN,
+			),
+		).toBe(TOKEN);
+	});
+
+	it.each([
+		["another domain", `receipts+${TOKEN}@elsewhere.test`],
+		["no plus-token", `receipts@${DOMAIN}`],
+		["another local part", `invoices+${TOKEN}@${DOMAIN}`],
+		["a token of the wrong length", `receipts+abc@${DOMAIN}`],
+		["a token outside base32", `receipts+abcdefghijklmno1@${DOMAIN}`],
+		["no @ at all", "receipts"],
+	])("refuses %s", (_, address) => {
+		expect(inbound.inboundTokenFromAddress(address, DOMAIN)).toBeNull();
+	});
+});
+
+describe("resolving the user an email is for", () => {
+	it("finds the user from `received_for` when `to` names someone else", async () => {
+		await expect(
+			inbound.resolveInboundUser(
+				["list@example.com", `receipts+${TOKEN}@${DOMAIN}`],
+				DOMAIN,
+			),
+		).resolves.toBe(USER_ID);
+	});
+
+	it("resolves a well-formed token nobody holds to no one", async () => {
+		await expect(
+			inbound.resolveInboundUser(
+				[`receipts+zzzzzzzzzzzzzzzz@${DOMAIN}`],
+				DOMAIN,
+			),
+		).resolves.toBeNull();
+	});
+});
+
+describe("recording an email", () => {
+	const email = {
+		userId: USER_ID,
+		providerEmailId: "email-1",
+		from: "Shop <shop@example.com>",
+		subject: "Your receipt",
+		receivedAt: new Date("2026-09-17T10:00:00Z"),
+	};
+
+	it("records it once, and reports a redelivery as already seen", async () => {
+		await expect(inbound.recordInboundEmail(email)).resolves.toEqual(
+			expect.any(String),
+		);
+		await expect(inbound.recordInboundEmail(email)).resolves.toBeNull();
+
+		const rows = await db.select().from(schema.inboundEmails);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ status: "processing", results: null });
+	});
+});
+
+/** Magic bytes plus filler, so each fixture has its own content hash. */
+const PDF_A = Buffer.from("%PDF-1.7\nreceipt a");
+const PDF_B = Buffer.from("%PDF-1.7\nreceipt b");
+
+function attachment(
+	overrides: Partial<InboundAttachment> & { downloadUrl: string },
+): InboundAttachment {
+	return {
+		filename: "receipt.pdf",
+		size: 1024,
+		contentType: "application/pdf",
+		contentDisposition: "attachment",
+		...overrides,
+	};
+}
+
+function sourceOf(
+	attachments: InboundAttachment[],
+	files: Record<string, Buffer>,
+): AttachmentSource & { download: ReturnType<typeof vi.fn> } {
+	return {
+		list: vi.fn(async () => attachments),
+		download: vi.fn(async (url: string) => {
+			const file = files[url];
+			if (!file) throw new Error("Could not download the attachment (403).");
+			return file;
+		}),
+	};
+}
+
+async function processWith(source: AttachmentSource) {
+	const inboundEmailId = await inbound.recordInboundEmail({
+		userId: USER_ID,
+		providerEmailId: "email-1",
+		from: "Shop <shop@example.com>",
+		subject: "Your receipt",
+		receivedAt: new Date(),
+	});
+	if (!inboundEmailId) throw new Error("the email was not recorded");
+
+	await inbound.processInboundEmail({
+		inboundEmailId,
+		userId: USER_ID,
+		providerEmailId: "email-1",
+		from: "Shop <shop@example.com>",
+		subject: "Your receipt",
+		source,
+	});
+
+	const [row] = await db
+		.select()
+		.from(schema.inboundEmails)
+		.where(eq(schema.inboundEmails.id, inboundEmailId));
+	return row;
+}
+
+const ok = (token: string): IngestResult => ({
+	ok: true,
+	token,
+	needsReviewCount: 0,
+});
+
+describe("processing an email's attachments", () => {
+	it("turns an attachment into a review, tagged with the email", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-1"));
+
+		const row = await processWith(
+			sourceOf([attachment({ downloadUrl: "a" })], { a: PDF_A }),
+		);
+
+		expect(ingestReceiptBytes).toHaveBeenCalledWith({
+			userId: USER_ID,
+			bytes: PDF_A,
+			filename: "receipt.pdf",
+			source: {
+				kind: "email",
+				from: "Shop <shop@example.com>",
+				subject: "Your receipt",
+			},
+		});
+		expect(row).toMatchObject({
+			status: "done",
+			results: {
+				attachments: [
+					{ filename: "receipt.pdf", ok: true, token: "pending-1" },
+				],
+			},
+		});
+	});
+
+	it("marks an email with only inline images as having nothing to scan", async () => {
+		const source = sourceOf(
+			[
+				attachment({
+					filename: "logo.png",
+					contentType: "image/png",
+					contentDisposition: "inline",
+					downloadUrl: "logo",
+				}),
+				attachment({
+					filename: "invite.ics",
+					contentType: "text/calendar",
+					downloadUrl: "ics",
+				}),
+			],
+			{},
+		);
+
+		const row = await processWith(source);
+
+		expect(source.download).not.toHaveBeenCalled();
+		expect(ingestReceiptBytes).not.toHaveBeenCalled();
+		expect(row).toMatchObject({
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment" },
+		});
+	});
+
+	it("records each attachment's own outcome when some succeed and some fail", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ bytes }) =>
+			bytes === PDF_A
+				? ok("pending-1")
+				: {
+						ok: false,
+						status: 400,
+						reason: "not-a-receipt",
+						fix: "replace",
+						message: "That isn't a receipt.",
+					},
+		);
+
+		const row = await processWith(
+			sourceOf(
+				[
+					attachment({ filename: "a.pdf", downloadUrl: "a" }),
+					attachment({ filename: "b.pdf", downloadUrl: "b" }),
+					attachment({ filename: "gone.pdf", downloadUrl: "expired" }),
+					attachment({
+						filename: "huge.pdf",
+						size: 30 * 1024 * 1024,
+						downloadUrl: "huge",
+					}),
+				],
+				{ a: PDF_A, b: PDF_B },
+			),
+		);
+
+		expect(row.status).toBe("done");
+		expect(row.results).toEqual({
+			attachments: [
+				{ filename: "a.pdf", ok: true, token: "pending-1" },
+				{
+					filename: "b.pdf",
+					ok: false,
+					reason: "not-a-receipt",
+					message: "That isn't a receipt.",
+				},
+				{
+					filename: "gone.pdf",
+					ok: false,
+					reason: "download",
+					message: "Could not download the attachment (403).",
+				},
+				{
+					filename: "huge.pdf",
+					ok: false,
+					reason: "too-large",
+					message: expect.any(String),
+				},
+			],
+		});
+	});
+
+	it("names an exhausted daily cap as its own failure", async () => {
+		ingestReceiptBytes.mockResolvedValue({
+			ok: false,
+			status: 429,
+			reason: "transient",
+			fix: "retry",
+			message: "Daily limit reached.",
+		});
+
+		const row = await processWith(
+			sourceOf([attachment({ downloadUrl: "a" })], { a: PDF_A }),
+		);
+
+		expect(row).toMatchObject({
+			status: "failed",
+			results: {
+				attachments: [{ ok: false, reason: "quota" }],
+				failure: "quota",
+			},
+		});
+	});
+
+	it("ingests the same file attached twice only once", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-1"));
+
+		const row = await processWith(
+			sourceOf(
+				[
+					attachment({ filename: "a.pdf", downloadUrl: "a" }),
+					attachment({ filename: "copy.pdf", downloadUrl: "copy" }),
+				],
+				{ a: PDF_A, copy: Buffer.from(PDF_A) },
+			),
+		);
+
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(1);
+		expect(row.results).toMatchObject({
+			attachments: [
+				{ filename: "a.pdf", token: "pending-1" },
+				{ filename: "copy.pdf", token: "pending-1" },
+			],
+		});
+	});
+
+	it("scans no more than five attachments", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const attachments = Array.from({ length: 7 }, (_, i) =>
+			attachment({ filename: `${i}.pdf`, downloadUrl: `${i}` }),
+		);
+		const files = Object.fromEntries(
+			attachments.map((_, i) => [`${i}`, Buffer.from(`%PDF-1.7\n${i}`)]),
+		);
+
+		await processWith(sourceOf(attachments, files));
+
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(5);
+	});
+
+	it("takes an octet-stream part on a receipt-like extension", () => {
+		expect(
+			inbound.isScannableAttachment(
+				attachment({
+					contentType: "application/octet-stream",
+					filename: "scan.PDF",
+					downloadUrl: "a",
+				}),
+			),
+		).toBe(true);
+		expect(
+			inbound.isScannableAttachment(
+				attachment({
+					contentType: "application/octet-stream",
+					filename: "notes.docx",
+					downloadUrl: "a",
+				}),
+			),
+		).toBe(false);
+	});
+
+	it("marks the email failed, not stuck processing, when listing throws", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const source: AttachmentSource = {
+			list: vi.fn(async () => {
+				throw new Error("Resend is down");
+			}),
+			download: vi.fn(),
+		};
+
+		const row = await processWith(source);
+
+		expect(row).toMatchObject({
+			status: "failed",
+			results: { attachments: [], failure: "transient" },
+		});
+	});
+});

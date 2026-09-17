@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { env, parseEnv } from "./env.server";
+import { env, parseEnv, readInboundEmailEnv } from "./env.server";
 
 const globalSchema = z.object({
 	BETTER_AUTH_SECRET: z.string().min(1, "required to sign sessions"),
@@ -77,5 +77,30 @@ describe("env", () => {
 		// imported at all is the assertion — a feature key must not be able to
 		// break module initialisation.
 		expect(env.BETTER_AUTH_SECRET).toBeTruthy();
+	});
+});
+
+describe("readInboundEmailEnv", () => {
+	const configured = {
+		RESEND_API_KEY: "re_key",
+		RESEND_WEBHOOK_SECRET: "whsec_secret",
+		INBOUND_EMAIL_DOMAIN: " In.Example.Test ",
+	};
+
+	it("reads a complete config, with the domain normalised", () => {
+		expect(readInboundEmailEnv(source(configured))).toMatchObject({
+			INBOUND_EMAIL_DOMAIN: "in.example.test",
+		});
+	});
+
+	// Off, not broken: a deployment without a receiving domain is valid.
+	it.each([
+		"RESEND_API_KEY",
+		"RESEND_WEBHOOK_SECRET",
+		"INBOUND_EMAIL_DOMAIN",
+	])("is null rather than throwing when %s is missing", (key) => {
+		expect(
+			readInboundEmailEnv(source({ ...configured, [key]: undefined })),
+		).toBeNull();
 	});
 });

@@ -52,7 +52,30 @@ const cloudinarySchema = z.object({
 		.min(1, "required to store receipt PDFs"),
 });
 
+/**
+ * Email intake through Resend Inbound. Every key is required *together*, and
+ * the feature is simply off when any is missing: the webhook route answers 404
+ * rather than throwing, since a deployment that never set up a receiving
+ * domain is not misconfigured, just not using email.
+ *
+ * `RESEND_API_KEY` is repeated from the global schema because it is optional
+ * there (password reset degrades to a console log) but not here — the webhook
+ * only carries attachment metadata, so without the key nothing can be read.
+ */
+const inboundEmailSchema = z.object({
+	RESEND_API_KEY: z.string().trim().min(1),
+	RESEND_WEBHOOK_SECRET: z.string().trim().min(1),
+	// Lowercased so an address is compared on its domain the way mail routing
+	// compares it: case-insensitively.
+	INBOUND_EMAIL_DOMAIN: z
+		.string()
+		.trim()
+		.min(1)
+		.transform((domain) => domain.toLowerCase()),
+});
+
 export type Env = z.infer<typeof globalSchema>;
+export type InboundEmailEnv = z.infer<typeof inboundEmailSchema>;
 export type OpenAIEnv = z.infer<typeof openaiSchema>;
 export type CloudinaryEnv = z.infer<typeof cloudinarySchema>;
 
@@ -97,3 +120,16 @@ export const requireOpenAIEnv = once(() =>
 export const requireCloudinaryEnv = once(() =>
 	parseEnv(cloudinarySchema, process.env, "receipt storage"),
 );
+
+/**
+ * The email-intake config, or `null` when the feature is not set up.
+ *
+ * Not memoized and not throwing, unlike the `require*` accessors above: a
+ * missing key here is a valid, feature-off deployment rather than an error.
+ */
+export function readInboundEmailEnv(
+	source: NodeJS.ProcessEnv = process.env,
+): InboundEmailEnv | null {
+	const result = inboundEmailSchema.safeParse(source);
+	return result.success ? result.data : null;
+}

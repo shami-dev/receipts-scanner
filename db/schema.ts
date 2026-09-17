@@ -589,8 +589,11 @@ export const inboundEmails = sqliteTable(
 			.default("processing"),
 
 		/**
-		 * One entry per attachment the email carried: a filename plus either
-		 * the pending-receipt token it became or the reason it did not.
+		 * One entry per scanned attachment — a filename plus either the
+		 * pending-receipt token it became or the reason it did not — and, on a
+		 * failed email, why the email as a whole produced nothing. Shaped by
+		 * `InboundEmailResults` in `app/lib/inbound-email.server.ts`; null
+		 * while `processing`.
 		 */
 		results: text("results", { mode: "json" }),
 

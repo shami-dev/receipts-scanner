@@ -202,7 +202,11 @@ const TIMEOUT_MESSAGE =
  * fate of the batch, and an abandoned extraction costs only the credit it was
  * always going to cost.
  */
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(
+	work: Promise<T>,
+	ms: number,
+	message = TIMEOUT_MESSAGE,
+): Promise<T> {
 	// `Promise.race` subscribes to `work` either way, so a rejection that
 	// arrives after the timeout has already won is still observed here and
 	// cannot surface as an unhandled rejection.
@@ -211,7 +215,7 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 		return await Promise.race([
 			work,
 			new Promise<never>((_, reject) => {
-				timer = setTimeout(() => reject(new Error(TIMEOUT_MESSAGE)), ms);
+				timer = setTimeout(() => reject(new Error(message)), ms);
 			}),
 		]);
 	} finally {
