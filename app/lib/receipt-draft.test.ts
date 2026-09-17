@@ -378,6 +378,31 @@ describe("addItem / removeItem", () => {
 			item: { rawName: "", quantity: 1, unitPriceCents: 0 },
 		});
 	});
+
+	it("adds a removed item's price to excludedCents", () => {
+		// Bread is 852 cents (see makeExtracted).
+		const draft = removeItem(createReceiptDraft(makeExtracted()), 1);
+		expect(draft.excludedCents).toBe(852);
+	});
+
+	it("accumulates excludedCents across more than one removal", () => {
+		// Milk (398) then Bread (852).
+		let draft = createReceiptDraft(makeExtracted());
+		draft = removeItem(draft, 0);
+		draft = removeItem(draft, 1);
+		expect(draft.excludedCents).toBe(1250);
+	});
+});
+
+describe("commitTotalPaid", () => {
+	it("clears excludedCents, since a hand-typed total is already reconciled", () => {
+		let draft = createReceiptDraft(makeExtracted());
+		draft = removeItem(draft, 1);
+		expect(draft.excludedCents).toBe(852);
+
+		draft = commitTotalPaid(updateTotalPaidInput(draft, "3.98"));
+		expect(draft.excludedCents).toBe(0);
+	});
 });
 
 describe("validateDraft", () => {

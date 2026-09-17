@@ -36,9 +36,12 @@ export interface DraftReconciliation {
 	 */
 	matches: boolean;
 	/**
-	 * `totalPaidCents − linesTotalCents`. Positive: the receipt's total is above
-	 * the lines, so a line looks missing. Negative: the lines overshoot it.
-	 * Only meaningful when `matches` is `false`.
+	 * `(totalPaidCents − excludedCents) − linesTotalCents` — netted against
+	 * whatever the reviewer has already removed this session, so it agrees
+	 * with `matches` even when a removal only partly explains a real gap.
+	 * Positive: the total is above the lines, so a line looks missing.
+	 * Negative: the lines overshoot it. Only meaningful when `matches` is
+	 * `false`.
 	 */
 	gapCents: number;
 }
@@ -71,13 +74,24 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 	const linesTotalCents =
 		input.items.reduce((sum, item) => sum + item.totalPriceCents, 0) -
 		(input.basketDiscountCents ?? 0);
-	const totalFailed = reconcileReceipt(input).failures.some(
+
+	// Items removed this session (`draft.excludedCents`) already explain part
+	// of any gap between the lines and the total — net them out before asking
+	// the oracle whether what's left still looks wrong, so a gap the reviewer
+	// caused on purpose does not re-trigger the cue. `gapCents` below uses the
+	// same adjusted total, so it stays consistent with `matches` even when a
+	// removal only partly explains a real mismatch (can go negative if
+	// removals exceed the printed total — `checkTotal` handles that the same
+	// as any other overshoot).
+	const adjustedTotalPaidCents = input.totalPaidCents - draft.excludedCents;
+	const adjustedInput = { ...input, totalPaidCents: adjustedTotalPaidCents };
+	const totalFailed = reconcileReceipt(adjustedInput).failures.some(
 		(failure) => failure.oracle === "total",
 	);
 
 	return {
 		linesTotalCents,
 		matches: !totalFailed,
-		gapCents: input.totalPaidCents - linesTotalCents,
+		gapCents: adjustedTotalPaidCents - linesTotalCents,
 	};
 }
