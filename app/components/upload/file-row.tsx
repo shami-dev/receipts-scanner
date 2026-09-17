@@ -59,10 +59,17 @@ export function FileRow({
 
 	return (
 		<li
-			className={`flex gap-4 px-5 py-4 ${align === "center" ? "items-center" : "items-start"} ${tint}`}
+			className={`flex flex-wrap gap-x-4 gap-y-2 px-5 py-4 ${align === "center" ? "items-center" : "items-start"} ${tint}`}
 		>
 			{thumb}
-			<div className="min-w-0 grow">
+			{/*
+			 * `flex-1` (basis 0) plus this min-width is what makes the row wrap
+			 * predictably: the wrap decision clamps to the 192px floor instead
+			 * of this div's full unwrapped title+badge width, so a long store
+			 * name can't shrink this column so far that the badge overflows
+			 * into `action`'s space — it wraps the whole row instead.
+			 */}
+			<div className="min-w-48 flex-1">
 				<div className="flex flex-wrap items-center gap-3">
 					<span
 						className={`truncate text-sm ${mono ? "font-mono" : "font-medium"}`}
@@ -80,7 +87,7 @@ export function FileRow({
 					</div>
 				)}
 			</div>
-			{action}
+			{action && <div className="ml-auto shrink-0">{action}</div>}
 		</li>
 	);
 }
