@@ -16,34 +16,18 @@ import { WarningIcon } from "~/components/icons";
  * summary shown above the items when any line is flagged.
  */
 
-interface NonFoodLineCueProps {
-	/** Removes this line from the draft — the same handler the row's ✕ uses. */
-	onRemove: () => void;
-	disabled?: boolean;
-}
-
-export function NonFoodLineCue({ onRemove, disabled }: NonFoodLineCueProps) {
+export function NonFoodLineCue() {
 	return (
-		<div className="col-span-full flex flex-wrap items-start justify-between gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
-			<div className="flex items-start gap-2">
-				<WarningIcon
-					aria-hidden
-					className="mt-0.5 h-4 w-4 shrink-0 text-warning"
-				/>
-				<p className="max-w-prose text-xs text-base-content/85">
-					This looks like it isn't food or drink. This app tracks food only —
-					consider removing it. Kept, it still counts towards the receipt total
-					but is left out of your food insights.
-				</p>
-			</div>
-			<button
-				type="button"
-				className="btn btn-outline btn-xs"
-				onClick={onRemove}
-				disabled={disabled}
-			>
-				Remove line
-			</button>
+		<div className="col-span-full flex items-start gap-2 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
+			<WarningIcon
+				aria-hidden
+				className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+			/>
+			<p className="max-w-prose text-xs text-base-content/85">
+				This looks like it isn't food or drink. It's excluded from your food
+				insights — it still counts toward the receipt total unless you remove it
+				with this row's ✕.
+			</p>
 		</div>
 	);
 }
