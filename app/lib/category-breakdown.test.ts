@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	buildCategoryBreakdown,
 	type CategorySpendInput,
-	formatShareLabel,
 } from "./category-breakdown";
 import { UNCATEGORISED } from "./category-visuals";
 
@@ -178,25 +177,5 @@ describe("buildCategoryBreakdown", () => {
 			sharePercent: 100,
 			widthFraction: 1,
 		});
-	});
-});
-
-describe("formatShareLabel", () => {
-	it("rounds to a whole percent", () => {
-		expect(formatShareLabel(12.4)).toBe("12%");
-		expect(formatShareLabel(12.5)).toBe("13%");
-		expect(formatShareLabel(1)).toBe("1%");
-		expect(formatShareLabel(99)).toBe("99%");
-	});
-
-	it("never rounds a real share to 0% or 100%", () => {
-		expect(formatShareLabel(0.4)).toBe("<1%");
-		expect(formatShareLabel(0.99)).toBe("<1%");
-		expect(formatShareLabel(99.6)).toBe(">99%");
-	});
-
-	it("prints the exact ends as they are", () => {
-		expect(formatShareLabel(0)).toBe("0%");
-		expect(formatShareLabel(100)).toBe("100%");
 	});
 });

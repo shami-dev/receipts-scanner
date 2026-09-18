@@ -3,7 +3,8 @@ import { Link, useFetcher } from "react-router";
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { CaretDownIcon, CaretRightIcon } from "~/components/icons";
 import { SubcategoryImage } from "~/components/subcategory-image";
-import { formatCurrency } from "~/lib/format";
+import { CATEGORY_COLOR_VAR, UNCATEGORISED } from "~/lib/category-visuals";
+import { formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
 import { receiptsHrefForProductType } from "~/lib/receipts-link";
 import type { SubcategoryRow } from "~/lib/subcategory-breakdown";
@@ -87,7 +88,7 @@ export function SubcategoryList({
 			 * cap's seven rows fit, and the eighth's top edge peeks in as the
 			 * cue that there is more. */}
 			<ul
-				className={`flex flex-col ${showAll ? "lg:max-h-108 lg:overflow-y-auto" : ""}`}
+				className={`flex flex-col gap-1 ${showAll ? "lg:max-h-80 lg:overflow-y-auto" : ""}`}
 			>
 				{visible.map((row) => (
 					<SubcategoryListRow
@@ -105,8 +106,7 @@ export function SubcategoryList({
 			{hidden > 0 && (
 				<button
 					type="button"
-					// `mx-2` + the button's own 12px padding puts its label on the
-					// rows' 20px inset.
+					// `mx-2` matches the rows' own `p-2` left edge.
 					className="btn btn-ghost btn-sm mx-2 my-2 self-start"
 					aria-expanded={showAll}
 					onClick={() => setShowAll((v) => !v)}
@@ -165,7 +165,46 @@ function SubcategoryListRow({
 	}
 
 	return (
-		<li className="border-hairline-soft border-b last:border-b-0">
+		<li>
+			{/* Phone row: name and caret on one line, amount + share on the
+			 * next ("45% of total") — there is no room for the bar or a
+			 * separate share column at this width, and two figures side by
+			 * side would read as unrelated numbers rather than "this much,
+			 * that share". "of total" (not the category) because the share
+			 * is against the whole period, the same denominator the desktop
+			 * row and By category use — several subcategories in one
+			 * category legitimately sum to less than 100%. */}
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={regionId}
+				onClick={() => setOpen((v) => !v)}
+				// `p-2`, `gap-1` between rows — the same row spacing as By
+				// category, rather than the hairline-divided list this used
+				// to be.
+				className={`focus-ring-inset flex w-full items-center gap-3 rounded-field p-2 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer ${open ? "bg-wash" : ""}`}
+			>
+				<SubcategoryImage
+					subcategory={row.name}
+					categoryId={row.glyphCategoryId}
+					size={24}
+				/>
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<span className="truncate text-sm leading-5">{row.name}</span>
+					<span className="truncate text-base-content/70 text-sm leading-5">
+						{formatCurrency(row.totalCents)} ·{" "}
+						{formatShareLabel(row.sharePercent)} of total
+					</span>
+				</span>
+				<Caret
+					aria-hidden="true"
+					className="h-4 w-4 shrink-0 text-base-content/70"
+				/>
+			</button>
+			{/* Desktop/tablet row: glyph, name, bar, amount and share each
+			 * their own column — `p-2`/`gap-1` between rows, the same
+			 * spacing By category uses, rather than the hairline-divided
+			 * list this used to be. */}
 			<button
 				type="button"
 				aria-expanded={open}
@@ -177,46 +216,34 @@ function SubcategoryListRow({
 				// the bar 0px wide in a half-width panel at `lg`, and a fully
 				// flexible name piled a wide panel's slack up between a short
 				// name ("Eggs") and its bar.
-				//
-				// `py-2` around the 44px label column (a 20px name line,
-				// `gap-1`, the 20px tag) makes the row 60px — on the grid.
-				className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
+				className={`focus-ring-inset hidden w-full items-center gap-3 rounded-field p-2 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer ${open ? "bg-wash" : ""}`}
 			>
-				{/* Reserves the glyph column whether or not there is a
-				 * glyph: `SubcategoryImage` renders nothing for a name it
-				 * cannot place, and an unreserved column would step that
-				 * row's text left out of line with every other row. */}
-				<span className="flex size-7 items-center justify-center">
-					<SubcategoryImage
-						subcategory={row.name}
-						categoryId={row.glyphCategoryId}
-						size={28}
-					/>
+				{/* The glyph column is a fixed grid track, not a sized
+				 * wrapper, so it stays reserved even when `SubcategoryImage`
+				 * renders nothing for a name it cannot place — an unreserved
+				 * column would step that row's text left out of line with
+				 * every other row. */}
+				<SubcategoryImage
+					subcategory={row.name}
+					categoryId={row.glyphCategoryId}
+					size={24}
+				/>
+				<span className="min-w-0 truncate text-base leading-5">
+					{row.name}
 				</span>
-				<span className="flex min-w-0 flex-col items-start gap-1">
-					<span className="max-w-full truncate text-base leading-5">
-						{row.name}
-					</span>
-					{/* A 20px line box (`h-5 leading-5`) rather than vertical
-					 * padding, so the chip's height is a grid step whatever the
-					 * font's metrics — and one line, truncated: in a half-width
-					 * panel "Fruit & Vegetables" is wider than the name column. */}
-					<span className="inline-block h-5 max-w-full truncate rounded-field bg-track px-2 text-base-content/80 text-xs leading-5">
-						{row.categoryLabel}
-					</span>
-				</span>
-				{/* Dropped below sm — where it would be shorter than the gap
-				 * between the two figures it sits between. It runs right up
-				 * to the amount, so the figures stay next to the bar they
-				 * belong to instead of across a gutter. */}
-				<span className="hidden sm:block">
-					<MetricBar fraction={maxCents > 0 ? row.totalCents / maxCents : 0} />
-				</span>
+				<MetricBar
+					fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
+					colorVar={
+						row.glyphCategoryId
+							? CATEGORY_COLOR_VAR[row.glyphCategoryId]
+							: UNCATEGORISED.colorVar
+					}
+				/>
 				<span className="text-right font-mono text-sm tabular-nums">
 					{formatCurrency(row.totalCents)}
 				</span>
 				<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
-					{row.sharePercent.toFixed(1)}%
+					{formatShareLabel(row.sharePercent)}
 				</span>
 				<Caret aria-hidden="true" className="h-4 w-4 text-base-content/70" />
 			</button>
@@ -227,9 +254,9 @@ function SubcategoryListRow({
 					// opened (the preload hasn't resolved yet) updates in place
 					// with no focus move to announce it.
 					aria-live="polite"
-					// `pl-14` is the row's `px-4` + the 28px glyph column + its
+					// `pl-11` is the row's `p-2` + the 24px glyph column + its
 					// `gap-3`, so the products start under the row's name.
-					className="border-hairline-soft border-t bg-wash py-3 pr-4 pl-14"
+					className="rounded-field bg-wash py-3 pr-2 pl-11"
 				>
 					<ItemList expansion={expansion} period={period} onRetry={retry} />
 				</div>
@@ -291,21 +318,46 @@ function ItemList({
 	return (
 		<ul className="flex flex-col gap-2">
 			{shown.map((item) => (
-				<li key={item.id} className="flex items-baseline gap-3 text-sm">
-					<span className="min-w-0 flex-1 truncate">{item.name}</span>
-					{/* Only the figure is the link — a whole-row link over a
-					 * product's name and count read as clickable everywhere,
-					 * for a drill-down whose destination is the same regardless
-					 * of which part of the row sent you there. */}
-					<Link
-						to={receiptsHrefForProductType(item.id, period)}
-						className="focus-ring shrink-0 rounded-field font-mono tabular-nums hover:underline"
-					>
-						{formatCurrency(item.totalCents)}
-					</Link>
-					<span className="w-10 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
-						×{item.purchaseCount}
-					</span>
+				<li key={item.id} className="text-sm">
+					{/* Phone: the name doesn't share a line with anything — a long
+					 * product name and the figures both want the full width, and
+					 * truncating the name to fit them on one line loses the thing
+					 * the row exists to say. Price, count and the receipt link move
+					 * to their own line underneath. */}
+					<div className="flex flex-col gap-1 sm:hidden">
+						<span className="truncate">{item.name}</span>
+						<div className="flex items-center justify-between gap-3">
+							<span className="flex items-baseline gap-3 font-mono tabular-nums">
+								{formatCurrency(item.totalCents)}
+								<span className="text-base-content/70">
+									×{item.purchaseCount}
+								</span>
+							</span>
+							<Link
+								to={receiptsHrefForProductType(item.id, period)}
+								className="focus-ring shrink-0 rounded-field text-base-content/70 hover:text-base-content hover:underline"
+							>
+								View receipt
+							</Link>
+						</div>
+					</div>
+					{/* Desktop/tablet: unchanged layout — one line, just a text
+					 * link now rather than a bare icon. */}
+					<div className="hidden items-center gap-3 sm:flex">
+						<span className="min-w-0 flex-1 truncate">{item.name}</span>
+						<span className="shrink-0 font-mono tabular-nums">
+							{formatCurrency(item.totalCents)}
+						</span>
+						<span className="w-8 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
+							×{item.purchaseCount}
+						</span>
+						<Link
+							to={receiptsHrefForProductType(item.id, period)}
+							className="focus-ring shrink-0 rounded-field text-base-content/70 hover:text-base-content hover:underline"
+						>
+							View receipt
+						</Link>
+					</div>
 				</li>
 			))}
 			{rest > 0 && (

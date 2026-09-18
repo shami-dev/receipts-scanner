@@ -310,7 +310,7 @@ describe("known product type names", () => {
 				line({
 					rawName: "Iogurte Grego",
 					category: "DAIRY",
-					subcategory: "Yogurt & Cultured Dairy",
+					subcategory: "Yogurt",
 					productType: "Greek Yogurt",
 				}),
 			]),
@@ -320,7 +320,7 @@ describe("known product type names", () => {
 			await receiptsServer.listProductTypeNamesBySubcategory();
 
 		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
-		expect(bySubcategory["DAIRY:yogurt-cultured-dairy"]).toEqual([
+		expect(bySubcategory["DAIRY:yogurt"]).toEqual([
 			"Greek Yogurt",
 		]);
 	});

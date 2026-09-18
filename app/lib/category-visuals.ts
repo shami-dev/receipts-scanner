@@ -2,15 +2,17 @@ import type { CategoryId } from "~/lib/receipt-taxonomy";
 
 /**
  * How a category is drawn in "By category": which `--cat-*` custom property
- * carries its bar's colour.
+ * carries its bar's colour. "Top subcategories" reads the same map for its own
+ * rows' bars (keyed by each row's `glyphCategoryId`), so a subcategory's bar
+ * is always its parent category's colour — Frozen's subcategories all draw in
+ * `--cat-frozen`, the same fill Frozen's own bar in "By category" uses.
  *
  * This is the app's one deliberate exception to "identity never rides on hue"
- * (`docs/design-tokens.md`). The bars are ranked by spend, so any two
- * categories can end up adjacent; the palette is searched to separate all
- * pairs, and every row is labelled directly, so colour is a lookup key — the
- * one cue that holds still across periods while a category's rank moves. It is
- * confined to this file's consumers — nothing else in the app may spend hue on
- * identity.
+ * (`docs/design-tokens.md`), now spent in exactly two places. The bars are
+ * ranked by spend, so any two categories can end up adjacent; the palette is
+ * searched to separate all pairs, and every row is labelled directly, so
+ * colour is a lookup key — the one cue that holds still across periods while a
+ * category's rank moves. Nothing else in the app may spend hue on identity.
  *
  * Only the token *name* lives here. The values are in `app/app.css`, in a
  * `:root` block and a night override, so a theme can restate them.

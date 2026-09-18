@@ -76,8 +76,8 @@ describe("subcategoryEmojiCode", () => {
 
 	it("resolves a re-cased / re-spaced name", () => {
 		expect(
-			subcategoryEmojiCode("FROZEN  DESSERTS & ICE  CREAM", "FROZEN"),
-		).toBe(SUBCATEGORY_EMOJI["frozen-desserts-ice-cream"]);
+			subcategoryEmojiCode("ICE  CREAM & FROZEN  DESSERTS", "FROZEN"),
+		).toBe(SUBCATEGORY_EMOJI["ice-cream-frozen-desserts"]);
 	});
 
 	it("falls back to the category glyph for an off-vocabulary name", () => {
@@ -87,20 +87,16 @@ describe("subcategoryEmojiCode", () => {
 	});
 
 	it("does not lend one category's glyph to another via a key collision", () => {
-		// "Water & Hydration" is canonical under BEVERAGES only; on a DAIRY line
-		// it is a proposal, so it must not resolve to the BEVERAGES water glyph.
-		expect(subcategoryEmojiCode("Water & Hydration", "DAIRY")).toBe(
-			CATEGORY_EMOJI.DAIRY,
-		);
-		expect(subcategoryEmojiCode("Water & Hydration", "BEVERAGES")).toBe(
-			SUBCATEGORY_EMOJI["water-hydration"],
+		// "Water" is canonical under BEVERAGES only; on a DAIRY line it is a
+		// proposal, so it must not resolve to the BEVERAGES water glyph.
+		expect(subcategoryEmojiCode("Water", "DAIRY")).toBe(CATEGORY_EMOJI.DAIRY);
+		expect(subcategoryEmojiCode("Water", "BEVERAGES")).toBe(
+			SUBCATEGORY_EMOJI.water,
 		);
 	});
 
 	it("uses the raw map when no category is given", () => {
-		expect(subcategoryEmojiCode("Water & Hydration")).toBe(
-			SUBCATEGORY_EMOJI["water-hydration"],
-		);
+		expect(subcategoryEmojiCode("Water")).toBe(SUBCATEGORY_EMOJI.water);
 	});
 
 	it("falls back to the category glyph for the opted-out Uncategorized", () => {

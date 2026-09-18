@@ -44,10 +44,20 @@ export function CategoryFilterMenu({
 
 	return (
 		<Menu.Root>
-			<Menu.Trigger className="btn btn-ghost btn-sm gap-2 font-normal text-base-content/70">
+			{/* The label text drops below `sm` — "Top subcategories" plus the
+			 * full "All categories" label don't both fit the header at a
+			 * 320px phone, and `PanelCard`'s header wraps them onto two lines
+			 * rather than shrink either past its content width. The funnel
+			 * glyph plus caret still read as "this opens a filter" on their
+			 * own, and `aria-label` keeps the same accessible name the
+			 * visible label gives it from `sm`. */}
+			<Menu.Trigger
+				aria-label={`Filter by category: ${activeLabel}`}
+				className="field-trigger focus-ring max-sm:min-h-11 shrink-0 cursor-pointer flex-nowrap gap-2 whitespace-nowrap font-semibold text-sm"
+			>
 				<FunnelIcon aria-hidden className="h-4 w-4" />
-				{activeLabel}
-				<CaretDownIcon aria-hidden className="h-3 w-3" />
+				<span className="hidden sm:inline">{activeLabel}</span>
+				<CaretDownIcon aria-hidden className="h-4 w-4" />
 			</Menu.Trigger>
 			<Menu.Portal>
 				<Menu.Positioner align="end" sideOffset={4}>
@@ -60,7 +70,7 @@ export function CategoryFilterMenu({
 							<Menu.RadioItem
 								value={ALL_CATEGORIES}
 								closeOnClick
-								className="flex cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm data-highlighted:bg-wash"
+								className="flex cursor-pointer items-center gap-2 rounded-field px-3 py-2 font-semibold text-sm data-highlighted:bg-wash"
 							>
 								<span className="flex-1">All categories</span>
 								<Menu.RadioItemIndicator className="flex h-4 w-4 items-center justify-center">
@@ -72,7 +82,7 @@ export function CategoryFilterMenu({
 									key={category.id}
 									value={category.id}
 									closeOnClick
-									className="flex cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm data-highlighted:bg-wash"
+									className="flex cursor-pointer items-center gap-2 rounded-field px-3 py-2 font-semibold text-sm data-highlighted:bg-wash"
 								>
 									<span className="flex-1">{category.label}</span>
 									<Menu.RadioItemIndicator className="flex h-4 w-4 items-center justify-center">

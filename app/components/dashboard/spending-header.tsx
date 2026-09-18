@@ -48,7 +48,7 @@ export function SpendingHeader({
 					className={`mt-1 transition-opacity ${isReloading ? "opacity-60" : ""}`}
 				>
 					<span className="sr-only">Total spent: </span>
-					<span className="font-mono font-semibold text-3xl tabular-nums sm:text-4xl">
+					<span className="font-mono font-semibold text-2xl tabular-nums sm:text-3xl">
 						{formatCurrency(totalCents)}
 					</span>
 				</p>

@@ -37,6 +37,18 @@ export function formatWholeCurrency(
 	return formatter.format(Math.round(cents / 100));
 }
 
+/**
+ * A share as printed beside its bar or row: whole percent. A share that would
+ * round to 0 or 100 without being either reads `<1%` or `>99%` — a real bar
+ * labelled "0%" claims it is not there, and a leader labelled "100%" claims
+ * the rest are not.
+ */
+export function formatShareLabel(percent: number): string {
+	if (percent > 0 && percent < 1) return "<1%";
+	if (percent > 99 && percent < 100) return ">99%";
+	return `${Math.round(percent)}%`;
+}
+
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function formatDate(

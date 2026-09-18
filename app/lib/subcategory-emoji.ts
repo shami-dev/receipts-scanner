@@ -53,71 +53,71 @@ export const CATEGORY_EMOJI: Record<CategoryId, string> = {
  */
 export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	// Baby Food
-	"baby-food-purees-pouches": "1F476", // baby
+	"baby-food-purees": "1F476", // baby
 	"infant-formula": "1F37C", // baby bottle
-	"infant-cereals-toddler-snacks": "1F963", // bowl with spoon
+	"baby-cereals-snacks": "1F963", // bowl with spoon
 
 	// Bakery
-	"breads-rolls-baguettes": "1F956", // baguette
-	"cakes-pies-pastries": "1F370", // shortcake
-	"cookies-biscuits-sweet-treats": "1F36A", // biscuit
+	"bread-rolls": "1F956", // baguette
+	"cakes-pastries": "1F370", // shortcake
+	"cookies-biscuits": "1F36A", // biscuit
 	"tortillas-flatbreads": "1FAD3", // flatbread
 
 	// Drinks
-	"alcoholic-beverages": "1F377", // wine glass
-	"coffee-tea-infusions": "2615", // hot beverage
+	alcohol: "1F377", // wine glass
+	"coffee-tea": "2615", // hot beverage
 	"energy-sports-drinks": "26A1", // high voltage
-	"juices-nectars": "1F9C3", // beverage box
-	"soft-drinks-mixers": "1F964", // cup with straw
-	"water-hydration": "1F4A7", // droplet
+	juice: "1F9C3", // beverage box
+	"soft-drinks": "1F964", // cup with straw
+	water: "1F4A7", // droplet
 
 	// Dairy & Eggs
 	"butter-margarine": "1F9C8", // butter
 	cheese: "1F9C0", // cheese wedge
-	"dairy-alternatives-plant-based": "1F331", // seedling
+	"plant-based-dairy": "1F331", // seedling
 	eggs: "1F95A", // egg
 	"milk-cream": "1F95B", // glass of milk
-	"refrigerated-doughs-desserts": "1F36E", // custard
-	"yogurt-cultured-dairy": "1FAD9", // jar
+	"refrigerated-dough-desserts": "1F36E", // custard
+	yogurt: "1FAD9", // jar
 
 	// Prepared Foods
-	"prepared-ready-meals": "1F371", // bento box
-	"prepared-salads-sides": "1F957", // green salad
+	"ready-meals": "1F371", // bento box
+	"salads-sides": "1F957", // green salad
 	"rotisserie-hot-bar": "1F357", // poultry leg
-	"sliced-deli-meats-cheeses": "1F953", // bacon
+	"deli-meats-cheeses": "1F953", // bacon
 
 	// Nutrition
 	"energy-protein-bars": "1F3C5", // sports medal
-	"food-supplements-vitamins": "1F48A", // pill
+	"vitamins-supplements": "1F48A", // pill
 	"meal-replacements-shakes": "1F9CB", // bubble tea
 	"protein-powders": "1F4AA", // flexed biceps
 
 	// Frozen
 	"frozen-breakfast": "1F9C7", // waffle
-	"frozen-desserts-ice-cream": "1F368", // ice cream
-	"frozen-fruits-vegetables": "1FADB", // pea pod
+	"ice-cream-frozen-desserts": "1F368", // ice cream
+	"frozen-fruit-veg": "1FADB", // pea pod
 	"frozen-meals-pizza": "1F355", // pizza
-	"frozen-meat-poultry-seafood": "1F356", // meat on bone
+	"frozen-meat-seafood": "1F356", // meat on bone
 
 	// Meat & Seafood
 	"canned-fish-seafood": "1F96B", // canned food
-	"fresh-beef-pork-veal-lamb": "1F969", // cut of meat
+	"fresh-beef-pork-lamb": "1F969", // cut of meat
 	"fresh-poultry": "1F414", // chicken
-	"fresh-chilled-seafood": "1F41F", // fish
-	"plant-based-meat-alternatives": "1F9C6", // falafel
-	"processed-cured-smoked-meat-fish": "1F32D", // hot dog
+	"fresh-seafood": "1F41F", // fish
+	"plant-based-meat": "1F9C6", // falafel
+	"cured-smoked-meat": "1F32D", // hot dog
 
 	// Pantry
-	"baking-supplies-flour-mixes": "1F9C1", // cupcake
-	"beans-canned-jarred-goods": "1FAD8", // beans
-	"breakfast-oats-cereal": "1F963", // bowl with spoon
-	"condiments-sauces-dressings-oils": "1FAD2", // olive
-	"grains-rice-pasta-noodles": "1F35D", // spaghetti
+	"baking-supplies": "1F9C1", // cupcake
+	"canned-jarred-goods": "1FAD8", // beans
+	"cereal-oats": "1F963", // bowl with spoon
+	"condiments-sauces": "1FAD2", // olive
+	"rice-pasta-noodles": "1F35D", // spaghetti
 	"international-regional-foods": "1F359", // rice ball
-	"packaged-boxed-meals": "1F35C", // steaming bowl
-	"seasonings-spices-herbs": "1F9C2", // salt
+	"boxed-meals": "1F35C", // steaming bowl
+	"spices-herbs": "1F9C2", // salt
 	"soups-broths": "1F372", // pot of food
-	"spreads-jams-honey-syrups": "1F36F", // honey pot
+	"spreads-jams": "1F36F", // honey pot
 
 	// Produce
 	"fresh-fruit": "1F34E", // red apple
@@ -127,14 +127,14 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"prepared-fruit-vegetables": "1F349", // watermelon
 
 	// Snacks
-	"chocolate-candy-sweets": "1F36B", // chocolate bar
+	"chocolate-sweets": "1F36B", // chocolate bar
 	"crackers-crispbreads": "1F358", // rice cracker
-	"crisps-chips-pretzels-popcorn": "1F968", // pretzel
-	"nuts-seeds-dried-fruit": "1F95C", // peanuts
+	"crisps-popcorn": "1F968", // pretzel
+	"nuts-dried-fruit": "1F95C", // peanuts
 	"snack-granola-bars": "1F33E", // sheaf of rice
 
 	// Other
-	"other-edible-products": "1F374", // fork and knife
+	"other-edible": "1F374", // fork and knife
 	"not-food": "1F9FB", // roll of paper
 };
 
