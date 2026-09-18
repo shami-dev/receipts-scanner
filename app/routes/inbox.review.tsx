@@ -810,9 +810,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 		<RouteErrorBoundary
 			error={error}
 			title="Could not load this review"
-			description="Nothing was saved. Try opening it again from your Inbox."
+			description="Nothing was saved. Try opening it again from To review."
 			to="/inbox"
-			label="Back to Inbox"
+			label="Back to To review"
 		/>
 	);
 }

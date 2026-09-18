@@ -23,9 +23,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 		<RouteErrorBoundary
 			error={error}
 			title="This review page has moved"
-			description="Nothing was saved. Your receipt is still waiting in your Inbox — open it from there."
+			description="Nothing was saved. Your receipt is still waiting in To review — open it from there."
 			to="/inbox"
-			label="Go to Inbox"
+			label="Go to To review"
 		/>
 	);
 }

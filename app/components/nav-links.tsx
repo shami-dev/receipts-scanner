@@ -1,10 +1,12 @@
-import { NavLink } from "react-router";
+import { NavLink, useLocation } from "react-router";
 import type { Icon } from "~/components/icons";
 
 export interface NavLinkEntry {
 	to: string;
 	label: string;
 	icon: Icon;
+	/** The one filled call-to-action; styled by `primaryClassName`. */
+	primary?: boolean;
 }
 
 interface NavLinksProps {
@@ -13,6 +15,8 @@ interface NavLinksProps {
 	activeClassName: string;
 	inactiveClassName: string;
 	iconClassName: string;
+	/** Replaces all three state classes for a `primary` entry. */
+	primaryClassName?: string;
 	onNavigate?: () => void;
 	/** Wraps each link in an `<li>`, for use inside a `<ul>`. */
 	asListItems?: boolean;
@@ -24,19 +28,35 @@ export function NavLinks({
 	activeClassName,
 	inactiveClassName,
 	iconClassName,
+	primaryClassName,
 	onNavigate,
 	asListItems = false,
 }: NavLinksProps) {
+	const { pathname } = useLocation();
+	const activeIndex = links.findIndex(
+		({ to }) => pathname === to || pathname.startsWith(`${to}/`),
+	);
 	return (
 		<>
-			{links.map(({ to, label, icon: Icon }) => {
+			{links.map(({ to, label, icon: Icon, primary }, index) => {
 				const link = (
 					<NavLink
 						key={asListItems ? undefined : to}
 						to={to}
+						// Which side the active link is on, so a hover underline can
+						// draw toward it (see the desktop `inactiveClassName`).
+						data-active-side={
+							activeIndex === -1 || activeIndex === index
+								? undefined
+								: activeIndex < index
+									? "left"
+									: "right"
+						}
 						onClick={onNavigate}
 						className={({ isActive }) =>
-							`${className} ${isActive ? activeClassName : inactiveClassName}`
+							primary && primaryClassName
+								? primaryClassName
+								: `${className} ${isActive ? activeClassName : inactiveClassName}`
 						}
 					>
 						<Icon aria-hidden className={iconClassName} />

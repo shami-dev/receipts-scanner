@@ -467,13 +467,13 @@ in-flow `alert`, because a toast is gone in six seconds.
 
 ## Sticky layout
 
-The app nav (`app/routes/app/layout.tsx`) is `sticky top-0` with a fixed `h-14`
-at every width, so `--app-nav-h` (`:root`, `app.css`) is just `3.5rem` — no
-measuring. The bar and its rule span the viewport, but its content sits in an inner
-`mx-auto max-w-7xl` column — the dashboard's — so on a wide screen the wordmark and
-the user menu line up with the "Spending" header and the panel edges. The dashboard header pins directly below it at
-`top-[var(--app-nav-h)]`. z-order: **nav `z-40`, dashboard header `z-30`,
-date-range popover and toast `z-50`** — both are the top layer, and they can
+The app nav (`app/routes/app/layout.tsx`) is a fixed `h-14` at every width and
+scrolls away with the page. The bar and its rule span the viewport, but its
+content sits in an inner `mx-auto max-w-7xl` column — the dashboard's — so on a
+wide screen the wordmark and the user menu line up with the "Spending" header and
+the panel edges. Only the dashboard header is sticky: `sticky top-0`, sitting
+below the nav at rest and pinning to the viewport edge once the nav has scrolled
+off. z-order: **dashboard header `z-30`, date-range popover and toast `z-50`** — both are the top layer, and they can
 meet there: the popover is `absolute` under the header and scrolls, the toast is
 `fixed` to the viewport's bottom-right, so on a short screen an open popover can
 reach it. The dashboard renders the toast after the page for that reason, so at

@@ -102,13 +102,13 @@ function ThemeOptionsList({
 								name="theme"
 								value={setting}
 								aria-pressed={active}
-								className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-base text-left hover:bg-wash"
+								className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash"
 								onClick={onSelect}
 							>
-								<Glyph aria-hidden className="h-5 w-5" />
+								<Glyph aria-hidden className="h-4 w-4" />
 								{SETTING_LABEL[setting]}
 								{active && (
-									<CheckIcon aria-hidden className="ml-auto h-5 w-5" />
+									<CheckIcon aria-hidden className="ml-auto h-4 w-4" />
 								)}
 							</button>
 						</li>
@@ -143,7 +143,7 @@ export function ThemeMenu() {
 			<button
 				type="button"
 				popoverTarget={panelId}
-				className="btn btn-square btn-ghost btn-sm [anchor-name:--theme-menu]"
+				className="btn btn-square btn-ghost btn-sm focus-ring [anchor-name:--theme-menu]"
 				aria-label={`Theme: ${SETTING_LABEL[current]}`}
 				title={`Theme: ${SETTING_LABEL[current]}`}
 			>

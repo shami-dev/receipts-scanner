@@ -236,19 +236,6 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Sticky layout — the app nav and the dashboard header both pin on scroll.   */
-/*                                                                            */
-/* The nav is a fixed `h-14` (3.5rem) at every width, so this is a plain      */
-/* constant, not a measured value. The dashboard header sticks at            */
-/* `top-(--app-nav-h)`. z-order: nav z-40, header z-30, popover and toast     */
-/* z-50 — one top layer they can both reach, so DOM order decides between     */
-/* them; see docs/design-tokens.md § "Sticky layout".                         */
-/* -------------------------------------------------------------------------- */
-:root {
-	--app-nav-h: 3.5rem;
-}
-
-/* -------------------------------------------------------------------------- */
 /* Focus rings — one keyboard indicator for the app's own controls.           */
 /*                                                                            */
 /* A 2px solid `base-content` outline on `:focus-visible` only, so a mouse    */

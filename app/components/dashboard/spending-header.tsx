@@ -19,7 +19,8 @@ interface SpendingHeaderProps {
  * period picker. The total lives here rather than in a panel because it is the
  * page's answer, not By category's — every panel below is a breakdown of it.
  *
- * Pinned directly below the (also sticky) app nav. Breaks out of the layout's
+ * Sits below the app nav and pins to the top of the viewport once the nav
+ * has scrolled away. Breaks out of the layout's
  * inset with a matching negative margin (`-mx-3 -mt-4` below `sm`, `-mx-4
  * -mt-4` from it) so the border spans the viewport like the nav's; the inner
  * block stays aligned with `<main>`.
@@ -36,7 +37,7 @@ export function SpendingHeader({
 	picker,
 }: SpendingHeaderProps) {
 	return (
-		<header className="-mx-3 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-hairline border-b bg-base-100 px-3 sm:-mx-4 sm:px-4">
+		<header className="-mx-3 -mt-4 sticky top-0 z-30 mb-4 border-hairline border-b bg-base-100 px-3 sm:-mx-4 sm:px-4">
 			<div className="mx-auto max-w-7xl py-3">
 				<div className="flex items-center gap-x-4">
 					<h1 className="font-semibold text-lg tracking-tight sm:text-xl">

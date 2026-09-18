@@ -7,7 +7,7 @@ import {
 	ReceiptIcon,
 	TrayIcon,
 } from "~/components/icons";
-import { NavLinks } from "~/components/nav-links";
+import { type NavLinkEntry, NavLinks } from "~/components/nav-links";
 import { UserMenu } from "~/components/user-menu";
 import { countFailedInboundEmails } from "~/lib/inbound-email.server";
 import { countPendingReceipts } from "~/lib/pending-receipt.server";
@@ -43,21 +43,24 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 	const menuPanelRef = useRef<HTMLDivElement>(null);
 	const menuPanelId = useId();
 
-	const navLinks = [
-		{ to: "/upload", label: "Upload", icon: CloudArrowUpIcon },
-		{
-			to: "/inbox",
-			label: pendingCount > 0 ? `Inbox (${pendingCount})` : "Inbox",
-			icon: TrayIcon,
-		},
+	// Ordered by the job each does: understand (Dashboard), inspect
+	// (Receipts), resolve exceptions (To review), then add new data (Upload) —
+	// the one primary action, so it alone is filled.
+	const navLinks: NavLinkEntry[] = [
 		{ to: "/dashboard", label: "Dashboard", icon: ChartBarIcon },
 		{ to: "/receipts", label: "Receipts", icon: ReceiptIcon },
+		{
+			to: "/inbox",
+			label: pendingCount > 0 ? `To review (${pendingCount})` : "To review",
+			icon: TrayIcon,
+		},
+		{ to: "/upload", label: "Upload", icon: CloudArrowUpIcon, primary: true },
 	];
 
 	return (
 		<div className="min-h-screen">
-			{/* One fixed-height row at every width, so the sticky dashboard header
-			 * can pin at a constant `--app-nav-h` below it (no measuring). Below
+			{/* One fixed-height row at every width; it scrolls away with the page
+			 * (only the dashboard header below it is sticky). Below
 			 * `sm` the links collapse into a hamburger menu (same daisyUI
 			 * Popover-API pattern as `UserMenu`) instead of the inline tab row —
 			 * four full-width labels plus the wordmark and user menu don't fit
@@ -73,7 +76,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * wordmark and the user menu line up with "Spending" and the panel
 			 * edges. Pages with a narrower column of their own (review is
 			 * `max-w-6xl`) sit just inside the nav's edges. */}
-			<nav className="sticky top-0 z-40 h-14 border-hairline border-b bg-base-100 px-4">
+			<nav className="h-14 border-hairline border-b bg-base-100 px-4">
 				<div className="mx-auto grid h-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-x-4">
 					<div className="col-start-1 flex items-center gap-4 justify-self-start sm:gap-8">
 						<NavLink
@@ -86,10 +89,10 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 						<button
 							type="button"
 							popoverTarget={menuPanelId}
-							className="btn btn-square btn-ghost h-11 min-h-11 w-11 sm:hidden [anchor-name:--nav-menu]"
+							className="btn btn-square btn-ghost focus-ring h-11 min-h-11 w-11 sm:hidden [anchor-name:--nav-menu]"
 							aria-label="Open navigation menu"
 						>
-							<ListIcon aria-hidden className="h-5 w-5" />
+							<ListIcon aria-hidden className="h-4 w-4" />
 						</button>
 						<div
 							ref={menuPanelRef}
@@ -105,10 +108,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 									// popover, so close it explicitly (same reasoning as
 									// `ThemeOptions`'s `onSelect`).
 									onNavigate={() => menuPanelRef.current?.hidePopover()}
-									className="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-base tabular-nums"
+									className="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-sm tabular-nums"
 									activeClassName="bg-wash font-medium"
-									inactiveClassName="text-base-content/70 hover:bg-wash"
-									iconClassName="h-5 w-5"
+									inactiveClassName="hover:bg-wash"
+									iconClassName="h-4 w-4"
+									primaryClassName="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field bg-primary px-3 py-2 text-primary-content text-sm"
 								/>
 							</ul>
 						</div>
@@ -124,13 +128,14 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					 * carry the 2px underline + padding, so activating one never
 					 * nudges the row — only the colour. `tabular-nums` keeps Inbox's
 					 * digits from nudging its width as the count changes. */}
-					<div className="col-start-2 hidden items-center gap-6 text-base sm:flex">
+					<div className="col-start-2 hidden h-full items-stretch text-sm sm:flex">
 						<NavLinks
 							links={navLinks}
-							className="focus-ring flex items-center gap-2 whitespace-nowrap border-b-2 pb-0.5 tabular-nums"
+							className="focus-ring -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 tabular-nums"
 							activeClassName="border-primary font-medium"
-							inactiveClassName="border-transparent text-base-content/70"
-							iconClassName="h-5 w-5"
+							inactiveClassName="relative border-transparent after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:origin-left after:scale-x-0 after:bg-base-content/30 after:transition-transform after:duration-200 hover:after:scale-x-100 data-[active-side=left]:after:origin-right motion-reduce:after:transition-none"
+							iconClassName="h-4 w-4"
+							primaryClassName="btn btn-primary btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
 						/>
 					</div>
 

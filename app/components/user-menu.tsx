@@ -49,11 +49,11 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 			<button
 				type="button"
 				popoverTarget={panelId}
-				className="btn btn-ghost btn-sm font-normal [anchor-name:--user-menu]"
+				className="btn btn-ghost btn-sm focus-ring font-normal [anchor-name:--user-menu]"
 				aria-label={label}
 			>
-				<UserCircleIcon aria-hidden className="h-5 w-5" />
-				<span className="max-w-24 truncate text-base md:max-w-40">{label}</span>
+				<UserCircleIcon aria-hidden className="h-4 w-4" />
+				<span className="max-w-24 truncate text-sm md:max-w-40">{label}</span>
 				<CaretDownIcon
 					aria-hidden
 					className="hidden h-3 w-3 opacity-60 md:block"
@@ -69,12 +69,10 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				{/* The trigger already shows `label` (the name, or the email when
 				 * there's no name) — repeat only the other piece of contact info
 				 * here, so identity isn't shown twice in the same menu. */}
-				{name && email && (
-					<p className="truncate px-3 py-2 text-base text-base-content/70">
-						{email}
-					</p>
-				)}
-				<p className="px-3 py-2 font-mono text-sm text-base-content/70">
+				{name && email && <p className="truncate px-3 pt-2 text-sm">{email}</p>}
+				<p
+					className={`px-3 pb-2 text-base-content/70 text-sm ${name && email ? "pt-0" : "pt-2"}`}
+				>
 					{scansLeftLabel(quota.remaining, quota.limit)}
 				</p>
 				<hr className="my-1 border-hairline-soft" />
@@ -91,10 +89,10 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 						<button
 							type="button"
 							disabled={signingOut}
-							className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-base text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
+							className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
 							onClick={() => void handleSignOut()}
 						>
-							<SignOutIcon aria-hidden className="h-5 w-5" />
+							<SignOutIcon aria-hidden className="h-4 w-4" />
 							{signingOut ? "Signing out…" : "Sign out"}
 						</button>
 					</li>
