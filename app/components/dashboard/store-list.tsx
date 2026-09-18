@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { ExpandToggle } from "~/components/dashboard/expand-toggle";
 import { MetricBar } from "~/components/dashboard/metric-bar";
-import { CaretDownIcon, CaretRightIcon } from "~/components/icons";
 import { formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
 import { receiptsHrefForStore } from "~/lib/receipts-link";
@@ -36,7 +36,6 @@ export function StoreList({ rows, period }: StoreListProps) {
 	const maxCents = Math.max(...rows.map((row) => row.totalCents), 0);
 
 	const visible = showAll ? rows : rows.slice(0, STORE_CAP);
-	const Caret = showAll ? CaretDownIcon : CaretRightIcon;
 
 	return (
 		<div className="flex flex-col overflow-hidden rounded-b-box">
@@ -103,15 +102,11 @@ export function StoreList({ rows, period }: StoreListProps) {
 				})}
 			</ol>
 			{rows.length > STORE_CAP && (
-				<button
-					type="button"
-					aria-expanded={showAll}
-					onClick={() => setShowAll((v) => !v)}
-					className="focus-ring-inset flex cursor-pointer items-center justify-between border-hairline border-t px-4 py-3 font-medium text-link text-sm transition-colors hover:bg-wash"
-				>
-					{showAll ? "Show fewer" : "View all stores"}
-					<Caret aria-hidden="true" className="h-4 w-4 text-base-content/70" />
-				</button>
+				<ExpandToggle
+					expanded={showAll}
+					onToggle={() => setShowAll((v) => !v)}
+					collapsedLabel="View all stores"
+				/>
 			)}
 		</div>
 	);

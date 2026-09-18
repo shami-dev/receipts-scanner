@@ -295,6 +295,12 @@ function SubcategoryPanel({
 
 	return (
 		<PanelCard
+			// Opened in full, the list is far taller than its neighbours: it
+			// spans both grid rows and By month goes full width beneath, so the
+			// four panels reflow into a bento rather than stretching By category
+			// to match. This leans on the DOM order (By category, this, Where you
+			// shopped, By month) for the auto-placement to land as intended.
+			className="lg:group-has-[[data-subs-expanded=true]]/main:row-span-2"
 			title="Top subcategories"
 			meta={
 				breakdown.categories.length > 1 && (
@@ -558,7 +564,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			/>
 			<main
 				aria-busy={isReloading}
-				className={`mx-auto grid max-w-7xl grid-cols-1 gap-5 transition-opacity lg:grid-cols-2 ${
+				className={`group/main mx-auto grid max-w-7xl grid-cols-1 gap-5 transition-opacity lg:grid-cols-2 ${
 					isReloading ? "opacity-60" : ""
 				}`}
 			>
@@ -591,7 +597,10 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					)}
 				</PanelCard>
 
-				<ByMonthPanel trend={monthlyTrend} />
+				<ByMonthPanel
+					trend={monthlyTrend}
+					className="lg:group-has-[[data-subs-expanded=true]]/main:col-span-2"
+				/>
 			</main>
 		</>
 	);
