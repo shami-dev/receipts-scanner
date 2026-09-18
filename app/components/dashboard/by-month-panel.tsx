@@ -47,7 +47,13 @@ export function latestLinkableSlot(slots: TrendSlot[]): LinkableSlot | null {
  * whenever the window's last slot is still open, a short "(excl. Sep)"
  * qualifier rides along on the same line, in the bottom-right corner.
  */
-export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
+export function ByMonthPanel({
+	trend,
+	className,
+}: {
+	trend: MonthlyTrend;
+	className?: string;
+}) {
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const linkable = activeId
 		? linkableOf(trend.slots.find((slot) => slot.id === activeId))
@@ -58,6 +64,7 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 
 	return (
 		<PanelCard
+			className={className}
 			title="By month"
 			meta={
 				trend.show && (

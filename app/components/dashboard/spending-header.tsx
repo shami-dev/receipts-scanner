@@ -25,9 +25,10 @@ interface SpendingHeaderProps {
  * -mt-4` from it) so the border spans the viewport like the nav's; the inner
  * block stays aligned with `<main>`.
  *
- * Stacked: title and picker share a row, the total sits large underneath, and
- * the caption trails it in the muted, small reading a figure's basis gets
- * elsewhere on the dashboard.
+ * Title and picker share a row, the total sits large underneath, and the
+ * caption trails it in the muted, small reading a figure's basis gets
+ * elsewhere on the dashboard — below it on a phone, beside it (baseline
+ * aligned) from `sm`.
  */
 export function SpendingHeader({
 	title,
@@ -45,15 +46,17 @@ export function SpendingHeader({
 					</h1>
 					<div className="ml-auto">{picker}</div>
 				</div>
-				<p
-					className={`mt-1 transition-opacity ${isReloading ? "opacity-60" : ""}`}
-				>
-					<span className="sr-only">Total spent: </span>
-					<span className="font-mono font-semibold text-2xl tabular-nums sm:text-3xl">
-						{formatCurrency(totalCents)}
-					</span>
-				</p>
-				<p className="mt-1 text-base-content/70 text-sm">{caption}</p>
+				<div className="sm:flex sm:items-baseline sm:gap-x-2">
+					<p
+						className={`mt-1 transition-opacity ${isReloading ? "opacity-60" : ""}`}
+					>
+						<span className="sr-only">Total spent: </span>
+						<span className="font-mono font-semibold text-2xl tabular-nums sm:text-3xl">
+							{formatCurrency(totalCents)}
+						</span>
+					</p>
+					<p className="mt-1 text-base-content/70 text-sm">{caption}</p>
+				</div>
 			</div>
 		</header>
 	);

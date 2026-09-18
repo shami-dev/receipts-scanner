@@ -1,8 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useFetcher } from "react-router";
-import { MetricBar } from "~/components/dashboard/metric-bar";
-import { CaretDownIcon, CaretRightIcon } from "~/components/icons";
-import { SubcategoryImage } from "~/components/subcategory-image";
+import { ExpandToggle } from "~/components/dashboard/expand-toggle";
+import { CaretRightIcon } from "~/components/icons";
 import { CATEGORY_COLOR_VAR, UNCATEGORISED } from "~/lib/category-visuals";
 import { formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
@@ -43,6 +42,20 @@ interface SubcategoryListProps {
 /** Products listed inside an expanded row before the tail is summarised. */
 const ITEM_CAP = 8;
 
+/** The row's category colour swatch — the same hue By category uses. */
+function CategorySquare({ row }: { row: SubcategoryRow }) {
+	const colorVar = row.glyphCategoryId
+		? CATEGORY_COLOR_VAR[row.glyphCategoryId]
+		: UNCATEGORISED.colorVar;
+	return (
+		<span
+			aria-hidden="true"
+			className="h-3 w-3 shrink-0 rounded-xs"
+			style={{ background: `var(${colorVar})` }}
+		/>
+	);
+}
+
 /**
  * "By subcategory" — the period's subcategories ranked by spend, each row
  * expandable into the products behind it.
@@ -52,11 +65,8 @@ const ITEM_CAP = 8;
  * *is* that €71.60 of cheese", and the answer arrives in place rather than on
  * another screen, so the ranking it came from stays on the page beside it.
  *
- * Bars are **max-relative**: the widest row fills the track. Share-of-total
- * would be technically available — the share is printed on every row — but
- * with sixty subcategories under one period the largest is a tenth of it, so
- * every bar would be a stub and the form would encode nothing. The number
- * carries the share; the bar carries the ranking.
+ * Rows are ranked by spend; the swatch carries the category's colour and the
+ * printed amount and share carry the numbers.
  *
  * Every visible row has its products ready or loading the moment it mounts —
  * either from `preloadedItems` (shipped with the page) or from its own
@@ -76,25 +86,21 @@ export function SubcategoryList({
 	const [showAll, setShowAll] = useState(false);
 	const instance = useId();
 
-	const maxCents = Math.max(...rows.map((row) => row.totalCents), 0);
 	const visible = showAll ? rows : rows.slice(0, cap);
 	const hidden = rows.length - cap;
 
 	return (
-		<div className="flex flex-col overflow-hidden rounded-b-box">
-			{/* With every row showing, the list scrolls inside its panel from
-			 * `lg`. The grid stretches a row to its taller panel, so sixty rows
-			 * here would otherwise stretch By category beside it to match. The
-			 * cap's seven rows fit, and the eighth's top edge peeks in as the
-			 * cue that there is more. */}
-			<ul
-				className={`flex flex-col divide-y divide-hairline ${showAll ? "lg:max-h-80 lg:overflow-y-auto" : ""}`}
-			>
+		// `data-subs-expanded` is read by the dashboard grid (`:has()`), which
+		// reflows into a bento when the full list is open.
+		<div
+			data-subs-expanded={showAll && hidden > 0}
+			className="flex flex-col overflow-hidden rounded-b-box"
+		>
+			<ul className="flex flex-col divide-y divide-hairline">
 				{visible.map((row) => (
 					<SubcategoryListRow
 						key={row.id}
 						row={row}
-						maxCents={maxCents}
 						regionId={`${instance}-${row.id}`}
 						period={period}
 						fromIso={fromIso}
@@ -104,15 +110,11 @@ export function SubcategoryList({
 				))}
 			</ul>
 			{hidden > 0 && (
-				<button
-					type="button"
-					// `mx-4` matches the rows' own `px-4` left edge.
-					className="btn btn-ghost btn-sm mx-4 my-2 self-start"
-					aria-expanded={showAll}
-					onClick={() => setShowAll((v) => !v)}
-				>
-					{showAll ? "Show fewer" : `Show all ${rows.length} subcategories`}
-				</button>
+				<ExpandToggle
+					expanded={showAll}
+					onToggle={() => setShowAll((v) => !v)}
+					collapsedLabel={`Show all ${rows.length} subcategories`}
+				/>
 			)}
 		</div>
 	);
@@ -125,7 +127,6 @@ export function SubcategoryList({
  */
 function SubcategoryListRow({
 	row,
-	maxCents,
 	regionId,
 	period,
 	fromIso,
@@ -133,7 +134,6 @@ function SubcategoryListRow({
 	preloadedItems,
 }: {
 	row: SubcategoryRow;
-	maxCents: number;
 	regionId: string;
 	period: DashboardPeriod;
 	fromIso: string;
@@ -142,7 +142,9 @@ function SubcategoryListRow({
 }) {
 	const [open, setOpen] = useState(false);
 	const fetcher = useFetcher<SubcategoryItemsResponse | { error: string }>();
-	const Caret = open ? CaretDownIcon : CaretRightIcon;
+	// One right-pointing caret that turns down, on the same transition as
+	// `ExpandToggle`'s, rather than swapping between two icons.
+	const caretClass = `h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`;
 	const preloaded = preloadedItems[row.id];
 
 	// Fired once the row mounts (and again if the period it's asking about
@@ -167,7 +169,7 @@ function SubcategoryListRow({
 	return (
 		<li>
 			{/* Phone row: name and caret on one line, amount + share on the
-			 * next ("45% of total") — there is no room for the bar or a
+			 * next ("45% of total") — there is no room for a
 			 * separate share column at this width, and two figures side by
 			 * side would read as unrelated numbers rather than "this much,
 			 * that share". "of total" (not the category) because the share
@@ -183,11 +185,7 @@ function SubcategoryListRow({
 				// the hover wash runs edge to edge; `px-4` is the header's inset.
 				className="focus-ring-inset flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer"
 			>
-				<SubcategoryImage
-					subcategory={row.name}
-					categoryId={row.glyphCategoryId}
-					size={24}
-				/>
+				<CategorySquare row={row} />
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="truncate text-sm leading-5">{row.name}</span>
 					<span className="truncate text-base-content/70 text-sm leading-5">
@@ -195,52 +193,29 @@ function SubcategoryListRow({
 						{formatShareLabel(row.sharePercent)} of total
 					</span>
 				</span>
-				<Caret
+				<CaretRightIcon
 					aria-hidden="true"
-					className="h-4 w-4 shrink-0 text-base-content/70"
+					className={`shrink-0 ${caretClass}`}
 				/>
 			</button>
-			{/* Desktop/tablet row: glyph, name, bar, amount and share each
+			{/* Desktop/tablet row: swatch, name, amount and share each
 			 * their own column, full-bleed like the phone row. */}
 			<button
 				type="button"
 				aria-expanded={open}
 				aria-controls={regionId}
 				onClick={() => setOpen((v) => !v)}
-				// A grid, not a flex row, so every row's bar starts at one x.
-				// The name and the bar share the flexible room 1fr : 0.8fr,
-				// the bar never under 4rem: a fixed 15rem name column left
-				// the bar 0px wide in a half-width panel at `lg`, and a fully
-				// flexible name piled a wide panel's slack up between a short
-				// name ("Eggs") and its bar.
-				className="focus-ring-inset hidden w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
+				className="focus-ring-inset hidden w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[0.75rem_minmax(0,1fr)_5rem_3rem_1rem] cursor-pointer"
 			>
-				{/* The glyph column is a fixed grid track, not a sized
-				 * wrapper, so it stays reserved even when `SubcategoryImage`
-				 * renders nothing for a name it cannot place — an unreserved
-				 * column would step that row's text left out of line with
-				 * every other row. */}
-				<SubcategoryImage
-					subcategory={row.name}
-					categoryId={row.glyphCategoryId}
-					size={24}
-				/>
+				<CategorySquare row={row} />
 				<span className="min-w-0 truncate text-base leading-5">{row.name}</span>
-				<MetricBar
-					fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
-					colorVar={
-						row.glyphCategoryId
-							? CATEGORY_COLOR_VAR[row.glyphCategoryId]
-							: UNCATEGORISED.colorVar
-					}
-				/>
 				<span className="text-right font-mono text-sm tabular-nums">
 					{formatCurrency(row.totalCents)}
 				</span>
 				<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
 					{formatShareLabel(row.sharePercent)}
 				</span>
-				<Caret aria-hidden="true" className="h-4 w-4 text-base-content/70" />
+				<CaretRightIcon aria-hidden="true" className={caretClass} />
 			</button>
 			{open && (
 				<div
@@ -249,9 +224,9 @@ function SubcategoryListRow({
 					// opened (the preload hasn't resolved yet) updates in place
 					// with no focus move to announce it.
 					aria-live="polite"
-					// `pl-13` is the row's `px-4` + the 24px glyph column + its
+					// `pl-10` is the row's `px-4` + the 12px swatch + its
 					// `gap-3`, so the products start under the row's name.
-					className="bg-wash py-4 pr-4 pl-13"
+					className="bg-wash py-4 pr-4 pl-10"
 				>
 					<ItemList expansion={expansion} period={period} onRetry={retry} />
 				</div>
@@ -314,12 +289,11 @@ function ItemList({
 		<ul className="flex flex-col gap-4">
 			{shown.map((item) => (
 				<li key={item.id} className="text-sm">
-					{/* Phone: the name doesn't share a line with anything — a long
-					 * product name and the figures both want the full width, and
-					 * truncating the name to fit them on one line loses the thing
-					 * the row exists to say. Price, count and the receipt link move
-					 * to their own line underneath. */}
-					<div className="flex flex-col gap-2 sm:hidden">
+					{/* One layout at every width: the name on its own line, then price,
+					 * count and the receipt link underneath. A long product name and the
+					 * figures both want the full width, and truncating the name to fit
+					 * them on one line loses the thing the row exists to say. */}
+					<div className="flex flex-col gap-2">
 						<span className="truncate">{item.name}</span>
 						<div className="flex items-center justify-between gap-3">
 							<span className="flex items-baseline gap-3 font-mono tabular-nums">
@@ -330,28 +304,11 @@ function ItemList({
 							</span>
 							<Link
 								to={receiptsHrefForProductType(item.id, period)}
-								className="focus-ring shrink-0 rounded-field text-base-content/70 hover:text-base-content hover:underline"
+								className="focus-ring shrink-0 rounded-field text-base-content/70 underline decoration-hairline underline-offset-2 hover:decoration-current"
 							>
 								View receipt
 							</Link>
 						</div>
-					</div>
-					{/* Desktop/tablet: unchanged layout — one line, just a text
-					 * link now rather than a bare icon. */}
-					<div className="hidden items-center gap-3 sm:flex">
-						<span className="min-w-0 flex-1 truncate">{item.name}</span>
-						<span className="shrink-0 font-mono tabular-nums">
-							{formatCurrency(item.totalCents)}
-						</span>
-						<span className="w-8 shrink-0 text-right font-mono text-base-content/70 tabular-nums">
-							×{item.purchaseCount}
-						</span>
-						<Link
-							to={receiptsHrefForProductType(item.id, period)}
-							className="focus-ring shrink-0 rounded-field text-base-content/70 hover:text-base-content hover:underline"
-						>
-							View receipt
-						</Link>
 					</div>
 				</li>
 			))}
