@@ -33,7 +33,7 @@ export function ReviewQueueStrip({
 				</span>
 				<span className="text-xs text-base-content/70">
 					Saving takes you straight to the next one. Stop whenever you like —
-					the rest wait in your Inbox for 30 days.
+					the rest wait in To review for 30 days.
 				</span>
 			</div>
 			{onSkip && (

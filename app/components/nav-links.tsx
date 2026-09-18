@@ -5,6 +5,8 @@ export interface NavLinkEntry {
 	to: string;
 	label: string;
 	icon: Icon;
+	/** The one filled call-to-action; styled by `primaryClassName`. */
+	primary?: boolean;
 }
 
 interface NavLinksProps {
@@ -13,6 +15,8 @@ interface NavLinksProps {
 	activeClassName: string;
 	inactiveClassName: string;
 	iconClassName: string;
+	/** Replaces all three state classes for a `primary` entry. */
+	primaryClassName?: string;
 	onNavigate?: () => void;
 	/** Wraps each link in an `<li>`, for use inside a `<ul>`. */
 	asListItems?: boolean;
@@ -24,19 +28,22 @@ export function NavLinks({
 	activeClassName,
 	inactiveClassName,
 	iconClassName,
+	primaryClassName,
 	onNavigate,
 	asListItems = false,
 }: NavLinksProps) {
 	return (
 		<>
-			{links.map(({ to, label, icon: Icon }) => {
+			{links.map(({ to, label, icon: Icon, primary }) => {
 				const link = (
 					<NavLink
 						key={asListItems ? undefined : to}
 						to={to}
 						onClick={onNavigate}
 						className={({ isActive }) =>
-							`${className} ${isActive ? activeClassName : inactiveClassName}`
+							primary && primaryClassName
+								? primaryClassName
+								: `${className} ${isActive ? activeClassName : inactiveClassName}`
 						}
 					>
 						<Icon aria-hidden className={iconClassName} />

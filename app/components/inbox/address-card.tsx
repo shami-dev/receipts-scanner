@@ -35,7 +35,7 @@ export function AddressCard({ email, onReplace }: AddressCardProps) {
 				<div className="min-w-0">
 					<p className="truncate font-mono text-sm">{email}</p>
 					<p className="mt-1 text-xs text-base-content/70">
-						Forward a receipt here and it lands in this Inbox.
+						Forward a receipt here and it lands in To review.
 					</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-2">

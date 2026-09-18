@@ -82,8 +82,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
 		{
 			title:
 				count > 0
-					? `Inbox (${count}) · Receipts Scanner`
-					: "Inbox · Receipts Scanner",
+					? `To review (${count}) · Receipts Scanner`
+					: "To review · Receipts Scanner",
 		},
 	];
 }

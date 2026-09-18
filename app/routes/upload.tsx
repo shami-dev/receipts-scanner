@@ -401,7 +401,7 @@ function rowBadge(row: SelectedFile) {
 			return row.startOver ? (
 				<StatusBadge tone="info">Will scan again</StatusBadge>
 			) : (
-				<StatusBadge tone="warning">Already in Inbox</StatusBadge>
+				<StatusBadge tone="warning">Already in To review</StatusBadge>
 			);
 	}
 }
