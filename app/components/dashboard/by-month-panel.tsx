@@ -66,7 +66,7 @@ export function ByMonthPanel({ trend }: { trend: MonthlyTrend }) {
 			}
 		>
 			{trend.show ? (
-				<div className="px-5 py-5">
+				<div className="px-4 py-5">
 					<ColumnChart
 						slots={trend.slots}
 						ticks={trend.ticks}

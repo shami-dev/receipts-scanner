@@ -1,9 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
-import {
-	CategoryColumns,
-	CategoryRankedList,
-} from "~/components/dashboard/category-columns";
+import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
@@ -108,10 +105,9 @@ const categoryRows = (ids: readonly CategoryId[]): CategorySpendInput[] =>
 		totalCents: CATEGORY_CENTS[id],
 	}));
 
-// By category runs through the real builder, one dataset per name tier: twelve
-// columns (names only in a wide panel), eight (the middle tier — its remainder
-// outspends Snacks and still comes last), four (names always), and a period
-// whose receipts have no itemised lines at all.
+// By category runs through the real builder, at a few row counts: twelve (the
+// taxonomy ceiling), seven (its remainder outspends Snacks and still comes
+// last), four, and a period whose receipts have no itemised lines at all.
 const FULL_CATEGORIES = buildCategoryBreakdown(
 	categoryRows(CATEGORY_IDS),
 	PERIOD_TOTAL,
@@ -147,31 +143,9 @@ const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
 function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
 	const [categoryId, setCategoryId] = useState("");
 	return (
-		<PanelCard title="By category">
-			<div className="px-5 py-5">
-				<CategoryColumns
-					bars={breakdown.bars}
-					activeCategoryId={categoryId}
-					onCategoryClick={(id) =>
-						setCategoryId((current) => (current === id ? "" : id))
-					}
-				/>
-			</div>
-		</PanelCard>
-	);
-}
-
-/** The phone-width ranked list, with its own click-to-filter state. */
-function CategoryRankedPreview({
-	breakdown,
-}: {
-	breakdown: CategoryBreakdown;
-}) {
-	const [categoryId, setCategoryId] = useState("");
-	return (
-		<PanelCard title="By category">
-			<div className="px-5 py-5">
-				<CategoryRankedList
+		<PanelCard title="By category" insetX="px-3 sm:px-4">
+			<div className="p-3 sm:p-4">
+				<CategoryBars
 					bars={breakdown.bars}
 					activeCategoryId={categoryId}
 					onCategoryClick={(id) =>
@@ -410,12 +384,12 @@ const STORES_ALL_GROUPED = buildStoreTableRows(
 // current vocabulary on purpose: it keeps its stored name and loses its glyph.
 const SUBCATEGORY_SEED: [string, string, string, number][] = [
 	["PRODUCE", "Produce", "Fresh Fruit", 11_240],
-	["DAIRY", "Dairy & Refrigerated", "Cheese", 7_160],
-	["SNACKS", "Snacks & Confectionery", "Chocolate, Candy & Sweets", 5_830],
+	["DAIRY", "Dairy & Eggs", "Cheese", 7_160],
+	["SNACKS", "Snacks", "Chocolate, Candy & Sweets", 5_830],
 	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Poultry", 5_490],
 	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh & Chilled Seafood", 4_820],
 	["BAKERY", "Bakery", "Breads, Rolls & Baguettes", 4_110],
-	["BEVERAGES", "Beverages", "Coffee, Tea & Infusions", 3_380],
+	["BEVERAGES", "Drinks", "Coffee, Tea & Infusions", 3_380],
 	["PRODUCE", "Produce", "Fresh Vegetables", 3_050],
 	["PANTRY", "Pantry", "Condiments, Sauces, Dressings & Oils", 2_140],
 	["HOUSEHOLD", "Household", "Cleaning", 1_180],
@@ -557,7 +531,7 @@ export default function DevFlowC() {
 				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
 					<Block
 						title="SpendingHeader"
-						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the columns), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-4 -mt-4 breaks out exactly as it does from the app layout's p-4. The picker here is inert."
+						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the bars), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-3 -mt-4 (-mx-4 from sm) breaks out exactly as it does from the app layout's own responsive inset. The picker here is inert."
 					>
 						<div className="flex flex-col gap-5">
 							<div className="pt-4">
@@ -583,13 +557,13 @@ export default function DevFlowC() {
 
 					<Block
 						title="Dashboard grid"
-						note="The route's composition on the gallery seed: a 2×2 from lg (By category | By subcategory, then By store | By month), stacked in that order below it. Rows stretch, so side-by-side panels are one height; every header is 56px, so their rules align; every body is inset px-5, so a title and its content start at one x."
+						note="The route's composition on the gallery seed: a 2×2 from lg (By category | By subcategory, then By store | By month), stacked in that order below it. Rows stretch, so side-by-side panels are one height; every header is 56px, so their rules align; every body matches its header's inset — px-4, except By category, which narrows to px-3 below sm — so a title and its content start at one x."
 					>
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 							<CategoryPanel breakdown={FULL_CATEGORIES} />
 							<SubcategoryPanelDemo />
 							<PanelCard title="By store">
-								<div className="px-5 py-3">
+								<div className="px-4 py-3">
 									<StoreTable rows={STORES} period={DEMO_PERIOD} />
 								</div>
 							</PanelCard>
@@ -602,8 +576,10 @@ export default function DevFlowC() {
 						note="A period with no receipts in it, like a custom January 2026 for an account whose first receipt is from August 2026 — the case on production. Every panel keeps its title, drops its meta and renders PanelEmpty, so the four frames are one size. By month runs back from the period's end, so for an empty period after the first receipt it would still have a body; this one ends before any receipt, so it is empty too."
 					>
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-							<PanelCard title="By category">
-								<PanelEmpty>No spend in this period to break down.</PanelEmpty>
+							<PanelCard title="By category" insetX="px-3 sm:px-4">
+								<PanelEmpty insetX="px-3 sm:px-4">
+									No spend in this period to break down.
+								</PanelEmpty>
 							</PanelCard>
 							<PanelCard title="By subcategory">
 								<PanelEmpty>
@@ -617,8 +593,8 @@ export default function DevFlowC() {
 						</div>
 					</Block>
 					<Block
-						title="CategoryColumns"
-						note="By category: one column per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Share over each bar, permanently, joined above by the amount on its own line where the columns have room for both — always up to four, from 27rem for five or six, from 42rem for seven to nine, from 53rem for ten to twelve, from 57rem for thirteen — and the category glyph under it, with a short name where the columns have room for that too. Hover or tab to a column for its full name; click a real category to filter By subcategory to it, click again to clear. Widths: a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Below sm the route swaps the chart for the ranked list at the end. Shown on base-100, the ground the palette is validated against."
+						title="CategoryBars"
+						note="By category: one row per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Name, a bar scaled to the longest one, the amount and its share, every figure printed, permanently — nothing here waits on a hover. The name column is a fixed 5.5rem below sm (10rem from it), so bars start at the same x whatever the row's name length; a name past that truncates, with no hover fallback — its accessible name still carries the full text. The bar keeps a minmax(1.5rem, 1fr) floor below sm so it stays visible at a 320px panel, this app's floor, instead of collapsing to 0px against a fixed name plus the amount and share columns. Click a real category to filter By subcategory to it, click again to clear. One row shape at every width — a 343px phone panel, a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Shown on base-100, the ground the palette is validated against."
 					>
 						<div className="flex flex-col gap-8">
 							{CATEGORY_DATASETS.map(({ name, breakdown }) => (
@@ -627,6 +603,9 @@ export default function DevFlowC() {
 										{name}
 									</h3>
 									<div className="flex flex-wrap items-start gap-5">
+										<div className="w-full max-w-[343px]">
+											<CategoryPanel breakdown={breakdown} />
+										</div>
 										<div className="w-full max-w-[486px]">
 											<CategoryPanel breakdown={breakdown} />
 										</div>
@@ -637,18 +616,6 @@ export default function DevFlowC() {
 									<CategoryPanel breakdown={breakdown} />
 								</div>
 							))}
-							<div className="flex flex-col gap-3">
-								<h3 className="font-mono text-base-content/70 text-xs">
-									Below sm — the ranked list, at a 375px phone's panel width
-								</h3>
-								<div className="flex flex-wrap items-start gap-5">
-									{CATEGORY_DATASETS.map(({ name, breakdown }) => (
-										<div key={name} className="w-full max-w-[343px]">
-											<CategoryRankedPreview breakdown={breakdown} />
-										</div>
-									))}
-								</div>
-							</div>
 						</div>
 					</Block>
 				</div>
@@ -674,7 +641,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-base text-base-content/70">
+							<p className="px-4 py-4 text-base text-base-content/70">
 								Body content goes here.
 							</p>
 						</PanelCard>
@@ -687,7 +654,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-base text-base-content/80">
+							<p className="px-4 py-4 text-base text-base-content/80">
 								The page's single tinted, primary-bordered element.
 							</p>
 						</PanelCard>
@@ -700,7 +667,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-base text-base-content/70">
+							<p className="px-4 py-4 text-base text-base-content/70">
 								Locked until there is enough history.
 							</p>
 						</PanelCard>
@@ -715,7 +682,7 @@ export default function DevFlowC() {
 								</span>
 							}
 						>
-							<p className="px-5 py-4 text-base text-base-content/70">
+							<p className="px-4 py-4 text-base text-base-content/70">
 								Specified so the page is laid out around it.
 							</p>
 						</PanelCard>
@@ -762,12 +729,12 @@ export default function DevFlowC() {
 				>
 					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
 						<PanelCard title="By store">
-							<div className="px-5 py-3">
+							<div className="px-4 py-3">
 								<StoreTable rows={STORES} period={DEMO_PERIOD} />
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — lone independent">
-							<div className="px-5 py-3">
+							<div className="px-4 py-3">
 								<StoreTable
 									rows={STORES_LONE_INDEPENDENT}
 									period={DEMO_PERIOD}
@@ -775,7 +742,7 @@ export default function DevFlowC() {
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — independents only">
-							<div className="px-5 py-3">
+							<div className="px-4 py-3">
 								<StoreTable
 									rows={STORES_INDEPENDENTS_ONLY}
 									period={DEMO_PERIOD}
@@ -783,7 +750,7 @@ export default function DevFlowC() {
 							</div>
 						</PanelCard>
 						<PanelCard title="By store — all grouped">
-							<div className="px-5 py-3">
+							<div className="px-4 py-3">
 								<StoreTable rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
 							</div>
 						</PanelCard>
@@ -806,7 +773,7 @@ export default function DevFlowC() {
 					note="One decorative OpenMoji colour SVG per canonical subcategory (app/lib/subcategory-emoji.ts, ~20px, empty alt). The row text carries the meaning; a subcategory with no mapped glyph falls back to its category's, then to nothing. Consumed by the By subcategory panel and its expanded item lists."
 				>
 					<PanelCard title="By subcategory glyph">
-						<div className="flex flex-col gap-5 px-5 py-5">
+						<div className="flex flex-col gap-5 px-4 py-5">
 							{CATEGORY_IDS.map((id: CategoryId) => (
 								<div key={id} className="flex flex-col gap-2">
 									<h3 className="font-mono text-xs uppercase tracking-widest text-base-content/70">

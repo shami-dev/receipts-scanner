@@ -52,7 +52,7 @@ export const CATEGORY_EMOJI: Record<CategoryId, string> = {
  * bowl every cereal wears.
  */
 export const SUBCATEGORY_EMOJI: Record<string, string> = {
-	// Baby & Infant Food
+	// Baby Food
 	"baby-food-purees-pouches": "1F476", // baby
 	"infant-formula": "1F37C", // baby bottle
 	"infant-cereals-toddler-snacks": "1F963", // bowl with spoon
@@ -63,7 +63,7 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"cookies-biscuits-sweet-treats": "1F36A", // biscuit
 	"tortillas-flatbreads": "1FAD3", // flatbread
 
-	// Beverages
+	// Drinks
 	"alcoholic-beverages": "1F377", // wine glass
 	"coffee-tea-infusions": "2615", // hot beverage
 	"energy-sports-drinks": "26A1", // high voltage
@@ -71,7 +71,7 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"soft-drinks-mixers": "1F964", // cup with straw
 	"water-hydration": "1F4A7", // droplet
 
-	// Dairy & Refrigerated
+	// Dairy & Eggs
 	"butter-margarine": "1F9C8", // butter
 	cheese: "1F9C0", // cheese wedge
 	"dairy-alternatives-plant-based": "1F331", // seedling
@@ -80,19 +80,19 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"refrigerated-doughs-desserts": "1F36E", // custard
 	"yogurt-cultured-dairy": "1FAD9", // jar
 
-	// Deli & Prepared Foods
+	// Prepared Foods
 	"prepared-ready-meals": "1F371", // bento box
 	"prepared-salads-sides": "1F957", // green salad
 	"rotisserie-hot-bar": "1F357", // poultry leg
 	"sliced-deli-meats-cheeses": "1F953", // bacon
 
-	// Dietary & Sports Nutrition
+	// Nutrition
 	"energy-protein-bars": "1F3C5", // sports medal
 	"food-supplements-vitamins": "1F48A", // pill
 	"meal-replacements-shakes": "1F9CB", // bubble tea
 	"protein-powders": "1F4AA", // flexed biceps
 
-	// Frozen Foods
+	// Frozen
 	"frozen-breakfast": "1F9C7", // waffle
 	"frozen-desserts-ice-cream": "1F368", // ice cream
 	"frozen-fruits-vegetables": "1FADB", // pea pod
@@ -126,7 +126,7 @@ export const SUBCATEGORY_EMOJI: Record<string, string> = {
 	"packaged-salads-greens": "1F96C", // leafy green
 	"prepared-fruit-vegetables": "1F349", // watermelon
 
-	// Snacks & Confectionery
+	// Snacks
 	"chocolate-candy-sweets": "1F36B", // chocolate bar
 	"crackers-crispbreads": "1F358", // rice cracker
 	"crisps-chips-pretzels-popcorn": "1F968", // pretzel

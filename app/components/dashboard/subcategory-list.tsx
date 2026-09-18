@@ -180,7 +180,7 @@ function SubcategoryListRow({
 				//
 				// `py-2` around the 44px label column (a 20px name line,
 				// `gap-1`, the 20px tag) makes the row 60px — on the grid.
-				className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-5 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
+				className="focus-ring-inset grid w-full grid-cols-[1.75rem_minmax(0,1fr)_5rem_3rem_1rem] items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-wash sm:grid-cols-[1.75rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
 			>
 				{/* Reserves the glyph column whether or not there is a
 				 * glyph: `SubcategoryImage` renders nothing for a name it
@@ -227,9 +227,9 @@ function SubcategoryListRow({
 					// opened (the preload hasn't resolved yet) updates in place
 					// with no focus move to announce it.
 					aria-live="polite"
-					// `pl-15` is the row's `px-5` + the 28px glyph column + its
+					// `pl-14` is the row's `px-4` + the 28px glyph column + its
 					// `gap-3`, so the products start under the row's name.
-					className="border-hairline-soft border-t bg-wash py-3 pr-5 pl-15"
+					className="border-hairline-soft border-t bg-wash py-3 pr-4 pl-14"
 				>
 					<ItemList expansion={expansion} period={period} onRetry={retry} />
 				</div>

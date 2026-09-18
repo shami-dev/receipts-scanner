@@ -9,7 +9,7 @@ function input(
 ): SubcategorySpendInput {
 	return {
 		categoryId: "DAIRY",
-		categoryName: "Dairy & Refrigerated",
+		categoryName: "Dairy & Eggs",
 		subcategoryId: "sub-cheese",
 		subcategoryName: "Cheese",
 		totalCents: 1_000,
@@ -77,7 +77,7 @@ describe("buildSubcategoryBreakdown", () => {
 
 	it("labels a known category from the taxonomy and keeps its glyph id", () => {
 		const { rows } = buildSubcategoryBreakdown([input()], 10_000);
-		expect(rows[0].categoryLabel).toBe("Dairy & Refrigerated");
+		expect(rows[0].categoryLabel).toBe("Dairy & Eggs");
 		expect(rows[0].glyphCategoryId).toBe("DAIRY");
 	});
 
@@ -115,7 +115,7 @@ describe("buildSubcategoryBreakdown", () => {
 
 		// Dairy's two rows outweigh Meat's one, which a per-row order would miss.
 		expect(categories).toEqual([
-			{ id: "DAIRY", label: "Dairy & Refrigerated" },
+			{ id: "DAIRY", label: "Dairy & Eggs" },
 			{ id: "MEAT_SEAFOOD", label: "Meat & Seafood" },
 		]);
 	});

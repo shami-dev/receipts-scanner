@@ -11,10 +11,11 @@ import type { ReactNode } from "react";
  * `select-sm`, so the header rules of two panels side by side sit on one line.
  *
  * The body between header and footer is the caller's — `PanelCard` sets no
- * padding there. Dashboard bodies use `px-5`, the header's own inset, so a
- * panel's title and its content start at one x. The `<section>` is a flex
- * column so the body can grow when a grid row stretches the panel, which is
- * what `PanelEmpty` relies on.
+ * padding there. Dashboard bodies match `insetX`, the header's own inset (`px-4`
+ * by default), so a panel's title and its content start at one x. By category
+ * is the one panel narrower on mobile (`insetX="px-3 sm:px-4"`) — its own body
+ * wrapper matches it. The `<section>` is a flex column so the body can grow
+ * when a grid row stretches the panel, which is what `PanelEmpty` relies on.
  *
  * This is not `~/components/ui/panel` (Flow A): that one carries a `warning`
  * tint the dashboard never uses, and the dashboard needs a `primary` tint (the
@@ -48,6 +49,10 @@ interface PanelCardProps {
 	meta?: ReactNode;
 	/** Rendered in a bordered footer row when present. */
 	footer?: ReactNode;
+	/** The header's and footer's horizontal inset. The caller's body must match
+	 *  it — `PanelCard` has no way to enforce that itself. Defaults to `px-4`,
+	 *  every panel but By category. */
+	insetX?: string;
 	className?: string;
 	children: ReactNode;
 }
@@ -57,6 +62,7 @@ export function PanelCard({
 	title,
 	meta,
 	footer,
+	insetX = "px-4",
 	className,
 	children,
 }: PanelCardProps) {
@@ -70,7 +76,7 @@ export function PanelCard({
 			 * title-only header beside it. */}
 			{(title || meta) && (
 				<header
-					className={`flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-2 ${t.edge}`}
+					className={`flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b py-2 ${insetX} ${t.edge}`}
 				>
 					{title ? (
 						<h2 className="font-medium text-base">{title}</h2>
@@ -81,7 +87,9 @@ export function PanelCard({
 				</header>
 			)}
 			{children}
-			{footer && <div className={`border-t px-5 py-3 ${t.edge}`}>{footer}</div>}
+			{footer && (
+				<div className={`border-t py-3 ${insetX} ${t.edge}`}>{footer}</div>
+			)}
 		</section>
 	);
 }
@@ -98,13 +106,22 @@ export function PanelCard({
  * at every width and slot count. By month can still have a body in a period
  * with no receipts, since its window looks back past the period's end — twelve
  * months, or only as far as the first receipt on a newer account — so any
- * shorter floor would make the grid's two rows two sizes. By category's columns
- * are built to the same 296px, so they meet this floor exactly beside an empty
- * By subcategory.
+ * shorter floor would make the grid's two rows two sizes. By category's bars
+ * run a little short of it at their own body padding; the row's stretch
+ * (above) closes the gap beside an empty By subcategory.
  */
-export function PanelEmpty({ children }: { children: ReactNode }) {
+export function PanelEmpty({
+	insetX = "px-4",
+	children,
+}: {
+	/** Must match the panel's own `insetX`, same reasoning as `PanelCard`'s. */
+	insetX?: string;
+	children: ReactNode;
+}) {
 	return (
-		<p className="flex min-h-74 flex-1 items-center justify-center px-5 py-4 text-center text-base text-base-content/70">
+		<p
+			className={`flex min-h-74 flex-1 items-center justify-center py-4 text-center text-base text-base-content/70 ${insetX}`}
+		>
 			{children}
 		</p>
 	);

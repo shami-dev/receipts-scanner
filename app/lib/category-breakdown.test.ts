@@ -30,7 +30,7 @@ describe("buildCategoryBreakdown", () => {
 			[row("DAIRY", 500), row("BAKERY", 500)],
 			1000,
 		);
-		// "Bakery" sorts before "Dairy & Refrigerated".
+		// "Bakery" sorts before "Dairy & Eggs".
 		expect(bars.map((b) => b.id)).toEqual(["BAKERY", "DAIRY"]);
 	});
 
@@ -46,20 +46,19 @@ describe("buildCategoryBreakdown", () => {
 		const { bars } = buildCategoryBreakdown([row("PRODUCE", 800)], 800);
 		expect(bars[0]).toMatchObject({
 			label: "Produce",
-			shortLabel: "Produce",
 			categoryId: "PRODUCE",
 			colorVar: "--cat-produce",
 			hatched: false,
 		});
 	});
 
-	it("scales heights to the largest bar and shares to the whole", () => {
+	it("scales widths to the largest bar and shares to the whole", () => {
 		const { bars } = buildCategoryBreakdown(
 			[row("MEAT_SEAFOOD", 750), row("BAKERY", 250)],
 			1000,
 		);
-		expect(bars[0]).toMatchObject({ heightFraction: 1, sharePercent: 75 });
-		expect(bars[1]?.heightFraction).toBeCloseTo(1 / 3);
+		expect(bars[0]).toMatchObject({ widthFraction: 1, sharePercent: 75 });
+		expect(bars[1]?.widthFraction).toBeCloseTo(1 / 3);
 		expect(bars[1]?.sharePercent).toBe(25);
 	});
 
@@ -72,7 +71,6 @@ describe("buildCategoryBreakdown", () => {
 		expect(bars.at(-1)).toMatchObject({
 			id: UNCATEGORISED.id,
 			label: UNCATEGORISED.label,
-			shortLabel: UNCATEGORISED.shortLabel,
 			categoryId: null,
 			cents: 250,
 			hatched: true,
@@ -85,8 +83,8 @@ describe("buildCategoryBreakdown", () => {
 	it("puts the remainder last even when it is the largest bar", () => {
 		const { bars } = buildCategoryBreakdown([row("MEAT_SEAFOOD", 300)], 1000);
 		expect(bars.map((b) => b.id)).toEqual(["MEAT_SEAFOOD", UNCATEGORISED.id]);
-		expect(bars[1]?.heightFraction).toBe(1);
-		expect(bars[0]?.heightFraction).toBeCloseTo(3 / 7);
+		expect(bars[1]?.widthFraction).toBe(1);
+		expect(bars[0]?.widthFraction).toBeCloseTo(3 / 7);
 	});
 
 	it("adds no remainder bar when the lines account for the whole total", () => {
@@ -146,7 +144,6 @@ describe("buildCategoryBreakdown", () => {
 		expect(bars.map((b) => b.id)).toEqual(["FRUIT_VEG", "MEAT_SEAFOOD"]);
 		expect(bars[0]).toMatchObject({
 			label: "Produce (old)",
-			shortLabel: "Produce (old)",
 			categoryId: null,
 			colorVar: UNCATEGORISED.colorVar,
 			hatched: true,
@@ -179,7 +176,7 @@ describe("buildCategoryBreakdown", () => {
 			id: UNCATEGORISED.id,
 			cents: 1200,
 			sharePercent: 100,
-			heightFraction: 1,
+			widthFraction: 1,
 		});
 	});
 });

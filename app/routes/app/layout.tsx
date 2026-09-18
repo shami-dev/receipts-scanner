@@ -140,7 +140,9 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 				</div>
 			</nav>
 
-			<div className="p-4">
+			{/* Horizontal inset only narrows below `sm` — a phone has less room to
+			 * give up than a tablet or desktop does. */}
+			<div className="px-3 py-4 sm:p-4">
 				<Outlet />
 			</div>
 		</div>

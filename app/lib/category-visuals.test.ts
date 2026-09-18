@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	CATEGORY_COLOR_VAR,
-	CATEGORY_SHORT_NAMES,
-	UNCATEGORISED,
-} from "./category-visuals";
+import { CATEGORY_COLOR_VAR, UNCATEGORISED } from "./category-visuals";
 import { CATEGORY_IDS } from "./receipt-taxonomy";
 
 describe("category visuals", () => {
@@ -27,27 +23,5 @@ describe("category visuals", () => {
 		expect(CATEGORY_IDS).not.toContain(
 			UNCATEGORISED.id as (typeof CATEGORY_IDS)[number],
 		);
-	});
-
-	it("gives every category a short name, each its own", () => {
-		expect(Object.keys(CATEGORY_SHORT_NAMES).sort()).toEqual(
-			[...CATEGORY_IDS].sort(),
-		);
-		const names = [
-			...Object.values(CATEGORY_SHORT_NAMES),
-			UNCATEGORISED.shortLabel,
-		];
-		expect(new Set(names).size).toBe(names.length);
-	});
-
-	// `CategoryColumns` only prints names from a column width sized for seven
-	// characters; a longer one would truncate under its bar.
-	it("keeps every short name to seven characters", () => {
-		for (const name of [
-			...Object.values(CATEGORY_SHORT_NAMES),
-			UNCATEGORISED.shortLabel,
-		]) {
-			expect(name.length, name).toBeLessThanOrEqual(7);
-		}
 	});
 });

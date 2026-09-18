@@ -42,17 +42,17 @@ export type CategoryId = (typeof CATEGORY_IDS)[number];
  * keeps anyway lands in `OTHER`.
  */
 export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
-	BABY: "Baby & Infant Food",
+	BABY: "Baby Food",
 	BAKERY: "Bakery",
-	BEVERAGES: "Beverages",
-	DAIRY: "Dairy & Refrigerated",
-	DELI: "Deli & Prepared Foods",
-	NUTRITION: "Dietary & Sports Nutrition",
-	FROZEN: "Frozen Foods",
+	BEVERAGES: "Drinks",
+	DAIRY: "Dairy & Eggs",
+	DELI: "Prepared Foods",
+	NUTRITION: "Nutrition",
+	FROZEN: "Frozen",
 	MEAT_SEAFOOD: "Meat & Seafood",
 	PANTRY: "Pantry",
 	PRODUCE: "Produce",
-	SNACKS: "Snacks & Confectionery",
+	SNACKS: "Snacks",
 	OTHER: "Other",
 };
 
