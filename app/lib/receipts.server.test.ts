@@ -320,9 +320,7 @@ describe("known product type names", () => {
 			await receiptsServer.listProductTypeNamesBySubcategory();
 
 		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
-		expect(bySubcategory["DAIRY:yogurt"]).toEqual([
-			"Greek Yogurt",
-		]);
+		expect(bySubcategory["DAIRY:yogurt"]).toEqual(["Greek Yogurt"]);
 	});
 
 	it("collapses two spellings of one product type into one entry", async () => {

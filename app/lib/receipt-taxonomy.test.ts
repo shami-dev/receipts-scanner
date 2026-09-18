@@ -33,24 +33,18 @@ describe("the taxonomy shape", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).not.toContain(
 			"Frozen Meat & Seafood",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain(
-			"Frozen Meat & Seafood",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain("Frozen Meat & Seafood");
 	});
 
 	it("files canned fish under MEAT_SEAFOOD and everything else canned under PANTRY", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).toContain(
 			"Canned Fish & Seafood",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain(
-			"Canned & Jarred Goods",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain("Canned & Jarred Goods");
 	});
 
 	it("gives alcohol a first-class home under BEVERAGES", () => {
-		expect(SUBCATEGORIES_BY_CATEGORY.BEVERAGES).toContain(
-			"Alcohol",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.BEVERAGES).toContain("Alcohol");
 	});
 
 	it("offers 'Not food' as the backstop under OTHER only", () => {
@@ -294,14 +288,8 @@ describe("subcategoryOptions", () => {
 	});
 
 	it("does not duplicate the current value when it is already offered", () => {
-		const options = subcategoryOptions(
-			"PANTRY",
-			[],
-			"Spreads & Jams",
-		);
-		expect(
-			options.filter((o) => o.name === "Spreads & Jams"),
-		).toHaveLength(1);
+		const options = subcategoryOptions("PANTRY", [], "Spreads & Jams");
+		expect(options.filter((o) => o.name === "Spreads & Jams")).toHaveLength(1);
 	});
 
 	it("ignores an empty current value and empty stored names", () => {

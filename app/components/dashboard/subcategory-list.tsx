@@ -189,7 +189,7 @@ function SubcategoryListRow({
 					categoryId={row.glyphCategoryId}
 					size={24}
 				/>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="truncate text-sm leading-5">{row.name}</span>
 					<span className="truncate text-base-content/70 text-sm leading-5">
 						{formatCurrency(row.totalCents)} ·{" "}
@@ -228,9 +228,7 @@ function SubcategoryListRow({
 					categoryId={row.glyphCategoryId}
 					size={24}
 				/>
-				<span className="min-w-0 truncate text-base leading-5">
-					{row.name}
-				</span>
+				<span className="min-w-0 truncate text-base leading-5">{row.name}</span>
 				<MetricBar
 					fraction={maxCents > 0 ? row.totalCents / maxCents : 0}
 					colorVar={
