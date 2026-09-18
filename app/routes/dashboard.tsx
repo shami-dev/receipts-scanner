@@ -13,7 +13,7 @@ import { DateRangePicker } from "~/components/dashboard/date-range/date-range-pi
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
-import { StoreTable } from "~/components/dashboard/store-table";
+import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast, type ToastTone } from "~/components/ui/toast";
@@ -583,11 +583,9 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					preloadedItems={subcategoryPreload}
 				/>
 
-				<PanelCard title="By store">
+				<PanelCard title="Where you shopped">
 					{byStore.hasData ? (
-						<div className="px-4 py-3">
-							<StoreTable rows={byStore.rows} period={period} />
-						</div>
+						<StoreList rows={byStore.rows} period={period} />
 					) : (
 						<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 					)}

@@ -44,8 +44,6 @@ const SCOPE = [
 const NUDGES: Record<string, readonly string[]> = {
 	// The 2px between a nav link and its underline.
 	"routes/app/layout.tsx": ["pb-0.5"],
-	// Vertical padding inside the `Spent` pill.
-	"components/dashboard/store-table.tsx": ["py-0.5"],
 	// The checkbox's top edge against the first line of its multi-line label.
 	"components/review/discard-dialog.tsx": ["mt-0.5"],
 	// The flag icon's top edge against the first line of its paragraph, in

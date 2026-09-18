@@ -26,7 +26,7 @@ function periodParams({
 	return params;
 }
 
-/** "By store" row → `/receipts` filtered to that chain (or lone store), keeping the dashboard's period. */
+/** "Where you shopped" row → `/receipts` filtered to that chain (or lone store), keeping the dashboard's period. */
 export function receiptsHrefForStore(
 	chainName: string,
 	period: DashboardPeriod,
