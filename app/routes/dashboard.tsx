@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
-import { CategoryColumns } from "~/components/dashboard/category-columns";
+import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
@@ -228,14 +228,14 @@ function describeSpendingTitle(rangeParam: string, rangeLabel: string): string {
  * "By subcategory" — the ranked list and its category filter. Each row fetches
  * and opens independently now (`SubcategoryList` owns that), so this only
  * reads the filter's scope; `CategoryPanels` owns the state, since "By
- * category"'s columns are the other way into the same filter.
+ * category"'s bars are the other way into the same filter.
  *
  * The filter is client-side over rows the loader already sent: scoping the
  * list is a reading of data that is on the page, not a different question, and
  * routing it through the URL would re-run all five aggregates to hide rows the
  * browser is already holding. Shares stay taken against the whole period
  * either way — filtering changes what you are looking at, not what it is a
- * share of — so a scoped list still reads against the category columns beside it.
+ * share of — so a scoped list still reads against the category bars beside it.
  *
  * `preloadedItems` covers the loader's unfiltered top `SUBCATEGORY_CAP` rows —
  * a filtered view can surface a row outside that set, and that row just
@@ -255,7 +255,7 @@ function SubcategoryPanel({
 	toIso: string;
 	period: DashboardPeriod;
 	preloadedItems: Record<string, SubcategoryItem[]>;
-	/** `""` for "All categories" — shared with the "By category" columns. */
+	/** `""` for "All categories" — shared with the "By category" bars. */
 	categoryId: string;
 	onCategoryChange: (id: string) => void;
 }) {
@@ -300,7 +300,7 @@ function SubcategoryPanel({
 }
 
 /**
- * "By category" and "By subcategory" together: clicking a category column
+ * "By category" and "By subcategory" together: clicking a category bar
  * scopes the subcategory list beside it, exactly as picking it from that
  * panel's own menu does, so the two panels share one filter rather than each
  * keeping its own. Keyed by the caller on the period, like `SubcategoryPanel`
@@ -323,7 +323,7 @@ function CategoryPanels({
 }) {
 	const [categoryId, setCategoryId] = useState("");
 
-	// A column's own click is a toggle — clicking the active category again
+	// A bar's own click is a toggle — clicking the active category again
 	// clears the filter, same as picking "All categories" from the menu.
 	function toggleCategory(id: string) {
 		setCategoryId((current) => (current === id ? "" : id));
@@ -331,17 +331,19 @@ function CategoryPanels({
 
 	return (
 		<>
-			<PanelCard title="By category">
+			<PanelCard title="By category" insetX="px-3 sm:px-4">
 				{byCategory.hasData ? (
-					<div className="px-5 py-5">
-						<CategoryColumns
+					<div className="p-3 sm:p-4">
+						<CategoryBars
 							bars={byCategory.bars}
 							activeCategoryId={categoryId}
 							onCategoryClick={toggleCategory}
 						/>
 					</div>
 				) : (
-					<PanelEmpty>No spend in this period to break down.</PanelEmpty>
+					<PanelEmpty insetX="px-3 sm:px-4">
+						No spend in this period to break down.
+					</PanelEmpty>
 				)}
 			</PanelCard>
 
@@ -554,7 +556,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 
 				<PanelCard title="By store">
 					{byStore.hasData ? (
-						<div className="px-5 py-3">
+						<div className="px-4 py-3">
 							<StoreTable rows={byStore.rows} period={period} />
 						</div>
 					) : (

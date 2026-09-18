@@ -4,7 +4,7 @@ import { formatCurrency } from "~/lib/format";
 interface SpendingHeaderProps {
 	/** The period's name — "September spending". */
 	title: string;
-	/** By category's total — so the figure always equals the sum of its columns. */
+	/** By category's total — so the figure always equals the sum of its bars. */
 	totalCents: number;
 	/** What the total was computed from — "1-17 Sep 2026 · 3 receipts · 10 items". */
 	caption: string;
@@ -20,8 +20,9 @@ interface SpendingHeaderProps {
  * page's answer, not By category's — every panel below is a breakdown of it.
  *
  * Pinned directly below the (also sticky) app nav. Breaks out of the layout's
- * `p-4` with `-mx-4 -mt-4` so the border spans the viewport like the nav's;
- * the inner block stays aligned with `<main>`.
+ * inset with a matching negative margin (`-mx-3 -mt-4` below `sm`, `-mx-4
+ * -mt-4` from it) so the border spans the viewport like the nav's; the inner
+ * block stays aligned with `<main>`.
  *
  * Stacked: title and picker share a row, the total sits large underneath, and
  * the caption trails it in the muted, small reading a figure's basis gets
@@ -35,7 +36,7 @@ export function SpendingHeader({
 	picker,
 }: SpendingHeaderProps) {
 	return (
-		<header className="-mx-4 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-hairline border-b bg-base-100 px-4">
+		<header className="-mx-3 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-hairline border-b bg-base-100 px-3 sm:-mx-4 sm:px-4">
 			<div className="mx-auto max-w-7xl py-3">
 				<div className="flex items-center gap-x-4">
 					<h1 className="font-semibold text-lg tracking-tight sm:text-xl">
@@ -47,7 +48,7 @@ export function SpendingHeader({
 					className={`mt-1 transition-opacity ${isReloading ? "opacity-60" : ""}`}
 				>
 					<span className="sr-only">Total spent: </span>
-					<span className="font-mono font-semibold text-4xl tabular-nums">
+					<span className="font-mono font-semibold text-3xl tabular-nums sm:text-4xl">
 						{formatCurrency(totalCents)}
 					</span>
 				</p>
