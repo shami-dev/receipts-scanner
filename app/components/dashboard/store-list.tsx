@@ -60,47 +60,34 @@ export function StoreList({ rows, period }: StoreListProps) {
 					const nameTone = row.grouped ? "text-base-content/70 italic" : "";
 					const rank = row.rank ?? "";
 					return (
-						<li key={row.name}>
-							{/* Phone: rank, then name / figures / bar stacked. */}
-							<div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3 px-4 py-3 sm:hidden">
-								<span className="text-center font-medium font-mono text-sm tabular-nums">
-									{rank}
-								</span>
-								<div className="flex min-w-0 flex-col gap-1">
-									<span className={`truncate text-sm leading-5 ${nameTone}`}>
+						<li
+							key={row.name}
+							className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3 px-4 py-3"
+						>
+							<span className="text-center font-medium font-mono text-sm tabular-nums">
+								{rank}
+							</span>
+							{/* One layout at every width: the name line carries amount and
+							 * share at the right (as in By category), so a long name
+							 * truncates against them; the bar sits directly under it and
+							 * spans the row; visits and average close it. */}
+							<div className="flex min-w-0 flex-col gap-1">
+								<div className="flex items-baseline justify-between gap-3">
+									<span
+										className={`min-w-0 truncate text-sm leading-5 sm:text-base ${nameTone}`}
+									>
 										{name}
 									</span>
-									<span className="truncate text-base-content/70 text-sm leading-5">
-										{formatCurrency(row.totalCents)} · {describeVisits(row)} ·
-										avg {averagePerVisit(row)} ·{" "}
-										{formatShareLabel(row.sharePercent)}
+									<span className="flex shrink-0 items-baseline gap-2 font-mono text-sm tabular-nums">
+										{formatCurrency(row.totalCents)}
+										<span className="w-11 text-right text-base-content/70">
+											{formatShareLabel(row.sharePercent)}
+										</span>
 									</span>
-									<MetricBar className="mt-1" fraction={fraction} tone={tone} />
 								</div>
-							</div>
-							{/* Desktop/tablet: one line, a grid so every row's bar starts
-							 * at one x — rank, name, bar, spent, share, visits. */}
-							<div className="hidden items-center gap-x-3 px-4 py-3 sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_5rem_7rem]">
-								<span className="text-center font-medium font-mono text-sm tabular-nums">
-									{rank}
-								</span>
-								<span
-									className={`min-w-0 truncate text-base leading-5 ${nameTone}`}
-								>
-									{name}
-								</span>
-								<MetricBar fraction={fraction} tone={tone} />
-								<span className="text-right font-mono text-sm tabular-nums">
-									{formatCurrency(row.totalCents)}
-								</span>
-								<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
-									{formatShareLabel(row.sharePercent)}
-								</span>
-								<span className="text-right text-base-content/70 text-sm">
-									{describeVisits(row)}
-								</span>
-								<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
-									avg {averagePerVisit(row)}
+								<MetricBar className="mt-1" fraction={fraction} tone={tone} />
+								<span className="truncate text-base-content/70 text-sm leading-5">
+									{describeVisits(row)} · avg {averagePerVisit(row)}
 								</span>
 							</div>
 						</li>
