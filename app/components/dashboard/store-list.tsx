@@ -67,10 +67,9 @@ export function StoreList({ rows, period }: StoreListProps) {
 							<span className="text-center font-medium font-mono text-sm tabular-nums">
 								{rank}
 							</span>
-							{/* One layout at every width: the name line carries amount and
-							 * share at the right (as in By category), so a long name
-							 * truncates against them; the bar sits directly under it and
-							 * spans the row; visits and average close it. */}
+							{/* Name, then the bar directly under it, then the figures. From
+							 * sm the amount and share move up to the right of the name (as
+							 * in By category) so a long name truncates against them. */}
 							<div className="flex min-w-0 flex-col gap-1">
 								<div className="flex items-baseline justify-between gap-3">
 									<span
@@ -78,7 +77,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 									>
 										{name}
 									</span>
-									<span className="flex shrink-0 items-baseline gap-2 font-mono text-sm tabular-nums">
+									<span className="hidden shrink-0 items-baseline gap-2 font-mono text-sm tabular-nums sm:flex">
 										{formatCurrency(row.totalCents)}
 										<span className="w-11 text-right text-base-content/70">
 											{formatShareLabel(row.sharePercent)}
@@ -87,7 +86,16 @@ export function StoreList({ rows, period }: StoreListProps) {
 								</div>
 								<MetricBar className="mt-1" fraction={fraction} tone={tone} />
 								<span className="truncate text-base-content/70 text-sm leading-5">
+									{/* Phone keeps the figures here; from sm the name line
+									 * carries amount and share. */}
+									<span className="sm:hidden">
+										{formatCurrency(row.totalCents)} ·{" "}
+									</span>
 									{describeVisits(row)} · avg {averagePerVisit(row)}
+									<span className="sm:hidden">
+										{" "}
+										· {formatShareLabel(row.sharePercent)}
+									</span>
 								</span>
 							</div>
 						</li>
