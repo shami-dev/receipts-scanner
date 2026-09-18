@@ -307,7 +307,7 @@ function SubcategoryPanel({
 			}
 		>
 			{rows.length > 0 ? (
-				<div className="px-2 py-2">
+				<div>
 					<SubcategoryList
 						rows={rows}
 						cap={SUBCATEGORY_CAP}
@@ -362,7 +362,7 @@ function CategoryPanels({
 		<>
 			<PanelCard title="By category" insetX="px-3 sm:px-4">
 				{byCategory.hasData ? (
-					<div className="p-3 sm:p-4">
+					<div>
 						<CategoryBars
 							bars={byCategory.bars}
 							activeCategoryId={categoryId}

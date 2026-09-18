@@ -81,14 +81,14 @@ export function SubcategoryList({
 	const hidden = rows.length - cap;
 
 	return (
-		<div className="flex flex-col">
+		<div className="flex flex-col overflow-hidden rounded-b-box">
 			{/* With every row showing, the list scrolls inside its panel from
 			 * `lg`. The grid stretches a row to its taller panel, so sixty rows
 			 * here would otherwise stretch By category beside it to match. The
 			 * cap's seven rows fit, and the eighth's top edge peeks in as the
 			 * cue that there is more. */}
 			<ul
-				className={`flex flex-col gap-1 ${showAll ? "lg:max-h-80 lg:overflow-y-auto" : ""}`}
+				className={`flex flex-col divide-y divide-hairline ${showAll ? "lg:max-h-80 lg:overflow-y-auto" : ""}`}
 			>
 				{visible.map((row) => (
 					<SubcategoryListRow
@@ -106,8 +106,8 @@ export function SubcategoryList({
 			{hidden > 0 && (
 				<button
 					type="button"
-					// `mx-2` matches the rows' own `p-2` left edge.
-					className="btn btn-ghost btn-sm mx-2 my-2 self-start"
+					// `mx-4` matches the rows' own `px-4` left edge.
+					className="btn btn-ghost btn-sm mx-4 my-2 self-start"
 					aria-expanded={showAll}
 					onClick={() => setShowAll((v) => !v)}
 				>
@@ -179,10 +179,9 @@ function SubcategoryListRow({
 				aria-expanded={open}
 				aria-controls={regionId}
 				onClick={() => setOpen((v) => !v)}
-				// `p-2`, `gap-1` between rows — the same row spacing as By
-				// category, rather than the hairline-divided list this used
-				// to be.
-				className={`focus-ring-inset flex w-full items-center gap-3 rounded-field p-2 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer ${open ? "bg-wash" : ""}`}
+				// Full-bleed rows divided by hairlines, like By category, so
+				// the hover wash runs edge to edge; `px-4` is the header's inset.
+				className="focus-ring-inset flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer"
 			>
 				<SubcategoryImage
 					subcategory={row.name}
@@ -202,9 +201,7 @@ function SubcategoryListRow({
 				/>
 			</button>
 			{/* Desktop/tablet row: glyph, name, bar, amount and share each
-			 * their own column — `p-2`/`gap-1` between rows, the same
-			 * spacing By category uses, rather than the hairline-divided
-			 * list this used to be. */}
+			 * their own column, full-bleed like the phone row. */}
 			<button
 				type="button"
 				aria-expanded={open}
@@ -216,7 +213,7 @@ function SubcategoryListRow({
 				// the bar 0px wide in a half-width panel at `lg`, and a fully
 				// flexible name piled a wide panel's slack up between a short
 				// name ("Eggs") and its bar.
-				className={`focus-ring-inset hidden w-full items-center gap-3 rounded-field p-2 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer ${open ? "bg-wash" : ""}`}
+				className="focus-ring-inset hidden w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_1rem] cursor-pointer"
 			>
 				{/* The glyph column is a fixed grid track, not a sized
 				 * wrapper, so it stays reserved even when `SubcategoryImage`
@@ -252,9 +249,9 @@ function SubcategoryListRow({
 					// opened (the preload hasn't resolved yet) updates in place
 					// with no focus move to announce it.
 					aria-live="polite"
-					// `pl-11` is the row's `p-2` + the 24px glyph column + its
+					// `pl-13` is the row's `px-4` + the 24px glyph column + its
 					// `gap-3`, so the products start under the row's name.
-					className="rounded-field bg-wash py-3 pr-2 pl-11"
+					className="bg-wash py-4 pr-4 pl-13"
 				>
 					<ItemList expansion={expansion} period={period} onRetry={retry} />
 				</div>
@@ -314,7 +311,7 @@ function ItemList({
 	const rest = expansion.items.length - shown.length;
 
 	return (
-		<ul className="flex flex-col gap-2">
+		<ul className="flex flex-col gap-4">
 			{shown.map((item) => (
 				<li key={item.id} className="text-sm">
 					{/* Phone: the name doesn't share a line with anything — a long
@@ -322,7 +319,7 @@ function ItemList({
 					 * truncating the name to fit them on one line loses the thing
 					 * the row exists to say. Price, count and the receipt link move
 					 * to their own line underneath. */}
-					<div className="flex flex-col gap-1 sm:hidden">
+					<div className="flex flex-col gap-2 sm:hidden">
 						<span className="truncate">{item.name}</span>
 						<div className="flex items-center justify-between gap-3">
 							<span className="flex items-baseline gap-3 font-mono tabular-nums">

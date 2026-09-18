@@ -10,6 +10,10 @@ import { formatCurrency, formatShareLabel } from "~/lib/format";
  * full-width desktop one, so there is no separate narrow-screen layout to
  * keep in step with this one.
  *
+ * Rows are full-bleed and divided by hairlines, so the hover/active wash runs
+ * edge to edge of the panel. The body wrapper therefore has no padding of its
+ * own; each row carries the header's `insetX` (`px-3 sm:px-4`) itself.
+ *
  * The name column is a fixed width, so bars start at the same x whatever the
  * row's name length; a name past that truncates with no hover fallback — its
  * accessible name still carries the full text. 5.5rem below `sm`, tight
@@ -45,7 +49,7 @@ export function CategoryBars({
 	return (
 		<ol
 			aria-label="Spend by category, largest first"
-			className="flex flex-col gap-1"
+			className="flex flex-col divide-y divide-hairline overflow-hidden rounded-b-box"
 		>
 			{bars.map((bar) => {
 				const share = formatShareLabel(bar.sharePercent);
@@ -60,7 +64,7 @@ export function CategoryBars({
 						<button
 							type="button"
 							aria-label={`${bar.label}, ${formatCurrency(bar.cents)}, ${share}`}
-							className={`group focus-ring grid w-full grid-cols-[5.5rem_minmax(1.5rem,1fr)_auto_2.5rem] items-center gap-2 rounded-field p-2 text-left text-sm transition-colors sm:grid-cols-[10rem_minmax(3rem,1fr)_auto_2.75rem] sm:gap-3 ${active ? "bg-wash" : ""} ${clickable ? "cursor-pointer hover:bg-wash" : "cursor-default"}`}
+							className={`group focus-ring grid w-full grid-cols-[5.5rem_minmax(1.5rem,1fr)_auto_2.5rem] items-center gap-2 px-3 py-3 text-left text-sm transition-colors sm:grid-cols-[10rem_minmax(3rem,1fr)_auto_2.75rem] sm:gap-3 sm:px-4 ${active ? "bg-wash" : ""} ${clickable ? "cursor-pointer hover:bg-wash" : "cursor-default"}`}
 							{...(clickable
 								? {
 										"aria-pressed": active,

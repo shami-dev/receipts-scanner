@@ -144,7 +144,7 @@ function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
 	const [categoryId, setCategoryId] = useState("");
 	return (
 		<PanelCard title="By category" insetX="px-3 sm:px-4">
-			<div className="p-3 sm:p-4">
+			<div>
 				<CategoryBars
 					bars={breakdown.bars}
 					activeCategoryId={categoryId}
@@ -457,7 +457,7 @@ function SubcategoryPanelDemo() {
 				/>
 			}
 		>
-			<div className="px-2 py-2">
+			<div>
 				<SubcategoryList
 					rows={rows}
 					cap={7}
