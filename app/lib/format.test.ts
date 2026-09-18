@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { describeCount, formatReceiptDate } from "~/lib/format";
+import {
+	describeCount,
+	formatReceiptDate,
+	formatShareLabel,
+} from "~/lib/format";
 
 describe("describeCount", () => {
 	it("keeps the noun singular for exactly one", () => {
@@ -9,6 +13,26 @@ describe("describeCount", () => {
 	it("pluralizes for zero and for more than one", () => {
 		expect(describeCount(0, "item")).toBe("0 items");
 		expect(describeCount(4, "item")).toBe("4 items");
+	});
+});
+
+describe("formatShareLabel", () => {
+	it("rounds to a whole percent", () => {
+		expect(formatShareLabel(12.4)).toBe("12%");
+		expect(formatShareLabel(12.5)).toBe("13%");
+		expect(formatShareLabel(1)).toBe("1%");
+		expect(formatShareLabel(99)).toBe("99%");
+	});
+
+	it("never rounds a real share to 0% or 100%", () => {
+		expect(formatShareLabel(0.4)).toBe("<1%");
+		expect(formatShareLabel(0.99)).toBe("<1%");
+		expect(formatShareLabel(99.6)).toBe(">99%");
+	});
+
+	it("prints the exact ends as they are", () => {
+		expect(formatShareLabel(0)).toBe("0%");
+		expect(formatShareLabel(100)).toBe("100%");
 	});
 });
 

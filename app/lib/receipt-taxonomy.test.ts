@@ -31,26 +31,20 @@ describe("the taxonomy shape", () => {
 
 	it("keeps everything frozen under FROZEN, not split across MEAT_SEAFOOD", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).not.toContain(
-			"Frozen Meat, Poultry & Seafood",
+			"Frozen Meat & Seafood",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain(
-			"Frozen Meat, Poultry & Seafood",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain("Frozen Meat & Seafood");
 	});
 
 	it("files canned fish under MEAT_SEAFOOD and everything else canned under PANTRY", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).toContain(
 			"Canned Fish & Seafood",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain(
-			"Beans, Canned & Jarred Goods",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain("Canned & Jarred Goods");
 	});
 
 	it("gives alcohol a first-class home under BEVERAGES", () => {
-		expect(SUBCATEGORIES_BY_CATEGORY.BEVERAGES).toContain(
-			"Alcoholic Beverages",
-		);
+		expect(SUBCATEGORIES_BY_CATEGORY.BEVERAGES).toContain("Alcohol");
 	});
 
 	it("offers 'Not food' as the backstop under OTHER only", () => {
@@ -117,9 +111,7 @@ describe("subcategoryKey", () => {
 	});
 
 	it("treats punctuation-heavy names as the same key", () => {
-		expect(subcategoryKey("Processed, Cured & Smoked Meat/Fish")).toBe(
-			"processed-cured-smoked-meat-fish",
-		);
+		expect(subcategoryKey("Cured/Smoked Meat!")).toBe("cured-smoked-meat");
 	});
 
 	it("returns an empty key for a value carrying no letters or digits", () => {
@@ -235,11 +227,11 @@ describe("subcategoryOptions", () => {
 		expect(options.map((o) => o.name)).toEqual([
 			"Butter & Margarine",
 			"Cheese",
-			"Dairy Alternatives (Plant-Based)",
+			"Plant-Based Dairy",
 			"Eggs",
 			"Milk & Cream",
-			"Refrigerated Doughs & Desserts",
-			"Yogurt & Cultured Dairy",
+			"Refrigerated Dough & Desserts",
+			"Yogurt",
 			FALLBACK_SUBCATEGORY,
 			"Kefir",
 		]);
@@ -283,7 +275,7 @@ describe("subcategoryOptions", () => {
 		const options = subcategoryOptions(
 			"PANTRY",
 			["Pickles", "pickles", "PICKLES"],
-			"Spreads, Jams, Honey & Syrups",
+			"Spreads & Jams",
 		);
 		expect(options.filter((o) => o.name === "Pickles")).toHaveLength(1);
 	});
@@ -296,22 +288,16 @@ describe("subcategoryOptions", () => {
 	});
 
 	it("does not duplicate the current value when it is already offered", () => {
-		const options = subcategoryOptions(
-			"PANTRY",
-			[],
-			"Spreads, Jams, Honey & Syrups",
-		);
-		expect(
-			options.filter((o) => o.name === "Spreads, Jams, Honey & Syrups"),
-		).toHaveLength(1);
+		const options = subcategoryOptions("PANTRY", [], "Spreads & Jams");
+		expect(options.filter((o) => o.name === "Spreads & Jams")).toHaveLength(1);
 	});
 
 	it("ignores an empty current value and empty stored names", () => {
 		const options = subcategoryOptions("BABY", ["", "   "], "");
 		expect(options.map((o) => o.name)).toEqual([
-			"Baby Food, Purees & Pouches",
+			"Baby Food & Purees",
 			"Infant Formula",
-			"Infant Cereals & Toddler Snacks",
+			"Baby Cereals & Snacks",
 			FALLBACK_SUBCATEGORY,
 		]);
 	});

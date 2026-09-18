@@ -266,7 +266,7 @@ function SubcategoryPanel({
 
 	return (
 		<PanelCard
-			title="By subcategory"
+			title="Top subcategories"
 			meta={
 				breakdown.categories.length > 1 && (
 					<CategoryFilterMenu
@@ -278,7 +278,7 @@ function SubcategoryPanel({
 			}
 		>
 			{rows.length > 0 ? (
-				<div className="py-2">
+				<div className="px-2 py-2">
 					<SubcategoryList
 						rows={rows}
 						cap={SUBCATEGORY_CAP}

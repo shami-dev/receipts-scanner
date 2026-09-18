@@ -385,13 +385,13 @@ const STORES_ALL_GROUPED = buildStoreTableRows(
 const SUBCATEGORY_SEED: [string, string, string, number][] = [
 	["PRODUCE", "Produce", "Fresh Fruit", 11_240],
 	["DAIRY", "Dairy & Eggs", "Cheese", 7_160],
-	["SNACKS", "Snacks", "Chocolate, Candy & Sweets", 5_830],
+	["SNACKS", "Snacks", "Chocolate & Sweets", 5_830],
 	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Poultry", 5_490],
-	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh & Chilled Seafood", 4_820],
-	["BAKERY", "Bakery", "Breads, Rolls & Baguettes", 4_110],
-	["BEVERAGES", "Drinks", "Coffee, Tea & Infusions", 3_380],
+	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Seafood", 4_820],
+	["BAKERY", "Bakery", "Bread & Rolls", 4_110],
+	["BEVERAGES", "Drinks", "Coffee & Tea", 3_380],
 	["PRODUCE", "Produce", "Fresh Vegetables", 3_050],
-	["PANTRY", "Pantry", "Condiments, Sauces, Dressings & Oils", 2_140],
+	["PANTRY", "Pantry", "Condiments & Sauces", 2_140],
 	["HOUSEHOLD", "Household", "Cleaning", 1_180],
 ];
 const SUBCATEGORY_SPEND: SubcategorySpendInput[] = SUBCATEGORY_SEED.map(
@@ -448,7 +448,7 @@ function SubcategoryPanelDemo() {
 
 	return (
 		<PanelCard
-			title="By subcategory"
+			title="Top subcategories"
 			meta={
 				<CategoryFilterMenu
 					categories={SUBCATEGORIES.categories}
@@ -457,7 +457,7 @@ function SubcategoryPanelDemo() {
 				/>
 			}
 		>
-			<div className="py-2">
+			<div className="px-2 py-2">
 				<SubcategoryList
 					rows={rows}
 					cap={7}
@@ -581,7 +581,7 @@ export default function DevFlowC() {
 									No spend in this period to break down.
 								</PanelEmpty>
 							</PanelCard>
-							<PanelCard title="By subcategory">
+							<PanelCard title="Top subcategories">
 								<PanelEmpty>
 									No categorised lines in this period to rank.
 								</PanelEmpty>

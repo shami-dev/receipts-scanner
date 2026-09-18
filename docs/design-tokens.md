@@ -407,7 +407,7 @@ edges line up.
 | Chart tooltip | `ChartTooltip` (`chart-tooltip.tsx`), shared by both column charts: inverted ink, a `text-xs /80` title over a `text-sm` mono figure, on hover and keyboard focus. |
 | Category columns | An `h-52` plot with `top-5` headroom for the tallest bar's share label (`text-xs` mono `/70`); under each bar a 20px glyph and a `text-xs` short name. The body comes to 296px with `py-5`, `PanelEmpty`'s floor. |
 | Month columns | By month (`column-chart.tsx`) runs over the months up to the period's end, by quarter past two years. The plot, band and label row share one grid template: a month or quarter is `minmax(0,1fr)`, and a folded run of empty months is `minmax(2rem,0.6fr)` with a skewed `h-3 w-2` break mark across the baseline in `base-content/60`, the lightest step that clears 3:1 in both themes (3.6:1 winter, 4.7:1 night). `monthly-trend.ts` decides the labels: every slot up to 12; past that, every other month from `sm` (Jan / Apr / Jul / Oct below it), with folds unlabelled. A year sits under the first label and wherever the year changes, giving way to a year in the very next slot; a window inside one calendar year has no year line at all, since there is no boundary to mark and the meta line names the year. A fold's two month names outgrow its slot in a plot under 32rem (the 380px half panel at 1024px), so it falls back on its initials, `M–A`. Tooltips use `responsiveTooltipAlign`, since this is the one chart with tooltips on a phone: there the right third pins to its right edge. The body is 296px at every width and slot count. |
-| Page total | In the sticky header between "Spending" and the period picker: `text-xl font-mono font-semibold`, plus a `text-xs /70` "total · 3 receipts · 12 items" caption from `md`. Its own row below `sm`. It is By category's total, so it equals the sum of the columns. |
+| Page total | In the sticky header between "Spending" and the period picker: `text-2xl sm:text-3xl font-mono font-semibold`, plus a `text-xs /70` "total · 3 receipts · 12 items" caption from `md`. Its own row below `sm`. It is By category's total, so it equals the sum of the columns. |
 | Body inset | `px-5`, the header's own inset, so a title and its content start at one x. Lists `py-2`, tables `py-3`, charts `py-5`. |
 
 **Mono only for numbers.** Plex Mono is for figures a reader compares down a column —
@@ -420,11 +420,11 @@ copy, `flex-1` inside the panel's flex column, never shorter than its `min-h`. W
 56px header on every panel, an empty period shows frames of one size rather than four
 different collapses. Every panel's empty branch goes through `PanelEmpty`.
 
-**Focus.** Custom controls use the two utilities in `app/app.css`, a 2px solid
+**Focus.** Custom controls use the two utilities in `app/app.css`, a 1px solid
 `base-content` outline on `:focus-visible` only:
 
-- `focus-ring` (offset 2px) for chart columns, nav links and text links;
-- `focus-ring-inset` (offset −2px) for full-bleed rows and menu items, whose outer edge
+- `focus-ring` (offset 1px) for chart columns, nav links and text links;
+- `focus-ring-inset` (offset −1px) for full-bleed rows and menu items, whose outer edge
   sits flush with a panel or popover border.
 
 daisyUI controls (`btn`, `select`) keep their own focus styles.

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { MetricBar } from "~/components/dashboard/metric-bar";
-import { formatCurrency } from "~/lib/format";
+import { formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
 import { receiptsHrefForStore } from "~/lib/receipts-link";
 import type { StoreTableRow } from "~/lib/store-chain";
@@ -133,7 +133,7 @@ export function StoreTable({ rows, period }: StoreTableProps) {
 								{row.receiptCount}
 							</td>
 							<td className="hidden whitespace-nowrap py-2 pl-4 text-right font-mono text-base-content/70 tabular-nums sm:table-cell">
-								{row.sharePercent.toFixed(1)}%
+								{formatShareLabel(row.sharePercent)}
 							</td>
 						</tr>
 					))}

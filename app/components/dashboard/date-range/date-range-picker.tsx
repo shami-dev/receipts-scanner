@@ -130,7 +130,7 @@ export function DateRangePicker({
 			<button
 				ref={triggerRef}
 				type="button"
-				className="field-trigger focus-ring max-sm:min-h-11 cursor-pointer gap-2 whitespace-nowrap text-sm"
+				className="field-trigger focus-ring max-sm:min-h-11 cursor-pointer gap-2 whitespace-nowrap font-semibold text-sm"
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				aria-controls={open ? panelId : undefined}
@@ -146,7 +146,7 @@ export function DateRangePicker({
 				<CalendarBlankIcon aria-hidden className="h-4 w-4" />
 				<span className="sr-only">Date range: </span>
 				{buttonLabel}
-				<CaretDownIcon aria-hidden className="h-4 w-4 opacity-60" />
+				<CaretDownIcon aria-hidden className="h-4 w-4" />
 			</button>
 
 			{open && (

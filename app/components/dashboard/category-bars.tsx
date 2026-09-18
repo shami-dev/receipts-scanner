@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
-import { type CategoryBar, formatShareLabel } from "~/lib/category-breakdown";
-import { formatCurrency } from "~/lib/format";
+import type { CategoryBar } from "~/lib/category-breakdown";
+import { formatCurrency, formatShareLabel } from "~/lib/format";
 
 /**
  * "By category" — one row per category, largest first, with the
@@ -68,7 +68,7 @@ export function CategoryBars({
 									}
 								: {})}
 						>
-							<span className="truncate">{bar.label}</span>
+							<span className="truncate sm:text-base">{bar.label}</span>
 							<span
 								aria-hidden="true"
 								className="h-2 overflow-hidden rounded-full bg-track"
