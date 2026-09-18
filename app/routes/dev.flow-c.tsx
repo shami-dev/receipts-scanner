@@ -557,21 +557,23 @@ export default function DevFlowC() {
 				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
 					<Block
 						title="SpendingHeader"
-						note="The dashboard's sticky header, with the period's total between the title and the picker. It is By category's total, so it equals the sum of the columns. From md it carries a receipts · items caption; from sm to md it is the figure alone; below sm it takes a row of its own under the title and picker. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows: on a phone it no longer fits beside the title, so the picker takes its own row, still right-aligned. Each copy sits in a pt-4 so its -mx-4 -mt-4 breaks out exactly as it does from the app layout's p-4. The picker here is inert."
+						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the columns), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-4 -mt-4 breaks out exactly as it does from the app layout's p-4. The picker here is inert."
 					>
 						<div className="flex flex-col gap-5">
 							<div className="pt-4">
 								<SpendingHeader
+									title="March–May spending"
 									totalCents={PERIOD_TOTAL}
-									caption="128 receipts · 641 items"
+									caption="1 Mar-31 May 2024 · 128 receipts · 641 items"
 									isReloading={false}
 									picker={<GalleryPicker />}
 								/>
 							</div>
 							<div className="pt-4">
 								<SpendingHeader
+									title="Spending"
 									totalCents={PERIOD_TOTAL}
-									caption="128 receipts · 641 items"
+									caption="1 Mar-31 May 2024 · 128 receipts · 641 items"
 									isReloading
 									picker={<GalleryPicker label="Mar 1, 2024 – May 31, 2024" />}
 								/>

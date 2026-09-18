@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { formatCurrency } from "~/lib/format";
 
 interface SpendingHeaderProps {
+	/** The period's name — "September spending". */
+	title: string;
 	/** By category's total — so the figure always equals the sum of its columns. */
 	totalCents: number;
-	/** What the total was computed from — `3 receipts · 12 items`. */
+	/** What the total was computed from — "1-17 Sep 2026 · 3 receipts · 10 items". */
 	caption: string;
 	/** Dims the total while a period switch reloads, as `<main>` dims the panels. */
 	isReloading: boolean;
@@ -13,25 +15,20 @@ interface SpendingHeaderProps {
 }
 
 /**
- * The dashboard's sticky page header: "Spending", the period's total, and the
+ * The dashboard's sticky page header: the period's name, its total, and the
  * period picker. The total lives here rather than in a panel because it is the
  * page's answer, not By category's — every panel below is a breakdown of it.
  *
  * Pinned directly below the (also sticky) app nav. Breaks out of the layout's
- * `p-4` with `-mx-4 -mt-4` so the border spans the viewport like the nav's; the
- * inner block stays aligned with `<main>`.
+ * `p-4` with `-mx-4 -mt-4` so the border spans the viewport like the nav's;
+ * the inner block stays aligned with `<main>`.
  *
- * Below `sm` the total drops to a row of its own under the title and picker
- * (`order-last`; it is still read between them). From `sm` it sits inline, and
- * its caption joins it from `md`. The picker's `ml-auto` keeps it at the right
- * edge in both, and on a row of its own should a long custom-range label ever
- * not fit beside the title.
- *
- * The row is `items-baseline`, so the 2xl title and the xl total share a text
- * baseline instead of being centred against each other; the picker opts out
- * with `self-center`, so its button is not dragged onto that baseline.
+ * Stacked: title and picker share a row, the total sits large underneath, and
+ * the caption trails it in the muted, small reading a figure's basis gets
+ * elsewhere on the dashboard.
  */
 export function SpendingHeader({
+	title,
 	totalCents,
 	caption,
 	isReloading,
@@ -39,22 +36,22 @@ export function SpendingHeader({
 }: SpendingHeaderProps) {
 	return (
 		<header className="-mx-4 -mt-4 sticky top-(--app-nav-h) z-30 mb-4 border-hairline border-b bg-base-100 px-4">
-			<div className="mx-auto flex max-w-7xl flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
-				<h1 className="font-semibold text-2xl tracking-tight">Spending</h1>
+			<div className="mx-auto max-w-7xl py-3">
+				<div className="flex items-center gap-x-4">
+					<h1 className="font-semibold text-lg tracking-tight sm:text-xl">
+						{title}
+					</h1>
+					<div className="ml-auto">{picker}</div>
+				</div>
 				<p
-					className={`order-last basis-full transition-opacity sm:order-none sm:basis-auto ${
-						isReloading ? "opacity-60" : ""
-					}`}
+					className={`mt-1 transition-opacity ${isReloading ? "opacity-60" : ""}`}
 				>
 					<span className="sr-only">Total spent: </span>
-					<span className="font-mono font-semibold text-xl tabular-nums">
+					<span className="font-mono font-semibold text-4xl tabular-nums">
 						{formatCurrency(totalCents)}
 					</span>
-					<span className="ml-2 hidden text-base-content/70 text-xs md:inline">
-						{caption}
-					</span>
 				</p>
-				<div className="ml-auto self-center">{picker}</div>
+				<p className="mt-1 text-base-content/70 text-sm">{caption}</p>
 			</div>
 		</header>
 	);

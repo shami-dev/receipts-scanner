@@ -17,6 +17,7 @@ import {
 	type CategoryBreakdown,
 } from "~/lib/category-breakdown";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
+import { formatDateRangeCompact } from "~/lib/format";
 import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
 import {
 	getFirstReceiptDateForUser,
@@ -199,10 +200,28 @@ export async function loader({ request }: Route.LoaderArgs) {
  * header figure, and the counts are context for it rather than figures in
  * their own right.
  */
-function describeBasis(receiptCount: number, itemCount: number): string {
+function describeBasis(
+	from: Date,
+	to: Date,
+	receiptCount: number,
+	itemCount: number,
+): string {
 	const receipts = `${receiptCount} ${receiptCount === 1 ? "receipt" : "receipts"}`;
 	const items = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
-	return `${receipts} · ${items}`;
+	return `${formatDateRangeCompact(from, to)} · ${receipts} · ${items}`;
+}
+
+/**
+ * The header's title — "September spending" for the single-month presets,
+ * where the period reads naturally as a name; every other preset (rolling
+ * windows, year to date, all time, custom) falls back to the plain "Spending"
+ * rather than forcing its label into the same shape.
+ */
+function describeSpendingTitle(rangeParam: string, rangeLabel: string): string {
+	if (rangeParam === "current-month" || rangeParam === "last-month") {
+		return `${rangeLabel.split(" ")[0]} spending`;
+	}
+	return "Spending";
 }
 
 /**
@@ -429,6 +448,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 function DashboardReady({ data }: { data: ReadyData }) {
 	const {
 		rangeButtonLabel,
+		rangeLabel,
 		rangeParam,
 		customFrom,
 		customTo,
@@ -485,8 +505,14 @@ function DashboardReady({ data }: { data: ReadyData }) {
 	return (
 		<>
 			<SpendingHeader
+				title={describeSpendingTitle(rangeParam, rangeLabel)}
 				totalCents={byCategory.totalCents}
-				caption={describeBasis(receiptCount, itemCount)}
+				caption={describeBasis(
+					new Date(fromIso),
+					new Date(toIso),
+					receiptCount,
+					itemCount,
+				)}
 				isReloading={isReloading}
 				picker={
 					<DateRangePicker
