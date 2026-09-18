@@ -110,7 +110,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 									onNavigate={() => menuPanelRef.current?.hidePopover()}
 									className="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field px-3 py-2 text-sm tabular-nums"
 									activeClassName="bg-wash font-medium"
-									inactiveClassName="text-base-content/70 hover:bg-wash"
+									inactiveClassName="hover:bg-wash"
 									iconClassName="h-4 w-4"
 									primaryClassName="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field bg-primary px-3 py-2 text-primary-content text-sm"
 								/>
@@ -133,7 +133,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 							links={navLinks}
 							className="focus-ring -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 tabular-nums"
 							activeClassName="border-primary font-medium"
-							inactiveClassName="border-transparent text-base-content/70"
+							inactiveClassName="relative border-transparent after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:bg-base-content/30 after:transition-transform after:duration-200 hover:after:scale-x-100 data-[active-side=left]:after:origin-right motion-reduce:after:transition-none"
 							iconClassName="h-4 w-4"
 							primaryClassName="btn btn-primary btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
 						/>

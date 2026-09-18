@@ -1,4 +1,4 @@
-import { NavLink } from "react-router";
+import { NavLink, useLocation } from "react-router";
 import type { Icon } from "~/components/icons";
 
 export interface NavLinkEntry {
@@ -32,13 +32,26 @@ export function NavLinks({
 	onNavigate,
 	asListItems = false,
 }: NavLinksProps) {
+	const { pathname } = useLocation();
+	const activeIndex = links.findIndex(
+		({ to }) => pathname === to || pathname.startsWith(`${to}/`),
+	);
 	return (
 		<>
-			{links.map(({ to, label, icon: Icon, primary }) => {
+			{links.map(({ to, label, icon: Icon, primary }, index) => {
 				const link = (
 					<NavLink
 						key={asListItems ? undefined : to}
 						to={to}
+						// Which side the active link is on, so a hover underline can
+						// draw toward it (see the desktop `inactiveClassName`).
+						data-active-side={
+							activeIndex === -1 || activeIndex === index
+								? undefined
+								: activeIndex < index
+									? "left"
+									: "right"
+						}
 						onClick={onNavigate}
 						className={({ isActive }) =>
 							primary && primaryClassName

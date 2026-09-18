@@ -69,8 +69,10 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				{/* The trigger already shows `label` (the name, or the email when
 				 * there's no name) — repeat only the other piece of contact info
 				 * here, so identity isn't shown twice in the same menu. */}
-				{name && email && <p className="truncate px-3 py-2 text-sm">{email}</p>}
-				<p className="px-3 py-2 font-mono text-sm">
+				{name && email && <p className="truncate px-3 pt-2 text-sm">{email}</p>}
+				<p
+					className={`px-3 pb-2 text-base-content/70 text-sm ${name && email ? "pt-0" : "pt-2"}`}
+				>
 					{scansLeftLabel(quota.remaining, quota.limit)}
 				</p>
 				<hr className="my-1 border-hairline-soft" />
