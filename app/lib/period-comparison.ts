@@ -364,7 +364,8 @@ function monthlyAverageNote(
 ): string | null {
 	const first = Math.max(
 		monthIndex(span.from) + (isMonthStart(span.from) ? 0 : 1),
-		monthIndex(firstReceiptDate),
+		// A first receipt part-way through a month leaves that month part-recorded.
+		monthIndex(firstReceiptDate) + (firstReceiptDate.getDate() === 1 ? 0 : 1),
 	);
 	const last = Math.min(monthIndex(span.to), monthIndex(now) - 1);
 	const count = last - first + 1;
@@ -547,7 +548,9 @@ export function buildPeriodComparison({
 				? `${formatCurrency(selectedCents)} across ${selectedTotals.receiptCount} ${
 						selectedTotals.receiptCount === 1 ? "receipt" : "receipts"
 					}`
-				: "No comparable period yet";
+				: plan.mode === "none"
+					? "No equivalent dates to compare with"
+					: "No comparable period yet";
 		const detail =
 			plan.rangeId === "all-time"
 				? [
@@ -558,7 +561,11 @@ export function buildPeriodComparison({
 					]
 						.filter(Boolean)
 						.join(" · ")
-				: "Add more receipts to compare spending over time.";
+				: plan.mode === "none"
+					? plan.rangeId === "year-to-date"
+						? "Last year had no 29 Feb."
+						: "Last month is shorter than this one."
+					: "Add more receipts to compare spending over time.";
 		return {
 			bars: [selectedBar],
 			ticks,

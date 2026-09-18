@@ -77,7 +77,7 @@ export function SpendingHeader({
 						}`}
 					>
 						<span className="flex h-6 shrink-0 items-center">
-							<Icon className="h-5 w-5 text-primary" />
+							<Icon aria-hidden className="h-5 w-5 text-primary" />
 						</span>
 						<div>
 							<p className="font-semibold text-primary text-sm">

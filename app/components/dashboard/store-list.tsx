@@ -72,7 +72,10 @@ export function StoreList({ rows, period }: StoreListProps) {
 							<div className="flex min-w-0 flex-col gap-1">
 								<div className="flex items-baseline justify-between gap-3">
 									<span
-										className={`min-w-0 truncate text-sm leading-5 sm:text-base ${nameTone}`}
+										// `pb`/`-mb`: room for a link's hover underline, which sits a couple of
+										// pixels below the text; `truncate` clips at its own box, and the pair
+										// leaves the row's height alone.
+										className={`-mb-[3px] min-w-0 truncate pb-[3px] text-sm leading-5 sm:text-base ${nameTone}`}
 									>
 										{name}
 									</span>

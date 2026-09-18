@@ -266,6 +266,43 @@ describe("buildPeriodComparison", () => {
 		).toBeNull();
 	});
 
+	it("explains a missing equivalent span rather than asking for more receipts", () => {
+		const day = new Date(2026, 9, 31);
+		const p = plan(
+			"current-month",
+			{ from: new Date(2026, 9, 1), to: day },
+			day,
+		);
+		const c = build(p, totals(5_627, 3), null);
+		expect(c?.strip.compactSentence).toBe(
+			"No equivalent dates to compare with.",
+		);
+		expect(c?.strip.detail).toBe("Last month is shorter than this one.");
+	});
+
+	it("leaves out a first month that was only part-recorded", () => {
+		const sixMonths = plan("6months", { from: new Date(2026, 3, 1), to: now });
+		const rows = [5, 6, 7, 8].map((m) => ({
+			monthKey: `2026-0${m}`,
+			totalCents: 30_000,
+			receiptCount: 3,
+		}));
+		const note = (firstReceipt: Date) =>
+			buildPeriodComparison({
+				plan: sixMonths,
+				selectedTotals: totals(20_000),
+				comparisonTotals: totals(15_000),
+				monthlyRows: rows,
+				topSpend: null,
+				firstReceiptDate: firstReceipt,
+				now,
+			})?.strip.note;
+		// First receipt on 1 May: May–Aug, four full months.
+		expect(note(new Date(2026, 4, 1))).toContain("across May - Aug");
+		// First receipt on 12 May: May was only part-recorded, so Jun–Aug.
+		expect(note(new Date(2026, 4, 12))).toContain("across Jun - Aug");
+	});
+
 	it("says nothing about an average before three months have closed", () => {
 		const sixMonths = plan("6months", { from: new Date(2026, 3, 1), to: now });
 		const c = buildPeriodComparison({

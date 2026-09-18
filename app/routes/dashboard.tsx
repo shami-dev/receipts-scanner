@@ -135,14 +135,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 		totals,
 		comparisonTotals,
 	] = await Promise.all([
-		comparisonPlan?.monthlyAverage
+		comparisonPlan.monthlyAverage
 			? getMonthlySpendForUserInRange(user.id, from, to)
 			: [],
 		getSpendingByStoreForUserInRange(user.id, from, to),
 		getSpendingsByCategoryForUserInRange(user.id, from, to),
 		getSpendingsBySubcategoryForUserInRange(user.id, from, to),
 		getTotalsForUserInRange(user.id, from, to),
-		comparisonPlan?.comparison
+		comparisonPlan.comparison
 			? getTotalsForUserInRange(
 					user.id,
 					comparisonPlan.comparison.from,
@@ -157,19 +157,17 @@ export async function loader({ request }: Route.LoaderArgs) {
 		totals.totalSpentCents,
 	);
 	const topCategory = byCategory.bars.find((bar) => !bar.hatched);
-	const periodComparison = comparisonPlan
-		? buildPeriodComparison({
-				plan: comparisonPlan,
-				selectedTotals: totals,
-				comparisonTotals,
-				monthlyRows: monthlySpendRows,
-				topSpend: topCategory
-					? { label: topCategory.label, cents: topCategory.cents }
-					: null,
-				firstReceiptDate,
-				now,
-			})
-		: null;
+	const periodComparison = buildPeriodComparison({
+		plan: comparisonPlan,
+		selectedTotals: totals,
+		comparisonTotals,
+		monthlyRows: monthlySpendRows,
+		topSpend: topCategory
+			? { label: topCategory.label, cents: topCategory.cents }
+			: null,
+		firstReceiptDate,
+		now,
+	});
 	// By category's own denominator, so a share reads the same in both panels.
 	const bySubcategory = buildSubcategoryBreakdown(
 		subcategoryRows,

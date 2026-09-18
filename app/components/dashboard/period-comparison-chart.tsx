@@ -107,7 +107,7 @@ export function PeriodComparisonChart({
 									<span className="sr-only">
 										{bar.datesText}: {bar.valueText} across {bar.receiptCount}{" "}
 										{bar.receiptCount === 1 ? "receipt" : "receipts"}
-										{bar.inProgress ? ", month still in progress" : ""}
+										{bar.inProgress ? ", still in progress" : ""}
 									</span>
 								</li>
 							))}
@@ -134,8 +134,11 @@ export function PeriodComparisonChart({
 					}`}
 				>
 					<span className="flex h-5 shrink-0 items-center">
-						<Icon className="hidden h-4 w-4 text-primary sm:block" />
-						<InfoIcon className="h-4 w-4 text-primary sm:hidden" />
+						<Icon
+							aria-hidden
+							className="hidden h-4 w-4 text-primary sm:block"
+						/>
+						<InfoIcon aria-hidden className="h-4 w-4 text-primary sm:hidden" />
 					</span>
 					<div>
 						<p className="sm:hidden">{strip.compactSentence}</p>
