@@ -40,7 +40,10 @@ export function StoreList({ rows, period }: StoreListProps) {
 
 	return (
 		<div className="flex flex-col overflow-hidden rounded-b-box">
-			<ol className="flex flex-col divide-y divide-hairline">
+			<ol
+				aria-label="Spending by store"
+				className="flex flex-col divide-y divide-hairline"
+			>
 				{visible.map((row) => {
 					const fraction = maxCents > 0 ? row.totalCents / maxCents : 0;
 					const tone = row.grouped ? "muted" : "primary";
@@ -49,7 +52,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 					) : (
 						<Link
 							to={receiptsHrefForStore(row.name, period)}
-							className="focus-ring rounded-field hover:underline"
+							className="text-link focus-ring rounded-field"
 						>
 							{row.name}
 						</Link>
