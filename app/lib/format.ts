@@ -102,6 +102,38 @@ export function formatReceiptDate(
 	});
 }
 
+/**
+ * "1-17 Sep 2026" — a compact reading of a date range for the dashboard
+ * header. Collapses the shared month/year once both ends fall in it; widens
+ * to include the month and/or year on whichever end needs it.
+ */
+export function formatDateRangeCompact(from: Date, to: Date): string {
+	const sameYear = from.getFullYear() === to.getFullYear();
+	const sameMonth = sameYear && from.getMonth() === to.getMonth();
+
+	if (sameMonth) {
+		const day = formatDate(from, "en-GB", { day: "numeric" });
+		const monthYear = formatDate(to, "en-GB", {
+			day: "numeric",
+			month: "short",
+			year: "numeric",
+		});
+		return `${day}-${monthYear}`;
+	}
+
+	const fromStr = formatDate(from, "en-GB", {
+		day: "numeric",
+		month: "short",
+		year: sameYear ? undefined : "numeric",
+	});
+	const toStr = formatDate(to, "en-GB", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+	return `${fromStr} - ${toStr}`;
+}
+
 function parseIsoDateOnly(iso: string): Date | null {
 	const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
 	if (!y || !m || !d) return null;
