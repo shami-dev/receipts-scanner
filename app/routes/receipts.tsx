@@ -417,7 +417,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				<div className="mb-3 flex flex-wrap items-center gap-2">
 					<Link
 						to="/dashboard"
-						className="focus-ring text-base-content/70 text-sm hover:underline"
+						className="focus-ring text-link text-base-content/70 text-sm"
 					>
 						← Back to dashboard
 					</Link>

@@ -5,12 +5,12 @@ import {
 	useNavigation,
 	useSearchParams,
 } from "react-router";
-import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
+import { MonthlySpendingPanel } from "~/components/dashboard/monthly-spending-panel";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreList } from "~/components/dashboard/store-list";
@@ -27,7 +27,10 @@ import {
 } from "~/lib/cookies.server";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { formatDateRangeCompact } from "~/lib/format";
-import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
+import {
+	buildPeriodComparison,
+	resolveComparisonPlan,
+} from "~/lib/period-comparison";
 import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
@@ -113,38 +116,58 @@ export async function loader({ request }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// "By month" is drawn over the months up to the period's end, not the period
-	// itself, so it queries its own window — and none at all when the period
-	// ends before the first receipt, since there is nothing to chart.
-	const trendWindow = getTrendWindow({ from, to }, firstReceiptDate, now);
+	// "Monthly spending" sets the period against its equivalent span (see
+	// `resolveComparisonPlan`), so it queries that span's totals too — and the
+	// period's months, for presets long enough to quote a monthly average.
+	const comparisonPlan = resolveComparisonPlan(
+		rangeParam,
+		{ from, to },
+		now,
+		firstReceiptDate,
+	);
 
 	// No query depends on another, so they all run concurrently.
-	const [monthlySpendRows, storeRows, categoryRows, subcategoryRows, totals] =
-		await Promise.all([
-			trendWindow === null
-				? []
-				: getMonthlySpendForUserInRange(
-						user.id,
-						trendWindow.from,
-						trendWindow.to,
-					),
-			getSpendingByStoreForUserInRange(user.id, from, to),
-			getSpendingsByCategoryForUserInRange(user.id, from, to),
-			getSpendingsBySubcategoryForUserInRange(user.id, from, to),
-			getTotalsForUserInRange(user.id, from, to),
-		]);
-
-	const monthlyTrend = buildMonthlyTrend(
+	const [
 		monthlySpendRows,
-		{ from, to },
-		firstReceiptDate,
-		now,
-	);
+		storeRows,
+		categoryRows,
+		subcategoryRows,
+		totals,
+		comparisonTotals,
+	] = await Promise.all([
+		comparisonPlan.monthlyAverage
+			? getMonthlySpendForUserInRange(user.id, from, to)
+			: [],
+		getSpendingByStoreForUserInRange(user.id, from, to),
+		getSpendingsByCategoryForUserInRange(user.id, from, to),
+		getSpendingsBySubcategoryForUserInRange(user.id, from, to),
+		getTotalsForUserInRange(user.id, from, to),
+		comparisonPlan.comparison
+			? getTotalsForUserInRange(
+					user.id,
+					comparisonPlan.comparison.from,
+					comparisonPlan.comparison.to,
+				)
+			: null,
+	]);
+
 	const byStore = loadByStore(storeRows);
 	const byCategory = buildCategoryBreakdown(
 		categoryRows,
 		totals.totalSpentCents,
 	);
+	const topCategory = byCategory.bars.find((bar) => !bar.hatched);
+	const periodComparison = buildPeriodComparison({
+		plan: comparisonPlan,
+		selectedTotals: totals,
+		comparisonTotals,
+		monthlyRows: monthlySpendRows,
+		topSpend: topCategory
+			? { label: topCategory.label, cents: topCategory.cents }
+			: null,
+		firstReceiptDate,
+		now,
+	});
 	// By category's own denominator, so a share reads the same in both panels.
 	const bySubcategory = buildSubcategoryBreakdown(
 		subcategoryRows,
@@ -189,7 +212,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	const payload = {
 		ready: true as const,
-		monthlyTrend,
+		periodComparison,
 		byStore,
 		byCategory,
 		bySubcategory,
@@ -489,7 +512,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		rangeParam,
 		customFrom,
 		customTo,
-		monthlyTrend,
+		periodComparison,
 		byStore,
 		byCategory,
 		bySubcategory,
@@ -551,6 +574,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					itemCount,
 				)}
 				isReloading={isReloading}
+				headline={periodComparison?.headline ?? null}
 				picker={
 					<DateRangePicker
 						activeId={rangeParam}
@@ -597,8 +621,8 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					)}
 				</PanelCard>
 
-				<ByMonthPanel
-					trend={monthlyTrend}
+				<MonthlySpendingPanel
+					comparison={periodComparison}
 					className="lg:group-has-[[data-subs-expanded=true]]/main:col-span-2"
 				/>
 			</main>

@@ -30,6 +30,8 @@
  */
 
 import type { Icon, IconProps } from "@phosphor-icons/react/dist/lib/types";
+import { ArrowDown } from "@phosphor-icons/react/dist/ssr/ArrowDown";
+import { ArrowUp } from "@phosphor-icons/react/dist/ssr/ArrowUp";
 import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
 import { CaretDown } from "@phosphor-icons/react/dist/ssr/CaretDown";
 import { CaretLeft } from "@phosphor-icons/react/dist/ssr/CaretLeft";
@@ -38,7 +40,9 @@ import { ChartBar } from "@phosphor-icons/react/dist/ssr/ChartBar";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { CloudArrowUp } from "@phosphor-icons/react/dist/ssr/CloudArrowUp";
 import { Copy } from "@phosphor-icons/react/dist/ssr/Copy";
+import { Equals } from "@phosphor-icons/react/dist/ssr/Equals";
 import { Funnel } from "@phosphor-icons/react/dist/ssr/Funnel";
+import { Info } from "@phosphor-icons/react/dist/ssr/Info";
 import { List } from "@phosphor-icons/react/dist/ssr/List";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { Monitor } from "@phosphor-icons/react/dist/ssr/Monitor";
@@ -63,6 +67,8 @@ function withWeight(Base: Icon): Icon {
 	);
 }
 
+export const ArrowDownIcon = withWeight(ArrowDown);
+export const ArrowUpIcon = withWeight(ArrowUp);
 export const CalendarBlankIcon = withWeight(CalendarBlank);
 export const CaretDownIcon = withWeight(CaretDown);
 export const CaretLeftIcon = withWeight(CaretLeft);
@@ -71,7 +77,9 @@ export const ChartBarIcon = withWeight(ChartBar);
 export const CheckIcon = withWeight(Check);
 export const CloudArrowUpIcon = withWeight(CloudArrowUp);
 export const CopyIcon = withWeight(Copy);
+export const EqualsIcon = withWeight(Equals);
 export const FunnelIcon = withWeight(Funnel);
+export const InfoIcon = withWeight(Info);
 export const ListIcon = withWeight(List);
 export const MagnifyingGlassIcon = withWeight(MagnifyingGlass);
 export const MonitorIcon = withWeight(Monitor);
