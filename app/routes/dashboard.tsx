@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigation, useSearchParams } from "react-router";
+import {
+	data,
+	useLocation,
+	useNavigation,
+	useSearchParams,
+} from "react-router";
 import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
@@ -16,6 +21,10 @@ import {
 	buildCategoryBreakdown,
 	type CategoryBreakdown,
 } from "~/lib/category-breakdown";
+import {
+	dashboardRangeCookie,
+	parseDashboardRange,
+} from "~/lib/cookies.server";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { formatDateRangeCompact } from "~/lib/format";
 import { buildMonthlyTrend, getTrendWindow } from "~/lib/monthly-trend";
@@ -74,11 +83,17 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const user = await requireUser(request);
 
 	const url = new URL(request.url);
-	const rawRange = url.searchParams.get("range") ?? "current-month";
+	// An explicit `?range=` wins; without one, fall back to the period the user
+	// last picked, then to the current month.
+	const saved = url.searchParams.has("range")
+		? null
+		: await parseDashboardRange(request);
+	const rawRange =
+		url.searchParams.get("range") ?? saved?.range ?? "current-month";
 	// A hand-edited `?range=` must not leak into `activeId` / `periodKey`.
 	const rangeParam = RANGE_IDS.has(rawRange) ? rawRange : "current-month";
-	const fromParam = url.searchParams.get("from") ?? "";
-	const toParam = url.searchParams.get("to") ?? "";
+	const fromParam = url.searchParams.get("from") ?? saved?.from ?? "";
+	const toParam = url.searchParams.get("to") ?? saved?.to ?? "";
 
 	const now = new Date();
 
@@ -172,7 +187,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		console.error("subcategory items preload failed", error);
 	}
 
-	return {
+	const payload = {
 		ready: true as const,
 		monthlyTrend,
 		byStore,
@@ -192,6 +207,20 @@ export async function loader({ request }: Route.LoaderArgs) {
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
+	return data(payload, {
+		headers: {
+			"Set-Cookie": await dashboardRangeCookie.serialize({
+				range: rangeParam,
+				from: payload.customFrom,
+				to: payload.customTo,
+			}),
+		},
+	});
+}
+
+/** Forward the loader's `Set-Cookie` on the document response too. */
+export function headers({ loaderHeaders }: Route.HeadersArgs) {
+	return loaderHeaders;
 }
 
 /**
