@@ -723,7 +723,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="StoreList"
-					note="Where you shopped. A ranked, hairline-divided list: on a phone rank, name, a spend · visits · share line and a full-width bar; from sm one table-like line without column names: rank, name, bar, spent, share, visits. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar. Past three stores, a footer toggles the rest. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
+					note="Where you shopped. A ranked, hairline-divided list: on a phone rank, name, a spend · visits · avg · share line and a full-width bar; from sm one table-like line without column names: rank, name, bar, spent, share, visits, average per visit. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar. Past three stores, a footer toggles the rest. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
 				>
 					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
 						<PanelCard title="Where you shopped">

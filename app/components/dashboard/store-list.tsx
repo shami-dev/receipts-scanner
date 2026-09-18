@@ -71,7 +71,8 @@ export function StoreList({ rows, period }: StoreListProps) {
 										{name}
 									</span>
 									<span className="truncate text-base-content/70 text-sm leading-5">
-										{formatCurrency(row.totalCents)} · {describeVisits(row)} ·{" "}
+										{formatCurrency(row.totalCents)} · {describeVisits(row)} ·
+										avg {averagePerVisit(row)} ·{" "}
 										{formatShareLabel(row.sharePercent)}
 									</span>
 									<MetricBar className="mt-1" fraction={fraction} tone={tone} />
@@ -79,7 +80,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 							</div>
 							{/* Desktop/tablet: one line, a grid so every row's bar starts
 							 * at one x — rank, name, bar, spent, share, visits. */}
-							<div className="hidden items-center gap-x-3 px-4 py-3 sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_5rem]">
+							<div className="hidden items-center gap-x-3 px-4 py-3 sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(4rem,0.8fr)_5rem_3rem_5rem_7rem]">
 								<span className="text-center font-medium font-mono text-sm tabular-nums">
 									{rank}
 								</span>
@@ -97,6 +98,9 @@ export function StoreList({ rows, period }: StoreListProps) {
 								</span>
 								<span className="text-right text-base-content/70 text-sm">
 									{describeVisits(row)}
+								</span>
+								<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
+									avg {averagePerVisit(row)}
 								</span>
 							</div>
 						</li>
@@ -120,4 +124,11 @@ export function StoreList({ rows, period }: StoreListProps) {
 
 function describeVisits(row: StoreTableRow): string {
 	return `${row.receiptCount} ${row.receiptCount === 1 ? "visit" : "visits"}`;
+}
+
+/** Integer cents, rounded once here — the only place a division happens. */
+function averagePerVisit(row: StoreTableRow): string {
+	return formatCurrency(
+		row.receiptCount > 0 ? Math.round(row.totalCents / row.receiptCount) : 0,
+	);
 }
