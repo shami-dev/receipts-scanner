@@ -7,7 +7,7 @@ import { DateRangePicker } from "~/components/dashboard/date-range/date-range-pi
 import { MetricBar } from "~/components/dashboard/metric-bar";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
-import { StoreTable } from "~/components/dashboard/store-table";
+import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import { ThemeMenu } from "~/components/theme-menu";
@@ -562,10 +562,8 @@ export default function DevFlowC() {
 						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 							<CategoryPanel breakdown={FULL_CATEGORIES} />
 							<SubcategoryPanelDemo />
-							<PanelCard title="By store">
-								<div className="px-4 py-3">
-									<StoreTable rows={STORES} period={DEMO_PERIOD} />
-								</div>
+							<PanelCard title="Where you shopped">
+								<StoreList rows={STORES} period={DEMO_PERIOD} />
 							</PanelCard>
 							<ByMonthPanel trend={yearTrend} />
 						</div>
@@ -586,7 +584,7 @@ export default function DevFlowC() {
 									No categorised lines in this period to rank.
 								</PanelEmpty>
 							</PanelCard>
-							<PanelCard title="By store">
+							<PanelCard title="Where you shopped">
 								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 							</PanelCard>
 							<ByMonthPanel trend={emptyPeriodTrend} />
@@ -724,35 +722,21 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="StoreTable"
-					note="By store. A table, not a bar list: the rank and the figures side by side are the point, and a bar list only has room for one figure a row. Spent sits in a tinted pill — the figure the row ranks by. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar and an untinted pill. The bar shows while the panel is page-wide (sm to lg) and again from xl, where a half-width panel has room for it; Share drops below sm. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
+					title="StoreList"
+					note="Where you shopped. A ranked, hairline-divided list rank, name, the bar directly under the name, then the figures. On a phone the figures are one muted line under the bar; from sm amount and share move to the right of the name (as in By category) and the line keeps visits · avg. A long name truncates against the amount, and the bar always spans the row. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar. Past three stores, a footer toggles the rest. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
 				>
 					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
-						<PanelCard title="By store">
-							<div className="px-4 py-3">
-								<StoreTable rows={STORES} period={DEMO_PERIOD} />
-							</div>
+						<PanelCard title="Where you shopped">
+							<StoreList rows={STORES} period={DEMO_PERIOD} />
 						</PanelCard>
-						<PanelCard title="By store — lone independent">
-							<div className="px-4 py-3">
-								<StoreTable
-									rows={STORES_LONE_INDEPENDENT}
-									period={DEMO_PERIOD}
-								/>
-							</div>
+						<PanelCard title="Where you shopped — lone independent">
+							<StoreList rows={STORES_LONE_INDEPENDENT} period={DEMO_PERIOD} />
 						</PanelCard>
-						<PanelCard title="By store — independents only">
-							<div className="px-4 py-3">
-								<StoreTable
-									rows={STORES_INDEPENDENTS_ONLY}
-									period={DEMO_PERIOD}
-								/>
-							</div>
+						<PanelCard title="Where you shopped — independents only">
+							<StoreList rows={STORES_INDEPENDENTS_ONLY} period={DEMO_PERIOD} />
 						</PanelCard>
-						<PanelCard title="By store — all grouped">
-							<div className="px-4 py-3">
-								<StoreTable rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
-							</div>
+						<PanelCard title="Where you shopped — all grouped">
+							<StoreList rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
 						</PanelCard>
 					</div>
 				</Block>
