@@ -115,7 +115,7 @@ export function formatReceiptDate(
 }
 
 /**
- * "1-17 Sep 2026" — a compact reading of a date range for the dashboard
+ * "1-17 Sept 2026" — a compact reading of a date range for the dashboard
  * header. Collapses the shared month/year once both ends fall in it; widens
  * to include the month and/or year on whichever end needs it.
  */

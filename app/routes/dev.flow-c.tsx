@@ -1,10 +1,10 @@
 import { type ReactNode, useState } from "react";
-import { ByMonthPanel } from "~/components/dashboard/by-month-panel";
 import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { MetricBar } from "~/components/dashboard/metric-bar";
+import { MonthlySpendingPanel } from "~/components/dashboard/monthly-spending-panel";
 import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreList } from "~/components/dashboard/store-list";
@@ -17,13 +17,13 @@ import {
 	type CategoryBreakdown,
 	type CategorySpendInput,
 } from "~/lib/category-breakdown";
-import { getTrailingMonthsRange, toDateParam } from "~/lib/date-range";
 import { formatCurrency } from "~/lib/format";
 import {
-	buildMonthlyTrend,
+	buildPeriodComparison,
 	type MonthlySpendRow,
-	type MonthlyTrend,
-} from "~/lib/monthly-trend";
+	type PeriodComparison,
+	resolveComparisonPlan,
+} from "~/lib/period-comparison";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
@@ -157,39 +157,11 @@ function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
 	);
 }
 
-// "By month" runs its seed through the real builder, pinned to a fixed "today"
-// so the gallery renders the same frames whenever it is opened: 18 September
-// 2026, that month still in progress.
+// "Monthly spending" runs its seed through the real resolver and builder,
+// pinned to a fixed "today" so the gallery renders the same frames whenever it
+// is opened: 18 September 2026, that month still in progress.
 const MONTH_NOW = new Date(2026, 8, 18);
-
-/** A month's spend by calendar month, January first. */
-const MONTH_VALUES = [
-	26_125, 24_390, 30_535, 28_870, 33_140, 34_255, 31_805, 35_520, 32_480,
-	28_540, 31_215, 39_860,
-];
-
-/** Seed rows for every month `from`–`to` (inclusive), less the keys in `skip`. */
-function monthRows(
-	from: [year: number, month: number],
-	to: [year: number, month: number],
-	skip: readonly string[] = [],
-): MonthlySpendRow[] {
-	const rows: MonthlySpendRow[] = [];
-	for (let i = from[0] * 12 + from[1] - 1; i <= to[0] * 12 + to[1] - 1; i++) {
-		const monthKey = toDateParam(new Date(Math.floor(i / 12), i % 12, 1)).slice(
-			0,
-			7,
-		);
-		if (skip.includes(monthKey)) continue;
-		rows.push({
-			monthKey,
-			// The month in progress is only part-way through its receipts.
-			totalCents: monthKey === "2026-09" ? 14_760 : MONTH_VALUES[i % 12],
-			receiptCount: 3,
-		});
-	}
-	return rows;
-}
+const FIRST_RECEIPT = new Date(2025, 0, 12);
 
 /** Whole calendar months, 1-based, as the period picker resolves them. */
 const wholeMonths = (
@@ -200,86 +172,158 @@ const wholeMonths = (
 	to: new Date(to[0], to[1], 0, 23, 59, 59, 999),
 });
 
-const SINCE_NOV_2024 = new Date(2024, 10, 2);
+/** A month's spend for the average — the same €300 every month from `from`. */
+function flatMonths(
+	from: [year: number, month: number],
+	to: [year: number, month: number],
+): MonthlySpendRow[] {
+	const rows: MonthlySpendRow[] = [];
+	for (let i = from[0] * 12 + from[1] - 1; i <= to[0] * 12 + to[1] - 1; i++) {
+		rows.push({
+			monthKey: `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`,
+			totalCents: 30_000,
+			receiptCount: 3,
+		});
+	}
+	return rows;
+}
+
+interface DemoTotals {
+	cents: number;
+	receipts: number;
+}
+
+function comparisonCase(
+	rangeId: string,
+	span: { from: Date; to: Date },
+	selected: DemoTotals,
+	comparison: DemoTotals | null,
+	monthlyRows: MonthlySpendRow[] = [],
+): PeriodComparison {
+	const plan = resolveComparisonPlan(rangeId, span, MONTH_NOW, FIRST_RECEIPT);
+	const built = buildPeriodComparison({
+		plan,
+		selectedTotals: {
+			totalSpentCents: selected.cents,
+			receiptCount: selected.receipts,
+		},
+		comparisonTotals: comparison && {
+			totalSpentCents: comparison.cents,
+			receiptCount: comparison.receipts,
+		},
+		monthlyRows,
+		topSpend: { label: "Produce", cents: 89_170 },
+		firstReceiptDate: FIRST_RECEIPT,
+		now: MONTH_NOW,
+	});
+	if (!built) throw new Error("gallery comparison case has no receipts");
+	return built;
+}
+
 const THIS_MONTH = { from: new Date(2026, 8, 1), to: MONTH_NOW };
 
-/** Two years of history, the page set to the last three months. */
-const yearTrend = buildMonthlyTrend(
-	monthRows([2024, 11], [2026, 9]),
-	getTrailingMonthsRange(MONTH_NOW, 3, ""),
-	SINCE_NOV_2024,
-	MONTH_NOW,
-);
-
-/** A custom January 2026 for a user whose first receipt is from August 2026. */
-const emptyPeriodTrend = buildMonthlyTrend(
-	monthRows([2026, 8], [2026, 9]),
-	wholeMonths([2026, 1], [2026, 1]),
-	new Date(2026, 7, 3),
-	MONTH_NOW,
-);
-
-/** One of each kind of window the panel draws. */
-const TREND_CASES: { name: string; trend: MonthlyTrend }[] = [
+/** One of each state the panel draws. */
+const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 	{
-		name: "This month — a year of columns, a quiet March–April folded (initials in a plot under 32rem)",
-		trend: buildMonthlyTrend(
-			monthRows([2024, 11], [2026, 9], ["2026-03", "2026-04"]),
+		name: "This month — €56.27 so far against €11.04 on the same dates (small base: no percentage)",
+		comparison: comparisonCase(
+			"current-month",
 			THIS_MONTH,
-			SINCE_NOV_2024,
-			MONTH_NOW,
+			{ cents: 5_627, receipts: 3 },
+			{ cents: 1_104, receipts: 1 },
 		),
 	},
 	{
-		name: "Last month — the window ends in August; one quiet month stays a zero column",
-		trend: buildMonthlyTrend(
-			monthRows([2024, 11], [2026, 9], ["2026-02"]),
+		name: "This month — below, on a base large enough for a percentage",
+		comparison: comparisonCase(
+			"current-month",
+			THIS_MONTH,
+			{ cents: 4_200, receipts: 3 },
+			{ cents: 9_800, receipts: 2 },
+		),
+	},
+	{
+		name: "This month — within 1%: about the same",
+		comparison: comparisonCase(
+			"current-month",
+			THIS_MONTH,
+			{ cents: 9_850, receipts: 3 },
+			{ cents: 9_800, receipts: 2 },
+		),
+	},
+	{
+		name: "Last month — both complete, so both columns are solid",
+		comparison: comparisonCase(
+			"last-month",
 			wholeMonths([2026, 8], [2026, 8]),
-			SINCE_NOV_2024,
-			MONTH_NOW,
+			{ cents: 666, receipts: 1 },
+			{ cents: 1_075, receipts: 1 },
 		),
 	},
 	{
-		name: "Custom Mar–May 2024 — from the first receipt, in January 2024",
-		trend: buildMonthlyTrend(
-			monthRows([2024, 1], [2026, 9]),
-			wholeMonths([2024, 3], [2024, 5]),
-			new Date(2024, 0, 20),
-			MONTH_NOW,
+		name: "Last 30 days — 20 Aug - 18 Sept against the 30 days before",
+		comparison: comparisonCase(
+			"last-30-days",
+			{ from: new Date(2026, 7, 20), to: MONTH_NOW },
+			{ cents: 23_870, receipts: 6 },
+			{ cents: 21_000, receipts: 5 },
 		),
 	},
 	{
-		name: "Jan 2025 – Aug 2026 — twenty months, labels thinned, a winter folded, no band",
-		trend: buildMonthlyTrend(
-			monthRows([2024, 11], [2026, 9], ["2025-11", "2025-12", "2026-01"]),
-			wholeMonths([2025, 1], [2026, 8]),
-			SINCE_NOV_2024,
-			MONTH_NOW,
+		name: "Last 3 months — includes September, so “to date”; two completed months, no average yet",
+		comparison: comparisonCase(
+			"3months",
+			{ from: new Date(2026, 6, 1), to: MONTH_NOW },
+			{ cents: 64_100, receipts: 14 },
+			{ cents: 59_400, receipts: 12 },
+			flatMonths([2026, 7], [2026, 9]),
 		),
 	},
 	{
-		name: "All time since Sep 2023 — by quarter, a quiet 2024 folded",
-		trend: buildMonthlyTrend(
-			monthRows(
-				[2023, 9],
-				[2026, 9],
-				Array.from(
-					{ length: 12 },
-					(_, m) => `2024-${String(m + 1).padStart(2, "0")}`,
-				),
-			),
-			{ from: new Date(2023, 8, 3), to: MONTH_NOW },
-			new Date(2023, 8, 3),
-			MONTH_NOW,
+		name: "Last 6 months — five completed months, so the average is quoted",
+		comparison: comparisonCase(
+			"6months",
+			{ from: new Date(2026, 3, 1), to: MONTH_NOW },
+			{ cents: 151_800, receipts: 31 },
+			{ cents: 135_400, receipts: 27 },
+			flatMonths([2026, 4], [2026, 9]),
 		),
 	},
 	{
-		name: "A new user — first receipt in August, the page on this month",
-		trend: buildMonthlyTrend(
-			monthRows([2026, 8], [2026, 9]),
+		name: "Year to date — 1 Jan - 18 Sept against the same dates last year",
+		comparison: comparisonCase(
+			"year-to-date",
+			{ from: new Date(2026, 0, 1), to: MONTH_NOW },
+			{ cents: 284_000, receipts: 60 },
+			{ cents: 260_500, receipts: 51 },
+			flatMonths([2026, 1], [2026, 9]),
+		),
+	},
+	{
+		name: "Custom 12–28 Aug — 17 days against the 17 before",
+		comparison: comparisonCase(
+			"custom",
+			{ from: new Date(2026, 7, 12), to: new Date(2026, 7, 28) },
+			{ cents: 8_430, receipts: 4 },
+			{ cents: 9_850, receipts: 3 },
+		),
+	},
+	{
+		name: "All time — no comparison, lifetime context instead",
+		comparison: comparisonCase(
+			"all-time",
+			{ from: FIRST_RECEIPT, to: MONTH_NOW },
+			{ cents: 490_040, receipts: 128 },
+			null,
+		),
+	},
+	{
+		name: "No prior data — the comparison span holds no receipts",
+		comparison: comparisonCase(
+			"current-month",
 			THIS_MONTH,
-			new Date(2026, 7, 3),
-			MONTH_NOW,
+			{ cents: 5_627, receipts: 3 },
+			{ cents: 0, receipts: 0 },
 		),
 	},
 ];
@@ -531,7 +575,7 @@ export default function DevFlowC() {
 				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
 					<Block
 						title="SpendingHeader"
-						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the bars), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-3 -mt-4 (-mx-4 from sm) breaks out exactly as it does from the app layout's own responsive inset. The picker here is inert."
+						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the bars), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy carries the comparison box that stands in for “Monthly spending”'s strip on a phone (below sm only). The third copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-3 -mt-4 (-mx-4 from sm) breaks out exactly as it does from the app layout's own responsive inset. The picker here is inert."
 					>
 						<div className="flex flex-col gap-5">
 							<div className="pt-4">
@@ -540,6 +584,16 @@ export default function DevFlowC() {
 									totalCents={PERIOD_TOTAL}
 									caption="1 Mar-31 May 2024 · 128 receipts · 641 items"
 									isReloading={false}
+									picker={<GalleryPicker />}
+								/>
+							</div>
+							<div className="pt-4">
+								<SpendingHeader
+									title="September spending"
+									totalCents={5_627}
+									caption="1-18 Sept 2026 · 3 receipts · 10 items"
+									isReloading={false}
+									headline={COMPARISON_CASES[0].comparison.headline}
 									picker={<GalleryPicker />}
 								/>
 							</div>
@@ -565,7 +619,9 @@ export default function DevFlowC() {
 							<PanelCard title="Where you shopped">
 								<StoreList rows={STORES} period={DEMO_PERIOD} />
 							</PanelCard>
-							<ByMonthPanel trend={yearTrend} />
+							<MonthlySpendingPanel
+								comparison={COMPARISON_CASES[0].comparison}
+							/>
 						</div>
 					</Block>
 
@@ -587,7 +643,7 @@ export default function DevFlowC() {
 							<PanelCard title="Where you shopped">
 								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 							</PanelCard>
-							<ByMonthPanel trend={emptyPeriodTrend} />
+							<MonthlySpendingPanel comparison={null} />
 						</div>
 					</Block>
 					<Block
@@ -699,22 +755,25 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="ByMonthPanel"
-					note="By month, over the months up to the selected period's end: at least twelve, as many as the period spans, never before the first receipt, and by quarter past two years. The period is the shaded band under its bracket — none when it would shade every column. Two or more months with no receipts fold into one narrow slot with a break mark on the baseline; a single one stays a zero column, and the month in progress never folds. One colour; the in-progress month or quarter is hatched. Hover or tab to a slot for its figure or its span. The bottom-right corner prints the average of the complete months (or quarters) since the first receipt, empty ones included, with a “(excl. Sep)” qualifier on the same line when the last one is still open. Past twelve columns the labels thin to every other month — Jan / Apr / Jul / Oct below sm — and a fold goes unlabelled. Each case is fixed to 18 September 2026 and shown as a half panel at 1024px (486px) and at 1280px (630px)."
+					title="MonthlySpendingPanel"
+					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a strip gives the difference, its basis and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Each case is fixed to 18 September 2026, at 343px, 486px and 630px."
 				>
 					<div className="flex flex-col gap-8">
-						{TREND_CASES.map(({ name, trend }) => (
+						{COMPARISON_CASES.map(({ name, comparison }) => (
 							<div key={name} className="flex flex-col gap-3">
 								<h3 className="font-mono text-base-content/70 text-xs">
 									{name}
 								</h3>
 								<div className="flex flex-wrap items-start gap-5">
-									<div className="w-full max-w-[486px]">
-										<ByMonthPanel trend={trend} />
-									</div>
-									<div className="w-full max-w-[630px]">
-										<ByMonthPanel trend={trend} />
-									</div>
+									{[343, 486, 630].map((width) => (
+										<div
+											key={width}
+											className="w-full"
+											style={{ maxWidth: width }}
+										>
+											<MonthlySpendingPanel comparison={comparison} />
+										</div>
+									))}
 								</div>
 							</div>
 						))}

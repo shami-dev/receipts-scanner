@@ -264,11 +264,7 @@ function ItemList({
 		return (
 			<p className="text-error text-sm">
 				Could not load these items.{" "}
-				<button
-					type="button"
-					onClick={onRetry}
-					className="cursor-pointer underline"
-				>
+				<button type="button" onClick={onRetry} className="text-link">
 					Try again
 				</button>
 			</p>
@@ -304,7 +300,7 @@ function ItemList({
 							</span>
 							<Link
 								to={receiptsHrefForProductType(item.id, period)}
-								className="focus-ring shrink-0 rounded-field text-base-content/70 underline decoration-hairline underline-offset-2 hover:decoration-current"
+								className="focus-ring text-link shrink-0 rounded-field text-base-content/70"
 							>
 								View receipt
 							</Link>

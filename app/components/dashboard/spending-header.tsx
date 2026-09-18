@@ -1,17 +1,24 @@
 import type { ReactNode } from "react";
+import { ArrowDownIcon, ArrowUpIcon, EqualsIcon } from "~/components/icons";
 import { formatCurrency } from "~/lib/format";
+import type { ComparisonHeadline } from "~/lib/period-comparison";
 
 interface SpendingHeaderProps {
 	/** The period's name — "September spending". */
 	title: string;
 	/** By category's total — so the figure always equals the sum of its bars. */
 	totalCents: number;
-	/** What the total was computed from — "1-17 Sep 2026 · 3 receipts · 10 items". */
+	/** What the total was computed from — "1-17 Sept 2026 · 3 receipts · 10 items". */
 	caption: string;
 	/** Dims the total while a period switch reloads, as `<main>` dims the panels. */
 	isReloading: boolean;
 	/** The period picker, right-aligned. */
 	picker: ReactNode;
+	/**
+	 * The difference from the equivalent period, in a box under the total on a
+	 * phone; from `sm` "Monthly spending" says it. `null` with nothing to compare.
+	 */
+	headline?: ComparisonHeadline | null;
 }
 
 /**
@@ -36,7 +43,13 @@ export function SpendingHeader({
 	caption,
 	isReloading,
 	picker,
+	headline = null,
 }: SpendingHeaderProps) {
+	const Icon = headline
+		? { above: ArrowUpIcon, below: ArrowDownIcon, same: EqualsIcon }[
+				headline.kind
+			]
+		: null;
 	return (
 		<header className="-mx-3 -mt-4 sticky top-0 z-30 mb-4 border-hairline border-b bg-base-100 px-3 sm:-mx-4 sm:px-4">
 			<div className="mx-auto max-w-7xl py-3">
@@ -57,6 +70,23 @@ export function SpendingHeader({
 					</p>
 					<p className="mt-1 text-base-content/70 text-sm">{caption}</p>
 				</div>
+				{headline && Icon && (
+					<div
+						className={`mt-2 flex items-start gap-3 rounded-field bg-primary/10 px-3 py-2 transition-opacity sm:hidden ${
+							isReloading ? "opacity-60" : ""
+						}`}
+					>
+						<span className="flex h-6 shrink-0 items-center">
+							<Icon className="h-5 w-5 text-primary" />
+						</span>
+						<div>
+							<p className="font-semibold text-primary text-sm">
+								{headline.sentence}
+							</p>
+							<p className="text-base-content/70 text-xs">{headline.detail}</p>
+						</div>
+					</div>
+				)}
 			</div>
 		</header>
 	);

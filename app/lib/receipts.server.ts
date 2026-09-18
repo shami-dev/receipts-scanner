@@ -14,8 +14,8 @@ import {
 } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
-import type { MonthlySpendRow } from "~/lib/monthly-trend";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { MonthlySpendRow } from "~/lib/period-comparison";
 import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {

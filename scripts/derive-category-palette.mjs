@@ -58,8 +58,8 @@ const LIGHT = {
 	BEVERAGES: "#0d907c",
 	DAIRY: "#a29500",
 	DELI: "#7e4300",
-	NUTRITION: "#0e51bd",
-	FROZEN: "#1d9ed1",
+	NUTRITION: "#5e8a21",
+	FROZEN: "#c274a9",
 	MEAT_SEAFOOD: "#ac2848",
 	PANTRY: "#727200",
 	PRODUCE: "#08633d",
@@ -71,8 +71,8 @@ const LIGHT = {
  * The semantic hue window per category, and the lightness window inside it.
  *
  * The hue window is the intent — produce green, meat & seafood crimson, deli
- * roast brown, dairy gold, bakery orange, pantry olive, frozen ice-blue,
- * beverages teal, nutrition indigo, other violet, snacks plum, baby pink. The
+ * roast brown, dairy gold, bakery orange, pantry olive, frozen rose (not blue: the primary accent owns 205–285°),
+ * beverages teal, nutrition lime, other violet, snacks plum, baby pink. The
  * lightness window is what keeps neighbouring hues apart: the warm run
  * (Deli/Bakery/Dairy/Pantry) and the pink end (Snacks/Baby) alternate dark and
  * light, so two adjacent hue windows can't settle on one colour. `light` uses
@@ -85,8 +85,8 @@ const CATEGORIES = {
 	BEVERAGES: { hue: [168, 190], light: [0.5, 0.62] },
 	DAIRY: { hue: [86, 103], light: [0.56, 0.66] },
 	DELI: { hue: [58, 80], light: [0.44, 0.54] },
-	NUTRITION: { hue: [248, 272], light: [0.44, 0.6] },
-	FROZEN: { hue: [205, 232], light: [0.54, 0.66] },
+	NUTRITION: { hue: [120, 140], light: [0.52, 0.62] },
+	FROZEN: { hue: [332, 348], light: [0.6, 0.66] },
 	MEAT_SEAFOOD: { hue: [12, 32], light: [0.44, 0.56] },
 	PANTRY: { hue: [106, 126], light: [0.46, 0.66] },
 	PRODUCE: { hue: [132, 158], light: [0.44, 0.6] },

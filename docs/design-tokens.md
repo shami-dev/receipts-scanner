@@ -177,8 +177,8 @@ taxonomy's category ids (`MEAT_SEAFOOD` → `--cat-meat-seafood`).
 | `--cat-beverages` | teal | `58.6% 0.105 178.1` | 3.96:1 | `54.6% 0.100 177.7` | 3.81:1 |
 | `--cat-dairy` | gold | `66.0% 0.139 103.3` | 3.07:1 | `55.4% 0.116 101.6` | 3.77:1 |
 | `--cat-deli` | roast brown | `44.7% 0.106 59.0` | 7.81:1 | `63.0% 0.101 53.0` | 4.94:1 |
-| `--cat-nutrition` | blue | `46.7% 0.182 260.5` | 7.17:1 | `58.6% 0.171 262.9` | 4.17:1 |
-| `--cat-frozen` | ice blue | `65.8% 0.127 231.6` | 3.06:1 | `64.5% 0.118 227.2` | 5.57:1 |
+| `--cat-nutrition` | lime | `58.1% 0.14 130` | 4.09:1 | `66.5% 0.14 129.8` | 6.09:1 |
+| `--cat-frozen` | rose | `66% 0.119 340` | 3.30:1 | `60.4% 0.12 339.9` | 4.32:1 |
 | `--cat-meat-seafood` | crimson | `49.7% 0.168 12.2` | 6.66:1 | `58.7% 0.209 6.1` | 3.84:1 |
 | `--cat-pantry` | olive | `53.4% 0.116 109.8` | 5.09:1 | `66.7% 0.146 110.2` | 6.00:1 |
 | `--cat-produce` | green | `44.1% 0.100 158.1` | 7.34:1 | `66.6% 0.136 161.5` | 6.25:1 |
@@ -193,9 +193,16 @@ its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
 
 `base-100` is the surface these were validated against because that is what the
-category chart's panel sits on. Two of the lighter winter tokens (`--cat-dairy`
-2.85:1, `--cat-frozen` 2.84:1) fall just under 3:1 on `base-200`, so the `/dev/flow-c` gallery — whose own ground is a wash tint —
+category chart's panel sits on. The lighter winter token `--cat-dairy`
+(2.85:1) falls just under 3:1 on `base-200`, so the `/dev/flow-c` gallery — whose own ground is a wash tint —
 previews the chart on a `base-100` block.
+
+No category sits on the theme's blue. `--color-primary` (hue ≈258 in winter, ≈233 in
+night) marks selected and running state and the comparison columns in "Monthly
+spending", so a category bar in that band read as primary. Nutrition (lime, ≈130°)
+and Frozen (rose, ≈340°) were moved out of the 205–285° band; both lose some
+separation from their new neighbours (worst pair ≈0.55 of the floor, against ≈1.0
+for the blues), which the chart's labels and glyphs already cover.
 
 ### Which pairs the palette has to separate
 
