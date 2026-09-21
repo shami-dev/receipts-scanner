@@ -5,8 +5,6 @@ interface ExpandToggleProps {
 	onToggle: () => void;
 	/** Label while collapsed — "Show all 11 subcategories". */
 	collapsedLabel: string;
-	/** Label while expanded; defaults to "Show fewer". */
-	expandedLabel?: string;
 }
 
 /**
@@ -19,7 +17,6 @@ export function ExpandToggle({
 	expanded,
 	onToggle,
 	collapsedLabel,
-	expandedLabel = "Show fewer",
 }: ExpandToggleProps) {
 	return (
 		<button
@@ -30,7 +27,7 @@ export function ExpandToggle({
 			className="focus-ring-inset flex w-full cursor-pointer items-center justify-start gap-2 border-hairline border-t px-4 py-3 font-medium text-sm transition-colors hover:bg-wash"
 		>
 			<span className="text-link">
-				{expanded ? expandedLabel : collapsedLabel}
+				{expanded ? "Show fewer" : collapsedLabel}
 			</span>
 			<CaretDownIcon
 				aria-hidden="true"

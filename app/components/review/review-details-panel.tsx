@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { ExpandToggle } from "~/components/dashboard/expand-toggle";
-import { CheckIcon } from "~/components/icons";
+import { CaretDownIcon, CheckIcon } from "~/components/icons";
 import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -97,14 +96,21 @@ export function ReviewDetailsPanel({
 
 	return (
 		<Panel title="Receipt details">
-			<div className="flex items-start justify-between gap-4 px-5 py-4">
-				<div className="min-w-0">
-					<p className="break-words font-medium text-base">
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls="receipt-details-fields"
+				disabled={mustOpen}
+				onClick={() => setOpen((v) => !v)}
+				className="focus-ring-inset flex w-full cursor-pointer items-start justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
+			>
+				<span className="min-w-0">
+					<span className="block break-words font-medium text-base">
 						{store.name.trim() || "No store"} ·{" "}
 						{formatReceiptDate(transactionDate, { weekday: undefined })} ·{" "}
 						{totalText}
-					</p>
-					<p className="mt-1 break-words text-sm text-base-content/70">
+					</span>
+					<span className="mt-1 block break-words text-sm text-base-content/70">
 						{[
 							address,
 							currency,
@@ -112,29 +118,38 @@ export function ReviewDetailsPanel({
 						]
 							.filter(Boolean)
 							.join(" · ")}
-					</p>
-				</div>
-				{linesSum && (
-					<span
-						className={`badge badge-sm shrink-0 gap-1 whitespace-nowrap ${
-							{
-								success: "badge-success",
-								warning: "badge-warning",
-								neutral: "badge-ghost",
-							}[linesSum.badge.tone]
-						}`}
-					>
-						{linesSum.badge.tone === "success" && (
-							<CheckIcon aria-hidden className="h-3 w-3" />
-						)}
-						{linesSum.badge.tone === "success"
-							? "Totals match"
-							: linesSum.badge.label}
 					</span>
-				)}
-			</div>
+				</span>
+				<span className="flex shrink-0 items-center gap-3">
+					{linesSum && (
+						<span
+							className={`badge badge-sm shrink-0 gap-1 whitespace-nowrap ${
+								{
+									success: "badge-success",
+									warning: "badge-warning",
+									neutral: "badge-ghost",
+								}[linesSum.badge.tone]
+							}`}
+						>
+							{linesSum.badge.tone === "success" && (
+								<CheckIcon aria-hidden className="h-3 w-3" />
+							)}
+							{linesSum.badge.tone === "success"
+								? "Totals match"
+								: linesSum.badge.label}
+						</span>
+					)}
+					{!mustOpen && (
+						<CaretDownIcon
+							aria-hidden="true"
+							className={`h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+						/>
+					)}
+				</span>
+			</button>
 
 			<div
+				id="receipt-details-fields"
 				hidden={!open}
 				className="grid grid-cols-1 gap-4 border-hairline border-t px-5 py-5 sm:grid-cols-2"
 			>
@@ -241,17 +256,6 @@ export function ReviewDetailsPanel({
 							}`}
 						>
 							<span className="font-mono text-sm">{linesSum.text}</span>
-							<span
-								className={`badge badge-sm shrink-0 whitespace-nowrap ${
-									{
-										success: "badge-success",
-										warning: "badge-warning",
-										neutral: "badge-ghost",
-									}[linesSum.badge.tone]
-								}`}
-							>
-								{linesSum.badge.label}
-							</span>
 						</div>
 						<span className="text-xs text-base-content/70">
 							Calculated from the {itemCount}{" "}
@@ -262,15 +266,6 @@ export function ReviewDetailsPanel({
 			</div>
 
 			{cue && <div className="px-5 pb-5">{cue}</div>}
-
-			{!mustOpen && (
-				<ExpandToggle
-					expanded={open}
-					onToggle={() => setOpen((v) => !v)}
-					collapsedLabel="Edit receipt details"
-					expandedLabel="Hide receipt details"
-				/>
-			)}
 		</Panel>
 	);
 }
