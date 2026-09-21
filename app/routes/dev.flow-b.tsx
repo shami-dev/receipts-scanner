@@ -1,7 +1,10 @@
 import { type ReactNode, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
-import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
+import {
+	NonFoodReceiptCue,
+	NonFoodReceiptRollup,
+} from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
@@ -401,6 +404,8 @@ export default function DevFlowB() {
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
+	const allNonFood =
+		flaggedItemCount > 0 && flaggedItemCount === draft.items.length;
 
 	// The real shared `total` oracle, re-run live over the active draft — the
 	// same call the route makes.
@@ -514,12 +519,8 @@ export default function DevFlowB() {
 
 						<div className="flex flex-col gap-2">
 							<h1 className="text-2xl font-semibold tracking-tight">
-								Check this receipt
+								Review this receipt
 							</h1>
-							<p className="max-w-2xl text-sm text-base-content/70">
-								Everything below is what we read from the photo. Change anything
-								that doesn't match — saving moves you to the next receipt.
-							</p>
 						</div>
 
 						{active === "duplicate" && (
@@ -538,10 +539,9 @@ export default function DevFlowB() {
 							/>
 						)}
 
-						<NonFoodReceiptRollup
-							flaggedCount={flaggedItemCount}
-							itemCount={draft.items.length}
-						/>
+						{allNonFood && (
+							<NonFoodReceiptCue onDiscard={noop} onKeepReviewing={noop} />
+						)}
 
 						<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
 							<div className="lg:sticky lg:top-4">
@@ -590,6 +590,13 @@ export default function DevFlowB() {
 									onTotalPaidChange={actions.setTotalPaidInput}
 									onTotalPaidBlur={actions.commitTotalPaidInput}
 								/>
+
+								{!allNonFood && (
+									<NonFoodReceiptRollup
+										flaggedCount={flaggedItemCount}
+										itemCount={draft.items.length}
+									/>
+								)}
 
 								<section className="rounded-box border border-hairline">
 									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-hairline px-5 py-3.5">

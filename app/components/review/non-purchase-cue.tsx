@@ -41,25 +41,22 @@ export function NonPurchaseCue({
 				This doesn&apos;t look like a purchase receipt
 			</p>
 			<p className="mt-1 max-w-prose text-xs text-base-content/70">
-				We read it as a coupon or information slip rather than a record of
-				something bought. If that&apos;s right,{" "}
-				<span className="font-medium">Discard</span> it — otherwise check the
-				items against the photo and keep going.
+				It reads as a coupon or information slip, not something bought.
 			</p>
 			<div className="mt-3 flex flex-wrap gap-2">
 				<button
 					type="button"
-					className="btn btn-outline btn-xs"
+					className="btn btn-error btn-sm"
 					onClick={onDiscard}
 				>
 					Discard this scan
 				</button>
 				<button
 					type="button"
-					className="btn btn-ghost btn-xs"
+					className="btn btn-ghost btn-sm"
 					onClick={onLeaveAsIs}
 				>
-					Keep it — this is a receipt
+					Keep reviewing
 				</button>
 			</div>
 		</output>

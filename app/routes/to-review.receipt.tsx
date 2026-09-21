@@ -9,7 +9,10 @@ import {
 } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
-import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
+import {
+	NonFoodReceiptCue,
+	NonFoodReceiptRollup,
+} from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
@@ -419,6 +422,13 @@ function ReviewReceiptForm({
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
+	// Every line non-food is a receipt-level "discard this" warning, like the
+	// duplicate and non-purchase notices; a partial flag is line-level advice
+	// and sits with the items instead.
+	const [dismissedAllNonFood, setDismissedAllNonFood] = useState(false);
+	const allNonFood =
+		flaggedItemCount > 0 && flaggedItemCount === draft.items.length;
+	const showAllNonFoodCue = allNonFood && !dismissedAllNonFood;
 
 	// The `total` reconciliation oracle, re-run live over the current draft on
 	// every edit — the stored snapshot goes stale the moment a price changes.
@@ -556,6 +566,18 @@ function ReviewReceiptForm({
 	 * it opens a confirmation dialog first. The draft is never sent: there is
 	 * nothing to persist.
 	 */
+	/** "Keep reviewing" on a discard warning: the scan is fine, so bring the photo into view. */
+	function scrollToPhoto() {
+		document
+			.getElementById("receipt-photo")
+			?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+	}
+
+	function handleKeepReviewing() {
+		setDismissedAllNonFood(true);
+		scrollToPhoto();
+	}
+
 	function handleDiscard() {
 		setDiscardOpen(true);
 	}
@@ -621,7 +643,7 @@ function ReviewReceiptForm({
 
 				<div className="flex flex-col gap-2">
 					<h1 className="text-2xl font-semibold tracking-tight">
-						Review receipt
+						Review this receipt
 					</h1>
 				</div>
 
@@ -658,18 +680,23 @@ function ReviewReceiptForm({
 				{showNonPurchaseCue && (
 					<NonPurchaseCue
 						onDiscard={handleDiscard}
-						onLeaveAsIs={() => setDismissedNonPurchase(true)}
+						onLeaveAsIs={() => {
+							setDismissedNonPurchase(true);
+							scrollToPhoto();
+						}}
 					/>
 				)}
 
-				<NonFoodReceiptRollup
-					flaggedCount={flaggedItemCount}
-					itemCount={draft.items.length}
-				/>
+				{showAllNonFoodCue && (
+					<NonFoodReceiptCue
+						onDiscard={handleDiscard}
+						onKeepReviewing={handleKeepReviewing}
+					/>
+				)}
 
 				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
 					{/* Sticky so the paper stays in view while the fields scroll past it. */}
-					<div className="lg:sticky lg:top-4">
+					<div id="receipt-photo" className="lg:sticky lg:top-4">
 						<ReviewPreview previewUrl={previewUrl} filename={filename} />
 					</div>
 
@@ -712,6 +739,13 @@ function ReviewReceiptForm({
 							onTotalPaidChange={actions.setTotalPaidInput}
 							onTotalPaidBlur={actions.commitTotalPaidInput}
 						/>
+
+						{!showAllNonFoodCue && (
+							<NonFoodReceiptRollup
+								flaggedCount={flaggedItemCount}
+								itemCount={draft.items.length}
+							/>
+						)}
 
 						<Panel
 							title={`Items · ${draft.items.length}`}
