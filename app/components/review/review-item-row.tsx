@@ -62,9 +62,9 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
  * squeezed to a sliver of a column the way Qty used to be, clipped to a single
  * glyph inside a shared 12-column grid. Reordering is gone too: it was
  * mouse-only, with no keyboard path, and never persisted past this form — the
- * DB has no column to hold item order. A `focus-within` wash marks whichever
- * row the user is actually typing into, since editing means glancing back and
- * forth between this list and the receipt photo beside it.
+ * DB has no column to hold item order. A row that needs a look (non-food or a
+ * proposed subcategory) carries an amber left edge; there is no "currently
+ * editing" highlight.
  *
  * The parent renders `<ul className="divide-y">`.
  */
@@ -146,14 +146,13 @@ export function ReviewItemRow({
 
 	return (
 		<li
-			// The left edge is the row's state: amber when it needs a look, and
-			// primary while a field inside is being edited (a clicked summary
-			// button doesn't count, and a warning edge is never painted over).
+			// The left edge only marks a row that needs a look; there is no
+			// "currently editing" highlight.
 			className={`border-l-2 ${
 				needsAttention
 					? "border-l-warning bg-warning/5"
-					: "border-l-transparent has-[input:focus,select:focus]:border-l-primary"
-			} ${collapsible ? "" : "px-5 py-4"} transition-colors has-[input:focus,select:focus]:bg-primary/5`}
+					: "border-l-transparent"
+			} ${collapsible ? "" : "px-5 py-4"}`}
 		>
 			{collapsible && (
 				<button
