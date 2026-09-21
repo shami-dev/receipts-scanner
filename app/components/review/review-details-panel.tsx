@@ -130,7 +130,7 @@ export function ReviewDetailsPanel({
 				</span>
 				{linesSum && (
 					<span
-						className={`badge badge-sm mt-1 gap-1 justify-self-start whitespace-nowrap sm:col-start-2 sm:row-start-1 sm:mt-0.5 sm:justify-self-end ${
+						className={`badge badge-sm mt-1 gap-1 justify-self-start whitespace-nowrap sm:col-start-2 sm:row-start-1 sm:mt-0 sm:self-center sm:justify-self-end ${
 							{
 								success: "badge-success",
 								warning: "badge-warning",
