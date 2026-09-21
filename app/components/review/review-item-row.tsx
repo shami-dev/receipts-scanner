@@ -146,9 +146,14 @@ export function ReviewItemRow({
 
 	return (
 		<li
-			className={`border-l-2 ${needsAttention ? "border-l-warning" : "border-l-transparent"} ${collapsible ? "" : "px-5 py-4"} transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
-				isFlagged || isProposed ? "bg-warning/5" : ""
-			}`}
+			// The left edge is the row's state: amber when it needs a look, and
+			// primary while a field inside is being edited (a clicked summary
+			// button doesn't count, and a warning edge is never painted over).
+			className={`border-l-2 ${
+				needsAttention
+					? "border-l-warning bg-warning/5"
+					: "border-l-transparent has-[input:focus,select:focus]:border-l-primary"
+			} ${collapsible ? "" : "px-5 py-4"} transition-colors has-[input:focus,select:focus]:bg-primary/5`}
 		>
 			{collapsible && (
 				<button
