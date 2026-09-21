@@ -44,7 +44,7 @@ export function ReviewSaveBar({
 		// Flush to the bottom edge (no gap under it for content to show through),
 		// opaque, and as wide as the column it sits in. One row of buttons at
 		// every width; the status line, when there is one, takes the row above.
-		<div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-t-box border border-hairline border-b-0 bg-base-100 px-3 py-3 sm:gap-x-4 sm:px-4">
+		<div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 py-3 sm:gap-x-4 sm:px-4">
 			{(headline || detail) && (
 				<div className="min-w-0 basis-full text-sm">
 					{headline && <p className="font-medium">{headline}</p>}
