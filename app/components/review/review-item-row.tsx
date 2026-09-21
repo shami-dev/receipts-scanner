@@ -392,17 +392,20 @@ export function ReviewItemRow({
 					</fieldset>
 				)}
 
-				<div className="col-span-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-					<button
-						id={`item-${index}-remove`}
-						type="button"
-						className="btn btn-ghost btn-sm text-error"
-						onClick={() => onRemove(id)}
-						disabled={!canRemove}
-					>
-						Remove item
-					</button>
-					{!isFlagged && (
+				{/* Remove only follows "Not food or drink?": a food line has no
+				    remove control, a flagged one does. */}
+				<div className="col-span-full">
+					{isFlagged ? (
+						<button
+							id={`item-${index}-remove`}
+							type="button"
+							className="btn btn-ghost btn-sm -ml-3 text-error"
+							onClick={() => onRemove(id)}
+							disabled={!canRemove}
+						>
+							Remove item
+						</button>
+					) : (
 						<button
 							id={`item-${index}-notFood`}
 							type="button"
