@@ -760,14 +760,17 @@ function ReviewReceiptForm({
 							meta="Only flagged items are expanded"
 							divided
 							footer={
-								<button
-									id="add-item"
-									type="button"
-									className="btn btn-outline btn-sm"
-									onClick={actions.addItem}
-								>
-									Add an item
-								</button>
+								<p className="text-sm text-base-content/70">
+									Scan missed an item?{" "}
+									<button
+										id="add-item"
+										type="button"
+										className="text-link focus-ring font-medium"
+										onClick={actions.addItem}
+									>
+										Add item
+									</button>
+								</p>
 							}
 						>
 							{draft.items.map((entry, index) => (

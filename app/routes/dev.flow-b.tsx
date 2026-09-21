@@ -622,14 +622,17 @@ export default function DevFlowB() {
 										))}
 									</ul>
 									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4">
-										<button
-											id="add-item"
-											type="button"
-											className="btn btn-outline btn-sm"
-											onClick={actions.addItem}
-										>
-											Add an item
-										</button>
+										<p className="text-sm text-base-content/70">
+											Scan missed an item?{" "}
+											<button
+												id="add-item"
+												type="button"
+												className="text-link focus-ring font-medium"
+												onClick={actions.addItem}
+											>
+												Add item
+											</button>
+										</p>
 									</div>
 								</section>
 
