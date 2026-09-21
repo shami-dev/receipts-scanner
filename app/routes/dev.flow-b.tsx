@@ -18,7 +18,7 @@ import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
@@ -429,13 +429,7 @@ export default function DevFlowB() {
 		NON_PURCHASE_FIXTURE.receipt.isPurchase === false &&
 		!dismissedNonPurchase;
 
-	// Same readback + "still open" logic as the live route (sketch 5).
-	const saveReadback = `${
-		draft.store.name.trim() || "No store"
-	} · ${formatReceiptDate(draft.transactionDate)} · ${formatCurrency(
-		draft.totalPaidCents,
-		draft.currency,
-	)} · ${describeCount(draft.items.length, "item")}`;
+	// Same "still open" logic as the live route (sketch 5).
 	const openCheckIds = [
 		showNonPurchaseCue && "non-purchase-cue",
 		showDateCue && "date-plausibility-cue",
@@ -657,18 +651,12 @@ export default function DevFlowB() {
 													{openCheckIds.length === 1 ? "it" : "the first"} ↑
 												</button>
 											</>
-										) : (
-											"Ready to save"
-										)
-									}
-									detail={
-										isSaving
-											? "Writing the receipt and opening the next one."
-											: saveReadback
+										) : undefined
 									}
 									saveLabel={saveLabel}
 									isSaving={isSaving}
 									onDiscard={noop}
+									onLater={noop}
 								/>
 							</div>
 						</div>

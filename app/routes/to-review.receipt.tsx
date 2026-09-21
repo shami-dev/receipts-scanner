@@ -28,7 +28,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -481,16 +481,6 @@ function ReviewReceiptForm({
 	const showNonPurchaseCue =
 		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
 
-	// What saving will actually store, in the same words the `/receipts` history
-	// list uses for a row — so a wrong year or store shows up right next to Save,
-	// not only after the fact on that list.
-	const saveReadback = `${
-		draft.store.name.trim() || "No store"
-	} · ${formatReceiptDate(draft.transactionDate)} · ${formatCurrency(
-		draft.totalPaidCents,
-		draft.currency,
-	)} · ${describeCount(draft.items.length, "item")}`;
-
 	// The still-open dismissible cues, in the order they sit on the page —
 	// "Jump to it" always lands on the first one. A duplicate/non-purchase
 	// notice with no numeric cue never "un-blocks" this list; it is answered by
@@ -603,6 +593,24 @@ function ReviewReceiptForm({
 			return;
 		}
 		navigate(reviewPath(skipToToken));
+	}
+
+	/**
+	 * "Review later": leave without saving or discarding — the scan stays in the
+	 * To review list, re-opening unchanged from its stored extraction. Edits made
+	 * in this sitting are dropped, so confirm first when the draft has diverged.
+	 */
+	function handleReviewLater() {
+		const edited = !draftMatchesExtraction(draft, extracted);
+		if (
+			edited &&
+			!window.confirm(
+				"Leave this receipt for later? Your unsaved changes will be lost.",
+			)
+		) {
+			return;
+		}
+		navigate("/to-review");
 	}
 
 	function handleConfirmDiscard() {
@@ -781,41 +789,32 @@ function ReviewReceiptForm({
 								/>
 							))}
 						</Panel>
-
-						<ReviewSaveBar
-							headline={
-								isSaving ? (
-									"Saving…"
-								) : openCheckIds.length > 0 ? (
-									<>
-										{openCheckIds.length}{" "}
-										{openCheckIds.length === 1 ? "check" : "checks"} still open
-										·{" "}
-										<button
-											type="button"
-											className="text-link focus-ring"
-											onClick={handleJumpToCheck}
-										>
-											Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
-										</button>
-									</>
-								) : (
-									"Ready to save"
-								)
-							}
-							detail={
-								isSaving
-									? inQueue
-										? "Writing the receipt and opening the next one."
-										: "Writing the receipt."
-									: saveReadback
-							}
-							saveLabel={saveLabel}
-							isSaving={isSaving}
-							onDiscard={handleDiscard}
-						/>
 					</div>
 				</div>
+
+				<ReviewSaveBar
+					headline={
+						isSaving ? (
+							"Saving…"
+						) : openCheckIds.length > 0 ? (
+							<>
+								{openCheckIds.length}{" "}
+								{openCheckIds.length === 1 ? "check" : "checks"} still open ·{" "}
+								<button
+									type="button"
+									className="text-link focus-ring"
+									onClick={handleJumpToCheck}
+								>
+									Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
+								</button>
+							</>
+						) : undefined
+					}
+					saveLabel={saveLabel}
+					isSaving={isSaving}
+					onDiscard={handleDiscard}
+					onLater={handleReviewLater}
+				/>
 			</form>
 
 			<DiscardDialog
