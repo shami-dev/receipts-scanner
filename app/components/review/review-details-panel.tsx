@@ -102,50 +102,50 @@ export function ReviewDetailsPanel({
 				aria-controls="receipt-details-fields"
 				disabled={mustOpen}
 				onClick={() => setOpen((v) => !v)}
-				className="focus-ring-inset flex w-full cursor-pointer items-start justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
+				className="focus-ring-inset grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
 			>
-				<span className="min-w-0">
-					<span className="block break-words font-medium text-base">
-						{store.name.trim() || "No store"} ·{" "}
-						{formatReceiptDate(transactionDate, { weekday: undefined })} ·{" "}
-						{totalText}
-					</span>
-					<span className="mt-1 block break-words text-sm text-base-content/70">
-						{[
-							address,
-							currency,
-							`${itemCount} ${itemCount === 1 ? "item" : "items"}`,
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					</span>
+				<span className="break-words font-medium text-base">
+					{store.name.trim() || "No store"}
 				</span>
-				<span className="flex shrink-0 items-center gap-3">
-					{linesSum && (
-						<span
-							className={`badge badge-sm shrink-0 gap-1 whitespace-nowrap ${
-								{
-									success: "badge-success",
-									warning: "badge-warning",
-									neutral: "badge-ghost",
-								}[linesSum.badge.tone]
-							}`}
-						>
-							{linesSum.badge.tone === "success" && (
-								<CheckIcon aria-hidden className="h-3 w-3" />
-							)}
-							{linesSum.badge.tone === "success"
-								? "Totals match"
-								: linesSum.badge.label}
-						</span>
-					)}
-					{!mustOpen && (
-						<CaretDownIcon
-							aria-hidden="true"
-							className={`h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-						/>
-					)}
+				{mustOpen ? (
+					<span className="sm:col-start-3 sm:row-start-1" />
+				) : (
+					<CaretDownIcon
+						aria-hidden="true"
+						className={`mt-1 h-4 w-4 text-base-content/70 sm:col-start-3 sm:row-start-1 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+					/>
+				)}
+				<span className="col-span-2 text-sm sm:col-span-1 sm:col-start-1">
+					{formatReceiptDate(transactionDate, { weekday: undefined })} ·{" "}
+					{totalText}
 				</span>
+				<span className="col-span-2 break-words text-sm text-base-content/70 sm:col-span-1 sm:col-start-1">
+					{[
+						address,
+						currency,
+						`${itemCount} ${itemCount === 1 ? "item" : "items"}`,
+					]
+						.filter(Boolean)
+						.join(" · ")}
+				</span>
+				{linesSum && (
+					<span
+						className={`badge badge-sm mt-1 gap-1 justify-self-start whitespace-nowrap sm:col-start-2 sm:row-start-1 sm:mt-0.5 sm:justify-self-end ${
+							{
+								success: "badge-success",
+								warning: "badge-warning",
+								neutral: "badge-ghost",
+							}[linesSum.badge.tone]
+						}`}
+					>
+						{linesSum.badge.tone === "success" && (
+							<CheckIcon aria-hidden className="h-3 w-3" />
+						)}
+						{linesSum.badge.tone === "success"
+							? "Totals match"
+							: linesSum.badge.label}
+					</span>
+				)}
 			</button>
 
 			<div
