@@ -63,8 +63,8 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
  * glyph inside a shared 12-column grid. Reordering is gone too: it was
  * mouse-only, with no keyboard path, and never persisted past this form — the
  * DB has no column to hold item order. A row that needs a look (non-food or a
- * proposed subcategory) carries an amber left edge; there is no "currently
- * editing" highlight.
+ * proposed subcategory) gets a faint amber tint and its amber status circle;
+ * there is no left edge and no "currently editing" highlight.
  *
  * The parent renders `<ul className="divide-y">`.
  */
@@ -146,13 +146,9 @@ export function ReviewItemRow({
 
 	return (
 		<li
-			// The left edge only marks a row that needs a look; there is no
-			// "currently editing" highlight.
-			className={`border-l-2 ${
-				needsAttention
-					? "border-l-warning bg-warning/5"
-					: "border-l-transparent"
-			} ${collapsible ? "" : "px-5 py-4"}`}
+			className={`${needsAttention ? "bg-warning/5" : ""} ${
+				collapsible ? "" : "px-5 py-4"
+			}`}
 		>
 			{collapsible && (
 				<button
