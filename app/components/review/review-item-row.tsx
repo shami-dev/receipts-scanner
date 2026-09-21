@@ -347,49 +347,52 @@ export function ReviewItemRow({
 
 				{/* Per line, because a grocery receipt routinely carries something
 				    that is not food. This app tracks food only — flag, never force
-				    a removal. Two explicit choices rather than a checkbox whose
-				    ticked state means "food". */}
-				<fieldset className="col-span-full flex flex-col gap-2">
-					<legend className="mb-2 text-sm font-medium text-base-content/70">
-						Is this food or drink?
-					</legend>
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-						<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-success/60 has-[:checked]:bg-success/10">
-							<input
-								id={`item-${index}-pantryRelevant`}
-								type="radio"
-								name={`item-${index}-food`}
-								className="radio radio-sm radio-success mt-0.5"
-								checked={!isFlagged}
-								onChange={() => onFieldChange(id, "pantryRelevant", true)}
-							/>
-							<span className="flex flex-col">
-								<span className="text-sm font-medium">Food or drink</span>
-								<span className="text-xs text-base-content/70">
-									Counts toward your food insights
+				    a removal. The question is only asked of a line that is already
+				    flagged non-food (the scan's guess, or the user's own): a food
+				    line is not quizzed, it just has a quiet way to say otherwise. */}
+				{isFlagged && (
+					<fieldset className="col-span-full flex flex-col gap-2">
+						<legend className="mb-2 text-sm font-medium text-base-content/70">
+							Is this food or drink?
+						</legend>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-success/60 has-[:checked]:bg-success/10">
+								<input
+									id={`item-${index}-pantryRelevant`}
+									type="radio"
+									name={`item-${index}-food`}
+									className="radio radio-sm radio-success mt-0.5"
+									checked={false}
+									onChange={() => onFieldChange(id, "pantryRelevant", true)}
+								/>
+								<span className="flex flex-col">
+									<span className="text-sm font-medium">Food or drink</span>
+									<span className="text-xs text-base-content/70">
+										Counts toward your food insights
+									</span>
 								</span>
-							</span>
-						</label>
-						<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-warning/60 has-[:checked]:bg-warning/10">
-							<input
-								id={`item-${index}-nonFood`}
-								type="radio"
-								name={`item-${index}-food`}
-								className="radio radio-sm radio-warning mt-0.5"
-								checked={isFlagged}
-								onChange={() => onFieldChange(id, "pantryRelevant", false)}
-							/>
-							<span className="flex flex-col">
-								<span className="text-sm font-medium">Non-food</span>
-								<span className="text-xs text-base-content/70">
-									Stays in the total, left out of food insights
+							</label>
+							<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-warning/60 has-[:checked]:bg-warning/10">
+								<input
+									id={`item-${index}-nonFood`}
+									type="radio"
+									name={`item-${index}-food`}
+									className="radio radio-sm radio-warning mt-0.5"
+									checked
+									onChange={() => onFieldChange(id, "pantryRelevant", false)}
+								/>
+								<span className="flex flex-col">
+									<span className="text-sm font-medium">Non-food</span>
+									<span className="text-xs text-base-content/70">
+										Stays in the total, left out of food insights
+									</span>
 								</span>
-							</span>
-						</label>
-					</div>
-				</fieldset>
+							</label>
+						</div>
+					</fieldset>
+				)}
 
-				<div className="col-span-full">
+				<div className="col-span-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
 					<button
 						id={`item-${index}-remove`}
 						type="button"
@@ -399,6 +402,16 @@ export function ReviewItemRow({
 					>
 						Remove item
 					</button>
+					{!isFlagged && (
+						<button
+							id={`item-${index}-notFood`}
+							type="button"
+							className="text-link focus-ring text-sm"
+							onClick={() => onFieldChange(id, "pantryRelevant", false)}
+						>
+							Not food or drink?
+						</button>
+					)}
 				</div>
 
 				{isProposed && (
