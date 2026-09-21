@@ -1,6 +1,9 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { ExpandToggle } from "~/components/dashboard/expand-toggle";
+import { CheckIcon } from "~/components/icons";
 import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
 import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
@@ -43,10 +46,21 @@ interface ReviewDetailsPanelProps {
 	onTotalPaidBlur: () => void;
 }
 
+/** A total the number input accepts: non-negative, at most two decimals. */
+const VALID_TOTAL = /^\d+(\.\d{1,2})?$/;
+
 /**
  * The store and receipt-summary fields, merged into one `Panel` at `input-sm`
  * density — the design collapses today's two `card` sections into a single
  * two-column grid.
+ *
+ * Collapsed by default to a one-glance summary (store · date · total, then
+ * address · currency · lines) with the lines-sum badge beside it; "Edit receipt
+ * details" opens the fields. The fields stay mounted while collapsed so the
+ * draft and combobox state survive, which is only safe while they are valid —
+ * a hidden invalid input would block Save with no visible message. So the panel
+ * opens itself, and won't collapse, while a required field is blank or
+ * malformed, and stays open once a date cue has appeared.
  */
 export function ReviewDetailsPanel({
 	store,
@@ -64,9 +78,66 @@ export function ReviewDetailsPanel({
 	onTotalPaidChange,
 	onTotalPaidBlur,
 }: ReviewDetailsPanelProps) {
+	const fieldsValid =
+		store.name.trim() !== "" &&
+		toDateInputValue(transactionDate) !== "" &&
+		VALID_TOTAL.test(totalPaidInput.trim());
+	const mustOpen = !fieldsValid || Boolean(dateCue);
+	const [open, setOpen] = useState(mustOpen);
+	// Latch: once something needs attention the panel stays open, so fixing it
+	// doesn't collapse the field the user is typing in.
+	useEffect(() => {
+		if (mustOpen) setOpen(true);
+	}, [mustOpen]);
+
+	const totalText = VALID_TOTAL.test(totalPaidInput.trim())
+		? formatCurrency(Math.round(Number(totalPaidInput) * 100), currency)
+		: "no total";
+	const address = store.address?.trim();
+
 	return (
 		<Panel title="Receipt details">
-			<div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
+			<div className="flex items-start justify-between gap-4 px-5 py-4">
+				<div className="min-w-0">
+					<p className="break-words font-medium text-base">
+						{store.name.trim() || "No store"} ·{" "}
+						{formatReceiptDate(transactionDate, { weekday: undefined })} ·{" "}
+						{totalText}
+					</p>
+					<p className="mt-1 break-words text-sm text-base-content/70">
+						{[
+							address,
+							currency,
+							`${itemCount} ${itemCount === 1 ? "item" : "items"}`,
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					</p>
+				</div>
+				{linesSum && (
+					<span
+						className={`badge badge-sm shrink-0 gap-1 whitespace-nowrap ${
+							{
+								success: "badge-success",
+								warning: "badge-warning",
+								neutral: "badge-ghost",
+							}[linesSum.badge.tone]
+						}`}
+					>
+						{linesSum.badge.tone === "success" && (
+							<CheckIcon aria-hidden className="h-3 w-3" />
+						)}
+						{linesSum.badge.tone === "success"
+							? "Totals match"
+							: linesSum.badge.label}
+					</span>
+				)}
+			</div>
+
+			<div
+				hidden={!open}
+				className="grid grid-cols-1 gap-4 border-hairline border-t px-5 py-5 sm:grid-cols-2"
+			>
 				<label
 					className="form-control flex flex-col gap-2 sm:col-span-2"
 					htmlFor="store-name"
@@ -191,6 +262,15 @@ export function ReviewDetailsPanel({
 			</div>
 
 			{cue && <div className="px-5 pb-5">{cue}</div>}
+
+			{!mustOpen && (
+				<ExpandToggle
+					expanded={open}
+					onToggle={() => setOpen((v) => !v)}
+					collapsedLabel="Edit receipt details"
+					expandedLabel="Hide receipt details"
+				/>
+			)}
 		</Panel>
 	);
 }
