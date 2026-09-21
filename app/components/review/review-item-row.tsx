@@ -394,7 +394,7 @@ export function ReviewItemRow({
 
 				{/* Remove only follows "Not food or drink?": a food line has no
 				    remove control, a flagged one does. */}
-				<div className="col-span-full">
+				<div className="col-span-full flex">
 					{isFlagged ? (
 						<button
 							id={`item-${index}-remove`}
@@ -409,7 +409,7 @@ export function ReviewItemRow({
 						<button
 							id={`item-${index}-notFood`}
 							type="button"
-							className="text-link focus-ring text-sm"
+							className="text-link focus-ring ml-auto block text-sm"
 							onClick={() => onFieldChange(id, "pantryRelevant", false)}
 						>
 							Not food or drink?
