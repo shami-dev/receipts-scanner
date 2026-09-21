@@ -117,9 +117,30 @@ export const requireOpenAIEnv = once(() =>
 	parseEnv(openaiSchema, process.env, "receipt extraction"),
 );
 
-export const requireCloudinaryEnv = once(() =>
-	parseEnv(cloudinarySchema, process.env, "receipt storage"),
-);
+/**
+ * Dev and Preview must never share Cloudinary files with production: a
+ * discard deletes the file. `PROD_CLOUDINARY_CLOUD_NAME` names the production
+ * cloud; outside production, pointing at it is refused. Unset, the check is off.
+ * Production is detected by `VERCEL_ENV`, which Vercel sets on its own.
+ */
+export function assertNotProductionCloud(
+	cloudinary: CloudinaryEnv,
+	source: NodeJS.ProcessEnv,
+): void {
+	const prodCloud = source.PROD_CLOUDINARY_CLOUD_NAME?.trim().toLowerCase();
+	if (!prodCloud || source.VERCEL_ENV === "production") return;
+	if (cloudinary.CLOUDINARY_CLOUD_NAME.trim().toLowerCase() === prodCloud) {
+		throw new Error(
+			`CLOUDINARY_CLOUD_NAME is the production cloud ("${prodCloud}"), but this is not a production deployment. Use the dev cloud's keys here.`,
+		);
+	}
+}
+
+export const requireCloudinaryEnv = once(() => {
+	const cloudinary = parseEnv(cloudinarySchema, process.env, "receipt storage");
+	assertNotProductionCloud(cloudinary, process.env);
+	return cloudinary;
+});
 
 /**
  * The email-intake config, or `null` when the feature is not set up.
