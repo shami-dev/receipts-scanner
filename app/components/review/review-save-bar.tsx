@@ -21,7 +21,7 @@ interface ReviewSaveBarProps {
  * The action bar, pinned to the bottom of the viewport while the page scrolls:
  * Discard at the left edge, the non-destructive exit and Save at the right, so
  * the destructive action is never next to the primary one. An optional status
- * line sits between them. All buttons disable together while saving, so there
+ * line sits between them (above everything on mobile). All buttons disable together while saving, so there
  * is never a moment where one looks live and another is busy. Save is a plain
  * `type="submit"` — the enclosing `<form>` owns the submit handler; there is no
  * `onSave` prop.
@@ -38,44 +38,45 @@ export function ReviewSaveBar({
 	laterLabel = "Review later",
 }: ReviewSaveBarProps) {
 	return (
-		<div className="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-box border border-hairline bg-base-200 px-5 py-3 shadow-lg">
-			<button
-				type="button"
-				className="btn btn-ghost btn-sm"
-				onClick={onDiscard}
-				disabled={isSaving}
-			>
-				{discardLabel}
-			</button>
+		// Flush to the bottom edge (no gap under it for content to show through),
+		// opaque, and as wide as the content column. Mobile stacks Save on top
+		// with the two quiet actions under it; from `sm` it is one row.
+		<div className="sticky bottom-0 z-20 grid grid-cols-2 items-center gap-x-4 gap-y-2 rounded-t-box border border-hairline border-b-0 bg-base-100 px-4 py-3 sm:flex">
 			{(headline || detail) && (
-				<div className="min-w-0 flex-1 text-sm">
+				<div className="order-first col-span-2 min-w-0 text-sm sm:order-2 sm:flex-1">
 					{headline && <p className="font-medium">{headline}</p>}
 					{detail && (
 						<p className="mt-1 text-xs text-base-content/70">{detail}</p>
 					)}
 				</div>
 			)}
-			<div className="ml-auto flex items-center gap-2">
-				{onLater && (
-					<button
-						type="button"
-						className="btn btn-outline btn-sm"
-						onClick={onLater}
-						disabled={isSaving}
-					>
-						{laterLabel}
-					</button>
-				)}
+			<button
+				id="save-receipt"
+				type="submit"
+				className="btn btn-primary btn-sm order-1 col-span-2 sm:order-4 sm:ml-2"
+				disabled={isSaving || saveDisabled}
+			>
+				{isSaving && <span className="loading loading-spinner loading-xs" />}
+				{isSaving ? "Saving…" : saveLabel}
+			</button>
+			<button
+				type="button"
+				className="btn btn-ghost btn-sm order-2 justify-self-start sm:order-1 sm:mr-auto"
+				onClick={onDiscard}
+				disabled={isSaving}
+			>
+				{discardLabel}
+			</button>
+			{onLater && (
 				<button
-					id="save-receipt"
-					type="submit"
-					className="btn btn-primary btn-sm"
-					disabled={isSaving || saveDisabled}
+					type="button"
+					className="btn btn-outline btn-sm order-3 justify-self-end sm:order-3"
+					onClick={onLater}
+					disabled={isSaving}
 				>
-					{isSaving && <span className="loading loading-spinner loading-xs" />}
-					{isSaving ? "Saving…" : saveLabel}
+					{laterLabel}
 				</button>
-			</div>
+			)}
 		</div>
 	);
 }
