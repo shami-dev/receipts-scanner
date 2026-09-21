@@ -654,6 +654,7 @@ export default function DevFlowB() {
 										) : undefined
 									}
 									saveLabel={saveLabel}
+									saveLabelShort="Save"
 									isSaving={isSaving}
 									onDiscard={noop}
 									onLater={noop}

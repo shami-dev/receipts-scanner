@@ -789,32 +789,34 @@ function ReviewReceiptForm({
 								/>
 							))}
 						</Panel>
+
+						<ReviewSaveBar
+							headline={
+								isSaving ? (
+									"Saving…"
+								) : openCheckIds.length > 0 ? (
+									<>
+										{openCheckIds.length}{" "}
+										{openCheckIds.length === 1 ? "check" : "checks"} still open
+										·{" "}
+										<button
+											type="button"
+											className="text-link focus-ring"
+											onClick={handleJumpToCheck}
+										>
+											Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
+										</button>
+									</>
+								) : undefined
+							}
+							saveLabel={saveLabel}
+							saveLabelShort={showDuplicateNotice ? "Save anyway" : "Save"}
+							isSaving={isSaving}
+							onDiscard={handleDiscard}
+							onLater={handleReviewLater}
+						/>
 					</div>
 				</div>
-
-				<ReviewSaveBar
-					headline={
-						isSaving ? (
-							"Saving…"
-						) : openCheckIds.length > 0 ? (
-							<>
-								{openCheckIds.length}{" "}
-								{openCheckIds.length === 1 ? "check" : "checks"} still open ·{" "}
-								<button
-									type="button"
-									className="text-link focus-ring"
-									onClick={handleJumpToCheck}
-								>
-									Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
-								</button>
-							</>
-						) : undefined
-					}
-					saveLabel={saveLabel}
-					isSaving={isSaving}
-					onDiscard={handleDiscard}
-					onLater={handleReviewLater}
-				/>
 			</form>
 
 			<DiscardDialog
