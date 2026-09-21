@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { env, parseEnv, readInboundEmailEnv } from "./env.server";
+import {
+	assertNotProductionCloud,
+	env,
+	parseEnv,
+	readInboundEmailEnv,
+} from "./env.server";
 
 const globalSchema = z.object({
 	BETTER_AUTH_SECRET: z.string().min(1, "required to sign sessions"),
@@ -102,5 +107,70 @@ describe("readInboundEmailEnv", () => {
 		expect(
 			readInboundEmailEnv(source({ ...configured, [key]: undefined })),
 		).toBeNull();
+	});
+});
+
+describe("assertNotProductionCloud", () => {
+	const cloudinary = {
+		CLOUDINARY_CLOUD_NAME: "prod-cloud",
+		CLOUDINARY_API_KEY: "key",
+		CLOUDINARY_API_SECRET: "secret",
+	};
+
+	it("refuses the production cloud outside production", () => {
+		expect(() =>
+			assertNotProductionCloud(
+				cloudinary,
+				source({ PROD_CLOUDINARY_CLOUD_NAME: "prod-cloud" }),
+			),
+		).toThrow(/production cloud/);
+	});
+
+	it("allows the production cloud in production", () => {
+		expect(() =>
+			assertNotProductionCloud(
+				cloudinary,
+				source({
+					PROD_CLOUDINARY_CLOUD_NAME: "prod-cloud",
+					VERCEL_ENV: "production",
+				}),
+			),
+		).not.toThrow();
+	});
+
+	it("allows a different cloud outside production", () => {
+		expect(() =>
+			assertNotProductionCloud(
+				{ ...cloudinary, CLOUDINARY_CLOUD_NAME: "dev-cloud" },
+				source({ PROD_CLOUDINARY_CLOUD_NAME: "prod-cloud" }),
+			),
+		).not.toThrow();
+	});
+
+	it("refuses it in a preview deployment", () => {
+		expect(() =>
+			assertNotProductionCloud(
+				cloudinary,
+				source({
+					PROD_CLOUDINARY_CLOUD_NAME: "prod-cloud",
+					VERCEL_ENV: "preview",
+				}),
+			),
+		).toThrow(/production cloud/);
+	});
+
+	it("ignores case and stray spaces when comparing names", () => {
+		expect(() =>
+			assertNotProductionCloud(
+				{ ...cloudinary, CLOUDINARY_CLOUD_NAME: " Prod-Cloud " },
+				source({ PROD_CLOUDINARY_CLOUD_NAME: "prod-cloud" }),
+			),
+		).toThrow(/production cloud/);
+	});
+
+	it("is off when PROD_CLOUDINARY_CLOUD_NAME is unset", () => {
+		expect(() =>
+			assertNotProductionCloud(cloudinary, source({})),
+		).not.toThrow();
 	});
 });

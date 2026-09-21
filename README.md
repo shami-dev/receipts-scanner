@@ -130,6 +130,22 @@ To go further you need keys, and each one gates exactly one thing:
 
 Every variable is documented in [`.env.example`](.env.example).
 
+### Separate environments
+
+Variable names are the same everywhere; each environment supplies its own values.
+
+| | Local (`.env`) | Vercel Preview | Vercel Production |
+| --- | --- | --- | --- |
+| Database | `db/data/local.db` | its own Turso database | prod Turso database |
+| Cloudinary | dev cloud | dev cloud | prod cloud |
+| OpenAI | dev key | dev key | prod key |
+| Resend | unset (links logged) | unset | set |
+| `BETTER_AUTH_SECRET` | its own | its own | its own |
+
+Store secrets in Vercel as Sensitive. `PROD_CLOUDINARY_CLOUD_NAME` names the production
+cloud so a non-production run that points at it is refused. Production is detected through
+`VERCEL_ENV`, which Vercel sets itself; only the Cloudinary check is enforced in code.
+
 ### Email intake (optional)
 
 Forwarding a receipt to `receipts+<token>@<your domain>` scans it the same way an upload
