@@ -396,11 +396,8 @@ export function ReviewItemRow({
 							Proposed
 						</span>
 						<p className="text-xs text-base-content/85">
-							"{item.subcategory}" isn't a subcategory we've used before. Leave
-							it and we'll offer it from now on, or pick one that already exists
-							from the list. Match the style of the existing list, e.g. "Frozen
-							Meals" — the spelling you save is the one everyone sees from now
-							on.
+							"{item.subcategory}" is a new subcategory. Keep it, or pick an
+							existing one from the list.
 						</p>
 					</div>
 				)}
