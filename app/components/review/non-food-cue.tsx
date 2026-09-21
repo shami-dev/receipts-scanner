@@ -1,35 +1,19 @@
 import { WarningIcon } from "~/components/icons";
 
 /**
- * The review screen's food-only nudge.
+ * The review screen's food-only nudges, at receipt level.
  *
  * This app tracks food and drink only. Pass 2 marks a line
  * `pantryRelevant: false` when it reads as non-food (cleaning products,
- * toiletries, homeware, clothing…), and this cue then appears under that row —
- * advice, never a save gate. A line the user keeps anyway stays in the
- * receipt's total but is left out of every food insight
- * (`pantryOnlyConditions` in `receipts.server.ts`).
+ * toiletries, homeware, clothing…) — advice, never a save gate. A line the user
+ * keeps anyway stays in the receipt's total but is left out of every food
+ * insight (`pantryOnlyConditions` in `receipts.server.ts`). The per-line state
+ * is the item row's own Food / Non-food choice; nothing repeats it there.
  *
- * Two shapes, one file: {@link NonFoodLineCue} sits in the item grid as a
- * `col-span-full` block following the `isProposed` pattern in
- * `review-item-row.tsx`; {@link NonFoodReceiptRollup} is the once-per-receipt
- * summary shown above the items when some lines are flagged, and
- * {@link NonFoodReceiptCue} the discard warning when every line is.
+ * {@link NonFoodReceiptRollup} is the once-per-receipt summary shown above the
+ * items when some lines are flagged, and {@link NonFoodReceiptCue} the discard
+ * warning when every line is.
  */
-
-export function NonFoodLineCue() {
-	return (
-		<div className="col-span-full flex items-start gap-2 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
-			<WarningIcon
-				aria-hidden
-				className="mt-0.5 h-4 w-4 shrink-0 text-warning"
-			/>
-			<p className="max-w-prose text-xs text-base-content/85">
-				Read as non-food. It stays in the receipt total unless you remove it.
-			</p>
-		</div>
-	);
-}
 
 interface NonFoodReceiptRollupProps {
 	/** How many lines are flagged as non-food, out of how many. */

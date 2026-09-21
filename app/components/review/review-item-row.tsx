@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { CaretDownIcon, CheckIcon, WarningIcon } from "~/components/icons";
-import { NonFoodLineCue } from "~/components/review/non-food-cue";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
@@ -147,7 +146,7 @@ export function ReviewItemRow({
 
 	return (
 		<li
-			className={`border-l-2 border-l-transparent ${collapsible ? "" : "px-5 py-4"} transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
+			className={`border-l-2 ${needsAttention ? "border-l-warning" : "border-l-transparent"} ${collapsible ? "" : "px-5 py-4"} transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
 				isFlagged || isProposed ? "bg-warning/5" : ""
 			}`}
 		>
@@ -401,8 +400,6 @@ export function ReviewItemRow({
 						Remove item
 					</button>
 				</div>
-
-				{isFlagged && <NonFoodLineCue />}
 
 				{isProposed && (
 					<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
