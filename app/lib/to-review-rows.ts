@@ -4,7 +4,7 @@ import type { PendingReceiptEntry } from "./pending-receipt.server";
 /** Fewer days than this left on a pending row surfaces an expiry hint. */
 const EXPIRY_WARNING_DAYS = 7;
 
-export interface InboxRow {
+export interface ToReviewRow {
 	token: string;
 	filename: string;
 	previewUrl: string | null;
@@ -37,10 +37,10 @@ function fileLabel(name: string): string {
 	return ext.slice(0, 4);
 }
 
-export function mapPendingReceiptToInboxRow(
+export function mapPendingReceiptToToReviewRow(
 	entry: PendingReceiptEntry,
 	now: Date = new Date(),
-): InboxRow {
+): ToReviewRow {
 	const expiresInDays = Math.max(
 		0,
 		Math.ceil((entry.expiresAt.getTime() - now.getTime()) / 86_400_000),
@@ -67,7 +67,7 @@ export function mapPendingReceiptToInboxRow(
 	};
 }
 
-/** One `/inbox` row for an email that produced no review. */
+/** One `/to-review` row for an email that produced no review. */
 export interface FailedEmailRow {
 	id: string;
 	from: string;
@@ -76,7 +76,7 @@ export interface FailedEmailRow {
 	message: string;
 }
 
-/** Why an email failed, in the words the Inbox shows next to who sent it. */
+/** Why an email failed, in the words the To review list shows next to who sent it. */
 function failureReason(failure: FailedInboundEmail["failure"]): string {
 	switch (failure) {
 		case "no-attachment":

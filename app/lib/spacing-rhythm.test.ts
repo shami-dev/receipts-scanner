@@ -28,7 +28,6 @@ const SCOPE = [
 	"routes/dashboard.tsx",
 	"routes/app/layout.tsx",
 	"routes/upload.tsx",
-	"routes/upload.review.tsx",
 	"components/theme-menu.tsx",
 	"components/user-menu.tsx",
 	"components/dashboard/",

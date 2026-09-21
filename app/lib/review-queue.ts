@@ -1,8 +1,8 @@
 /**
- * The review that follows `currentToken` in Inbox order, or `null` when no
+ * The review that follows `currentToken` in To review order, or `null` when no
  * other review is waiting.
  *
- * `queue` is the user's pending reviews in the order `/inbox` lists them
+ * `queue` is the user's pending reviews in the order `/to-review` lists them
  * (`listPendingReceipts`, oldest first). The next one after the current is
  * preferred; when none follow, it wraps to the earliest one before it, so a
  * receipt skipped earlier is picked back up rather than stranded once the end

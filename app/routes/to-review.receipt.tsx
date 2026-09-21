@@ -55,7 +55,7 @@ import {
 import { nextInQueue } from "~/lib/review-queue";
 import { reconcileDraft } from "~/lib/review-reconciliation";
 
-import type { Route } from "./+types/inbox.review";
+import type { Route } from "./+types/to-review.receipt";
 
 const ERROR_MESSAGE =
 	"Something went wrong. Nothing was saved. Please try again.";
@@ -88,8 +88,8 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
 type ReviewOutcome = "saved" | "discarded";
 
 /**
- * Where a finished review goes: the next receipt waiting in the Inbox, in the
- * order `/inbox` lists them, and only once the Inbox is empty the dashboard.
+ * Where a finished review goes: the next receipt waiting in the To review list, in the
+ * order `/to-review` lists them, and only once the To review list is empty the dashboard.
  *
  * `queueBefore` is the queue as it was *before* the finished review left it —
  * its position is what "next" is relative to, and a row that is already gone
@@ -117,7 +117,7 @@ function nextReview(
 }
 
 function reviewPath(token: string): string {
-	return `/inbox/review?token=${encodeURIComponent(token)}`;
+	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -126,15 +126,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const url = new URL(request.url);
 	const token = url.searchParams.get("token");
 	if (!token) {
-		return redirect("/inbox?expired=1");
+		return redirect("/to-review?expired=1");
 	}
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/inbox?expired=1");
+		return redirect("/to-review?expired=1");
 	}
 
-	// Where this review sits in the Inbox, in the order `/inbox` lists it.
+	// Where this review sits in the To review list, in the order `/to-review` lists it.
 	// Shares the layout loader's read of the same queue (its nav count).
 	const queue = await listPendingReceipts(user.id, { request });
 	const queueIds = queue.map((entry) => entry.id);
@@ -162,7 +162,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		token,
 		position,
 		queueLength: queue.length,
-		// "Skip for now" — the next review in Inbox order, or null when this is
+		// "Skip for now" — the next review in To review order, or null when this is
 		// the only one waiting.
 		skipToToken: nextInQueue(queueIds, token),
 		knownSubcategories,
@@ -199,7 +199,7 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/inbox?expired=1");
+		return redirect("/to-review?expired=1");
 	}
 
 	// "This is not a receipt I want to keep" — the Discard button.
@@ -211,9 +211,9 @@ export async function action({ request }: Route.ActionArgs) {
 		await discardPendingReceipt(token, user.id);
 		// On mobile, hopping to the next queued receipt just re-triggers the same
 		// awkward small-screen review the user is trying to get out of — send
-		// them back to the Inbox list instead. Desktop keeps advancing the queue.
+		// them back to the To review list list instead. Desktop keeps advancing the queue.
 		if (formData.get("mobile") === "1") {
-			return redirect("/inbox");
+			return redirect("/to-review");
 		}
 		return nextReview(queue, token, "discarded");
 	}
@@ -315,19 +315,19 @@ const CONFIRMATION: Record<
 };
 
 /**
- * Working the Inbox advances by redirecting to `/inbox/review?token=<next>`, which
+ * Working the To review list advances by redirecting to `/to-review/receipt?token=<next>`, which
  * changes a search param without unmounting the route — so React keeps the same
  * component instance and `useReceiptDraft`'s `useState` initializer, seeded once,
  * never re-runs. Keying the form on the token forces a fresh mount per receipt,
  * so the draft, the client-side error and the in-flight drag all reset. Same
  * token (e.g. `actionData` arriving after a failed save) keeps the instance.
  */
-export default function InboxReview({
+export default function ReviewReceipt({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
 	return (
-		<InboxReviewForm
+		<ReviewReceiptForm
 			key={loaderData.token}
 			loaderData={loaderData}
 			actionData={actionData}
@@ -335,7 +335,7 @@ export default function InboxReview({
 	);
 }
 
-function InboxReviewForm({
+function ReviewReceiptForm({
 	loaderData,
 	actionData,
 }: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
@@ -561,7 +561,7 @@ function InboxReviewForm({
 	}
 
 	/**
-	 * "Skip for now" on the queue strip: move to the next review in the Inbox
+	 * "Skip for now" on the queue strip: move to the next review in the To review list
 	 * without saving this one. `pending_receipts.extracted` still holds the
 	 * original extraction, so this review re-opens unchanged later — but any
 	 * edits made in this sitting are dropped, so confirm first when the draft
@@ -589,7 +589,7 @@ function InboxReviewForm({
 		fd.set("intent", "discard");
 		// The action can't see viewport size — tell it whether this is the
 		// small-screen layout (same `sm` breakpoint the rest of the app hides
-		// desktop-only UI at) so it can send a mobile discard to the Inbox list
+		// desktop-only UI at) so it can send a mobile discard to the To review list list
 		// instead of the next queued receipt.
 		if (!window.matchMedia("(min-width: 640px)").matches) {
 			fd.set("mobile", "1");
@@ -621,13 +621,8 @@ function InboxReviewForm({
 
 				<div className="flex flex-col gap-2">
 					<h1 className="text-2xl font-semibold tracking-tight">
-						Check this receipt
+						Review receipt
 					</h1>
-					<p className="max-w-2xl text-sm text-base-content/70">
-						Everything below is what we read from the photo. Change anything
-						that doesn't match
-						{inQueue ? " — saving moves you to the next receipt." : "."}
-					</p>
 				</div>
 
 				{confirmation && !errorMessage && (
@@ -797,7 +792,7 @@ function InboxReviewForm({
 				createdAt={createdAt}
 				previewUrl={previewUrl}
 				onCancel={() => setDiscardOpen(false)}
-				onKeepForLater={() => navigate("/inbox")}
+				onKeepForLater={() => navigate("/to-review")}
 				onConfirm={handleConfirmDiscard}
 				isSaving={isSaving}
 			/>
@@ -811,7 +806,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 			error={error}
 			title="Could not load this review"
 			description="Nothing was saved. Try opening it again from To review."
-			to="/inbox"
+			to="/to-review"
 			label="Back to To review"
 		/>
 	);

@@ -430,13 +430,13 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
 
 /**
  * A receipt that has been extracted and stored, but not yet confirmed by the
- * user on `/inbox/review`.
+ * user on `/to-review/receipt`.
  *
  * This lives in the database rather than in a module-level `Map` because
  * `vercelPreset()` spreads requests across lambdas: the process that handled
  * the upload is usually not the one that serves the review page, so an
  * in-memory handoff loses the extraction and the review bounces to
- * `/inbox?expired=1`. The PDF itself is not stored here — it is uploaded to
+ * `/to-review?expired=1`. The PDF itself is not stored here — it is uploaded to
  * Cloudinary first and referenced by `cloudinaryPublicId`, so no request has
  * to carry the buffer.
  */
@@ -561,7 +561,7 @@ export const inboundAddressesRelations = relations(
  * via `consumeDailyQuota`, exactly as an upload spends it. It exists so the
  * webhook can answer a retried delivery without re-processing it, and so a
  * failed email (no usable attachment, quota exhausted) can surface in the
- * Inbox instead of vanishing silently.
+ * To review instead of vanishing silently.
  */
 export const inboundEmails = sqliteTable(
 	"inbound_emails",
@@ -673,7 +673,7 @@ export const lastUploadBatch = sqliteTable("last_upload_batch", {
 	/**
 	 * `BatchOkEntry[]` — see `app/lib/upload-batch.server.ts`. Still written,
 	 * no longer read: what scanned is a review, and reviews are listed from
-	 * `pending_receipts` on `/inbox`. Left in place rather than migrated away.
+	 * `pending_receipts` on `/to-review`. Left in place rather than migrated away.
 	 */
 	ok: text("ok", { mode: "json" }).notNull(),
 

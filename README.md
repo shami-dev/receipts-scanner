@@ -126,7 +126,7 @@ To go further you need keys, and each one gates exactly one thing:
 | `OPENAI_API_KEY` | Uploading a receipt — extraction returns an error |
 | `CLOUDINARY_*` (all three) | Saving a reviewed receipt, and duplicate detection |
 | `RESEND_API_KEY` | Password reset emails — in dev the link is logged to the console instead |
-| `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/inbox` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
+| `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/to-review` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
 
 Every variable is documented in [`.env.example`](.env.example).
 
@@ -162,7 +162,7 @@ one-time manual step rather than something `.env.example` alone gets you:
 4. **`RESEND_API_KEY`** (shared with password-reset email) needs the receiving scope enabled,
    since the webhook only carries metadata — attachments are fetched back from Resend's API.
 
-With all three set, the first view of `/inbox` creates a private address for the signed-in
+With all three set, the first view of `/to-review` creates a private address for the signed-in
 user (`receipts+<16-char-token>@<domain>`) and shows it on an address card, with a "Replace
 address" action that rotates the token if it leaks or ends up on a mailing list.
 
@@ -196,7 +196,7 @@ CI runs lint, typecheck, tests and build on every pull request and on `main`
 
 ```
 app/
-  routes/            marketing, dashboard, upload, inbox, inbox/review, auth/*, api/*
+  routes/            marketing, dashboard, upload, to-review, to-review/receipt, auth/*, api/*
   components/        spending-breakdown, products-breakdown
   lib/
     *.server.ts      server-only: auth, db queries, OpenAI, Cloudinary, email

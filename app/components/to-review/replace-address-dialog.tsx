@@ -10,7 +10,7 @@ interface ReplaceAddressDialogProps {
 }
 
 /**
- * Guards "Replace address" on the Inbox address card. Nothing here is
+ * Guards "Replace address" on the To review list address card. Nothing here is
  * unrecoverable the way a discard or a delete is — the pending receipts stay
  * untouched — but the old address stops accepting mail the moment this
  * confirms, so anything still set up to forward to it (a mail client rule, a

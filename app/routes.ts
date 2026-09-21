@@ -28,12 +28,9 @@ export default [
 	index("routes/marketing.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
-		route("inbox", "routes/inbox.tsx"),
-		route("inbox/review", "routes/inbox.review.tsx"),
+		route("to-review", "routes/to-review.tsx"),
+		route("to-review/receipt", "routes/to-review.receipt.tsx"),
 		route("upload", "routes/upload.tsx"),
-		// Redirect only: the review page's old address, kept for open tabs and
-		// bookmarks.
-		route("upload/review", "routes/upload.review.tsx"),
 		route("receipts", "routes/receipts.tsx"),
 		route("receipts/:id", "routes/receipts.$id.tsx"),
 	]),

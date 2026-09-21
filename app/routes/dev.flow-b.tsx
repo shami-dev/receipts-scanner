@@ -27,12 +27,12 @@ import { reconcileDraft } from "~/lib/review-reconciliation";
 import type { Route } from "./+types/dev.flow-b";
 
 /**
- * A dev-only gallery of the Flow B (`/inbox/review`) screen, built from the
+ * A dev-only gallery of the Flow B (`/to-review/receipt`) screen, built from the
  * `app/components/review/` set and hard-coded extractions. There is no component
  * test harness in this repo, so this is the only way to review the visual work
  * without seeding a pending row and spending an OpenAI scan.
  *
- * The live route (`inbox.review.tsx`) renders the same components with real
+ * The live route (`to-review.receipt.tsx`) renders the same components with real
  * data. The queue strip, discard dialog and small-screen note each land here as
  * their own state in a later PR.
  */
@@ -49,7 +49,7 @@ const STATES = [
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
-	{ id: "batch", label: "6 · Inbox progress" },
+	{ id: "batch", label: "6 · To review progress" },
 	{ id: "small-screen", label: "7 · Small screen" },
 	{ id: "duplicate", label: "8 · Possible duplicate" },
 	{ id: "implausible-date", label: "9 · Date looks wrong" },
@@ -66,9 +66,9 @@ const NOTES: Record<StateId, string> = {
 	reconcile:
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
-		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the Inbox.",
+		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the To review list.",
 	batch:
-		'The queue strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. It counts the Inbox, not the upload the receipt came from — a review is finished by leaving the queue, so the receipts before this one are not "done", just other receipts still waiting, which is why there is no done / to-go split or progress bar. The copy says outright that the rest wait in the Inbox, so Skip for now is a safe move; it moves to the next receipt in Inbox order, wrapping to the first. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards.',
+		'The queue strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. It counts the To review list, not the upload the receipt came from — a review is finished by leaving the queue, so the receipts before this one are not "done", just other receipts still waiting, which is why there is no done / to-go split or progress bar. The copy says outright that the rest wait in the To review list, so Skip for now is a safe move; it moves to the next receipt in To review order, wrapping to the first. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards.',
 	"small-screen":
 		"An advisory, not a stop. The review form was deliberately made to work at 375px — the items table was removed for exactly this reason — so refusing to render it would throw away shipped, verified work. Instead the note states the constraint, offers the link, and gets out of the way; it is dismissible and CSS-gated (sm:hidden at the call site) rather than driven by a JS viewport check, so it costs nothing on the server. Shown here unconditionally so the state is reviewable at desktop width.",
 	discard:
@@ -352,7 +352,7 @@ function Frame({ children }: { children: ReactNode }) {
 					<span className="h-2.5 w-2.5 rounded-full bg-track" />
 				</div>
 				<div className="truncate rounded-field border border-hairline bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
-					receipts.local/inbox/review?token=a3e91d
+					receipts.local/to-review/receipt?token=a3e91d
 				</div>
 			</div>
 			<div className="flex items-center justify-between border-b border-hairline px-8 py-4">

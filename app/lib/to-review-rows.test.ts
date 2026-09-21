@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { FailedInboundEmail } from "./inbound-email.server";
-import {
-	mapInboundEmailToFailedRow,
-	mapPendingReceiptToInboxRow,
-} from "./inbox-rows";
 import type { ExtractedReceiptItem } from "./openai.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
+import {
+	mapInboundEmailToFailedRow,
+	mapPendingReceiptToToReviewRow,
+} from "./to-review-rows";
 
 const NOW = new Date("2026-09-16T12:00:00.000Z");
 
@@ -52,9 +52,9 @@ function entry(
 	};
 }
 
-describe("mapPendingReceiptToInboxRow", () => {
+describe("mapPendingReceiptToToReviewRow", () => {
 	it("reads store, total and item count off the extraction", () => {
-		const row = mapPendingReceiptToInboxRow(entry(), NOW);
+		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
 		expect(row.store).toBe("Continente");
 		expect(row.totalCents).toBe(4599);
 		expect(row.currency).toBe("EUR");
@@ -62,7 +62,7 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("falls back to 'Unknown store' for a blank store name", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({
 				extracted: {
 					store: { name: "   ", address: null },
@@ -75,7 +75,7 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("carries a zero total through rather than treating it as missing", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({
 				extracted: {
 					store: entry().extracted.store,
@@ -88,7 +88,7 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("counts reconciliation failures as needing a look", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({
 				extracted: {
 					store: entry().extracted.store,
@@ -107,18 +107,18 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("defaults needsReviewCount to 0 with no reconciliation snapshot", () => {
-		const row = mapPendingReceiptToInboxRow(entry(), NOW);
+		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
 		expect(row.needsReviewCount).toBe(0);
 	});
 
 	it("is not expiring soon with three weeks left", () => {
-		const row = mapPendingReceiptToInboxRow(entry(), NOW);
+		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
 		expect(row.expiresSoon).toBe(false);
 		expect(row.expiresInDays).toBeGreaterThan(7);
 	});
 
 	it("flags an expiry inside the 7-day warning window", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({ expiresAt: new Date("2026-09-20T12:00:00.000Z") }),
 			NOW,
 		);
@@ -127,7 +127,7 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("floors expiresInDays at 0 for a row past its expiry", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({ expiresAt: new Date("2026-09-10T12:00:00.000Z") }),
 			NOW,
 		);
@@ -136,7 +136,7 @@ describe("mapPendingReceiptToInboxRow", () => {
 	});
 
 	it("carries the source fields through for an email-sourced row", () => {
-		const row = mapPendingReceiptToInboxRow(
+		const row = mapPendingReceiptToToReviewRow(
 			entry({
 				source: "email",
 				sourceFrom: "shop@example.com",

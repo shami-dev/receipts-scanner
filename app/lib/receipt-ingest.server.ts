@@ -31,7 +31,7 @@ import {
 } from "~/lib/receipt-upload";
 import { findReceiptBySourcePublicId } from "~/lib/receipts.server";
 
-/** Where a pending receipt's row came from — threaded through to the Inbox. */
+/** Where a pending receipt's row came from — threaded through to the To review list. */
 export type ReceiptSource =
 	| { kind: "upload" }
 	| { kind: "email"; from: string; subject?: string };
@@ -292,7 +292,7 @@ export async function ingestReceiptFile({
 	if (verdict.kind === "pending") {
 		if (!discardPending) {
 			// No fresh extraction ran, so this row's own reconciliation result
-			// (already stored, visible once the Inbox review is opened)
+			// (already stored, visible once the To review list review is opened)
 			// isn't in hand here.
 			return { ok: true, token: verdict.token, needsReviewCount: 0 };
 		}

@@ -5,7 +5,7 @@ import { db, schema } from "../../db";
 const { inboundAddresses } = schema;
 
 /**
- * A user's private receipts address: created lazily the first time the Inbox
+ * A user's private receipts address: created lazily the first time the To review list
  * address card is viewed, rather than at signup, since most users may never
  * forward a receipt.
  */
@@ -64,7 +64,7 @@ export async function getOrCreateInboundAddress(
 }
 
 /**
- * Rotates this user's token — "Replace address" on the Inbox card. The old
+ * Rotates this user's token — "Replace address" on the To review list card. The old
  * address stops resolving immediately, since `resolveInboundUser` only ever
  * looks up the current row.
  */

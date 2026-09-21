@@ -3,7 +3,7 @@ import { isValidCategoryId } from "~/lib/receipt-taxonomy";
 
 /**
  * Whether an edited receipt is structurally something the persistence layer
- * can write. Both `/inbox/review` and `/receipts/:id`'s edit action run this
+ * can write. Both `/to-review/receipt` and `/receipts/:id`'s edit action run this
  * on a client-supplied payload before trusting none of it further.
  *
  * Money must arrive as integer cents and quantities as finite numbers — both

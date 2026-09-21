@@ -44,15 +44,15 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	landing:
-		"The dropzone stays the loudest thing on the page, and nothing competes with it: scanned receipts waiting for review live in the Inbox, so all this page says about them is one muted line linking there.",
+		"The dropzone stays the loudest thing on the page, and nothing competes with it: scanned receipts waiting for review live in the To review list, so all this page says about them is one muted line linking there.",
 	selection:
-		'Pre-flight is hash-only, so every verdict is free. "Ready to scan" is blue, not green — green is kept for "Saved", so a file nothing has happened to yet never looks done. "Already saved" gets neutral styling and the words "no charge" — it reads as the system saving you money. A file already scanned and waiting for review says "Already in Inbox" in the same amber the Inbox uses. The rows and the Scan footer are one panel, so there is one card and one primary button.',
+		'Pre-flight is hash-only, so every verdict is free. "Ready to scan" is blue, not green — green is kept for "Saved", so a file nothing has happened to yet never looks done. "Already saved" gets neutral styling and the words "no charge" — it reads as the system saving you money. A file already scanned and waiting for review says "Already in To review" in the same amber the To review list uses. The rows and the Scan footer are one panel, so there is one card and one primary button.',
 	duplicates:
 		"A disabled button is a dead end, so the batch footer is replaced by a panel that states the outcome, links to the three receipts the files matched, confirms the limit is untouched, and offers the only two useful next moves.",
 	quota:
 		'Three facts get equal weight: how much is used, when it resets in the user\'s own clock, and that this attempt cost nothing. Files stay selected and badged "On hold" so the refusal never looks like it ate the work. Nothing is promised back — quota is claimed for a whole batch or not at all, and never refunded.',
 	results:
-		"Only the failures stay on this page, because only they need a file picked again. Each names a cause in plain words and offers the matching fix — retry for a timeout, replace for an unreadable photo — and says plainly that its scan still counted. What did scan went to the Inbox, and a toast says so. A failure you have decided not to act on takes Remove; Dismiss all clears the panel.",
+		"Only the failures stay on this page, because only they need a file picked again. Each names a cause in plain words and offers the matching fix — retry for a timeout, replace for an unreadable photo — and says plainly that its scan still counted. What did scan went to the To review list, and a toast says so. A failure you have decided not to act on takes Remove; Dismiss all clears the panel.",
 	badges:
 		'Every stage a receipt passes through has its own colour, so "not done yet" never reads as "done". Green appears only once a receipt is saved.',
 };
@@ -84,7 +84,7 @@ function Frame({
 							Upload
 						</span>
 						<span className="whitespace-nowrap text-base-content/70">
-							Inbox (2)
+							To review (2)
 						</span>
 						<span className="text-base-content/70">Receipts</span>
 						<span className="text-base-content/70">Dashboard</span>
@@ -124,9 +124,9 @@ function Landing() {
 				</p>
 				<a
 					className="link link-hover mt-2 inline-block text-sm text-base-content/70"
-					href="/inbox"
+					href="/to-review"
 				>
-					2 receipts waiting in Inbox →
+					2 receipts waiting in To review →
 				</a>
 			</div>
 
@@ -208,7 +208,7 @@ function Selection() {
 						choice === "startover" ? (
 							<StatusBadge tone="info">Will scan again</StatusBadge>
 						) : (
-							<StatusBadge tone="warning">Already in Inbox</StatusBadge>
+							<StatusBadge tone="warning">Already in To review</StatusBadge>
 						)
 					}
 					detail="Scanned earlier and waiting for your review."
@@ -369,8 +369,8 @@ function Quota() {
 						<button type="button" className="btn btn-primary btn-sm">
 							Keep these files selected
 						</button>
-						<a className="btn btn-sm btn-outline" href="/inbox">
-							Review 2 receipts in Inbox instead
+						<a className="btn btn-sm btn-outline" href="/to-review">
+							Review 2 receipts in To review instead
 						</a>
 						<button type="button" className="btn btn-sm btn-ghost">
 							Clear selection
@@ -473,8 +473,8 @@ function Results() {
 			<div role="alert" className="alert alert-soft w-fit">
 				<span>
 					3 scanned —{" "}
-					<a className="link" href="/inbox">
-						review in Inbox
+					<a className="link" href="/to-review">
+						review in To review
 					</a>
 				</span>
 			</div>
@@ -495,7 +495,7 @@ function Badges() {
 		},
 		{
 			where: "/upload · review already waiting",
-			badge: <StatusBadge tone="warning">Already in Inbox</StatusBadge>,
+			badge: <StatusBadge tone="warning">Already in To review</StatusBadge>,
 		},
 		{
 			where: "/upload · already saved",
@@ -506,7 +506,7 @@ function Badges() {
 			badge: <StatusBadge tone="error">Couldn&apos;t scan</StatusBadge>,
 		},
 		{
-			where: "/inbox · awaiting review",
+			where: "/to-review · awaiting review",
 			badge: <StatusBadge tone="warning">Needs review</StatusBadge>,
 		},
 		{

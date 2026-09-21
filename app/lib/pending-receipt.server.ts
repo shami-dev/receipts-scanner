@@ -36,7 +36,7 @@ export type PendingReceiptEntry = {
 };
 
 /**
- * The handoff between `/upload` and `/inbox/review` — the Inbox's queue.
+ * The handoff between `/upload` and `/to-review/receipt` — the To review queue.
  *
  * Under `vercelPreset()` the two requests routinely land on different lambdas,
  * so this state cannot live in the process that created it. It is a
@@ -188,7 +188,7 @@ async function fetchPendingReceipts(
 		// `createdAt` has whole-second precision, and a batch's rows are created
 		// concurrently, so ties are common. `id` breaks them — arbitrarily, but
 		// the same way on every read, so the review page's "2 of 5" and the
-		// review it moves to next always agree with the order `/inbox` shows.
+		// review it moves to next always agree with the order `/to-review` shows.
 		orderBy: (table, { asc }) => [asc(table.createdAt), asc(table.id)],
 	});
 	const now = Date.now();
@@ -197,7 +197,7 @@ async function fetchPendingReceipts(
 
 /**
  * Per-navigation cache for {@link listPendingReceipts} — the app layout's nav
- * badge and a page under it (e.g. `/inbox`) both read this user's queue on
+ * badge and a page under it (e.g. `/to-review`) both read this user's queue on
  * the same request, and without this it was two round trips to the same
  * rows. Same shape as `peekDailyQuota`'s cache in `rate-limit.server.ts`.
  */
@@ -211,7 +211,7 @@ const pendingReceiptsCache = new WeakMap<
  *
  * Five files upload as five independent rows, and until now nothing could
  * reach the second one: a review was only ever addressable by the token the
- * upload redirected to. This is what turns those rows into a queue — `/inbox`
+ * upload redirected to. This is what turns those rows into a queue — `/to-review`
  * lists them, and the review page reads the same order to know it is
  * "Receipt 2 of 5" and where to go next, so a batch abandoned halfway can be
  * finished days later, which the 30-day TTL is what makes safe.

@@ -11,7 +11,7 @@ interface AddressCardProps {
 const COPIED_FEEDBACK_MS = 2000;
 
 /**
- * "Your receipts address" on `/inbox` — forward a receipt here and it lands
+ * "Your receipts address" on `/to-review` — forward a receipt here and it lands
  * in the queue the same as a scan would. The address itself is created
  * lazily by the loader, so this only ever renders once one exists.
  */

@@ -19,7 +19,7 @@ const { inboundAddresses, inboundEmails } = schema;
 
 /**
  * Email intake: a receipt forwarded to `receipts+<token>@<domain>` becomes a
- * review in the Inbox, through the same `ingestReceiptBytes` a server-side
+ * review in the To review list, through the same `ingestReceiptBytes` a server-side
  * upload would use.
  *
  * The webhook route only verifies, resolves and records; everything that costs
@@ -233,7 +233,7 @@ export type InboundAttachmentResult =
 	  };
 
 /**
- * Why an email as a whole produced no review — what the Inbox names the row by. Stored rather than derived from `attachments` because two of these look
+ * Why an email as a whole produced no review — what the To review list names the row by. Stored rather than derived from `attachments` because two of these look
  * identical there: an email with nothing to scan and one whose attachments
  * could not even be listed both have none.
  */
@@ -428,7 +428,7 @@ export async function processInboundEmail({
 		await finish(inboundEmailId, userId, "done", { attachments: results });
 		return;
 	}
-	// No review to open, so the Inbox has to show the email itself — and say
+	// No review to open, so the To review list has to show the email itself — and say
 	// why, since "forward it again tomorrow" and "attach the receipt" are
 	// different next steps.
 	await finish(inboundEmailId, userId, "failed", {
@@ -471,7 +471,7 @@ async function finish(
 }
 
 /**
- * An email that produced no review, as the Inbox shows it: who it was from,
+ * An email that produced no review, as the To review list shows it: who it was from,
  * and why nothing came of it.
  */
 export type FailedInboundEmail = {
@@ -483,7 +483,7 @@ export type FailedInboundEmail = {
 };
 
 /**
- * How long a `processing` row is trusted before the Inbox stops waiting on it.
+ * How long a `processing` row is trusted before the To review list stops waiting on it.
  *
  * There is no sweep that marks a stuck row `failed` — the only way it can stay
  * `processing` forever is Vercel killing the function past its 300s ceiling,
@@ -539,7 +539,7 @@ async function fetchFailedInboundEmails(
 /**
  * Per-navigation cache for {@link listFailedInboundEmails}, matching
  * `pendingReceiptsCache` in `pending-receipt.server.ts`: the layout's nav
- * badge and `/inbox` itself both read this on the same request.
+ * badge and `/to-review` itself both read this on the same request.
  */
 const failedInboundEmailsCache = new WeakMap<
 	Request,

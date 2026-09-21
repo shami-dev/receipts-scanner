@@ -73,14 +73,14 @@ import type { Route } from "./+types/upload";
  * failures are not part of this — they are persisted
  * (`~/lib/upload-batch.server`) and read back through the loader, which React
  * Router already revalidates after every action on this page. What scanned
- * went to the Inbox, so all that comes back of it is the count for the toast.
+ * went to the To review list, so all that comes back of it is the count for the toast.
  */
 function actionResult(
 	body: {
 		error?: string;
 		/** The daily cap refused the batch — the quota panel, not an alert. */
 		quotaExhausted?: boolean;
-		/** A partial success: this many scanned and are waiting in the Inbox. */
+		/** A partial success: this many scanned and are waiting in the To review list. */
 		scannedCount?: number;
 	},
 	status: number,
@@ -95,7 +95,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const [snapshot, lastBatchRow] = await Promise.all([
 		peekDailyQuota(user.id, "receipt_upload", { request }),
 		// Persisted so a batch's failures survive a reload. Its successes are
-		// not read here at all — they are reviews, and reviews live in the Inbox.
+		// not read here at all — they are reviews, and reviews live in the To review list.
 		getLastUploadBatch(user.id),
 	]);
 
@@ -241,18 +241,20 @@ export async function action({ request }: Route.ActionArgs) {
 
 	if (failed.length === 0 && ok.length > 0) {
 		// Straight into the first review, exactly as a single upload has always
-		// done. Saving it moves on through the Inbox, which holds the rest.
+		// done. Saving it moves on through the To review list, which holds the rest.
 		//
 		// "First" is the first file submitted, which is not necessarily the one
 		// the review page will call "Receipt 1 of 5": that ordering is the
-		// Inbox's, by row creation, and the rows are created as concurrent
+		// To review's, by row creation, and the rows are created as concurrent
 		// extractions finish. Only the label is affected — every review in the
 		// batch is reachable either way.
-		return redirect(`/inbox/review?token=${encodeURIComponent(ok[0].token)}`);
+		return redirect(
+			`/to-review/receipt?token=${encodeURIComponent(ok[0].token)}`,
+		);
 	}
 
 	// A partial failure stays here, where the failures can be replaced or
-	// retried; what did scan is announced and waits in the Inbox.
+	// retried; what did scan is announced and waits in the To review list.
 	return actionResult({ scannedCount: ok.length }, 200);
 }
 
@@ -530,7 +532,7 @@ export default function Upload({
 	}, []);
 
 	// Once the scan lands back on this page its outcome is on screen — failures
-	// in "Couldn't scan" above, the rest announced as sent to the Inbox — so
+	// in "Couldn't scan" above, the rest announced as sent to the To review list — so
 	// the rows still sitting below are the same files answered twice — drop
 	// them. Latched on `scanning` actually having been true so a
 	// bare "not scanning yet" (the object URLs are still local, nothing
@@ -849,7 +851,7 @@ export default function Upload({
 		}
 
 		// These rows are the server's to report on now — via the redirect a
-		// full success triggers, or via "Couldn't scan" and the Inbox toast for
+		// full success triggers, or via "Couldn't scan" and the To review list toast for
 		// anything else. They stay on screen until then (see `scanningKeys`) so
 		// the list doesn't collapse to a lone footer and jump.
 		setScanningKeys(outcomes.map((outcome) => outcome.row.key));
@@ -911,8 +913,8 @@ export default function Upload({
 			{showScannedToast && (
 				<Toast onDismiss={() => setScannedToastDismissed(true)}>
 					{scannedCount} scanned —{" "}
-					<Link to="/inbox" className="link">
-						review in Inbox
+					<Link to="/to-review" className="link">
+						review in To review
 					</Link>
 				</Toast>
 			)}
@@ -1226,7 +1228,7 @@ export default function Upload({
 											<>
 												<Link
 													className="btn btn-xs btn-outline"
-													to={`/inbox/review?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
+													to={`/to-review/receipt?token=${encodeURIComponent(row.resumable?.token ?? "")}`}
 												>
 													Resume review
 												</Link>

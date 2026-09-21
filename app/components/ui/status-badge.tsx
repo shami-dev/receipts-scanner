@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
  * |------------|-------------------------------------------------|
  * | `checking` | pre-flight still running (spinner)              |
  * | `info`     | "Ready to scan" — picked, nothing spent yet     |
- * | `warning`  | "Needs review" / "Already in Inbox" — work left |
+ * | `warning`  | "Needs review" / "Already in To review" — work left |
  * | `neutral`  | "Already saved" — nothing to do, no charge      |
  * | `error`    | a scan that failed                              |
  * | `success`  | "Saved" — the only green, and only once done    |

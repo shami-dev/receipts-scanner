@@ -13,7 +13,7 @@ const { lastUploadBatch } = schema;
  * survive a page reload and can still be replaced, retried or removed.
  *
  * Only `failed` is read back. What scanned became a review, and reviews live in
- * the Inbox (`pending_receipts`); `ok` is still written as the record of what
+ * the To review list (`pending_receipts`); `ok` is still written as the record of what
  * the batch produced, but nothing reads it.
  *
  * One row per user, upserted on every completed batch — not a history log.
@@ -23,7 +23,7 @@ const { lastUploadBatch } = schema;
 /**
  * A file that became a review, and the token that opens it.
  *
- * Write-only since reviews moved to the Inbox: kept in the row as a record of
+ * Write-only since reviews moved to the To review list: kept in the row as a record of
  * what the batch scanned, never read back. Rows written earlier may also carry
  * a `status` (`"saved" | "discarded"`) — ignored along with the rest.
  */
