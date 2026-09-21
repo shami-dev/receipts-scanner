@@ -105,9 +105,12 @@ export function ReviewDetailsPanel({
 				className="focus-ring-inset flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
 			>
 				<span className="flex min-w-0 flex-col gap-1">
-					<span className="flex flex-wrap items-baseline gap-x-3">
+					<span className="flex flex-wrap items-baseline gap-x-2">
 						<span className="break-words font-medium text-base">
 							{store.name.trim() || "No store"}
+						</span>
+						<span aria-hidden="true" className="text-base-content/70">
+							·
 						</span>
 						<span className="text-sm text-base-content/70">
 							{formatReceiptDate(transactionDate, { weekday: undefined })}
@@ -118,28 +121,36 @@ export function ReviewDetailsPanel({
 							{address}
 						</span>
 					)}
-					<span className="flex flex-wrap items-center gap-x-3 text-sm">
+					<span className="flex flex-wrap items-center gap-x-2 text-sm">
 						<span className="text-base-content/70">
 							{itemCount} {itemCount === 1 ? "item" : "items"}
 						</span>
+						<span aria-hidden="true" className="text-base-content/70">
+							·
+						</span>
 						<span className="font-medium">{totalText}</span>
 						{linesSum && (
-							<span
-								className={`flex items-center gap-1 ${
-									{
-										success: "text-success",
-										warning: "text-warning",
-										neutral: "text-base-content/70",
-									}[linesSum.badge.tone]
-								}`}
-							>
-								{linesSum.badge.tone === "success" && (
-									<CheckIcon aria-hidden className="h-3 w-3" />
-								)}
-								{linesSum.badge.tone === "success"
-									? "Totals match"
-									: linesSum.badge.label}
-							</span>
+							<>
+								<span aria-hidden="true" className="text-base-content/70">
+									·
+								</span>
+								<span
+									className={`flex items-center gap-1 ${
+										{
+											success: "text-success",
+											warning: "text-warning",
+											neutral: "text-base-content/70",
+										}[linesSum.badge.tone]
+									}`}
+								>
+									{linesSum.badge.tone === "success" && (
+										<CheckIcon aria-hidden className="h-3 w-3" />
+									)}
+									{linesSum.badge.tone === "success"
+										? "Totals match"
+										: linesSum.badge.label}
+								</span>
+							</>
 						)}
 					</span>
 				</span>
