@@ -604,7 +604,7 @@ export default function DevFlowB() {
 											Items · {draft.items.length}
 										</h3>
 										<span className="text-xs text-base-content/70">
-											Anything you change sticks
+											Only flagged items are expanded
 										</span>
 									</header>
 									<ul className="divide-y divide-hairline-soft">
@@ -622,6 +622,8 @@ export default function DevFlowB() {
 												onPriceChange={actions.setItemPriceInput}
 												onPriceBlur={actions.commitItemPriceInput}
 												onRemove={actions.removeItem}
+												collapsible
+												currency={draft.currency}
 											/>
 										))}
 									</ul>

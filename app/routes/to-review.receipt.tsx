@@ -749,7 +749,7 @@ function ReviewReceiptForm({
 
 						<Panel
 							title={`Items · ${draft.items.length}`}
-							meta="Anything you change sticks"
+							meta="Only flagged items are expanded"
 							divided
 							footer={
 								<button
@@ -776,6 +776,8 @@ function ReviewReceiptForm({
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
+									collapsible
+									currency={draft.currency}
 								/>
 							))}
 						</Panel>

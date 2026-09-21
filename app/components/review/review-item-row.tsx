@@ -1,6 +1,13 @@
-import { XIcon } from "~/components/icons";
+import { useEffect, useState } from "react";
+import {
+	CaretDownIcon,
+	CheckIcon,
+	WarningIcon,
+	XIcon,
+} from "~/components/icons";
 import { NonFoodLineCue } from "~/components/review/non-food-cue";
 import { Combobox } from "~/components/ui/combobox";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -40,7 +47,16 @@ interface ReviewItemRowProps {
 	onPriceChange: (id: number, field: PriceField, value: string) => void;
 	onPriceBlur: (id: number, field: PriceField) => void;
 	onRemove: (id: number) => void;
+	/** Progressive disclosure: collapse to a one-glance summary and open the
+	 * fields only for a flagged, empty or malformed line. Off for the saved-
+	 * receipt editor, which is all editing. */
+	collapsible?: boolean;
+	/** For the collapsed summary's price. */
+	currency?: string;
 }
+
+const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
+const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
 
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that
@@ -70,6 +86,8 @@ export function ReviewItemRow({
 	onPriceChange,
 	onPriceBlur,
 	onRemove,
+	collapsible = false,
+	currency = "EUR",
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
 	// Only an explicit `false` flags a line as non-food: a draft written before
@@ -99,13 +117,94 @@ export function ReviewItemRow({
 	);
 	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
 
+	// Progressive disclosure. The fields stay mounted while collapsed so the
+	// draft and combobox state survive, which is only safe while they are valid
+	// — a hidden invalid number input would block Save with no visible message.
+	// So a blank name or a malformed number forces the row open (and its toggle
+	// off); a flagged line starts open, and opens if it becomes flagged, but the
+	// user can still fold it away once read.
+	const needsAttention = isFlagged || isProposed;
+	const invalid =
+		item.rawName.trim() === "" ||
+		(entry.quantityInput.trim() !== "" &&
+			!VALID_QUANTITY.test(entry.quantityInput.trim())) ||
+		(entry.unitInput.trim() !== "" &&
+			!VALID_PRICE.test(entry.unitInput.trim())) ||
+		(entry.totalInput.trim() !== "" &&
+			!VALID_PRICE.test(entry.totalInput.trim()));
+	const [open, setOpen] = useState(needsAttention || invalid);
+	useEffect(() => {
+		if (needsAttention || invalid) setOpen(true);
+	}, [needsAttention, invalid]);
+	const expanded = !collapsible || open;
+
+	const priceText = VALID_PRICE.test(entry.totalInput.trim())
+		? formatCurrency(Math.round(Number(entry.totalInput) * 100), currency)
+		: "—";
+	const productType = item.productType.trim();
+	const printedName = item.rawName.trim();
+	const categoryPath = [
+		CATEGORY_DISPLAY_NAMES[item.category],
+		item.subcategory.trim(),
+	]
+		.filter(Boolean)
+		.join(" → ");
+
 	return (
 		<li
-			className={`border-l-2 border-l-transparent px-5 py-4 transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
+			className={`border-l-2 border-l-transparent ${collapsible ? "" : "px-5 py-4"} transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
 				isFlagged || isProposed ? "bg-warning/5" : ""
 			}`}
 		>
-			<div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+			{collapsible && (
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls={`item-${index}-fields`}
+					disabled={invalid}
+					onClick={() => setOpen((v) => !v)}
+					className="focus-ring-inset flex w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
+				>
+					<span
+						aria-hidden="true"
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+							needsAttention
+								? "border-warning/60 bg-warning/10 text-warning"
+								: "border-success/60 bg-success/10 text-success"
+						}`}
+					>
+						{needsAttention ? (
+							<WarningIcon className="h-3 w-3" />
+						) : (
+							<CheckIcon className="h-3 w-3" />
+						)}
+					</span>
+					<span className="flex min-w-0 flex-1 flex-col">
+						<span className="break-words font-medium text-sm">
+							{productType || printedName || "New item"}
+						</span>
+						<span className="break-words text-xs text-base-content/70">
+							{[productType ? printedName : "", categoryPath]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+					</span>
+					<span className="shrink-0 font-mono text-sm font-medium">
+						{priceText}
+					</span>
+					{!invalid && (
+						<CaretDownIcon
+							aria-hidden="true"
+							className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+						/>
+					)}
+				</button>
+			)}
+			<div
+				id={`item-${index}-fields`}
+				hidden={!expanded}
+				className={`grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 ${collapsible ? "px-5 pb-4" : ""}`}
+			>
 				<div className="flex flex-col gap-3">
 					<label className="flex flex-col gap-2">
 						<span className="text-sm font-medium text-base-content/70">
