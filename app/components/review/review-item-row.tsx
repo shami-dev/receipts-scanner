@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-	CaretDownIcon,
-	CheckIcon,
-	WarningIcon,
-	XIcon,
-} from "~/components/icons";
+import { CaretDownIcon, CheckIcon, WarningIcon } from "~/components/icons";
 import { NonFoodLineCue } from "~/components/review/non-food-cue";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
@@ -351,40 +346,59 @@ export function ReviewItemRow({
 					</label>
 				</div>
 
-				{/* Full width: the checkbox and remove control share a fixed
-				    bottom bar so every row keeps the same shape regardless of
-				    which fields above it grew (e.g. the flagged explainer). */}
-				<div className="col-span-full flex items-center justify-between gap-3">
-					{/* Per line, because a grocery receipt routinely carries
-					    something that is not food. This app tracks food only —
-					    flag, never force a removal. */}
-					<label className="flex cursor-pointer flex-wrap items-center gap-2">
-						<input
-							id={`item-${index}-pantryRelevant`}
-							type="checkbox"
-							className="checkbox checkbox-xs"
-							checked={!isFlagged}
-							onChange={(e) =>
-								onFieldChange(id, "pantryRelevant", e.target.checked)
-							}
-						/>
-						<span className="text-sm text-base-content/70">
-							This is food or drink
-						</span>
-						{isFlagged && (
-							<span className="badge badge-warning badge-sm">Non-food</span>
-						)}
-					</label>
+				{/* Per line, because a grocery receipt routinely carries something
+				    that is not food. This app tracks food only — flag, never force
+				    a removal. Two explicit choices rather than a checkbox whose
+				    ticked state means "food". */}
+				<fieldset className="col-span-full flex flex-col gap-2">
+					<legend className="mb-2 text-sm font-medium text-base-content/70">
+						Is this food or drink?
+					</legend>
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-success/60 has-[:checked]:bg-success/10">
+							<input
+								id={`item-${index}-pantryRelevant`}
+								type="radio"
+								name={`item-${index}-food`}
+								className="radio radio-sm radio-success mt-0.5"
+								checked={!isFlagged}
+								onChange={() => onFieldChange(id, "pantryRelevant", true)}
+							/>
+							<span className="flex flex-col">
+								<span className="text-sm font-medium">Food or drink</span>
+								<span className="text-xs text-base-content/70">
+									Counts toward your food insights
+								</span>
+							</span>
+						</label>
+						<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-warning/60 has-[:checked]:bg-warning/10">
+							<input
+								id={`item-${index}-nonFood`}
+								type="radio"
+								name={`item-${index}-food`}
+								className="radio radio-sm radio-warning mt-0.5"
+								checked={isFlagged}
+								onChange={() => onFieldChange(id, "pantryRelevant", false)}
+							/>
+							<span className="flex flex-col">
+								<span className="text-sm font-medium">Non-food</span>
+								<span className="text-xs text-base-content/70">
+									Stays in the total, left out of food insights
+								</span>
+							</span>
+						</label>
+					</div>
+				</fieldset>
 
+				<div className="col-span-full">
 					<button
 						id={`item-${index}-remove`}
 						type="button"
-						className="btn btn-ghost btn-xs btn-square text-error"
+						className="btn btn-ghost btn-sm text-error"
 						onClick={() => onRemove(id)}
 						disabled={!canRemove}
-						aria-label={`Remove item ${index + 1}`}
 					>
-						<XIcon aria-hidden className="h-4 w-4" />
+						Remove item
 					</button>
 				</div>
 

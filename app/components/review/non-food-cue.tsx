@@ -25,9 +25,7 @@ export function NonFoodLineCue() {
 				className="mt-0.5 h-4 w-4 shrink-0 text-warning"
 			/>
 			<p className="max-w-prose text-xs text-base-content/85">
-				This looks like it isn't food or drink. It's excluded from your food
-				insights — it still counts toward the receipt total unless you remove it
-				with this row's ✕.
+				Read as non-food. It stays in the receipt total unless you remove it.
 			</p>
 		</div>
 	);
