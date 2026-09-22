@@ -343,6 +343,19 @@ export function ReviewItemRow({
 							onBlur={() => onPriceBlur(id, "total")}
 						/>
 					</label>
+
+					{/* Bottom-right of the stack, level with the Subcategory field
+					    in the left column. */}
+					{!isFlagged && (
+						<button
+							id={`item-${index}-notFood`}
+							type="button"
+							className="text-link focus-ring flex h-8 items-center justify-end self-end text-sm sm:mt-auto"
+							onClick={() => onFieldChange(id, "pantryRelevant", false)}
+						>
+							Not food or drink?
+						</button>
+					)}
 				</div>
 
 				{/* Per line, because a grocery receipt routinely carries something
@@ -394,8 +407,8 @@ export function ReviewItemRow({
 
 				{/* Remove only follows "Not food or drink?": a food line has no
 				    remove control, a flagged one does. */}
-				<div className="col-span-full flex">
-					{isFlagged ? (
+				{isFlagged && (
+					<div className="col-span-full">
 						<button
 							id={`item-${index}-remove`}
 							type="button"
@@ -405,17 +418,8 @@ export function ReviewItemRow({
 						>
 							Remove item
 						</button>
-					) : (
-						<button
-							id={`item-${index}-notFood`}
-							type="button"
-							className="text-link focus-ring ml-auto block text-sm"
-							onClick={() => onFieldChange(id, "pantryRelevant", false)}
-						>
-							Not food or drink?
-						</button>
-					)}
-				</div>
+					</div>
+				)}
 
 				{isProposed && (
 					<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
