@@ -100,7 +100,7 @@ export default function ResetPassword() {
 
 					<form onSubmit={handleSubmit} className="space-y-4">
 						{error && (
-							<div className="alert alert-error w-fit max-w-full">
+							<div className="alert alert-soft alert-error w-fit max-w-full">
 								<span>{error}</span>
 							</div>
 						)}

@@ -42,14 +42,45 @@ for the app's own needs and noted in `app/app.css`:
   `41.9%`, winter's cool hue/chroma kept) so the muted-text floor below still
   holds — stock winter would push `text-base-content/70` to 3.9:1, under AA.
 - **The four status roles (`info` / `success` / `warning` / `error`, with their
-  `-content`) are held at the previous nord values.** Winter ships them as pale
-  fills for a filled `.alert`; this app leans on them both filled (`alert-error`,
-  `badge-warning`, `btn-error`) and as mid-tone accents (1px cue borders, the
-  `text-error` icon button, `bg-warning/10` washes) where winter's pale versions
-  would drop the border cues to ~1.4:1. Nord's `*-content` still clears AA on the
-  filled uses. `info` has no consumer in the app today.
+  `-content`) are a dedicated semantic scale** — see "Status colours" below.
 - **Geometry** (`--radius-*`, `--border: 1px`, `--depth: 0`, `--noise: 0`) is
-  held from nord — flat, tight corners.
+  held from nord — flat, tight corners. `--radius-selector` is 4px, not nord's
+  pill: at 1rem a 20px `checkbox-sm` rendered as a circle and read as a radio.
+
+### Status colours
+
+Status colours are for **status only**; `primary` stays reserved for actions and
+focus. Three rules:
+
+1. **Each role sits on its own hue, well away from primary's** (winter 257.57°,
+   night 232.661°) and the same in both themes: info violet 305°, success green
+   155–160°, warning amber 62–68°, error red 20–25°. Stock night's `info` (237°)
+   sat 5° from its own primary — the reason this scale exists.
+2. **A status is a soft tint with role-coloured ink, never a solid fill** —
+   `badge-soft`, `alert-soft`, `bg-{role}/10` washes, `text-{role}`, `border-{role}`
+   cue edges. A solid fill is what an action looks like. A destructive *button*
+   (`btn-error`) is an action, so it may be solid; a checked `checkbox-{role}` is a
+   control state and may be too.
+3. **Every role clears WCAG AA (4.5:1) as text**, on `base-100` and on its own soft
+   tint, in both themes. Light roles are dark mid-tones so they read as ink on white;
+   night lifts and desaturates the same hues so they don't vibrate on the dark
+   ground (warning goes amber, not yellow).
+
+| Role | winter | night |
+| --- | --- | --- |
+| `info` | `oklch(50% 0.16 305)` | `oklch(78% 0.1 305)` |
+| `success` | `oklch(50% 0.12 155)` | `oklch(80% 0.11 160)` |
+| `warning` | `oklch(53% 0.115 62)` | `oklch(80% 0.12 68)` |
+| `error` | `oklch(52% 0.18 25)` | `oklch(74% 0.13 20)` |
+| `*-content` | `oklch(98% 0.01 <hue>)` | `oklch(18% 0.03 <hue>)` |
+
+Measured live 2026-09-23 (browser-resolved colours, not text search):
+
+| Pair | winter info / success / warning / error | night info / success / warning / error |
+| --- | --- | --- |
+| `text-{role}` on `base-100` | 6.46 / 5.62 / 5.46 / 6.05 | 8.61 / 10.02 / 9.40 / 7.31 |
+| `badge-soft badge-{role}` | 5.74 / 5.03 / 4.88 / 5.39 | 7.66 / 8.83 / 8.33 / 6.57 |
+| `-content` on solid `{role}` | 6.09 / 5.34 / 5.15 / 5.69 | 9.11 / 10.46 / 9.92 / 7.74 |
 
 **Muted text floor.** `text-base-content/70` is 4.7:1 on `base-100` — the lightest
 tint that still passes AA for body-size text there, and the default for muted
@@ -104,8 +135,9 @@ invisible against `base-100`, because night's `base-300` is *darker* than its
 **No colour deviations — text only.** Unlike winter, every stock `night` text
 value clears WCAG AA on the dark ground, so the block is stock daisyUI plus the
 same geometry hold as winter (flat, tight corners). Measured 2026-09-10:
-`text-primary` as a link on `base-100` 8.3:1, `btn-primary` label 9.2:1, the four
-status roles as 1px cue borders / `text-error` 6–11:1. This did **not** hold for
+`text-primary` as a link on `base-100` 8.3:1, `btn-primary` label 9.2:1. (The
+status roles have since been replaced by the semantic scale — see "Status
+colours".) This did **not** hold for
 non-text contrast: night's stock `base-300` is *darker* than its `base-100`, so
 a `border-base-300` hairline measured ~1.06:1 — the gap the hairline tokens
 above close.
@@ -334,7 +366,7 @@ One known gap: iOS zooms on focus for any input under 16px, so `input-sm` at 14p
 triggers it. Fixing that means mapping `.input-sm` to `--text-base`, which the review row
 grid cannot absorb without a height rework.
 
-**daisyUI re-declares `color`, too, and that one bites inside a filled `alert`.** `.btn`
+**daisyUI re-declares `color`, too, and that one bites inside an `alert`.** `.btn`
 sets `color: var(--btn-fg)` and `.btn-ghost` sets it to `--color-base-content` outright —
 the *page's* ink. A filled alert (`alert-success`, `alert-error`, …) switches its own text
 to the matching `*-content`, so a button dropped inside one is painted in a colour chosen
@@ -342,8 +374,10 @@ for a different background. The toast's close button measured **1.15:1** on nigh
 `success` fill that way. The fix is `text-current` on the button, so it inherits the
 alert's ink (10.4:1 night, 9.6:1 winter) — Tailwind's colour utilities are unlayered
 inside `@layer utilities` while daisyUI's component rules sit in a sublayer, so the
-utility wins with no `!important`. Any control inside a **filled** alert needs it; a
-tinted `bg-*/10` wash keeps `base-content` and does not.
+utility wins with no `!important`. Any control inside a **filled** alert needs it. The
+app's alerts are all `alert-soft` now (status is never a solid fill), where the same
+`text-current` keeps the control in the tone's ink rather than the page's; a tinted
+`bg-{role}/10` wash keeps `base-content` and does not need it.
 
 ### Filter controls
 
@@ -440,7 +474,8 @@ daisyUI controls (`btn`, `select`) keep their own focus styles.
 
 `rounded-sm` 2px · `rounded-md` 4px · `rounded-lg` 6px · `rounded-xl` 8px
 (`rounded-2xl` also 8px — the ceiling). daisyUI components use their own
-`--radius-field` (4px) / `--radius-box` (8px) / `--radius-selector` (pill).
+`--radius-field` (4px) / `--radius-box` (8px) / `--radius-selector` (4px — square
+checkboxes, 4px badges; never a pill, so a checkbox can't read as a radio).
 
 ## Elevation — 3 steps
 
@@ -463,12 +498,13 @@ focus. It dismisses itself after 6s — held while it is hovered or holds focus,
 reading it or tabbing to its `X` never races the timer (WCAG 2.2.1; the reasoning is
 on `TOAST_DURATION_MS`).
 
-Its close button carries `text-current` so it inherits the alert's `*-content` ink rather
-than the page's — without it daisyUI paints the glyph `base-content`, which on night's
-`success` fill is 1.15:1. See § "daisyUI components" above.
+Its close button carries `text-current` so it inherits the alert's own ink rather
+than the page's. See § "daisyUI components" above.
 
-Two tones, and only two: `success` (`alert-success`) for an affirmative outcome,
-`neutral` (`alert-soft`) for one that merely happened — a discard is not a win.
+Every tone is `alert-soft` — a status is never a solid fill (see "Status colours").
+`success` (`alert-soft alert-success`) for an affirmative outcome, `neutral`
+(`alert-soft`) for one that merely happened — a discard is not a win; `warning` and
+`error` for the transient failures that stay up until dismissed.
 Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
 in-flow `alert`, because a toast is gone in six seconds.
 
