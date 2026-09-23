@@ -1,10 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
-import {
-	NonFoodReceiptCue,
-	NonFoodReceiptRollup,
-} from "~/components/review/non-food-cue";
+import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
@@ -63,9 +60,9 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item food flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. A subcategory outside the vocabulary gets a small info-toned 'New subcategory' badge beside the item name in the collapsed summary, not buried in the field it's about, plus an 'I reviewed.' checkbox by the field itself — checking it clears the badge and turns the row's status green without changing any data, unchecking brings it back; nothing about it blocks saving or forces the row open.",
 	"non-food":
-		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…) and the review screen rolls the count up above the items, then cues each flagged line for removal — advice, never a save gate. A line kept anyway stays in the receipt total but is left out of every food insight. Warning tint, not error styling: nothing here is wrong, it just may not belong.",
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Non-food' badge beside the item name in the collapsed summary, plus the same 'I reviewed.' checkbox the proposed-subcategory case uses, full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
@@ -585,21 +582,11 @@ export default function DevFlowB() {
 									onTotalPaidBlur={actions.commitTotalPaidInput}
 								/>
 
-								{!allNonFood && (
-									<NonFoodReceiptRollup
-										flaggedCount={flaggedItemCount}
-										itemCount={draft.items.length}
-									/>
-								)}
-
 								<section className="rounded-box border border-hairline">
 									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-hairline px-5 py-3.5">
 										<h3 className="text-sm font-medium">
 											Items · {draft.items.length}
 										</h3>
-										<span className="text-xs text-base-content/70">
-											Only flagged items are expanded
-										</span>
 									</header>
 									<ul className="divide-y divide-hairline-soft">
 										{draft.items.map((entry, index) => (

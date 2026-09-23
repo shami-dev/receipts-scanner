@@ -8,13 +8,18 @@ import { WarningIcon } from "~/components/icons";
  * toiletries, homeware, clothing…) — advice, never a save gate. A line the user
  * keeps anyway stays in the receipt's total but is left out of every food
  * insight (`pantryOnlyConditions` in `receipts.server.ts`). The model's call
- * stands: the per-line UI (`ReviewItemRow`) is a "Proposed" badge plus a link
- * to remove the line, not an editable Food/Non-food choice; nothing repeats
- * that here.
+ * stands: the per-line UI (`ReviewItemRow`) is a "Non-food" badge beside the
+ * item name, an "I reviewed." checkbox that acknowledges it, and a separate,
+ * always-available "Remove item" link (with its own yes/no) — never an
+ * editable Food/Non-food choice; nothing repeats that here.
  *
- * {@link NonFoodReceiptRollup} is the once-per-receipt summary shown above the
- * items when some lines are flagged, and {@link NonFoodReceiptCue} the discard
- * warning when every line is.
+ * {@link NonFoodReceiptRollup} is the once-per-receipt summary — reused by the
+ * saved-receipt editor (`receipt-edit-form.tsx`), where it states a fact about
+ * what was saved rather than something to act on, which is why the live
+ * review screen (`to-review.receipt.tsx`) dropped it: a per-line badge the
+ * user can clear is a better fit there than a receipt-level count that can't
+ * reflect those acknowledgements. {@link NonFoodReceiptCue} is the discard
+ * warning when every line is non-food, unchanged on both screens.
  */
 
 interface NonFoodReceiptRollupProps {

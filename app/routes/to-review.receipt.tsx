@@ -9,10 +9,7 @@ import {
 } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
-import {
-	NonFoodReceiptCue,
-	NonFoodReceiptRollup,
-} from "~/components/review/non-food-cue";
+import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
@@ -748,16 +745,8 @@ function ReviewReceiptForm({
 							onTotalPaidBlur={actions.commitTotalPaidInput}
 						/>
 
-						{!showAllNonFoodCue && (
-							<NonFoodReceiptRollup
-								flaggedCount={flaggedItemCount}
-								itemCount={draft.items.length}
-							/>
-						)}
-
 						<Panel
 							title={`Items · ${draft.items.length}`}
-							meta="Only flagged items are expanded"
 							divided
 							footer={
 								<p className="text-sm text-base-content/70">

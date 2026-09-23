@@ -7,10 +7,10 @@ interface ComboboxProps {
 	options: readonly string[];
 	onChange: (value: string) => void;
 	placeholder?: string;
-	/** Maps to `input-warning` in place of `input-bordered` — the caller
-	 * decides when the current value warrants it. Combobox has no taxonomy
-	 * knowledge of its own. */
-	warning?: boolean;
+	/** Maps to `input-warning` / `input-info` in place of `input-bordered` —
+	 * the caller decides when the current value warrants it and which tone
+	 * fits. Combobox has no taxonomy knowledge of its own. */
+	tone?: "warning" | "info";
 	/** Shown in the panel when nothing matches what's typed. */
 	emptyMessage?: string;
 	required?: boolean;
@@ -37,7 +37,7 @@ export function Combobox({
 	options,
 	onChange,
 	placeholder,
-	warning,
+	tone,
 	emptyMessage,
 	required,
 }: ComboboxProps) {
@@ -55,7 +55,11 @@ export function Combobox({
 					required={required}
 					aria-required={required}
 					className={`input input-sm w-full pr-20 ${
-						warning ? "input-warning" : "input-bordered"
+						tone === "warning"
+							? "input-warning"
+							: tone === "info"
+								? "input-info"
+								: "input-bordered"
 					}`}
 				/>
 				{/* `Trigger` stays last: it's the one always visible, and the row
