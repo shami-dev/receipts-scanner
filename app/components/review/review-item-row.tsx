@@ -543,7 +543,7 @@ export function ReviewItemRow({
 						{isProposed && (
 							<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
 								<input
-									id={`item-${index}-reviewed`}
+									id={`item-${index}-subcategory-reviewed`}
 									type="checkbox"
 									className="checkbox checkbox-info checkbox-sm"
 									checked={acknowledged}
@@ -610,7 +610,7 @@ export function ReviewItemRow({
 					<div className="col-span-full">
 						<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
 							<input
-								id={`item-${index}-reviewed`}
+								id={`item-${index}-nonfood-reviewed`}
 								type="checkbox"
 								className="checkbox checkbox-info checkbox-sm"
 								checked={acknowledged}
