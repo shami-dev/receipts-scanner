@@ -90,10 +90,10 @@ export function DatePlausibilityCue({
 			actions={
 				<button
 					type="button"
-					className="btn btn-ghost btn-sm"
+					className="btn btn-outline btn-sm"
 					onClick={onLeaveAsIs}
 				>
-					Leave it — this is right
+					It's correct
 				</button>
 			}
 		/>

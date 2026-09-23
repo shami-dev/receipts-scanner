@@ -48,23 +48,20 @@ export function ReconciliationCue({
 			id="reconciliation-cue"
 			tone="warning"
 			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
-			title="The items don't add up to the total paid"
+			title="Items don't match the total"
 			detail={
 				<>
-					The lines come to {formatCurrency(linesTotalCents, currency)}, but the
-					receipt's total is {formatCurrency(totalPaidCents, currency)}
+					Items come to {formatCurrency(linesTotalCents, currency)} —{" "}
+					{formatCurrency(Math.abs(gapCents), currency)}{" "}
+					{lineLooksMissing ? "less" : "more"} than the{" "}
+					{formatCurrency(totalPaidCents, currency)} paid
 					{excludedCents > 0 && (
 						<>
-							{" "}
-							(excluding {formatCurrency(excludedCents, currency)} from items
-							you removed)
+							, minus the {formatCurrency(excludedCents, currency)} of items you
+							removed
 						</>
-					)}{" "}
-					— {formatCurrency(Math.abs(gapCents), currency)}{" "}
-					{lineLooksMissing ? "more" : "less"}.{" "}
-					{lineLooksMissing
-						? "A line may be missing, or a price may be too low."
-						: "A price may be too high, or an item may be listed twice."}
+					)}
+					.
 				</>
 			}
 			actions={
@@ -78,12 +75,15 @@ export function ReconciliationCue({
 							Add a missing line
 						</button>
 					)}
+					{/* Outline when it's the only action: a ghost button's label
+					    sits a padding's width in from the text above it, which
+					    reads as misaligned with nothing before it to anchor to. */}
 					<button
 						type="button"
-						className="btn btn-ghost btn-sm"
+						className={`btn btn-sm ${lineLooksMissing ? "btn-ghost" : "btn-outline"}`}
 						onClick={onLeaveAsIs}
 					>
-						Leave it — this is right
+						It's correct
 					</button>
 				</>
 			}

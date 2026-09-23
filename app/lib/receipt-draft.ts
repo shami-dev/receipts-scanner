@@ -25,6 +25,16 @@ export type ReceiptItemDraft = {
 	quantityInput: string;
 	unitInput: string;
 	totalInput: string;
+	/**
+	 * Set only on a row the user added by hand ("Add item"), never on one the
+	 * scan produced. Such a row is typed from the paper rather than checked
+	 * against a reading, so it gets a shorter form, starts blank, must be
+	 * finished before Save (`missingManualFields`), and leaves the totals
+	 * alone when removed (`removeItem`). `categoryChosen` records whether the
+	 * category was actually picked — `item.category` has to hold *some* valid
+	 * id from the start, and "OTHER" sitting there untouched is not a choice.
+	 */
+	manual?: { categoryChosen: boolean };
 };
 
 export type ReceiptDraft = {
@@ -161,7 +171,8 @@ function createEmptyItem(): ExtractedReceiptItem {
 		category: "OTHER",
 		subcategory: "",
 		productType: "",
-		quantity: 1,
+		// Blank until typed; read as one everywhere, same as an unprinted one.
+		quantity: null,
 		unit: "pieces",
 		unitPriceCents: 0,
 		grossPriceCents: 0,
@@ -374,7 +385,26 @@ export function updateItemField<Field extends EditableItemField>(
 	return mapItem(draft, id, (entry) => ({
 		...entry,
 		item: { ...entry.item, [field]: value },
+		...(entry.manual && field === "category"
+			? { manual: { categoryChosen: true } }
+			: {}),
 	}));
+}
+
+/**
+ * A hand-added row has no unit-price field — its line total is what the user
+ * copies off the paper — so a quantity change re-derives the unit price from
+ * that total rather than leaving the first one standing.
+ */
+function withManualUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
+	if (!entry.manual) return entry;
+	const item = setPriceCents(entry.item, "total", entry.item.totalPriceCents);
+	return {
+		...entry,
+		item,
+		unitInput:
+			entry.totalInput.trim() === "" ? "" : priceInputFor("unit", item),
+	};
 }
 
 /**
@@ -395,32 +425,41 @@ export function updateItemQuantityInput(
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
 		const quantity = Number.parseFloat(value);
-		return {
+		return withManualUnitPrice({
 			...entry,
 			quantityInput: value,
 			item:
 				Number.isNaN(quantity) || quantity < 0
 					? entry.item
 					: { ...entry.item, quantity },
-		};
+		});
 	});
 }
 
 /** Blur on the quantity field: normalise the raw text, falling back to the
- * last valid quantity (or 1) if what's left doesn't parse or is negative. */
+ * last valid quantity (or 1) if what's left doesn't parse or is negative. A
+ * hand-added row left blank stays blank — `null`, read as one — rather than
+ * having a `1` written into a field the user chose not to fill. */
 export function commitItemQuantity(
 	draft: ReceiptDraft,
 	id: number,
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
+		if (entry.manual && entry.quantityInput.trim() === "") {
+			return withManualUnitPrice({
+				...entry,
+				quantityInput: "",
+				item: { ...entry.item, quantity: null },
+			});
+		}
 		const parsed = Number.parseFloat(entry.quantityInput);
 		const quantity =
 			Number.isNaN(parsed) || parsed < 0 ? (entry.item.quantity ?? 1) : parsed;
-		return {
+		return withManualUnitPrice({
 			...entry,
 			quantityInput: String(quantity),
 			item: { ...entry.item, quantity },
-		};
+		});
 	});
 }
 
@@ -451,6 +490,16 @@ export function commitItemPrice(
 	field: PriceField,
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
+		// A hand-added row's price left blank stays blank rather than turning
+		// into a typed-looking `0.00` — it is still unfinished, not free.
+		if (entry.manual && entry[INPUT_FIELD[field]].trim() === "") {
+			return {
+				...entry,
+				unitInput: "",
+				totalInput: "",
+				item: setPriceCents(entry.item, field, 0),
+			};
+		}
 		const amount = parseAmount(entry[INPUT_FIELD[field]]);
 		const item = setPriceCents(entry.item, field, Math.round(amount * 100));
 		const other = OTHER_PRICE_FIELD[field];
@@ -463,18 +512,19 @@ export function commitItemPrice(
 	});
 }
 
+/** Every field starts empty, so there's nothing to clear before typing. */
 export function addItem(draft: ReceiptDraft): ReceiptDraft {
-	const item = createEmptyItem();
 	return {
 		...draft,
 		items: [
 			...draft.items,
 			{
 				id: draft.nextItemId,
-				item,
-				quantityInput: quantityInputFor(item.quantity),
-				unitInput: unitPriceToInput(item.unitPriceCents),
-				totalInput: centsToInput(item.totalPriceCents),
+				item: createEmptyItem(),
+				quantityInput: "",
+				unitInput: "",
+				totalInput: "",
+				manual: { categoryChosen: false },
 			},
 		],
 		nextItemId: draft.nextItemId + 1,
@@ -482,8 +532,8 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 }
 
 /**
- * Removing a line always drops the total out of step with the items, but not
- * always for the same reason, so the fix differs:
+ * Removing a scanned line always drops the total out of step with the items,
+ * but not always for the same reason, so the fix differs:
  *
  * - **A line the model flagged `pantryRelevant: false`** was, as far as the
  *   model could tell, still a real, paid-for part of the purchase — the
@@ -498,11 +548,16 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
  *   *below* the real number and manufacture a fresh mismatch, so its price
  *   goes to `excludedCents` instead: the live reconciliation check nets it
  *   out of the gap without asserting the total itself changed.
+ *
+ * A **hand-added line** is neither: the printed total never counted it and
+ * the scan never read it, so removing it just undoes adding it.
  */
 export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 	const removed = draft.items.find((entry) => entry.id === id);
 	const removedCents = removed?.item.totalPriceCents ?? 0;
 	const items = draft.items.filter((entry) => entry.id !== id);
+
+	if (removed?.manual) return { ...draft, items };
 
 	if (removed?.item.pantryRelevant === false) {
 		const totalPaidCents = draft.totalPaidCents - removedCents;
@@ -523,10 +578,36 @@ export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 
 /* ---------- Validation ---------- */
 
+export type ManualItemField = "name" | "price" | "category";
+
+/**
+ * What a hand-added row still needs before it can be saved — empty for a
+ * finished one, and always empty for a scanned one (whose blanks are the
+ * scan's, and flagged as such by the row itself). A name, a price and a
+ * chosen category are the minimum that makes the line mean something: without
+ * them it would save as a nameless, free "Other".
+ */
+export function missingManualFields(
+	entry: ReceiptItemDraft,
+): ManualItemField[] {
+	if (!entry.manual) return [];
+	const missing: ManualItemField[] = [];
+	if (entry.item.rawName.trim() === "") missing.push("name");
+	if (entry.item.totalPriceCents <= 0) missing.push("price");
+	if (!entry.manual.categoryChosen) missing.push("category");
+	return missing;
+}
+
 /** Returns the first problem with the draft, or `null` if it is submittable. */
 export function validateDraft(draft: ReceiptDraft): string | null {
 	if (!draft.store.name.trim()) return "Store name is required.";
 	if (draft.items.length === 0) return "At least one item is required.";
+	const unfinished = draft.items.findIndex(
+		(entry) => missingManualFields(entry).length > 0,
+	);
+	if (unfinished !== -1) {
+		return `Finish item ${unfinished + 1} or remove it.`;
+	}
 	if (draft.totalPaidCents < 0) return "Total paid must be non-negative.";
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still

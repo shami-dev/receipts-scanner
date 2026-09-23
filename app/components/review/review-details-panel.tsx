@@ -9,7 +9,9 @@ import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
 import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
 
 /**
- * The "Lines add up to" read-only field and its badge. Fed as a prop rather than
+ * The "Lines add up to" read-only field and its badge — `null` once the
+ * reviewer has dismissed the gap ("It's correct"), since a flag they have
+ * already answered is only nagging. Fed as a prop rather than
  * computed here: the route runs the live `total` reconciliation oracle
  * (`reconcileDraft`) and passes the result. `null` hides the field.
  *
@@ -19,7 +21,7 @@ import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
 export interface LinesSum {
 	/** Pre-formatted, e.g. `€68.14`. */
 	text: string;
-	badge: { label: string; tone: "success" | "warning" | "neutral" };
+	badge: { label: string; tone: "success" | "warning" | "neutral" } | null;
 }
 
 interface ReviewDetailsPanelProps {
@@ -130,7 +132,7 @@ export function ReviewDetailsPanel({
 							·
 						</span>
 						<span className="font-medium">{totalText}</span>
-						{linesSum && (
+						{linesSum?.badge && (
 							<>
 								<span aria-hidden="true" className="text-base-content/70">
 									·
@@ -230,14 +232,18 @@ export function ReviewDetailsPanel({
 					</span>
 					<input
 						id="total-paid"
-						type="number"
-						min={0}
-						step={0.01}
+						type="text"
+						inputMode="decimal"
+						autoComplete="off"
 						className={`input input-sm w-full font-mono ${
 							totalPaidWarning ? "input-warning" : "input-bordered"
 						}`}
 						value={totalPaidInput}
-						onChange={(e) => onTotalPaidChange(e.target.value)}
+						// Text, not `type="number"` — see `toDecimalText` in
+						// `review-item-row.tsx`: same locale-comma problem.
+						onChange={(e) =>
+							onTotalPaidChange(e.target.value.replace(",", "."))
+						}
 						onBlur={onTotalPaidBlur}
 						aria-invalid={totalPaidWarning}
 						required
@@ -256,7 +262,7 @@ export function ReviewDetailsPanel({
 						</span>
 						<div
 							className={`flex h-8 items-center justify-between gap-2 rounded-field border px-3 ${
-								linesSum.badge.tone === "warning"
+								linesSum.badge?.tone === "warning"
 									? "border-warning bg-warning/10"
 									: "border-hairline bg-base-200/50"
 							}`}

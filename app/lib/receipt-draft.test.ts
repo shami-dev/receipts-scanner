@@ -9,6 +9,7 @@ import {
 	draftMatchesExtraction,
 	fromDateInputValue,
 	inputToCents,
+	missingManualFields,
 	type ReceiptDraft,
 	removeItem,
 	toDateInputValue,
@@ -370,13 +371,25 @@ describe("addItem / removeItem", () => {
 		expect(draft.items.map((entry) => entry.id)).toEqual([0, 2]);
 	});
 
-	it("starts a new row empty and zeroed", () => {
+	it("starts a new row with every field empty, not prefilled", () => {
 		const draft = addItem(createReceiptDraft(makeExtracted()));
 		expect(draft.items[2]).toMatchObject({
-			unitInput: "0.00",
-			totalInput: "0.00",
-			item: { rawName: "", quantity: 1, unitPriceCents: 0 },
+			quantityInput: "",
+			unitInput: "",
+			totalInput: "",
+			manual: { categoryChosen: false },
+			item: { rawName: "", quantity: null, totalPriceCents: 0 },
 		});
+	});
+
+	it("leaves the totals alone when a hand-added row is removed", () => {
+		// Adding a line and taking it back out is a no-op, not a €3 exclusion
+		// the reconciliation cue keeps netting against the total.
+		let draft = addItem(createReceiptDraft(makeExtracted()));
+		draft = updateItemPriceInput(draft, 2, "total", "3.00");
+		draft = removeItem(draft, 2);
+		expect(draft.excludedCents).toBe(0);
+		expect(draft.totalPaidCents).toBe(1250);
 	});
 
 	it("adds a removed item's price to excludedCents", () => {
@@ -466,6 +479,18 @@ describe("validateDraft", () => {
 			"0309-26-09T19:08:39",
 		);
 		expect(validateDraft(draft)).toBe("Enter a valid transaction date.");
+	});
+
+	it("refuses a hand-added row until it has a name, a price and a category", () => {
+		let draft = addItem(createReceiptDraft(makeExtracted()));
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+
+		draft = updateItemField(draft, 2, "rawName", "Bananas");
+		draft = updateItemPriceInput(draft, 2, "total", "1.20");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+
+		draft = updateItemField(draft, 2, "category", "PRODUCE");
+		expect(validateDraft(draft)).toBeNull();
 	});
 
 	it("still accepts an implausible but real date", () => {
@@ -639,5 +664,51 @@ describe("the per-line food flag", () => {
 	it("treats a row the user typed as food", () => {
 		const draft = addItem(createReceiptDraft(makeExtracted()));
 		expect(draft.items[draft.items.length - 1].item.pantryRelevant).toBe(true);
+	});
+});
+
+describe("a hand-added row", () => {
+	const added = () => addItem(createReceiptDraft(makeExtracted()));
+
+	it("lists what it still needs, and nothing for a scanned row", () => {
+		const draft = added();
+		expect(missingManualFields(draft.items[2])).toEqual([
+			"name",
+			"price",
+			"category",
+		]);
+		expect(missingManualFields(draft.items[0])).toEqual([]);
+	});
+
+	it("counts the category as chosen only once it is picked", () => {
+		// "OTHER" backs the row from the start, so picking it on purpose
+		// still has to register as a choice.
+		const draft = updateItemField(added(), 2, "category", "OTHER");
+		expect(draft.items[2].manual).toEqual({ categoryChosen: true });
+		expect(missingManualFields(draft.items[2])).not.toContain("category");
+	});
+
+	it("keeps a blank quantity and price blank on blur", () => {
+		let draft = commitItemQuantity(added(), 2);
+		draft = commitItemPrice(draft, 2, "total");
+		expect(draft.items[2]).toMatchObject({
+			quantityInput: "",
+			totalInput: "",
+			item: { quantity: null, totalPriceCents: 0 },
+		});
+	});
+
+	it("re-derives its hidden unit price when the quantity changes", () => {
+		let draft = updateItemPriceInput(added(), 2, "total", "3.00");
+		draft = updateItemQuantityInput(draft, 2, "2");
+		expect(draft.items[2].item).toMatchObject({
+			totalPriceCents: 300,
+			unitPriceCents: 150,
+		});
+	});
+
+	it("never sends its draft-only marker to the server", () => {
+		const receipt = toExtractedReceipt(added());
+		expect(receipt.receipt.items[2]).not.toHaveProperty("manual");
 	});
 });
