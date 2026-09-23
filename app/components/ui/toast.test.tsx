@@ -18,7 +18,7 @@ function markup(node: React.ReactElement): string {
 }
 
 describe("Toast", () => {
-	it("fills a success confirmation, and only quietly tints a neutral one", () => {
+	it("tints every tone soft — a status is never a solid fill", () => {
 		const success = markup(
 			<Toast tone="success" onDismiss={() => undefined}>
 				Receipt saved.
@@ -30,16 +30,15 @@ describe("Toast", () => {
 			</Toast>,
 		);
 
-		expect(success).toContain("alert alert-success");
-		expect(success).not.toContain("alert-soft");
+		expect(success).toContain("alert alert-soft alert-success");
 		expect(neutral).toContain("alert alert-soft");
 		expect(neutral).not.toContain("alert-success");
 	});
 
 	it("is quiet by default — a toast says nothing about being a win", () => {
-		expect(markup(<Toast onDismiss={() => undefined}>Done.</Toast>)).toContain(
-			"alert-soft",
-		);
+		const html = markup(<Toast onDismiss={() => undefined}>Done.</Toast>);
+		expect(html).toContain("alert-soft");
+		expect(html).not.toMatch(/alert-(success|warning|error)/);
 	});
 
 	it("maps warning and error to daisyUI's own alert tones", () => {
@@ -54,15 +53,15 @@ describe("Toast", () => {
 			</Toast>,
 		);
 
-		expect(warning).toContain("alert alert-warning");
-		expect(error).toContain("alert alert-error");
+		expect(warning).toContain("alert alert-soft alert-warning");
+		expect(error).toContain("alert alert-soft alert-error");
 	});
 
 	it("paints the close button in the alert's own ink, not the page's", () => {
 		// Without `text-current`, daisyUI's `.btn-ghost` re-declares `color` as
-		// `base-content`: on night's `success` fill that is a near-white glyph on
-		// bright teal at 1.15:1. Inheriting the alert's `success-content` instead
-		// measures 10.4:1 — so this class is the fix, not decoration.
+		// `base-content` — the page's ink rather than the tone's, so the close
+		// glyph would drift from the message beside it (and on a solid fill,
+		// were one ever reintroduced, could vanish outright).
 		const html = markup(
 			<Toast tone="success" onDismiss={() => undefined}>
 				Receipt saved.

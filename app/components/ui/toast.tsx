@@ -45,14 +45,17 @@ const TOAST_DURATION_MS = 6000;
 /** Tones with nothing else on the page still saying what happened — see above. */
 const PERSISTENT_TONES: ReadonlySet<ToastTone> = new Set(["warning", "error"]);
 
+// Soft for every tone — a status is a tint with role-coloured ink, never a
+// solid fill (see the semantic-scale note in `app/app.css`); `shadow-lg` below
+// gives it the edge to float above the page on.
 const TONE_CLASS: Record<ToastTone, string> = {
-	success: "alert alert-success",
+	success: "alert alert-soft alert-success",
 	// The quiet grey alert rather than a bare one: daisyUI's untoned `.alert`
 	// fills with `base-200` and borders in the very same `base-200`, leaving it
 	// no edge of its own to float above the page on.
 	neutral: "alert alert-soft",
-	warning: "alert alert-warning",
-	error: "alert alert-error",
+	warning: "alert alert-soft alert-warning",
+	error: "alert alert-soft alert-error",
 };
 
 interface ToastProps {
@@ -109,13 +112,12 @@ export function Toast({
 			>
 				<div className="flex items-center gap-4">
 					<span className="text-sm">{children}</span>
-					{/* `text-current` is load-bearing, not decoration: daisyUI's
-					 * `.btn`/`.btn-ghost` re-declare `color` as `base-content`, which
-					 * is the *page's* ink, not the alert's. On night's `success` fill
-					 * that put a near-white glyph on bright teal at 1.15:1 — this
-					 * inherits the alert's own `success-content` instead (10.4:1
-					 * night, 9.6:1 winter). See docs/design-tokens.md § "daisyUI
-					 * components". */}
+					{/* `text-current` keeps the glyph in the alert's own ink: daisyUI's
+					 * `.btn`/`.btn-ghost` re-declare `color` as `base-content`, the
+					 * *page's* ink. On the old solid fills that was load-bearing
+					 * (1.15:1 on night's teal `success`); on today's soft tints it
+					 * keeps the close button in the tone's colour, like the text
+					 * beside it. See docs/design-tokens.md § "daisyUI components". */}
 					<button
 						type="button"
 						className="btn btn-square btn-ghost btn-xs shrink-0 text-current"

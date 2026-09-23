@@ -935,7 +935,7 @@ export default function Upload({
 			 * narrowed to its content rather than the old full-width bar, since it
 			 * doesn't need to read as a page-wide system notice. */}
 			<noscript>
-				<div className="alert alert-warning w-fit max-w-full">
+				<div className="alert alert-soft alert-warning w-fit max-w-full">
 					<span>
 						Uploading a receipt needs JavaScript: your browser sends the file to
 						our image host directly, which is what lets a full-size photo

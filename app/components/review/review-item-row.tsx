@@ -272,12 +272,14 @@ export function ReviewItemRow({
 							    a generic "needs attention" means the subcategory,
 							    or that this line isn't food at all. */}
 							{subcategoryNeedsAttention && (
-								<span className="badge badge-info badge-xs">
+								<span className="badge badge-soft badge-info badge-xs">
 									New subcategory
 								</span>
 							)}
 							{needsAttention && isFlagged && (
-								<span className="badge badge-info badge-xs">Non-food</span>
+								<span className="badge badge-soft badge-info badge-xs">
+									Non-food
+								</span>
 							)}
 						</span>
 						<span className="break-words text-xs text-base-content/70">
