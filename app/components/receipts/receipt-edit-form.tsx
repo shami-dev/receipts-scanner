@@ -119,7 +119,7 @@ export function ReceiptEditForm({
 							label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
 							tone: "warning",
 						}
-					: { label: `${gapLabel} difference`, tone: "neutral" },
+					: null,
 	};
 
 	const flaggedItemCount = draft.items.filter(

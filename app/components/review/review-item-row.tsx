@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import {
 	CaretDownIcon,
 	CheckIcon,
@@ -9,10 +9,12 @@ import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
-import type {
-	EditableItemField,
-	PriceField,
-	ReceiptItemDraft,
+import {
+	type EditableItemField,
+	type ManualItemField,
+	missingManualFields,
+	type PriceField,
+	type ReceiptItemDraft,
 } from "~/lib/receipt-draft";
 import {
 	CATEGORY_DISPLAY_NAMES,
@@ -58,6 +60,59 @@ interface ReviewItemRowProps {
 const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
 const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
 
+const MISSING_LABEL: Record<ManualItemField, string> = {
+	name: "name",
+	price: "price",
+	category: "category",
+};
+
+/**
+ * Money and quantity are typed as text, not `type="number"`: a number input
+ * renders its value in the browser's own locale — `3,00` on a Portuguese
+ * machine — beside a summary that says `€3.00`, and nudges the value on a
+ * stray scroll. `inputMode="decimal"` still brings up the numeric keypad, and
+ * a typed comma is read as the decimal point it was meant as.
+ */
+function toDecimalText(value: string): string {
+	return value.replace(",", ".");
+}
+
+/**
+ * A native `<select>` wearing the same caret as `Combobox` — daisyUI draws its
+ * own gradient chevron, which sat beside the combobox's glyph as a second,
+ * different dropdown arrow in the same form. `placeholderShown` dims the text
+ * to match an empty combobox's placeholder while nothing is chosen.
+ */
+function Select({
+	placeholderShown = false,
+	children,
+	...props
+}: ComponentProps<"select"> & { placeholderShown?: boolean }) {
+	return (
+		<span className="relative block">
+			<select
+				{...props}
+				className={`select select-bordered select-sm w-full cursor-pointer bg-none pr-9 ${
+					placeholderShown ? "text-base-content/50" : ""
+				}`}
+			>
+				{children}
+			</select>
+			<span className="-translate-y-1/2 pointer-events-none absolute top-1/2 right-1 flex h-7 w-7 items-center justify-center text-base-content/50">
+				<CaretDownIcon aria-hidden className="h-3 w-3" />
+			</span>
+		</span>
+	);
+}
+
+/** "name, price and category" — the collapsed summary's to-do line. */
+function listMissing(missing: ManualItemField[]): string {
+	const labels = missing.map((field) => MISSING_LABEL[field]);
+	return labels.length > 1
+		? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
+		: (labels[0] ?? "");
+}
+
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that
  * makes a 40-line receipt scannable. Carries every field the old card did,
@@ -86,6 +141,14 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
  * line is a separate, always-available "Remove item" link level with
  * Subcategory — on every line, food or not, with its own yes/no rather than
  * a second option paired with keeping it.
+ *
+ * A row the user added by hand (`entry.manual`) is typed from the paper, not
+ * checked against a reading, so it gets a shorter form — name, quantity, line
+ * total, category, subcategory — with every field starting empty. Unit is
+ * never stored and unit price is derived from the total, and product type is
+ * the model's own label; asking for any of them would be busywork. It stays
+ * `warning` until a name, a price and a category are all filled
+ * (`missingManualFields`), and Save refuses it until then.
  *
  * The summary button carries a persistent `bg-wash` while its own fields are
  * open — otherwise, toggling one row among many gives no lasting sign of
@@ -137,7 +200,11 @@ export function ReviewItemRow({
 	);
 	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
 
+	const manual = entry.manual != null;
+	const missing = missingManualFields(entry);
+
 	const invalid =
+		missing.length > 0 ||
 		item.rawName.trim() === "" ||
 		(entry.quantityInput.trim() !== "" &&
 			!VALID_QUANTITY.test(entry.quantityInput.trim())) ||
@@ -149,20 +216,16 @@ export function ReviewItemRow({
 	// `createEmptyItem` (`receipt-draft.ts`) has to give a freshly added row
 	// some valid `CategoryId` — "OTHER" — since nothing downstream (Save's
 	// `isValidCategoryId` check, the taxonomy walk at the write boundary)
-	// accepts an unset one. But showing that default as already chosen reads
-	// as the model's own pick, on a row the model never saw. A real
-	// extraction always has a printed name, so a blank one here is the tell
-	// for "nobody has looked at this yet" — seeded once at mount, since a
-	// deliberate `rawName` edit shouldn't retroactively blank a category
-	// someone already chose. The select shows nothing until the row is
-	// touched; "OTHER" still backs it if Save fires before it is.
-	const [categoryTouched, setCategoryTouched] = useState(
-		() => item.rawName.trim() !== "",
-	);
+	// accepts an unset one. But showing that default as already chosen would
+	// read as a pick nobody made, so the select shows a placeholder until the
+	// draft records a real choice.
+	const categoryChosen = entry.manual?.categoryChosen ?? true;
 
 	// Neither a non-food line nor a proposed subcategory is a decision that
 	// blocks anything — both are the model's own call, shown for information.
-	// Only an actually invalid field forces the row open on load.
+	// Only an actually invalid field forces the row open on load (and again
+	// whenever the row turns invalid), but it can still be closed — the
+	// summary keeps the warning ring, and Save names the row if it blocks.
 	const [open, setOpen] = useState(invalid);
 	useEffect(() => {
 		if (invalid) setOpen(true);
@@ -218,11 +281,95 @@ export function ReviewItemRow({
 	const productType = item.productType.trim();
 	const printedName = item.rawName.trim();
 	const categoryPath = [
-		CATEGORY_DISPLAY_NAMES[item.category],
+		categoryChosen ? CATEGORY_DISPLAY_NAMES[item.category] : "",
 		item.subcategory.trim(),
 	]
 		.filter(Boolean)
 		.join(" → ");
+	const summaryDetail =
+		missing.length > 0
+			? `Needs ${listMissing(missing)}`
+			: [productType ? printedName : "", categoryPath]
+					.filter(Boolean)
+					.join(" · ");
+
+	const quantityField = (
+		<label className="flex flex-col gap-2">
+			<span className="text-sm font-medium text-base-content/70">Qty</span>
+			<input
+				id={`item-${index}-quantity`}
+				type="text"
+				inputMode="decimal"
+				autoComplete="off"
+				placeholder={manual ? "1" : undefined}
+				className="input input-bordered input-sm w-full font-mono"
+				value={entry.quantityInput}
+				onChange={(e) => onQuantityChange(id, toDecimalText(e.target.value))}
+				onBlur={() => onQuantityBlur(id)}
+			/>
+		</label>
+	);
+	const unitField = (
+		<label className="flex flex-col gap-2" htmlFor={`item-${index}-unit`}>
+			<span className="text-sm font-medium text-base-content/70">Unit</span>
+			<Select
+				id={`item-${index}-unit`}
+				value={item.unit}
+				onChange={(e) => {
+					// Narrow rather than cast — mirrors the category select
+					// below. Every option comes from `UNITS`, so this only
+					// keeps the write honest without an `as`.
+					const next = UNITS.find((u) => u === e.target.value);
+					if (next) onFieldChange(id, "unit", next);
+				}}
+			>
+				{UNITS.map((unit) => (
+					<option key={unit} value={unit}>
+						{unit}
+					</option>
+				))}
+			</Select>
+		</label>
+	);
+	const unitPriceField = (
+		<label className="flex flex-col gap-2">
+			<span className="text-sm font-medium text-base-content/70">
+				Unit price
+			</span>
+			<input
+				id={`item-${index}-unitPrice`}
+				type="text"
+				inputMode="decimal"
+				autoComplete="off"
+				className="input input-bordered input-sm w-full font-mono"
+				value={entry.unitInput}
+				onChange={(e) =>
+					onPriceChange(id, "unit", toDecimalText(e.target.value))
+				}
+				onBlur={() => onPriceBlur(id, "unit")}
+			/>
+		</label>
+	);
+	const totalField = (
+		<label className="flex flex-col gap-2">
+			<span className="text-sm font-medium text-base-content/70">
+				Line total
+			</span>
+			<input
+				id={`item-${index}-totalPrice`}
+				type="text"
+				inputMode="decimal"
+				autoComplete="off"
+				placeholder={manual ? "0.00" : undefined}
+				className="input input-bordered input-sm w-full font-mono"
+				value={entry.totalInput}
+				onChange={(e) =>
+					onPriceChange(id, "total", toDecimalText(e.target.value))
+				}
+				onBlur={() => onPriceBlur(id, "total")}
+			/>
+		</label>
+	);
 
 	return (
 		<li className={`${TONE_ROW_TINT[tone]} ${collapsible ? "" : "px-5 py-4"}`}>
@@ -231,9 +378,8 @@ export function ReviewItemRow({
 					type="button"
 					aria-expanded={open}
 					aria-controls={`item-${index}-fields`}
-					disabled={invalid}
 					onClick={() => setOpen((v) => !v)}
-					className={`focus-ring-inset flex w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent ${
+					className={`focus-ring-inset flex w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-wash ${
 						open ? "bg-wash" : ""
 					}`}
 				>
@@ -279,21 +425,19 @@ export function ReviewItemRow({
 								<Badge tone="info">Not food</Badge>
 							)}
 						</span>
-						<span className="break-words text-xs text-base-content/70">
-							{[productType ? printedName : "", categoryPath]
-								.filter(Boolean)
-								.join(" · ")}
-						</span>
+						{summaryDetail && (
+							<span className="break-words text-xs text-base-content/70">
+								{summaryDetail}
+							</span>
+						)}
 					</span>
 					<span className="shrink-0 font-mono text-sm font-medium">
 						{priceText}
 					</span>
-					{!invalid && (
-						<CaretDownIcon
-							aria-hidden="true"
-							className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-						/>
-					)}
+					<CaretDownIcon
+						aria-hidden="true"
+						className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+					/>
 				</button>
 			)}
 			<div
@@ -315,38 +459,42 @@ export function ReviewItemRow({
 						/>
 					</label>
 
+					{!manual && (
+						<label
+							className="flex flex-col gap-2"
+							htmlFor={`item-${index}-productType`}
+						>
+							<span className="text-sm font-medium text-base-content/70">
+								Product type
+							</span>
+							<Combobox
+								id={`item-${index}-productType`}
+								value={item.productType}
+								options={productTypeOptions}
+								onChange={(value) => onFieldChange(id, "productType", value)}
+								emptyMessage="No product types saved for this subcategory yet"
+							/>
+						</label>
+					)}
+
 					<label
 						className="flex flex-col gap-2"
-						htmlFor={`item-${index}-productType`}
+						htmlFor={`item-${index}-category`}
 					>
-						<span className="text-sm font-medium text-base-content/70">
-							Product type
-						</span>
-						<Combobox
-							id={`item-${index}-productType`}
-							value={item.productType}
-							options={productTypeOptions}
-							onChange={(value) => onFieldChange(id, "productType", value)}
-							emptyMessage="No product types saved for this subcategory yet"
-						/>
-					</label>
-
-					<label className="flex flex-col gap-2">
 						<span className="text-sm font-medium text-base-content/70">
 							Category
 						</span>
-						<select
+						<Select
 							id={`item-${index}-category`}
-							className="select select-bordered select-sm w-full cursor-pointer"
-							value={categoryTouched ? item.category : ""}
+							placeholderShown={!categoryChosen}
+							value={categoryChosen ? item.category : ""}
 							onChange={(e) => {
 								if (isValidCategoryId(e.target.value)) {
-									setCategoryTouched(true);
 									onFieldChange(id, "category", e.target.value);
 								}
 							}}
 						>
-							{!categoryTouched && (
+							{!categoryChosen && (
 								<option value="" disabled>
 									Select a category
 								</option>
@@ -356,7 +504,7 @@ export function ReviewItemRow({
 									{CATEGORY_DISPLAY_NAMES[categoryId]}
 								</option>
 							))}
-						</select>
+						</Select>
 					</label>
 
 					{/* A `<div>`, not a `<label>` — the checkbox below needs its own
@@ -409,78 +557,11 @@ export function ReviewItemRow({
 
 				<div className="flex flex-col gap-3">
 					<div className="grid grid-cols-2 gap-3">
-						<label className="flex flex-col gap-2">
-							<span className="text-sm font-medium text-base-content/70">
-								Qty
-							</span>
-							<input
-								id={`item-${index}-quantity`}
-								type="number"
-								min={0}
-								step={0.001}
-								className="input input-bordered input-sm w-full font-mono"
-								value={entry.quantityInput}
-								onChange={(e) => onQuantityChange(id, e.target.value)}
-								onBlur={() => onQuantityBlur(id)}
-							/>
-						</label>
-
-						<label className="flex flex-col gap-2">
-							<span className="text-sm font-medium text-base-content/70">
-								Unit
-							</span>
-							<select
-								id={`item-${index}-unit`}
-								className="select select-bordered select-sm w-full cursor-pointer"
-								value={item.unit}
-								onChange={(e) => {
-									// Narrow rather than cast — mirrors the category select
-									// above. Every option comes from `UNITS`, so this only
-									// keeps the write honest without an `as`.
-									const next = UNITS.find((u) => u === e.target.value);
-									if (next) onFieldChange(id, "unit", next);
-								}}
-							>
-								{UNITS.map((unit) => (
-									<option key={unit} value={unit}>
-										{unit}
-									</option>
-								))}
-							</select>
-						</label>
+						{quantityField}
+						{manual ? totalField : unitField}
 					</div>
-
-					<label className="flex flex-col gap-2">
-						<span className="text-sm font-medium text-base-content/70">
-							Unit price
-						</span>
-						<input
-							id={`item-${index}-unitPrice`}
-							type="number"
-							min={0}
-							step={0.01}
-							className="input input-bordered input-sm w-full font-mono"
-							value={entry.unitInput}
-							onChange={(e) => onPriceChange(id, "unit", e.target.value)}
-							onBlur={() => onPriceBlur(id, "unit")}
-						/>
-					</label>
-
-					<label className="flex flex-col gap-2">
-						<span className="text-sm font-medium text-base-content/70">
-							Line total
-						</span>
-						<input
-							id={`item-${index}-totalPrice`}
-							type="number"
-							min={0}
-							step={0.01}
-							className="input input-bordered input-sm w-full font-mono"
-							value={entry.totalInput}
-							onChange={(e) => onPriceChange(id, "total", e.target.value)}
-							onBlur={() => onPriceBlur(id, "total")}
-						/>
-					</label>
+					{!manual && unitPriceField}
+					{!manual && totalField}
 
 					{/* Level with Subcategory in the left column, and on every
 					    line — food or not — so removing one is never buried

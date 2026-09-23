@@ -433,7 +433,7 @@ function ReviewReceiptForm({
 	// A blank total parses to 0 cents, which would flash a bogus gap while the
 	// field is being retyped — so hold the cue until a total is entered.
 	const totalEntered = draft.totalPaidInput.trim() !== "";
-	// "Leave it — this is right" dismisses the gap it was shown for. A later edit
+	// "It's correct" dismisses the gap it was shown for. A later edit
 	// that moves the gap re-arms the cue; the same gap stays dismissed.
 	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
 		null,
@@ -509,7 +509,8 @@ function ReviewReceiptForm({
 							label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
 							tone: "warning",
 						}
-					: { label: `${gapLabel} difference`, tone: "neutral" },
+					: // Dismissed: the reviewer said it's right, so stop flagging it.
+						null,
 	};
 
 	/** "Add a missing line" from the cue: append a row and bring it into view. */

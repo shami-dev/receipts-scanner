@@ -451,7 +451,7 @@ export default function DevFlowB() {
 						label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
 						tone: "warning",
 					}
-				: { label: `${gapLabel} difference`, tone: "neutral" },
+				: null,
 	};
 
 	function handleAddMissingLine() {
