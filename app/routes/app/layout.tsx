@@ -24,11 +24,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// exhausted limit surfaced only as a generic error on `/upload`. The
 		// chip makes it visible from anywhere in the app.
 		peekDailyQuota(user.id, "receipt_upload", { request }),
-		// The Inbox nav count — shared with `/inbox`'s own loader on the same
+		// The To review list nav count — shared with `/to-review`'s own loader on the same
 		// request via `listPendingReceipts`'s per-navigation cache.
 		countPendingReceipts(user.id, { request }),
 		// A failed email is also something waiting on the user, so it counts
-		// toward the same badge rather than being invisible until `/inbox`.
+		// toward the same badge rather than being invisible until `/to-review`.
 		countFailedInboundEmails(user.id, { request }),
 	]);
 	return {
@@ -50,7 +50,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 		{ to: "/dashboard", label: "Dashboard", icon: ChartBarIcon },
 		{ to: "/receipts", label: "Receipts", icon: ReceiptIcon },
 		{
-			to: "/inbox",
+			to: "/to-review",
 			label: pendingCount > 0 ? `To review (${pendingCount})` : "To review",
 			icon: TrayIcon,
 		},
@@ -126,7 +126,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					 * (not baseline) so each link's icon lines up with its label
 					 * instead of sitting off the text baseline. Both link states
 					 * carry the 2px underline + padding, so activating one never
-					 * nudges the row — only the colour. `tabular-nums` keeps Inbox's
+					 * nudges the row — only the colour. `tabular-nums` keeps To review's
 					 * digits from nudging its width as the count changes. */}
 					<div className="col-start-2 hidden h-full items-stretch text-sm sm:flex">
 						<NavLinks

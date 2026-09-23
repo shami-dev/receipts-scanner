@@ -6,10 +6,10 @@ import {
 	useSearchParams,
 	useSubmit,
 } from "react-router";
-import { AddressCard } from "~/components/inbox/address-card";
-import { ReplaceAddressDialog } from "~/components/inbox/replace-address-dialog";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { AddressCard } from "~/components/to-review/address-card";
+import { ReplaceAddressDialog } from "~/components/to-review/replace-address-dialog";
 import { Panel } from "~/components/ui/panel";
 import { StatusBadge } from "~/components/ui/status-badge";
 import { Toast } from "~/components/ui/toast";
@@ -27,18 +27,18 @@ import {
 	listFailedInboundEmails,
 } from "~/lib/inbound-email.server";
 import {
-	type FailedEmailRow,
-	type InboxRow,
-	mapInboundEmailToFailedRow,
-	mapPendingReceiptToInboxRow,
-} from "~/lib/inbox-rows";
-import {
 	discardPendingReceipt,
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
 import { requireUser } from "~/lib/require-user.server";
+import {
+	type FailedEmailRow,
+	mapInboundEmailToFailedRow,
+	mapPendingReceiptToToReviewRow,
+	type ToReviewRow,
+} from "~/lib/to-review-rows";
 
-import type { Route } from "./+types/inbox";
+import type { Route } from "./+types/to-review";
 
 /** One non-redirect action outcome: something went wrong, nothing was changed. */
 function actionError(status: number) {
@@ -67,7 +67,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		: null;
 
 	return {
-		rows: entries.map((entry) => mapPendingReceiptToInboxRow(entry)),
+		rows: entries.map((entry) => mapPendingReceiptToToReviewRow(entry)),
 		failedEmails: failedEmails.map((entry) =>
 			mapInboundEmailToFailedRow(entry),
 		),
@@ -115,7 +115,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 function reviewUrl(token: string): string {
-	return `/inbox/review?token=${encodeURIComponent(token)}`;
+	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
 
 /** "Scanned 15 Sept" — drops the year, since a 30-day queue never spans one. */
@@ -123,7 +123,7 @@ function scannedLabel(iso: string): string {
 	return `Scanned ${formatDate(new Date(iso), "en-GB", { day: "numeric", month: "short" })}`;
 }
 
-function InboxEmptyState({ address }: { address: string | null }) {
+function ToReviewEmptyState({ address }: { address: string | null }) {
 	return (
 		<div className="rounded-box border border-hairline px-5 py-14 text-center">
 			<p className="font-medium">Nothing waiting for review</p>
@@ -140,15 +140,15 @@ function InboxEmptyState({ address }: { address: string | null }) {
 }
 
 /** "Emailed from x@y.com" — the second detail line, email rows only. */
-function emailedLabel(row: InboxRow): string {
+function emailedLabel(row: ToReviewRow): string {
 	return row.sourceFrom ? `Emailed from ${row.sourceFrom}` : "Emailed";
 }
 
-function InboxRowItem({
+function ToReviewRowItem({
 	row,
 	onDiscard,
 }: {
-	row: InboxRow;
+	row: ToReviewRow;
 	onDiscard: (token: string) => void;
 }) {
 	// Line one always carries the scanned date, upload or email alike, plus
@@ -238,7 +238,7 @@ function FailedEmailRowItem({
 	);
 }
 
-export default function Inbox({
+export default function ToReview({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
@@ -251,7 +251,7 @@ export default function Inbox({
 	const [replaceError, setReplaceError] = useState(false);
 	const [dismissError, setDismissError] = useState(false);
 	const [searchParams, setSearchParams] = useSearchParams();
-	// `?expired=1` — a review link led nowhere (`/inbox/review` redirects here
+	// `?expired=1` — a review link led nowhere (`/to-review/receipt` redirects here
 	// when its token is missing or gone). Captured into state once and stripped
 	// straight back off the URL, so a plain refresh doesn't pin the toast.
 	const [showExpiredToast, setShowExpiredToast] = useState(
@@ -399,11 +399,15 @@ export default function Inbox({
 			)}
 
 			{rows.length === 0 ? (
-				<InboxEmptyState address={address} />
+				<ToReviewEmptyState address={address} />
 			) : (
 				<Panel tone="warning" title={`To review · ${rows.length}`} divided>
 					{rows.map((row) => (
-						<InboxRowItem key={row.token} row={row} onDiscard={openDiscard} />
+						<ToReviewRowItem
+							key={row.token}
+							row={row}
+							onDiscard={openDiscard}
+						/>
 					))}
 				</Panel>
 			)}
@@ -442,10 +446,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load your inbox"
+			title="Could not load your receipts to review"
 			description="Your reviews are safe — only this page failed to load. Try again in a moment."
-			to="/inbox"
-			label="Reload inbox"
+			to="/to-review"
+			label="Reload"
 		/>
 	);
 }

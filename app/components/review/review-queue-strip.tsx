@@ -1,23 +1,23 @@
 interface ReviewQueueStripProps {
-	/** 1-based position of this review in Inbox order. */
+	/** 1-based position of this review in To review order. */
 	position: number;
-	/** How many reviews are waiting in the Inbox, this one included. */
+	/** How many reviews are waiting in the To review list, this one included. */
 	total: number;
 	/**
-	 * Jump to the next review in the Inbox without saving this one. Absent when
+	 * Jump to the next review in the To review list without saving this one. Absent when
 	 * this is the only one waiting.
 	 */
 	onSkip?: () => void;
 }
 
 /**
- * Where this review sits in the Inbox, when more than one is waiting.
+ * Where this review sits in the To review list, when more than one is waiting.
  *
  * Framed off the live queue rather than the upload that produced it: a review
  * is finished by leaving the queue, so earlier reviews are not "done" ones, just
  * other receipts still waiting — which is why there is no done / to-go split and
  * no progress bar pretending otherwise. No "Previous": saving moves forward in
- * Inbox order, and backwards navigation would need a rule not worth inventing.
+ * To review order, and backwards navigation would need a rule not worth inventing.
  */
 export function ReviewQueueStrip({
 	position,

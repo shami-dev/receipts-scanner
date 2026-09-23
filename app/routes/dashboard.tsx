@@ -443,8 +443,8 @@ const CONFIRMATION: Record<
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	const [searchParams, setSearchParams] = useSearchParams();
 	// `?saved=1` / `?discarded=1` are set once, by the redirect a review's own
-	// save or discard action sends here when it empties the Inbox
-	// (`inbox.review.tsx`'s `nextReview`).
+	// save or discard action sends here when it empties the To review list
+	// (`to-review.receipt.tsx`'s `nextReview`).
 	// Captured into state on the first render rather than read from
 	// `searchParams` on every one: the effect below strips the param right back
 	// off the URL, and left in place it would reappear on a plain refresh and

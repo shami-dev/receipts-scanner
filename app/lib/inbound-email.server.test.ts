@@ -426,7 +426,7 @@ describe("processing an email's attachments", () => {
 	});
 });
 
-describe("listing failed emails for the Inbox", () => {
+describe("listing failed emails for the To review list", () => {
 	it("surfaces a failed row with its recorded reason", async () => {
 		await db.insert(schema.inboundEmails).values({
 			id: "email-failed",

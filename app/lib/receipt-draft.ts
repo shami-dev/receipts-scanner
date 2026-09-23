@@ -2,7 +2,6 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
-import { FALLBACK_SUBCATEGORY } from "~/lib/receipt-taxonomy";
 import { canonicalStoreName } from "~/lib/store-name";
 
 /**
@@ -147,13 +146,20 @@ function quantityInputFor(quantity: number | null): string {
 /**
  * A blank row, built fresh each time so no two rows share an object. A row a
  * user typed has no printed tax class to report, and `"?"` says so — an empty
- * string would claim the receipt showed one.
+ * string would claim the receipt showed one. Subcategory starts empty rather
+ * than pre-filled with the fallback name — `findOrCreateClassifiedProduct`
+ * (`receipts.server.ts`) already falls back to it for an unresolved value at
+ * the write boundary, so leaving the field blank here costs nothing and
+ * doesn't misrepresent an untouched row as one somebody classified
+ * "Uncategorized" on purpose; the review row's own `canonicalizeSubcategory`
+ * call reads an empty string as unset too, so it never shows as a "proposed"
+ * name needing review.
  */
 function createEmptyItem(): ExtractedReceiptItem {
 	return {
 		rawName: "",
 		category: "OTHER",
-		subcategory: FALLBACK_SUBCATEGORY,
+		subcategory: "",
 		productType: "",
 		quantity: 1,
 		unit: "pieces",

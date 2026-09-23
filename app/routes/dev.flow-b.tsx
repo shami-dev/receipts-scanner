@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
-import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
+import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReconciliationCue } from "~/components/review/reconciliation-cue";
 import {
@@ -15,7 +15,7 @@ import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
@@ -27,12 +27,12 @@ import { reconcileDraft } from "~/lib/review-reconciliation";
 import type { Route } from "./+types/dev.flow-b";
 
 /**
- * A dev-only gallery of the Flow B (`/inbox/review`) screen, built from the
+ * A dev-only gallery of the Flow B (`/to-review/receipt`) screen, built from the
  * `app/components/review/` set and hard-coded extractions. There is no component
  * test harness in this repo, so this is the only way to review the visual work
  * without seeding a pending row and spending an OpenAI scan.
  *
- * The live route (`inbox.review.tsx`) renders the same components with real
+ * The live route (`to-review.receipt.tsx`) renders the same components with real
  * data. The queue strip, discard dialog and small-screen note each land here as
  * their own state in a later PR.
  */
@@ -49,7 +49,7 @@ const STATES = [
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
-	{ id: "batch", label: "6 · Inbox progress" },
+	{ id: "batch", label: "6 · To review progress" },
 	{ id: "small-screen", label: "7 · Small screen" },
 	{ id: "duplicate", label: "8 · Possible duplicate" },
 	{ id: "implausible-date", label: "9 · Date looks wrong" },
@@ -60,15 +60,15 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type and the per-item food flag. The invented subcategory is the only line carrying warning styling, and it explains itself rather than demanding a decision before saving.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. A subcategory outside the vocabulary gets a small info-toned 'New subcategory' badge beside the item name in the collapsed summary, not buried in the field it's about, plus an 'I reviewed.' checkbox by the field itself — checking it clears the badge and turns the row's status green without changing any data, unchecking brings it back; nothing about it blocks saving or forces the row open.",
 	"non-food":
-		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…) and the review screen rolls the count up above the items, then cues each flagged line for removal — advice, never a save gate. A line kept anyway stays in the receipt total but is left out of every food insight. Warning tint, not error styling: nothing here is wrong, it just may not belong.",
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Non-food' badge beside the item name in the collapsed summary, plus the same 'I reviewed.' checkbox the proposed-subcategory case uses, full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
 		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
 	saving:
-		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the Inbox.",
+		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the To review list.",
 	batch:
-		'The queue strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. It counts the Inbox, not the upload the receipt came from — a review is finished by leaving the queue, so the receipts before this one are not "done", just other receipts still waiting, which is why there is no done / to-go split or progress bar. The copy says outright that the rest wait in the Inbox, so Skip for now is a safe move; it moves to the next receipt in Inbox order, wrapping to the first. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards.',
+		'The queue strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. It counts the To review list, not the upload the receipt came from — a review is finished by leaving the queue, so the receipts before this one are not "done", just other receipts still waiting, which is why there is no done / to-go split or progress bar. The copy says outright that the rest wait in the To review list, so Skip for now is a safe move; it moves to the next receipt in To review order, wrapping to the first. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards.',
 	"small-screen":
 		"An advisory, not a stop. The review form was deliberately made to work at 375px — the items table was removed for exactly this reason — so refusing to render it would throw away shipped, verified work. Instead the note states the constraint, offers the link, and gets out of the way; it is dismissible and CSS-gated (sm:hidden at the call site) rather than driven by a JS viewport check, so it costs nothing on the server. Shown here unconditionally so the state is reviewable at desktop width.",
 	discard:
@@ -352,7 +352,7 @@ function Frame({ children }: { children: ReactNode }) {
 					<span className="h-2.5 w-2.5 rounded-full bg-track" />
 				</div>
 				<div className="truncate rounded-field border border-hairline bg-base-100 px-3 py-1 font-mono text-xs text-base-content/70">
-					receipts.local/inbox/review?token=a3e91d
+					receipts.local/to-review/receipt?token=a3e91d
 				</div>
 			</div>
 			<div className="flex items-center justify-between border-b border-hairline px-8 py-4">
@@ -401,6 +401,8 @@ export default function DevFlowB() {
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
+	const allNonFood =
+		flaggedItemCount > 0 && flaggedItemCount === draft.items.length;
 
 	// The real shared `total` oracle, re-run live over the active draft — the
 	// same call the route makes.
@@ -424,13 +426,7 @@ export default function DevFlowB() {
 		NON_PURCHASE_FIXTURE.receipt.isPurchase === false &&
 		!dismissedNonPurchase;
 
-	// Same readback + "still open" logic as the live route (sketch 5).
-	const saveReadback = `${
-		draft.store.name.trim() || "No store"
-	} · ${formatReceiptDate(draft.transactionDate)} · ${formatCurrency(
-		draft.totalPaidCents,
-		draft.currency,
-	)} · ${describeCount(draft.items.length, "item")}`;
+	// Same "still open" logic as the live route (sketch 5).
 	const openCheckIds = [
 		showNonPurchaseCue && "non-purchase-cue",
 		showDateCue && "date-plausibility-cue",
@@ -514,12 +510,8 @@ export default function DevFlowB() {
 
 						<div className="flex flex-col gap-2">
 							<h1 className="text-2xl font-semibold tracking-tight">
-								Check this receipt
+								Review this receipt
 							</h1>
-							<p className="max-w-2xl text-sm text-base-content/70">
-								Everything below is what we read from the photo. Change anything
-								that doesn't match — saving moves you to the next receipt.
-							</p>
 						</div>
 
 						{active === "duplicate" && (
@@ -538,10 +530,9 @@ export default function DevFlowB() {
 							/>
 						)}
 
-						<NonFoodReceiptRollup
-							flaggedCount={flaggedItemCount}
-							itemCount={draft.items.length}
-						/>
+						{allNonFood && (
+							<NonFoodReceiptCue onDiscard={noop} onKeepReviewing={noop} />
+						)}
 
 						<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
 							<div className="lg:sticky lg:top-4">
@@ -596,9 +587,6 @@ export default function DevFlowB() {
 										<h3 className="text-sm font-medium">
 											Items · {draft.items.length}
 										</h3>
-										<span className="text-xs text-base-content/70">
-											Anything you change sticks
-										</span>
 									</header>
 									<ul className="divide-y divide-hairline-soft">
 										{draft.items.map((entry, index) => (
@@ -615,18 +603,23 @@ export default function DevFlowB() {
 												onPriceChange={actions.setItemPriceInput}
 												onPriceBlur={actions.commitItemPriceInput}
 												onRemove={actions.removeItem}
+												collapsible
+												currency={draft.currency}
 											/>
 										))}
 									</ul>
 									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4">
-										<button
-											id="add-item"
-											type="button"
-											className="btn btn-outline btn-sm"
-											onClick={actions.addItem}
-										>
-											Add an item
-										</button>
+										<p className="text-sm text-base-content/70">
+											Scan missed an item?{" "}
+											<button
+												id="add-item"
+												type="button"
+												className="text-link focus-ring font-medium"
+												onClick={actions.addItem}
+											>
+												Add item
+											</button>
+										</p>
 									</div>
 								</section>
 
@@ -648,18 +641,13 @@ export default function DevFlowB() {
 													{openCheckIds.length === 1 ? "it" : "the first"} ↑
 												</button>
 											</>
-										) : (
-											"Ready to save"
-										)
-									}
-									detail={
-										isSaving
-											? "Writing the receipt and opening the next one."
-											: saveReadback
+										) : undefined
 									}
 									saveLabel={saveLabel}
+									saveLabelShort="Save"
 									isSaving={isSaving}
 									onDiscard={noop}
+									onLater={noop}
 								/>
 							</div>
 						</div>

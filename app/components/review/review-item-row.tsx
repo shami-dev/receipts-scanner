@@ -1,6 +1,12 @@
-import { XIcon } from "~/components/icons";
-import { NonFoodLineCue } from "~/components/review/non-food-cue";
+import { useEffect, useState } from "react";
+import {
+	CaretDownIcon,
+	CheckIcon,
+	ExclamationMarkIcon,
+	XIcon,
+} from "~/components/icons";
 import { Combobox } from "~/components/ui/combobox";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import type {
 	EditableItemField,
@@ -40,21 +46,50 @@ interface ReviewItemRowProps {
 	onPriceChange: (id: number, field: PriceField, value: string) => void;
 	onPriceBlur: (id: number, field: PriceField) => void;
 	onRemove: (id: number) => void;
+	/** Progressive disclosure: collapse to a one-glance summary and open the
+	 * fields only for a flagged, empty or malformed line. Off for the saved-
+	 * receipt editor, which is all editing. */
+	collapsible?: boolean;
+	/** For the collapsed summary's price. */
+	currency?: string;
 }
+
+const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
+const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
 
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that
  * makes a 40-line receipt scannable. Carries every field the old card did,
- * including `productType` and the per-item food flag; the category select
- * renders `CATEGORY_DISPLAY_NAMES` rather than the raw ids the old card showed.
+ * including `productType`; the category select renders `CATEGORY_DISPLAY_NAMES`
+ * rather than the raw ids the old card showed.
  *
  * Fields split into two stacks — what it is, and how much — so nothing is ever
  * squeezed to a sliver of a column the way Qty used to be, clipped to a single
  * glyph inside a shared 12-column grid. Reordering is gone too: it was
  * mouse-only, with no keyboard path, and never persisted past this form — the
- * DB has no column to hold item order. A `focus-within` wash marks whichever
- * row the user is actually typing into, since editing means glancing back and
- * forth between this list and the receipt photo beside it.
+ * DB has no column to hold item order.
+ *
+ * The row's status is a three-way tone, not a binary flag: `warning` is a
+ * real defect (a blank name, an unparseable number) and is the only thing
+ * that forces the row open on load; `info` is the model's own call — non-food,
+ * or a subcategory outside the vocabulary — worth knowing but not blocking;
+ * `success` is a clean or acknowledged line. Acknowledging writes nothing
+ * back on its own (session-only — a reload starts every row unjudged again)
+ * and looks the same for both reasons: a plain "I reviewed." checkbox, never
+ * a radio, since keeping a line is never destructive and there's nothing to
+ * confirm. A proposed subcategory gets a "New subcategory" badge
+ * beside the item name in the collapsed summary — not buried inside the
+ * field it's about — with its checkbox by the field itself; non-food gets a
+ * "Non-food" badge in that same spot, with its checkbox full width below
+ * both field stacks (a call about the whole line, not one field). Removing a
+ * line is a separate, always-available "Remove item" link level with
+ * Subcategory — on every line, food or not, with its own yes/no rather than
+ * a second option paired with keeping it.
+ *
+ * The summary button carries a persistent `bg-wash` while its own fields are
+ * open — otherwise, toggling one row among many gives no lasting sign of
+ * which row it was once the list has reflowed around it; the caret alone
+ * isn't enough once that row has scrolled away from wherever you clicked.
  *
  * The parent renders `<ul className="divide-y">`.
  */
@@ -70,6 +105,8 @@ export function ReviewItemRow({
 	onPriceChange,
 	onPriceBlur,
 	onRemove,
+	collapsible = false,
+	currency = "EUR",
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
 	// Only an explicit `false` flags a line as non-food: a draft written before
@@ -99,13 +136,172 @@ export function ReviewItemRow({
 	);
 	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
 
+	const invalid =
+		item.rawName.trim() === "" ||
+		(entry.quantityInput.trim() !== "" &&
+			!VALID_QUANTITY.test(entry.quantityInput.trim())) ||
+		(entry.unitInput.trim() !== "" &&
+			!VALID_PRICE.test(entry.unitInput.trim())) ||
+		(entry.totalInput.trim() !== "" &&
+			!VALID_PRICE.test(entry.totalInput.trim()));
+
+	// `createEmptyItem` (`receipt-draft.ts`) has to give a freshly added row
+	// some valid `CategoryId` — "OTHER" — since nothing downstream (Save's
+	// `isValidCategoryId` check, the taxonomy walk at the write boundary)
+	// accepts an unset one. But showing that default as already chosen reads
+	// as the model's own pick, on a row the model never saw. A real
+	// extraction always has a printed name, so a blank one here is the tell
+	// for "nobody has looked at this yet" — seeded once at mount, since a
+	// deliberate `rawName` edit shouldn't retroactively blank a category
+	// someone already chose. The select shows nothing until the row is
+	// touched; "OTHER" still backs it if Save fires before it is.
+	const [categoryTouched, setCategoryTouched] = useState(
+		() => item.rawName.trim() !== "",
+	);
+
+	// Neither a non-food line nor a proposed subcategory is a decision that
+	// blocks anything — both are the model's own call, shown for information.
+	// Only an actually invalid field forces the row open on load.
+	const [open, setOpen] = useState(invalid);
+	useEffect(() => {
+		if (invalid) setOpen(true);
+	}, [invalid]);
+	const expanded = !collapsible || open;
+
+	// "Look right." records that the user has seen and accepted the model's
+	// call — it writes nothing back (the subcategory text and the pantry flag
+	// are already correct), it just clears the row's own attention signal.
+	// Session-only: a reload starts every row unacknowledged again, same as
+	// `open` above.
+	const [acknowledged, setAcknowledged] = useState(false);
+	// "Remove item" doesn't remove on the spot — a receipt line is one click
+	// away from an unconfirmed delete, so it swaps to a yes/no in the same
+	// spot rather than acting immediately.
+	const [confirmingRemove, setConfirmingRemove] = useState(false);
+	const needsAttention = (isFlagged || isProposed) && !acknowledged;
+	// The Subcategory field's own badge and checkbox are scoped to a
+	// genuinely field-level problem — a name outside the vocabulary.
+	// Non-food doesn't belong there: the field isn't wrong, the whole line is
+	// what's in question, so its own badge and checkbox live at the row
+	// level instead (col-span-full, below the two field stacks).
+	const subcategoryNeedsAttention = isProposed && !acknowledged;
+
+	// Three-way status, not a binary flag: `warning` is a real defect (a blank
+	// name, an unparseable number), `info` is worth knowing but not yet
+	// acknowledged, `success` is a clean or acknowledged line.
+	const tone: "success" | "info" | "warning" = invalid
+		? "warning"
+		: needsAttention
+			? "info"
+			: "success";
+	const TONE_CIRCLE = {
+		success: "border-success/60 bg-success/10 text-success",
+		info: "border-info/60 bg-info/10 text-info",
+		warning: "border-warning/60 bg-warning/10 text-warning",
+	} as const;
+	// Only `warning` washes the whole row — a blank name or an unparseable
+	// number is a real error wherever it sits. `info` doesn't wash the row:
+	// a proposed subcategory highlights just its own field, and non-food
+	// highlights its own full-width strip below both stacks — never the
+	// whole row, now that either is a settle-or-remove nudge rather than a
+	// receipt-wide problem.
+	const TONE_ROW_TINT = {
+		success: "",
+		info: "",
+		warning: "bg-warning/5",
+	} as const;
+
+	const priceText = VALID_PRICE.test(entry.totalInput.trim())
+		? formatCurrency(Math.round(Number(entry.totalInput) * 100), currency)
+		: "—";
+	const productType = item.productType.trim();
+	const printedName = item.rawName.trim();
+	const categoryPath = [
+		CATEGORY_DISPLAY_NAMES[item.category],
+		item.subcategory.trim(),
+	]
+		.filter(Boolean)
+		.join(" → ");
+
 	return (
-		<li
-			className={`border-l-2 border-l-transparent px-5 py-4 transition-colors focus-within:border-l-primary focus-within:bg-primary/5 ${
-				isFlagged || isProposed ? "bg-warning/5" : ""
-			}`}
-		>
-			<div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+		<li className={`${TONE_ROW_TINT[tone]} ${collapsible ? "" : "px-5 py-4"}`}>
+			{collapsible && (
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls={`item-${index}-fields`}
+					disabled={invalid}
+					onClick={() => setOpen((v) => !v)}
+					className={`focus-ring-inset flex w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent ${
+						open ? "bg-wash" : ""
+					}`}
+				>
+					{/* One glyph style throughout — a small shape (never itself a
+					    circle, a triangle or any other shape with a border of
+					    its own) centered in our own thin-bordered ring, so
+					    every tone reads at the same weight. Phosphor's own
+					    "Warning" (a triangle) and "Info" (a filled ring with a
+					    dot) both have that problem — nested in this wrapper
+					    they draw two outlines instead of one, and standalone
+					    they read heavier than the plain check beside them.
+					    `warning` and `info` use the same bare exclamation
+					    mark, told apart only by the ring colour, same as
+					    `success`'s check is told apart by its own colour —
+					    color is the tone signal here, not the glyph's shape.
+					    Same default `bold` outline as the rest of the app,
+					    one shared size (`h-4 w-4`) for all three. */}
+					<span
+						aria-hidden="true"
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${TONE_CIRCLE[tone]}`}
+					>
+						{tone === "success" ? (
+							<CheckIcon className="h-4 w-4" />
+						) : (
+							<ExclamationMarkIcon className="h-4 w-4" />
+						)}
+					</span>
+					<span className="flex min-w-0 flex-1 flex-col">
+						<span className="flex flex-wrap items-center gap-2">
+							<span className="break-words font-medium text-sm">
+								{productType || printedName || "New item"}
+							</span>
+							{/* Named for what it's about, now that it sits beside the
+							    item name rather than the field (or, for non-food,
+							    the row-level control) it flags — a reader scanning
+							    collapsed rows shouldn't have to expand one to learn
+							    a generic "needs attention" means the subcategory,
+							    or that this line isn't food at all. */}
+							{subcategoryNeedsAttention && (
+								<span className="badge badge-info badge-xs">
+									New subcategory
+								</span>
+							)}
+							{needsAttention && isFlagged && (
+								<span className="badge badge-info badge-xs">Non-food</span>
+							)}
+						</span>
+						<span className="break-words text-xs text-base-content/70">
+							{[productType ? printedName : "", categoryPath]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+					</span>
+					<span className="shrink-0 font-mono text-sm font-medium">
+						{priceText}
+					</span>
+					{!invalid && (
+						<CaretDownIcon
+							aria-hidden="true"
+							className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+						/>
+					)}
+				</button>
+			)}
+			<div
+				id={`item-${index}-fields`}
+				hidden={!expanded}
+				className={`grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 ${collapsible ? "px-5 pt-3 pb-4" : ""}`}
+			>
 				<div className="flex flex-col gap-3">
 					<label className="flex flex-col gap-2">
 						<span className="text-sm font-medium text-base-content/70">
@@ -143,13 +339,19 @@ export function ReviewItemRow({
 						<select
 							id={`item-${index}-category`}
 							className="select select-bordered select-sm w-full cursor-pointer"
-							value={item.category}
+							value={categoryTouched ? item.category : ""}
 							onChange={(e) => {
 								if (isValidCategoryId(e.target.value)) {
+									setCategoryTouched(true);
 									onFieldChange(id, "category", e.target.value);
 								}
 							}}
 						>
+							{!categoryTouched && (
+								<option value="" disabled>
+									Select a category
+								</option>
+							)}
 							{CATEGORY_IDS.map((categoryId) => (
 								<option key={categoryId} value={categoryId}>
 									{CATEGORY_DISPLAY_NAMES[categoryId]}
@@ -158,22 +360,52 @@ export function ReviewItemRow({
 						</select>
 					</label>
 
-					<label
-						className="flex flex-col gap-2"
-						htmlFor={`item-${index}-subcategory`}
-					>
-						<span className="text-sm font-medium text-base-content/70">
+					{/* A `<div>`, not a `<label>` — the checkbox below needs its own
+					    `<label>`, and nesting one label inside another is invalid
+					    HTML. The field name keeps its input association through
+					    its own `htmlFor` instead. No background wash here — the
+					    input's own `tone` ring and the checkbox's own colour
+					    already carry the "needs a look" signal, without boxing
+					    the field off from its neighbours. */}
+					<div className="flex flex-col gap-2">
+						{/* The badge now sits by the item name in the collapsed
+						    summary (above) — a reader shouldn't have to expand the
+						    row to learn there's something to look at. This label
+						    stays a plain field name. */}
+						<label
+							htmlFor={`item-${index}-subcategory`}
+							className="text-sm font-medium text-base-content/70"
+						>
 							Subcategory
-						</span>
+						</label>
 						<Combobox
 							id={`item-${index}-subcategory`}
 							value={item.subcategory}
 							options={options.map((option) => option.name)}
 							onChange={(value) => onFieldChange(id, "subcategory", value)}
 							placeholder="Type or pick a subcategory"
-							warning={isProposed}
+							tone={subcategoryNeedsAttention ? "info" : undefined}
 						/>
-					</label>
+						{/* A real toggle, not a link that swaps to a second link —
+						    checking it settles the row (green), unchecking brings
+						    the review state back. Writes nothing either way: the
+						    subcategory text is already what Save will store.
+						    `checkbox-info` carries the same tone the badge and the
+						    input ring do, so it still reads as part of the same
+						    signal now that there's no box around all three. */}
+						{isProposed && (
+							<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+								<input
+									id={`item-${index}-reviewed`}
+									type="checkbox"
+									className="checkbox checkbox-info checkbox-sm"
+									checked={acknowledged}
+									onChange={(e) => setAcknowledged(e.target.checked)}
+								/>
+								I reviewed.
+							</label>
+						)}
+					</div>
 				</div>
 
 				<div className="flex flex-col gap-3">
@@ -250,59 +482,62 @@ export function ReviewItemRow({
 							onBlur={() => onPriceBlur(id, "total")}
 						/>
 					</label>
+
+					{/* Level with Subcategory in the left column, and on every
+					    line — food or not — so removing one is never buried
+					    behind a reason-specific control. Confirms in place
+					    rather than acting on the first click: a receipt line
+					    is one click away from an unconfirmed delete. */}
+					{confirmingRemove ? (
+						<div className="flex items-center justify-end gap-2 self-end text-sm sm:mt-auto">
+							<span className="text-base-content/70">Remove it?</span>
+							<button
+								type="button"
+								aria-label="Confirm removal"
+								className="btn btn-square btn-ghost btn-xs"
+								onClick={() => onRemove(id)}
+							>
+								<CheckIcon aria-hidden className="h-4 w-4" />
+							</button>
+							<button
+								type="button"
+								aria-label="Cancel removal"
+								className="btn btn-square btn-ghost btn-xs"
+								onClick={() => setConfirmingRemove(false)}
+							>
+								<XIcon aria-hidden className="h-4 w-4" />
+							</button>
+						</div>
+					) : (
+						<button
+							type="button"
+							className="text-link focus-ring self-end text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:mt-auto"
+							onClick={() => setConfirmingRemove(true)}
+							disabled={!canRemove}
+						>
+							Remove item
+						</button>
+					)}
 				</div>
 
-				{/* Full width: the checkbox and remove control share a fixed
-				    bottom bar so every row keeps the same shape regardless of
-				    which fields above it grew (e.g. the flagged explainer). */}
-				<div className="col-span-full flex items-center justify-between gap-3">
-					{/* Per line, because a grocery receipt routinely carries
-					    something that is not food. This app tracks food only —
-					    flag, never force a removal. */}
-					<label className="flex cursor-pointer flex-wrap items-center gap-2">
-						<input
-							id={`item-${index}-pantryRelevant`}
-							type="checkbox"
-							className="checkbox checkbox-xs"
-							checked={!isFlagged}
-							onChange={(e) =>
-								onFieldChange(id, "pantryRelevant", e.target.checked)
-							}
-						/>
-						<span className="text-sm text-base-content/70">
-							This is food or drink
-						</span>
-						{isFlagged && (
-							<span className="badge badge-warning badge-sm">Non-food</span>
-						)}
-					</label>
-
-					<button
-						id={`item-${index}-remove`}
-						type="button"
-						className="btn btn-ghost btn-xs btn-square text-error"
-						onClick={() => onRemove(id)}
-						disabled={!canRemove}
-						aria-label={`Remove item ${index + 1}`}
-					>
-						<XIcon aria-hidden className="h-4 w-4" />
-					</button>
-				</div>
-
-				{isFlagged && <NonFoodLineCue />}
-
-				{isProposed && (
-					<div className="col-span-full flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
-						<span className="badge badge-warning badge-sm mt-0.5 shrink-0">
-							Proposed
-						</span>
-						<p className="text-xs text-base-content/85">
-							"{item.subcategory}" isn't a subcategory we've used before. Leave
-							it and we'll offer it from now on, or pick one that already exists
-							from the list. Match the style of the existing list, e.g. "Frozen
-							Meals" — the spelling you save is the one everyone sees from now
-							on.
-						</p>
+				{/* Non-food's acknowledgment now matches Subcategory's exactly
+				    — a plain "I reviewed." checkbox, not a radio pair, since
+				    keeping a line is never destructive and there's nothing to
+				    confirm. Removing one is the "Remove item" link above (with
+				    its own yes/no), the same on every line rather than a
+				    choice paired with this one. */}
+				{isFlagged && (
+					<div className="col-span-full">
+						<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+							<input
+								id={`item-${index}-reviewed`}
+								type="checkbox"
+								className="checkbox checkbox-info checkbox-sm"
+								checked={acknowledged}
+								onChange={(e) => setAcknowledged(e.target.checked)}
+							/>
+							I reviewed.
+						</label>
 					</div>
 				)}
 			</div>
