@@ -14,8 +14,8 @@ import {
 	useSubmit,
 } from "react-router";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
-import { StatusBadge } from "~/components/ui/status-badge";
 import { Toast } from "~/components/ui/toast";
 import { BatchFooter } from "~/components/upload/batch-footer";
 import { Dropzone } from "~/components/upload/dropzone";
@@ -385,25 +385,32 @@ function RemoveFailedRow({
 function rowBadge(row: SelectedFile) {
 	switch (row.status) {
 		case "checking":
-			return <StatusBadge tone="checking">Checking…</StatusBadge>;
+			return (
+				<Badge
+					tone="neutral"
+					icon={<span className="loading loading-spinner loading-xs" />}
+				>
+					Checking…
+				</Badge>
+			);
 		case "ready":
-			return <StatusBadge tone="info">Ready to scan</StatusBadge>;
+			return <Badge tone="info">Ready to scan</Badge>;
 		case "duplicate":
 			return (
 				<>
-					<StatusBadge tone="neutral">Already saved</StatusBadge>
+					<Badge tone="neutral">Already saved</Badge>
 					<span className="text-xs text-base-content/70">
 						excluded · no charge
 					</span>
 				</>
 			);
 		case "error":
-			return <StatusBadge tone="error">Can&apos;t scan</StatusBadge>;
+			return <Badge tone="danger">Can&apos;t scan</Badge>;
 		case "resumable":
 			return row.startOver ? (
-				<StatusBadge tone="info">Will scan again</StatusBadge>
+				<Badge tone="info">Will scan again</Badge>
 			) : (
-				<StatusBadge tone="warning">Already in To review</StatusBadge>
+				<Badge tone="warning">Already in To review</Badge>
 			);
 	}
 }
@@ -981,11 +988,7 @@ export default function Upload({
 								<FileThumb size="md" label={fileLabel(entry.filename)} dimmed />
 							}
 							title={entry.filename}
-							badges={
-								<StatusBadge tone="error">
-									{failureBadgeLabel(entry)}
-								</StatusBadge>
-							}
+							badges={<Badge tone="danger">{failureBadgeLabel(entry)}</Badge>}
 							detail={
 								entry.fix === "retry"
 									? `${entry.message} That scan still counted, so trying again spends another.`
@@ -1059,7 +1062,7 @@ export default function Upload({
 												/>
 											}
 											title={row.file.name}
-											action={<StatusBadge tone="warning">On hold</StatusBadge>}
+											action={<Badge tone="warning">On hold</Badge>}
 										/>
 									))}
 								</ul>

@@ -10,8 +10,8 @@ import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { AddressCard } from "~/components/to-review/address-card";
 import { ReplaceAddressDialog } from "~/components/to-review/replace-address-dialog";
+import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
-import { StatusBadge } from "~/components/ui/status-badge";
 import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
@@ -194,7 +194,7 @@ function ToReviewRowItem({
 			}
 			action={
 				<div className="flex flex-col items-end gap-2">
-					<StatusBadge tone="warning">Needs review</StatusBadge>
+					<Badge tone="warning">Needs review</Badge>
 					<div className="flex items-center gap-2">
 						<button
 							type="button"
@@ -224,7 +224,7 @@ function FailedEmailRowItem({
 }) {
 	return (
 		<li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
-			<StatusBadge tone="error">Nothing to scan</StatusBadge>
+			<Badge tone="danger">Nothing to scan</Badge>
 			<p className="min-w-0 grow text-sm">{row.message}</p>
 			<button
 				type="button"

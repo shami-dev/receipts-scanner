@@ -1,3 +1,5 @@
+import { WarningIcon, XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 import { toDateInputValue } from "~/lib/receipt-draft";
 import {
 	type TransactionYearCheck,
@@ -23,16 +25,16 @@ interface DatePlausibilityCueProps {
  * (`app/lib/review-date-plausibility.ts`) for what counts as implausible and
  * why the bounds are loose.
  *
- * Unlike `ReconciliationCue`, there is no "fix it" button: nothing here can
+ * Unlike `ReconciliationCue`, there is no "fix it" action: nothing here can
  * guess the right date, only the user reading the photo can.
  *
  * Two tiers, and they differ only in whether dismissing is on offer. A date
  * that merely looks wrong — a genuinely old receipt, or one near a timezone
  * boundary — warns in amber and can be waved through, or the cue would
  * reappear on every re-render. A year outside `2000 … now` is not a judgement
- * call but a misread, the action refuses to save it, and a dismiss button
- * would only lead to a failed Save; that tier is red, like the duplicate and
- * non-purchase cues, and names the range instead of offering a way past.
+ * call but a misread, the action refuses to save it, and a dismiss action
+ * would only lead to a failed Save; that tier is `danger`, like the duplicate
+ * and non-purchase cues, and names the range instead of offering a way past.
  */
 export function DatePlausibilityCue({
 	transactionDate,
@@ -57,43 +59,43 @@ export function DatePlausibilityCue({
 
 	if (!yearCheck.inRange) {
 		return (
-			<output
+			<Banner
 				id="date-plausibility-cue"
-				tabIndex={-1}
-				className="focus-ring block rounded-field border border-error bg-error/10 px-4 py-4"
-			>
-				<p className="text-sm font-medium">This date can&apos;t be saved</p>
-				<p className="mt-1 max-w-prose text-xs text-base-content/70">
-					We read the transaction date as {when}, which isn&apos;t a year a
-					receipt can carry. Correct it to between {yearCheck.minYear} and{" "}
-					{yearCheck.maxYear} to save this receipt.
-				</p>
-			</output>
+				tone="danger"
+				icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+				title="This date can't be saved"
+				detail={
+					<>
+						We read the transaction date as {when}, which isn&apos;t a year a
+						receipt can carry. Correct it to between {yearCheck.minYear} and{" "}
+						{yearCheck.maxYear} to save this receipt.
+					</>
+				}
+			/>
 		);
 	}
 
 	return (
-		// Same `<output>` convention as `ReconciliationCue` — announced when it
-		// appears, since it genuinely is the result of a check.
-		<output
+		<Banner
 			id="date-plausibility-cue"
-			tabIndex={-1}
-			className="focus-ring block rounded-field border border-warning bg-warning/10 px-4 py-4"
-		>
-			<p className="text-sm font-medium">This date doesn&apos;t look right</p>
-			<p className="mt-1 max-w-prose text-xs text-base-content/70">
-				We read the transaction date as {when} — check it against the photo and
-				correct it if it&apos;s wrong.
-			</p>
-			<div className="mt-3 flex flex-wrap gap-2">
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
+			title="This date doesn't look right"
+			detail={
+				<>
+					We read the transaction date as {when} — check it against the photo
+					and correct it if it&apos;s wrong.
+				</>
+			}
+			actions={
 				<button
 					type="button"
-					className="btn btn-ghost btn-xs"
+					className="btn btn-ghost btn-sm"
 					onClick={onLeaveAsIs}
 				>
 					Leave it — this is right
 				</button>
-			</div>
-		</output>
+			}
+		/>
 	);
 }

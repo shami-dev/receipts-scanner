@@ -5,6 +5,7 @@ import {
 	ExclamationMarkIcon,
 	XIcon,
 } from "~/components/icons";
+import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
@@ -80,7 +81,7 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
  * confirm. A proposed subcategory gets a "New subcategory" badge
  * beside the item name in the collapsed summary — not buried inside the
  * field it's about — with its checkbox by the field itself; non-food gets a
- * "Non-food" badge in that same spot, with its checkbox full width below
+ * "Not food" badge in that same spot, with its checkbox full width below
  * both field stacks (a call about the whole line, not one field). Removing a
  * line is a separate, always-available "Remove item" link level with
  * Subcategory — on every line, food or not, with its own yes/no rather than
@@ -252,7 +253,7 @@ export function ReviewItemRow({
 					    one shared size (`h-4 w-4`) for all three. */}
 					<span
 						aria-hidden="true"
-						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${TONE_CIRCLE[tone]}`}
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-[1.5px] ${TONE_CIRCLE[tone]}`}
 					>
 						{tone === "success" ? (
 							<CheckIcon className="h-4 w-4" />
@@ -272,14 +273,10 @@ export function ReviewItemRow({
 							    a generic "needs attention" means the subcategory,
 							    or that this line isn't food at all. */}
 							{subcategoryNeedsAttention && (
-								<span className="badge badge-soft badge-info badge-xs">
-									New subcategory
-								</span>
+								<Badge tone="info">New subcategory</Badge>
 							)}
 							{needsAttention && isFlagged && (
-								<span className="badge badge-soft badge-info badge-xs">
-									Non-food
-								</span>
+								<Badge tone="info">Not food</Badge>
 							)}
 						</span>
 						<span className="break-words text-xs text-base-content/70">

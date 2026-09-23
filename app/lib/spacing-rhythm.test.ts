@@ -45,11 +45,10 @@ const NUDGES: Record<string, readonly string[]> = {
 	"routes/app/layout.tsx": ["pb-0.5"],
 	// The checkbox's top edge against the first line of its multi-line label.
 	"components/review/discard-dialog.tsx": ["mt-0.5"],
-	// The flag icon's top edge against the first line of its paragraph, in
-	// both the per-line cue and the once-per-receipt rollup.
-	"components/review/non-food-cue.tsx": ["mt-0.5"],
 	// The "Proposed" badge's top edge against the first line of its paragraph.
 	"components/review/review-item-row.tsx": ["mt-0.5"],
+	// The Banner icon's top edge against the first line of its title.
+	"components/ui/banner.tsx": ["mt-0.5"],
 	// The file-extension chip — a non-reading mark, not body text.
 	"components/upload/file-thumb.tsx": ["text-2xs"],
 };

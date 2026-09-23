@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { CaretDownIcon, CheckIcon } from "~/components/icons";
+import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -134,22 +135,18 @@ export function ReviewDetailsPanel({
 								<span aria-hidden="true" className="text-base-content/70">
 									·
 								</span>
-								<span
-									className={`flex items-center gap-1 ${
-										{
-											success: "text-success",
-											warning: "text-warning",
-											neutral: "text-base-content/70",
-										}[linesSum.badge.tone]
-									}`}
+								<Badge
+									tone={linesSum.badge.tone}
+									icon={
+										linesSum.badge.tone === "success" && (
+											<CheckIcon aria-hidden className="h-3 w-3" />
+										)
+									}
 								>
-									{linesSum.badge.tone === "success" && (
-										<CheckIcon aria-hidden className="h-3 w-3" />
-									)}
 									{linesSum.badge.tone === "success"
 										? "Totals match"
 										: linesSum.badge.label}
-								</span>
+								</Badge>
 							</>
 						)}
 					</span>

@@ -1,3 +1,5 @@
+import { WarningIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 import { formatCurrency } from "~/lib/format";
 
 interface ReconciliationCueProps {
@@ -19,13 +21,13 @@ interface ReconciliationCueProps {
 }
 
 /**
- * The one red Gap in the review flow: the shared `total` oracle, run live over
- * the current draft, says the line items do not sum to what was paid. Rendered
- * inside `ReviewDetailsPanel` below the fields.
+ * The one red — well, amber — Gap in the review flow: the shared `total`
+ * oracle, run live over the current draft, says the line items do not sum to
+ * what was paid. Rendered inside `ReviewDetailsPanel` below the fields.
  *
  * The oracle's own failure message is developer-facing and quotes raw cents, so
  * this writes its own copy from the numbers. It never blocks the save — both
- * buttons are ways to move on.
+ * actions are ways to move on.
  */
 export function ReconciliationCue({
 	linesTotalCents,
@@ -42,52 +44,49 @@ export function ReconciliationCue({
 	const lineLooksMissing = gapCents > 0;
 
 	return (
-		// `<output>` carries an implicit `role="status"` / `aria-live="polite"`,
-		// so the cue is announced when it appears mid-edit — and it genuinely is
-		// the result of a calculation. `id` + `tabIndex` are the save bar's
-		// "Jump to it" landing spot (`upload.review.tsx`).
-		<output
+		<Banner
 			id="reconciliation-cue"
-			tabIndex={-1}
-			className="focus-ring block rounded-field border border-warning bg-warning/10 px-4 py-4"
-		>
-			<p className="text-sm font-medium">
-				The items don't add up to the total paid
-			</p>
-			<p className="mt-1 max-w-prose text-xs text-base-content/70">
-				The lines come to {formatCurrency(linesTotalCents, currency)}, but the
-				receipt's total is {formatCurrency(totalPaidCents, currency)}
-				{excludedCents > 0 && (
-					<>
-						{" "}
-						(excluding {formatCurrency(excludedCents, currency)} from items you
-						removed)
-					</>
-				)}{" "}
-				— {formatCurrency(Math.abs(gapCents), currency)}{" "}
-				{lineLooksMissing ? "more" : "less"}.{" "}
-				{lineLooksMissing
-					? "A line may be missing, or a price may be too low."
-					: "A price may be too high, or an item may be listed twice."}
-			</p>
-			<div className="mt-3 flex flex-wrap gap-2">
-				{lineLooksMissing && (
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
+			title="The items don't add up to the total paid"
+			detail={
+				<>
+					The lines come to {formatCurrency(linesTotalCents, currency)}, but the
+					receipt's total is {formatCurrency(totalPaidCents, currency)}
+					{excludedCents > 0 && (
+						<>
+							{" "}
+							(excluding {formatCurrency(excludedCents, currency)} from items
+							you removed)
+						</>
+					)}{" "}
+					— {formatCurrency(Math.abs(gapCents), currency)}{" "}
+					{lineLooksMissing ? "more" : "less"}.{" "}
+					{lineLooksMissing
+						? "A line may be missing, or a price may be too low."
+						: "A price may be too high, or an item may be listed twice."}
+				</>
+			}
+			actions={
+				<>
+					{lineLooksMissing && (
+						<button
+							type="button"
+							className="btn btn-outline btn-sm"
+							onClick={onAddLine}
+						>
+							Add a missing line
+						</button>
+					)}
 					<button
 						type="button"
-						className="btn btn-warning btn-xs"
-						onClick={onAddLine}
+						className="btn btn-ghost btn-sm"
+						onClick={onLeaveAsIs}
 					>
-						Add a missing line
+						Leave it — this is right
 					</button>
-				)}
-				<button
-					type="button"
-					className="btn btn-ghost btn-xs"
-					onClick={onLeaveAsIs}
-				>
-					Leave it — this is right
-				</button>
-			</div>
-		</output>
+				</>
+			}
+		/>
 	);
 }

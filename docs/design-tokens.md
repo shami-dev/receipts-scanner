@@ -7,9 +7,10 @@ The per-element class mapping for the redesign screens is decided in the Claude 
 project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
 screen before implementing it. That one project holds all three flows
 (`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
-Flow A's shared pieces live in `app/components/ui/` (`panel`, `status-badge`) and
-`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` also
-lives there but belongs to no one flow — see § "Transient confirmations" below.
+Flow A's shared pieces live in `app/components/ui/` (`panel`, `badge`) and
+`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` and
+`ui/banner` also live there but belong to no one flow — see § "Transient
+confirmations" and § "Badges and banners" below.
 
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
@@ -507,6 +508,50 @@ Every tone is `alert-soft` — a status is never a solid fill (see "Status colou
 `error` for the transient failures that stay up until dismissed.
 Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
 in-flow `alert`, because a toast is gone in six seconds.
+
+## Badges and banners — `Badge`, `Banner`
+
+`Badge` (`app/components/ui/badge.tsx`) is a status word beside other content —
+a file's scan state, a receipt line's "New subcategory" flag, a totals-match
+verdict. `Banner` (`app/components/ui/banner.tsx`) is the in-flow cue shape —
+icon, title, one detail line, actions — for something the user has to read or
+act on where it happened, rather than in a `Toast`. Both replaced ad-hoc
+markup that had drifted apart on size, radius, padding and icon presence
+across call sites; see § "Status colours" for the tone rule both follow
+(soft tint, role-coloured ink, never a solid fill).
+
+**`Badge` tones:** `neutral` / `info` / `success` / `warning` / `danger`, one
+size (`badge-sm`), one 12px icon slot. "Checking…" is `tone="neutral"` with a
+spinner passed as `icon`, not its own tone — a spinner is a mechanism, not a
+status. `danger` maps to daisyUI's `badge-error`; named `danger` here (and in
+`Banner`) to keep it distinct from a JS/HTTP "error", and reserved for a
+badge that means the thing actually failed.
+
+**`Banner` tones:** `success` / `info` / `warning` / `danger` for a status,
+plus `neutral` for a banner that states a fact or constraint rather than a
+status (the review flow's small-screen note). Icon → tone, by convention:
+
+| Tone | Icon |
+| --- | --- |
+| `success` | a filled check-circle glyph (no call site yet — add one to `app/components/icons.tsx` when the first `tone="success"` `Banner` needs it) |
+| `info` | `InfoIcon` |
+| `warning` | `WarningIcon` |
+| `danger` | `XCircleIcon` |
+| `neutral` | `InfoIcon` (muted) |
+
+Icons are Phosphor, bold weight (the app's one stroke weight, set in
+`app/components/icons.tsx`), sized `h-5 w-5` in a `Banner` and `h-3 w-3` /
+`h-4 w-4` elsewhere — round caps and joins, `currentColor`, ≈1.5px stroke at
+16px. One radius (`rounded-box`) and padding (`px-5 py-4`) for every banner,
+one button size (`btn-sm`) for its actions. A non-destructive action is
+`btn-outline` or `btn-ghost` — never a solid tone colour (`btn-warning` etc.),
+which reads as more consequential than "leave it" or "add a line" is; a
+genuinely destructive action (discard) stays solid `btn-error` regardless of
+the banner's own tone.
+
+The review flow's item-row status ring (`ReviewItemRow`'s `TONE_CIRCLE`) uses
+a `border-[1.5px]` ring to match the icons' own stroke weight, rather than
+Tailwind's 1px default `border`.
 
 ## Sticky layout
 
