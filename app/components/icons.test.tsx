@@ -17,6 +17,7 @@ import {
 	SunIcon,
 	UserCircleIcon,
 	WarningIcon,
+	XCircleIcon,
 	XIcon,
 } from "./icons";
 
@@ -43,6 +44,7 @@ const ICONS: [string, Icon][] = [
 	["SunIcon", SunIcon],
 	["UserCircleIcon", UserCircleIcon],
 	["WarningIcon", WarningIcon],
+	["XCircleIcon", XCircleIcon],
 	["XIcon", XIcon],
 ];
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { XIcon } from "~/components/icons";
+import { InfoIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 import { formatDate } from "~/lib/format";
 
 interface ReviewSmallScreenNoteProps {
@@ -41,6 +42,8 @@ function readDismissed(): boolean {
  * states the constraint, offers the link so the user can move to a laptop, and
  * gets out of the way — it is dismissible, and the form below stays fully usable
  * either way.
+ *
+ * `neutral` tone: this states a constraint, not a status the receipt is in.
  */
 export function ReviewSmallScreenNote({
 	itemCount,
@@ -85,51 +88,43 @@ export function ReviewSmallScreenNote({
 	}
 
 	return (
-		<section
-			className={`flex flex-col gap-3 rounded-box border border-hairline bg-base-200/50 px-4 py-4 ${
-				className ?? ""
-			}`}
-		>
-			<div className="flex items-start gap-3">
-				<div className="grow">
-					<p className="text-sm font-medium">Easier on a bigger screen</p>
-					<p className="mt-1 text-xs text-base-content/70">
-						You can check this receipt here, but it means comparing the photo
-						against {itemCount} {itemCount === 1 ? "line" : "lines"} on a narrow
-						screen. This link works until{" "}
-						{formatDate(expiresAt, "en-GB", {
-							day: "numeric",
-							month: "short",
-							year: "numeric",
-							// Pin the zone so the UTC server and the local browser render the
-							// same day — see `formatDayTime` in `~/lib/format`.
-							timeZone: "Europe/Berlin",
-						})}{" "}
-						if you'd rather finish on a laptop.
-					</p>
-				</div>
-				<button
-					type="button"
-					className="btn btn-square btn-ghost btn-xs shrink-0"
-					onClick={handleDismiss}
-					aria-label="Dismiss"
-				>
-					<XIcon aria-hidden className="h-4 w-4" />
-				</button>
-			</div>
-			<div className="flex flex-wrap items-center gap-2">
-				<button
-					type="button"
-					className="btn btn-outline btn-xs"
-					onClick={handleCopy}
-					aria-live="polite"
-				>
-					{copied ? "Link copied" : "Copy link"}
-				</button>
-				<span className="font-mono text-xs text-base-content/70">
-					Your other reviews are safe in the meantime
-				</span>
-			</div>
-		</section>
+		<Banner
+			tone="neutral"
+			icon={<InfoIcon aria-hidden className="h-5 w-5" />}
+			title="Easier on a bigger screen"
+			detail={
+				<>
+					You can check this receipt here, but it means comparing the photo
+					against {itemCount} {itemCount === 1 ? "line" : "lines"} on a narrow
+					screen. This link works until{" "}
+					{formatDate(expiresAt, "en-GB", {
+						day: "numeric",
+						month: "short",
+						year: "numeric",
+						// Pin the zone so the UTC server and the local browser render the
+						// same day — see `formatDayTime` in `~/lib/format`.
+						timeZone: "Europe/Berlin",
+					})}{" "}
+					if you'd rather finish on a laptop.
+				</>
+			}
+			onDismiss={handleDismiss}
+			actions={
+				<>
+					<button
+						type="button"
+						className="btn btn-outline btn-sm"
+						onClick={handleCopy}
+						aria-live="polite"
+					>
+						{copied ? "Link copied" : "Copy link"}
+					</button>
+					<span className="font-mono text-xs text-base-content/70">
+						Your other reviews are safe in the meantime
+					</span>
+				</>
+			}
+			className={className}
+		/>
 	);
 }

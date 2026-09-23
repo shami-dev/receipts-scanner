@@ -15,7 +15,7 @@ interface FileRowProps {
 	/** The mono filename, or a plain-language summary when `mono` is false. */
 	title: ReactNode;
 	mono?: boolean;
-	/** `<StatusBadge>` elements, plus any inline note beside them. */
+	/** `<Badge>` elements, plus any inline note beside them. */
 	badges?: ReactNode;
 	/** The secondary line under the title. */
 	detail?: ReactNode;

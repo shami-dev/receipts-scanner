@@ -56,6 +56,7 @@ import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { UserCircle } from "@phosphor-icons/react/dist/ssr/UserCircle";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
 import { X } from "@phosphor-icons/react/dist/ssr/X";
+import { XCircle } from "@phosphor-icons/react/dist/ssr/XCircle";
 import { forwardRef } from "react";
 
 export type { Icon } from "@phosphor-icons/react/dist/lib/types";
@@ -94,3 +95,4 @@ export const TrayIcon = withWeight(Tray);
 export const UserCircleIcon = withWeight(UserCircle);
 export const WarningIcon = withWeight(Warning);
 export const XIcon = withWeight(X);
+export const XCircleIcon = withWeight(XCircle);

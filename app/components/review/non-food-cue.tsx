@@ -1,4 +1,5 @@
-import { WarningIcon } from "~/components/icons";
+import { WarningIcon, XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 
 /**
  * The review screen's food-only nudges, at receipt level.
@@ -8,7 +9,7 @@ import { WarningIcon } from "~/components/icons";
  * toiletries, homeware, clothing…) — advice, never a save gate. A line the user
  * keeps anyway stays in the receipt's total but is left out of every food
  * insight (`pantryOnlyConditions` in `receipts.server.ts`). The model's call
- * stands: the per-line UI (`ReviewItemRow`) is a "Non-food" badge beside the
+ * stands: the per-line UI (`ReviewItemRow`) is a "Not food" badge beside the
  * item name, an "I reviewed." checkbox that acknowledges it, and a separate,
  * always-available "Remove item" link (with its own yes/no) — never an
  * editable Food/Non-food choice; nothing repeats that here.
@@ -36,24 +37,15 @@ export function NonFoodReceiptRollup({
 	if (flaggedCount === 0) return null;
 
 	return (
-		<section
-			className="flex items-start gap-3 rounded-box border border-warning/45 bg-warning/10 px-5 py-4"
-			aria-label="Non-food lines"
-		>
-			<WarningIcon
-				aria-hidden
-				className="mt-0.5 h-5 w-5 shrink-0 text-warning"
-			/>
-			<div>
-				<p className="font-medium text-sm">
-					{flaggedCount} of {itemCount}{" "}
-					{itemCount === 1 ? "line looks" : "lines look"} non-food
-				</p>
-				<p className="mt-1 max-w-prose text-xs text-base-content/70">
-					Remove them, or keep them in the total but out of your food insights.
-				</p>
-			</div>
-		</section>
+		<Banner
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
+			title={`${flaggedCount} of ${itemCount} ${
+				itemCount === 1 ? "line looks" : "lines look"
+			} non-food`}
+			detail="Remove them, or keep them in the total but out of your food insights."
+			ariaLabel="Non-food lines"
+		/>
 	);
 }
 
@@ -74,30 +66,30 @@ export function NonFoodReceiptCue({
 	onKeepReviewing,
 }: NonFoodReceiptCueProps) {
 	return (
-		<section
-			className="rounded-box border border-error bg-error/10 px-5 py-4"
-			aria-label="No food on this receipt"
-		>
-			<p className="text-sm font-medium">No food or drink on this receipt</p>
-			<p className="mt-1 max-w-prose text-xs text-base-content/70">
-				This app tracks food and drink only.
-			</p>
-			<div className="mt-3 flex flex-wrap gap-2">
-				<button
-					type="button"
-					className="btn btn-error btn-sm"
-					onClick={onDiscard}
-				>
-					Discard this scan
-				</button>
-				<button
-					type="button"
-					className="btn btn-ghost btn-sm"
-					onClick={onKeepReviewing}
-				>
-					Keep reviewing
-				</button>
-			</div>
-		</section>
+		<Banner
+			tone="danger"
+			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+			title="No food or drink on this receipt"
+			detail="This app tracks food and drink only."
+			ariaLabel="No food on this receipt"
+			actions={
+				<>
+					<button
+						type="button"
+						className="btn btn-error btn-sm"
+						onClick={onDiscard}
+					>
+						Discard this scan
+					</button>
+					<button
+						type="button"
+						className="btn btn-ghost btn-sm"
+						onClick={onKeepReviewing}
+					>
+						Keep reviewing
+					</button>
+				</>
+			}
+		/>
 	);
 }

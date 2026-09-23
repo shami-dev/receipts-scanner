@@ -1,3 +1,6 @@
+import { XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
+
 interface NonPurchaseCueProps {
 	/** Throw this scan away — the page's existing discard flow. */
 	onDiscard: () => void;
@@ -17,48 +20,43 @@ interface NonPurchaseCueProps {
  * offers a way out (Discard) and a way past (Leave it), and never blocks Save
  * — same footing as `ReviewDuplicateNotice` and the relevance panel.
  *
- * `error` rather than `warning`: this and `ReviewDuplicateNotice` are the two
+ * `danger` rather than `warning`: this and `ReviewDuplicateNotice` are the two
  * cues where the likely right move is *not* to save. The amber cues
  * (`ReconciliationCue`, and `DatePlausibilityCue` in its dismissible tier) say
  * "check this"; these say "you probably shouldn't keep this", so they get the
- * stronger colour. `DatePlausibilityCue` also turns red for a year the action
- * refuses outright — there the colour means "this cannot be saved as it is",
- * which is the strongest reading of the three.
+ * stronger colour. `DatePlausibilityCue` also turns `danger` for a year the
+ * action refuses outright — there the colour means "this cannot be saved as
+ * it is", which is the strongest reading of the three.
  */
 export function NonPurchaseCue({
 	onDiscard,
 	onLeaveAsIs,
 }: NonPurchaseCueProps) {
 	return (
-		// Same `<output>` convention as the other review cues — announced when it
-		// appears, since it is the result of a check.
-		<output
+		<Banner
 			id="non-purchase-cue"
-			tabIndex={-1}
-			className="focus-ring block rounded-box border border-error bg-error/10 px-5 py-4"
-		>
-			<p className="text-sm font-medium">
-				This doesn&apos;t look like a purchase receipt
-			</p>
-			<p className="mt-1 max-w-prose text-xs text-base-content/70">
-				It reads as a coupon or information slip, not something bought.
-			</p>
-			<div className="mt-3 flex flex-wrap gap-2">
-				<button
-					type="button"
-					className="btn btn-error btn-sm"
-					onClick={onDiscard}
-				>
-					Discard this scan
-				</button>
-				<button
-					type="button"
-					className="btn btn-ghost btn-sm"
-					onClick={onLeaveAsIs}
-				>
-					Keep reviewing
-				</button>
-			</div>
-		</output>
+			tone="danger"
+			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+			title="This doesn't look like a purchase receipt"
+			detail="It reads as a coupon or information slip, not something bought."
+			actions={
+				<>
+					<button
+						type="button"
+						className="btn btn-error btn-sm"
+						onClick={onDiscard}
+					>
+						Discard this scan
+					</button>
+					<button
+						type="button"
+						className="btn btn-ghost btn-sm"
+						onClick={onLeaveAsIs}
+					>
+						Keep reviewing
+					</button>
+				</>
+			}
+		/>
 	);
 }

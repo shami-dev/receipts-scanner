@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
+import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
-import { StatusBadge } from "~/components/ui/status-badge";
 import { BatchFooter } from "~/components/upload/batch-footer";
 import { Dropzone } from "~/components/upload/dropzone";
 import { FileRow } from "~/components/upload/file-row";
@@ -171,7 +171,7 @@ function Selection() {
 				<FileRow
 					thumb={<FileThumb size="lg" />}
 					title="continente-2026-08-27.jpg"
-					badges={<StatusBadge tone="info">Ready to scan</StatusBadge>}
+					badges={<Badge tone="info">Ready to scan</Badge>}
 					detail="1.8 MB · new to your library"
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
@@ -186,7 +186,7 @@ function Selection() {
 					title="pingo-doce-2026-08-12.pdf"
 					badges={
 						<>
-							<StatusBadge tone="neutral">Already saved</StatusBadge>
+							<Badge tone="neutral">Already saved</Badge>
 							<span className="text-xs text-base-content/70">
 								excluded · no charge
 							</span>
@@ -206,9 +206,9 @@ function Selection() {
 					title="lidl-2026-08-12.png"
 					badges={
 						choice === "startover" ? (
-							<StatusBadge tone="info">Will scan again</StatusBadge>
+							<Badge tone="info">Will scan again</Badge>
 						) : (
-							<StatusBadge tone="warning">Already in To review</StatusBadge>
+							<Badge tone="warning">Already in To review</Badge>
 						)
 					}
 					detail="Scanned earlier and waiting for your review."
@@ -244,7 +244,14 @@ function Selection() {
 				<FileRow
 					thumb={<FileThumb size="lg" label="PDF" />}
 					title="auchan-2026-08-25.pdf"
-					badges={<StatusBadge tone="checking">Checking…</StatusBadge>}
+					badges={
+						<Badge
+							tone="neutral"
+							icon={<span className="loading loading-spinner loading-xs" />}
+						>
+							Checking…
+						</Badge>
+					}
 					detail="Checking against your library — free, no scan spent."
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
@@ -256,7 +263,7 @@ function Selection() {
 				<FileRow
 					thumb={<FileThumb size="lg" />}
 					title="scan-0004.tiff"
-					badges={<StatusBadge tone="error">Can&apos;t scan</StatusBadge>}
+					badges={<Badge tone="danger">Can&apos;t scan</Badge>}
 					detail="TIFF isn't a format we can read. Re-save it as JPG or PDF and drop it back in."
 					action={
 						<button type="button" className="btn btn-xs btn-ghost opacity-60">
@@ -391,7 +398,7 @@ function Quota() {
 						compact
 						thumb={<FileThumb size="sm" />}
 						title={name}
-						action={<StatusBadge tone="warning">On hold</StatusBadge>}
+						action={<Badge tone="warning">On hold</Badge>}
 					/>
 				))}
 			</ul>
@@ -433,9 +440,7 @@ function Results() {
 					dimmed
 					thumb={<FileThumb size="md" dimmed />}
 					title="pingo-doce-2026-08-24.jpg"
-					badges={
-						<StatusBadge tone="error">Didn&apos;t go through</StatusBadge>
-					}
+					badges={<Badge tone="danger">Didn&apos;t go through</Badge>}
 					detail="Reading this receipt took too long. Please try it on its own. That scan still counted, so trying again spends another."
 					action={
 						<div className="flex flex-wrap items-center justify-end gap-2">
@@ -453,7 +458,7 @@ function Results() {
 					dimmed
 					thumb={<FileThumb size="md" label="HEIC" dimmed />}
 					title="IMG_4471.HEIC"
-					badges={<StatusBadge tone="error">Not a receipt</StatusBadge>}
+					badges={<Badge tone="danger">Not a receipt</Badge>}
 					detail="This doesn't look like a purchase receipt. Try a photo of the receipt itself."
 					action={
 						<div className="flex flex-wrap items-center justify-end gap-2">
@@ -482,36 +487,43 @@ function Results() {
 	);
 }
 
-/** Every `StatusBadge` tone, in the order a receipt passes through them. */
+/** Every `Badge` tone, in the order a receipt passes through them. */
 function Badges() {
 	const rows: { where: string; badge: ReactNode }[] = [
 		{
 			where: "/upload · pre-flight running",
-			badge: <StatusBadge tone="checking">Checking…</StatusBadge>,
+			badge: (
+				<Badge
+					tone="neutral"
+					icon={<span className="loading loading-spinner loading-xs" />}
+				>
+					Checking…
+				</Badge>
+			),
 		},
 		{
 			where: "/upload · new file",
-			badge: <StatusBadge tone="info">Ready to scan</StatusBadge>,
+			badge: <Badge tone="info">Ready to scan</Badge>,
 		},
 		{
 			where: "/upload · review already waiting",
-			badge: <StatusBadge tone="warning">Already in To review</StatusBadge>,
+			badge: <Badge tone="warning">Already in To review</Badge>,
 		},
 		{
 			where: "/upload · already saved",
-			badge: <StatusBadge tone="neutral">Already saved</StatusBadge>,
+			badge: <Badge tone="neutral">Already saved</Badge>,
 		},
 		{
 			where: "/upload · scan failed",
-			badge: <StatusBadge tone="error">Couldn&apos;t scan</StatusBadge>,
+			badge: <Badge tone="danger">Couldn&apos;t scan</Badge>,
 		},
 		{
 			where: "/to-review · awaiting review",
-			badge: <StatusBadge tone="warning">Needs review</StatusBadge>,
+			badge: <Badge tone="warning">Needs review</Badge>,
 		},
 		{
 			where: "saved",
-			badge: <StatusBadge tone="success">Saved</StatusBadge>,
+			badge: <Badge tone="success">Saved</Badge>,
 		},
 	];
 	return (
