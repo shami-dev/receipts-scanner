@@ -83,6 +83,19 @@ Measured live 2026-09-23 (browser-resolved colours, not text search):
 | `badge-soft badge-{role}` | 5.74 / 5.03 / 4.88 / 5.39 | 7.66 / 8.83 / 8.33 / 6.57 |
 | `-content` on solid `{role}` | 6.09 / 5.34 / 5.15 / 5.69 | 9.11 / 10.46 / 9.92 / 7.74 |
 
+`neutral` (+ `-content`) isn't one of the four status roles above, but
+`badge-soft badge-neutral` (`Badge`'s `tone="neutral"`, § "Badges and banners")
+uses `--color-neutral` the same way — as soft-badge ink against an auto-mixed
+tint of itself. Night's stock value (`oklch(27.949% 0.036 260.03)`, kept
+unquestioned when the four status roles got their own scale) is dark text on
+the dark auto-mixed ground: measured live 2026-09-23 at **1.21:1**, far under
+AA. Fixed by hand-lightening night's `neutral` to `oklch(78% 0.036 260.03)`
+(same hue/chroma, `info`'s L) — now **7.92:1**. `neutral-content` was
+correspondingly darkened to `oklch(18% 0.03 260.03)` for a solid neutral fill,
+which nothing currently renders but should still pair correctly if something
+does. Winter's `neutral` was unaffected (dark ink already, light theme) —
+measured **15.19:1**, no change needed.
+
 **Muted text floor.** `text-base-content/70` is 4.7:1 on `base-100` — the lightest
 tint that still passes AA for body-size text there, and the default for muted
 text. It also covers the translucent `bg-base-200/40`–`/60` panel grounds, which
