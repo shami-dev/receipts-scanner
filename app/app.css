@@ -93,11 +93,12 @@
 /* so "follow the OS" needs no `data-theme` attribute and no blocking script;  */
 /* an explicit choice sets `[data-theme="night"]` (see app/root.tsx).          */
 /*                                                                            */
-/* Base, primary and neutral are stock night — they clear WCAG AA on the dark */
-/* ground (measured 2026-09-10):                                              */
+/* Base and primary are stock night — they clear WCAG AA on the dark ground   */
+/* (measured 2026-09-10):                                                     */
 /*   - `text-primary` link on base-100 8.3:1, `btn-primary` label 9.2:1;      */
 /*   - `text-base-content/70` 5.9:1 on base-100 (the muted floor), 6.1:1 on   */
 /*     base-300 — `/60` still clears 4.7:1 on base-100.                       */
+/* `neutral` is hand-lightened — see its own comment below.                   */
 /* The status roles are the semantic scale described above winter — stock    */
 /* night's `info` (237°) sat 5° from its own primary. Geometry matches winter.*/
 /* -------------------------------------------------------------------------- */
@@ -116,8 +117,14 @@
 	--color-secondary-content: oklch(13.602% 0.031 276.934);
 	--color-accent: oklch(72.36% 0.176 350.048);
 	--color-accent-content: oklch(14.472% 0.035 350.048);
-	--color-neutral: oklch(27.949% 0.036 260.03);
-	--color-neutral-content: oklch(85.589% 0.007 260.03);
+	/* neutral is hand-lightened from stock night (L 27.949% → 78%, hue/chroma kept)
+	 * so it works as `badge-soft badge-neutral` ink: that variant uses `neutral`
+	 * itself as text against an auto-mixed dark tint, so stock night's low L put
+	 * dark text on a dark ground at 1.2:1 — invisible. 78% matches `info`'s L and
+	 * clears 7.9:1. `-content` is correspondingly darkened for a solid neutral
+	 * fill, which nothing currently renders but should still pair correctly. */
+	--color-neutral: oklch(78% 0.036 260.03);
+	--color-neutral-content: oklch(18% 0.03 260.03);
 	/* semantic scale — winter's hues, lifted and desaturated (see above winter). */
 	--color-info: oklch(78% 0.1 305);
 	--color-info-content: oklch(18% 0.03 305);
