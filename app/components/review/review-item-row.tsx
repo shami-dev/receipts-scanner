@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { CaretDownIcon, CheckIcon, WarningIcon } from "~/components/icons";
+import {
+	CaretDownIcon,
+	CheckIcon,
+	InfoIcon,
+	WarningIcon,
+} from "~/components/icons";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
@@ -55,16 +60,22 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that
  * makes a 40-line receipt scannable. Carries every field the old card did,
- * including `productType` and the per-item food flag; the category select
- * renders `CATEGORY_DISPLAY_NAMES` rather than the raw ids the old card showed.
+ * including `productType`; the category select renders `CATEGORY_DISPLAY_NAMES`
+ * rather than the raw ids the old card showed.
  *
  * Fields split into two stacks — what it is, and how much — so nothing is ever
  * squeezed to a sliver of a column the way Qty used to be, clipped to a single
  * glyph inside a shared 12-column grid. Reordering is gone too: it was
  * mouse-only, with no keyboard path, and never persisted past this form — the
- * DB has no column to hold item order. A row that needs a look (non-food or a
- * proposed subcategory) gets a faint amber tint and its amber status circle;
- * there is no left edge and no "currently editing" highlight.
+ * DB has no column to hold item order.
+ *
+ * The row's status is a three-way tone, not a binary flag: `warning` for
+ * something that still needs a decision (a proposed subcategory, or an
+ * invalid field), `info` for something that's just worth knowing (the model
+ * called this line non-food), `success` otherwise. There is no per-item
+ * Food/Non-food control any more — the model's call stands, and the only
+ * lever a non-food line offers is removing it; see the link at the row's own
+ * end. There is no left edge and no "currently editing" highlight.
  *
  * The parent renders `<ul className="divide-y">`.
  */
@@ -111,13 +122,6 @@ export function ReviewItemRow({
 	);
 	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
 
-	// Progressive disclosure. The fields stay mounted while collapsed so the
-	// draft and combobox state survive, which is only safe while they are valid
-	// — a hidden invalid number input would block Save with no visible message.
-	// So a blank name or a malformed number forces the row open (and its toggle
-	// off); a flagged line starts open, and opens if it becomes flagged, but the
-	// user can still fold it away once read.
-	const needsAttention = isFlagged || isProposed;
 	const invalid =
 		item.rawName.trim() === "" ||
 		(entry.quantityInput.trim() !== "" &&
@@ -126,11 +130,37 @@ export function ReviewItemRow({
 			!VALID_PRICE.test(entry.unitInput.trim())) ||
 		(entry.totalInput.trim() !== "" &&
 			!VALID_PRICE.test(entry.totalInput.trim()));
-	const [open, setOpen] = useState(needsAttention || invalid);
+
+	// A proposed subcategory is still a real, unresolved decision (keep it or
+	// pick an existing name) — that's what forces the row open. Non-food is
+	// not: the model's call stands and the row's only lever is removing the
+	// line, so there's nothing to decide on load and the row can stay
+	// collapsed like any other.
+	const needsDecision = isProposed || invalid;
+	const [open, setOpen] = useState(needsDecision);
 	useEffect(() => {
-		if (needsAttention || invalid) setOpen(true);
-	}, [needsAttention, invalid]);
+		if (needsDecision) setOpen(true);
+	}, [needsDecision]);
 	const expanded = !collapsible || open;
+
+	// Three-way status, not a binary flag: `warning` still needs a decision,
+	// `info` is worth knowing but settled (the model called this line
+	// non-food), `success` is a clean line. `isProposed` takes precedence over
+	// `isFlagged` on the rare row that is somehow both — the taxonomy always
+	// writes a non-food line's subcategory as the canonical OTHER/"Not food"
+	// pair, so in practice the two never coincide.
+	const tone: "success" | "info" | "warning" =
+		invalid || isProposed ? "warning" : isFlagged ? "info" : "success";
+	const TONE_CIRCLE = {
+		success: "border-success/60 bg-success/10 text-success",
+		info: "border-info/60 bg-info/10 text-info",
+		warning: "border-warning/60 bg-warning/10 text-warning",
+	} as const;
+	const TONE_ROW_TINT = {
+		success: "",
+		info: "bg-info/5",
+		warning: "bg-warning/5",
+	} as const;
 
 	const priceText = VALID_PRICE.test(entry.totalInput.trim())
 		? formatCurrency(Math.round(Number(entry.totalInput) * 100), currency)
@@ -145,11 +175,7 @@ export function ReviewItemRow({
 		.join(" → ");
 
 	return (
-		<li
-			className={`${needsAttention ? "bg-warning/5" : ""} ${
-				collapsible ? "" : "px-5 py-4"
-			}`}
-		>
+		<li className={`${TONE_ROW_TINT[tone]} ${collapsible ? "" : "px-5 py-4"}`}>
 			{collapsible && (
 				<button
 					type="button"
@@ -161,14 +187,12 @@ export function ReviewItemRow({
 				>
 					<span
 						aria-hidden="true"
-						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-							needsAttention
-								? "border-warning/60 bg-warning/10 text-warning"
-								: "border-success/60 bg-success/10 text-success"
-						}`}
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${TONE_CIRCLE[tone]}`}
 					>
-						{needsAttention ? (
+						{tone === "warning" ? (
 							<WarningIcon className="h-3 w-3" />
+						) : tone === "info" ? (
+							<InfoIcon className="h-3 w-3" />
 						) : (
 							<CheckIcon className="h-3 w-3" />
 						)}
@@ -255,8 +279,15 @@ export function ReviewItemRow({
 						className="flex flex-col gap-2"
 						htmlFor={`item-${index}-subcategory`}
 					>
-						<span className="text-sm font-medium text-base-content/70">
+						<span className="flex items-center gap-2 text-sm font-medium text-base-content/70">
 							Subcategory
+							{/* Non-food only: the taxonomy already writes this line's
+										subcategory as the canonical OTHER/"Not food" pair, so
+										there's no separate proposed-subcategory case to also
+										flag here (see the `tone` precedence note above). */}
+							{isFlagged && (
+								<span className="badge badge-info badge-xs">Proposed</span>
+							)}
 						</span>
 						<Combobox
 							id={`item-${index}-subcategory`}
@@ -343,80 +374,22 @@ export function ReviewItemRow({
 							onBlur={() => onPriceBlur(id, "total")}
 						/>
 					</label>
-
-					{/* Bottom-right of the stack, level with the Subcategory field
-					    in the left column. */}
-					{!isFlagged && (
-						<button
-							id={`item-${index}-notFood`}
-							type="button"
-							className="text-link focus-ring flex h-8 items-center justify-end self-end text-sm sm:mt-auto"
-							onClick={() => onFieldChange(id, "pantryRelevant", false)}
-						>
-							Not food or drink?
-						</button>
-					)}
 				</div>
 
-				{/* Per line, because a grocery receipt routinely carries something
-				    that is not food. This app tracks food only — flag, never force
-				    a removal. The question is only asked of a line that is already
-				    flagged non-food (the scan's guess, or the user's own): a food
-				    line is not quizzed, it just has a quiet way to say otherwise. */}
-				{isFlagged && (
-					<fieldset className="col-span-full flex flex-col gap-2">
-						<legend className="mb-2 text-sm font-medium text-base-content/70">
-							Is this food or drink?
-						</legend>
-						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-							<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-success/60 has-[:checked]:bg-success/10">
-								<input
-									id={`item-${index}-pantryRelevant`}
-									type="radio"
-									name={`item-${index}-food`}
-									className="radio radio-sm radio-success mt-0.5"
-									checked={false}
-									onChange={() => onFieldChange(id, "pantryRelevant", true)}
-								/>
-								<span className="flex flex-col">
-									<span className="text-sm font-medium">Food or drink</span>
-									<span className="text-xs text-base-content/70">
-										Counts toward your food insights
-									</span>
-								</span>
-							</label>
-							<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3 has-[:checked]:border-warning/60 has-[:checked]:bg-warning/10">
-								<input
-									id={`item-${index}-nonFood`}
-									type="radio"
-									name={`item-${index}-food`}
-									className="radio radio-sm radio-warning mt-0.5"
-									checked
-									onChange={() => onFieldChange(id, "pantryRelevant", false)}
-								/>
-								<span className="flex flex-col">
-									<span className="text-sm font-medium">Non-food</span>
-									<span className="text-xs text-base-content/70">
-										Stays in the total, left out of food insights
-									</span>
-								</span>
-							</label>
-						</div>
-					</fieldset>
-				)}
-
-				{/* Remove only follows "Not food or drink?": a food line has no
-				    remove control, a flagged one does. */}
+				{/* The model's non-food call stands — there is no control to argue
+				    it back to food. This is the row's one lever: take the line off
+				    the receipt entirely. The "Proposed" badge above already says
+				    why it's here; this just says what to do about it. */}
 				{isFlagged && (
 					<div className="col-span-full">
 						<button
 							id={`item-${index}-remove`}
 							type="button"
-							className="btn btn-ghost btn-sm -ml-3 text-error"
+							className="text-link focus-ring text-error text-sm"
 							onClick={() => onRemove(id)}
 							disabled={!canRemove}
 						>
-							Remove item
+							I don't keep non-food — remove the item
 						</button>
 					</div>
 				)}

@@ -7,8 +7,10 @@ import { WarningIcon } from "~/components/icons";
  * `pantryRelevant: false` when it reads as non-food (cleaning products,
  * toiletries, homeware, clothing…) — advice, never a save gate. A line the user
  * keeps anyway stays in the receipt's total but is left out of every food
- * insight (`pantryOnlyConditions` in `receipts.server.ts`). The per-line state
- * is the item row's own Food / Non-food choice; nothing repeats it there.
+ * insight (`pantryOnlyConditions` in `receipts.server.ts`). The model's call
+ * stands: the per-line UI (`ReviewItemRow`) is a "Proposed" badge plus a link
+ * to remove the line, not an editable Food/Non-food choice; nothing repeats
+ * that here.
  *
  * {@link NonFoodReceiptRollup} is the once-per-receipt summary shown above the
  * items when some lines are flagged, and {@link NonFoodReceiptCue} the discard
