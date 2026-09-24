@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
@@ -6,11 +6,25 @@ interface ReviewPreviewProps {
 	filename: string;
 }
 
-const MIN_ZOOM = 100;
-const MAX_ZOOM = 400;
-const ZOOM_STEP = 50;
-/** What a click on the photo itself jumps straight to. */
-const CLICK_ZOOM = 300;
+/** Every zoom is a percentage of the *whole-photo* size — 100% is the entire
+ * photo inside the panel, 200% is twice that — so a pinch reads continuously
+ * all the way from the smallest view with no jump in between. */
+const WHOLE = 100;
+/** How far a pinch may go, in panel widths — past this a 1200px preview is
+ * only getting blurrier. */
+const MAX_PANEL_WIDTHS = 4;
+/** What a tap on the photo jumps to from fit-width, in panel widths. */
+const TAP_PANEL_WIDTHS = 2;
+/** A photo that already fills this close to the panel's width when whole
+ * (a landscape shot) gets no "Whole receipt / Fit width" toggle: the two
+ * would look the same. */
+const TOGGLE_MIN_FILL = 105;
+/** A pinch released within this fraction of whole or fit-width snaps onto it,
+ * so a slightly loose release doesn't leave a sliver of scroll. */
+const SNAP_RATIO = 1.05;
+/** A two-finger release can fire a stray `click` on some mobile browsers; a
+ * click that lands this soon after a pinch ends is ignored. */
+const PINCH_CLICK_GUARD_MS = 400;
 
 /** The image point that should stay under the same screen position across a
  * zoom-level change, expressed both as a fraction of the image (for after the
@@ -21,6 +35,24 @@ interface PendingAnchor {
 	viewportX: number;
 	viewportY: number;
 }
+
+/** The photo's own pixel size and the panel's inner size — everything the
+ * zoom geometry is derived from. `null` until the photo has loaded. */
+interface Geometry {
+	naturalWidth: number;
+	naturalHeight: number;
+	panelWidth: number;
+	panelHeight: number;
+}
+
+interface Pinch {
+	startDistance: number;
+	startZoom: number;
+	/** The midpoint at the previous `touchmove`, so a two-finger drag pans. */
+	lastMid: { x: number; y: number };
+}
+
+type LoadStatus = "loading" | "loaded" | "error";
 
 export function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
@@ -42,71 +74,210 @@ export function fractionAlong(
 
 /**
  * The scroll offset that puts the point `fraction` of the way along a
- * `contentSize`-px axis back under `viewportPoint`, measured against the
- * scroll container's own `containerStart` edge. This is the whole "don't
- * jump" fix: called with the same fraction before and after a zoom-level
- * change, it reproduces whatever screen position that point held before the
- * resize, rather than leaving the browser's own (unrelated) default scroll
- * position in place.
+ * `contentSize`-px axis back under `viewportPoint`, where `contentStart` is
+ * the viewport position the content's own start would have at scroll 0. This
+ * is the whole "don't jump" fix: called with the same fraction before and
+ * after a zoom-level change, it reproduces whatever screen position that point
+ * held before the resize, rather than leaving the browser's own (unrelated)
+ * default scroll position in place.
  */
 export function anchoredScrollOffset(
 	fraction: number,
 	contentSize: number,
 	viewportPoint: number,
-	containerStart: number,
+	contentStart: number,
 ): number {
-	return fraction * contentSize - (viewportPoint - containerStart);
+	return fraction * contentSize - (viewportPoint - contentStart);
+}
+
+/**
+ * The zoom at which the photo spans the panel's full width — the default view.
+ * Exactly 100 (whole) for a photo that is already width-bound when whole
+ * (landscape); more for one that is height-bound, like a long thermal roll
+ * that would otherwise be a thin, unreadable strip.
+ */
+export function fillWidthZoom(geometry: Geometry): number {
+	const { naturalWidth, naturalHeight, panelWidth, panelHeight } = geometry;
+	if (naturalWidth <= 0 || panelHeight <= 0) return WHOLE;
+	return (
+		WHOLE *
+		Math.max(1, (panelWidth * naturalHeight) / (panelHeight * naturalWidth))
+	);
+}
+
+/** The photo's rendered size at `zoom` — the whole-photo (object-contain)
+ * size, scaled. */
+export function renderedSize(
+	geometry: Geometry,
+	zoom: number,
+): { width: number; height: number } {
+	const { naturalWidth, naturalHeight, panelWidth, panelHeight } = geometry;
+	const fit = Math.min(panelWidth / naturalWidth, panelHeight / naturalHeight);
+	return {
+		width: naturalWidth * fit * (zoom / WHOLE),
+		height: naturalHeight * fit * (zoom / WHOLE),
+	};
+}
+
+/** Whether a released pinch should snap onto `target` — it ended within
+ * {@link SNAP_RATIO} of it, either side. */
+export function snapsTo(zoom: number, target: number): boolean {
+	return zoom < target * SNAP_RATIO && zoom > target / SNAP_RATIO;
+}
+
+function touchDistance(touches: TouchList): number {
+	const [a, b] = [touches[0], touches[1]];
+	return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+function touchMidpoint(touches: TouchList): { x: number; y: number } {
+	const [a, b] = [touches[0], touches[1]];
+	return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
 }
 
 /**
  * The uploaded receipt, shown beside the fields it was extracted into, so a
  * price can be checked against the paper without leaving the page.
  *
- * The design replaces the old binary Zoom/Fit toggle with a `join` of − / 100% /
- * + / Open. At 100% the image fits the panel width; above it the image takes its
- * own width inside a scroll container, the same escape hatch the old component
- * used for a tall thermal roll. "Open" is the way out to the full file in a new
- * tab — the one thing a zoom slider cannot give you on a phone photo.
+ * It opens at the panel's width, not the whole photo: a long thermal roll
+ * shrunk to fit a box is a thin strip nobody can read, while at full width it
+ * reads straight away and scrolls inside the panel. "Whole receipt" toggles to
+ * the entire photo and back; a pinch or a tap zooms further for faded print;
+ * "Open" is the way out to the full file in a new tab.
  *
- * Every zoom change — the `+`/`−` buttons and a click on the photo alike —
- * keeps one image point fixed on screen (the click point for a click, the
- * panel's own center for a button) rather than jumping the image to whatever
- * its default scroll position happens to be at the new size.
+ * Every zoom change — the toggle, a tap on the photo, a two-finger pinch —
+ * keeps one image point fixed on screen (the tap point, the pinch midpoint,
+ * or the panel's own center for the toggle) rather than jumping the image to
+ * whatever its default scroll position happens to be at the new size.
  *
- * The scroll container and the fitted image share a fixed `h-`/`lg:h-`, not
- * a `max-h-` — a short/wide receipt would otherwise render shorter than the
- * cap at 100%, then grow to the cap the moment it's zoomed, shoving the
- * filename/zoom-buttons row below it down the page. A fixed height leaves
- * empty space under a short photo at 100% instead, which is the tradeoff.
+ * The panel is a fixed `h-`/`lg:h-`, not a `max-h-`, so nothing below it
+ * moves when the photo loads or zooms — and a long receipt can't push the
+ * fields below it (on a phone) thousands of pixels down the page.
  *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
  */
 export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
-	const [zoom, setZoom] = useState(MIN_ZOOM);
-	const fitted = zoom === MIN_ZOOM;
+	if (!previewUrl) {
+		return (
+			<div className="flex flex-col gap-3">
+				<div className="rounded-box border border-base-content/20 bg-wash px-4 py-6 text-sm text-base-content/70">
+					No preview for this file.
+				</div>
+				<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
+					{filename}
+				</span>
+			</div>
+		);
+	}
+	// Keyed so a different photo starts over — fit-width, loading — rather than
+	// inheriting the last one's zoom and load state.
+	return (
+		<ZoomablePreview
+			key={previewUrl}
+			previewUrl={previewUrl}
+			filename={filename}
+		/>
+	);
+}
+
+function ZoomablePreview({
+	previewUrl,
+	filename,
+}: {
+	previewUrl: string;
+	filename: string;
+}) {
+	// `null` is "fit width" — the default — kept symbolic rather than as a
+	// number so it follows the panel through a rotation or resize.
+	const [zoomSetting, setZoomSetting] = useState<number | null>(null);
+	const [status, setStatus] = useState<LoadStatus>("loading");
+	const [geometry, setGeometry] = useState<Geometry | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const imgRef = useRef<HTMLImageElement>(null);
 	const pendingAnchor = useRef<PendingAnchor | null>(null);
+	// The touch listeners are attached once, natively (React's own touch
+	// handlers are passive, so they can't stop the page from pinch-zooming);
+	// they read the live zoom through refs rather than a stale closure.
+	const zoomRef = useRef(WHOLE);
+	const fillWidthRef = useRef(WHOLE);
+	const pinchRef = useRef<Pinch | null>(null);
+	const pinchEndedAt = useRef(0);
 
-	// Runs after the new zoom's layout lands but before the browser paints, so
-	// the scroll correction below is never visible as its own frame — a plain
-	// `useEffect` would flash the browser's own (wrong) default scroll position
-	// first.
-	useLayoutEffect(() => {
-		const anchor = pendingAnchor.current;
-		pendingAnchor.current = null;
+	const fillWidth = geometry ? fillWidthZoom(geometry) : WHOLE;
+	const zoom = zoomSetting ?? fillWidth;
+	const zoomedIn = zoom > fillWidth + 0.5;
+	const showingWhole = zoom === WHOLE;
+	const size = geometry ? renderedSize(geometry, zoom) : null;
+	const ready = status === "loaded" && geometry !== null;
+
+	/** Measures the panel's inner size alongside the photo's own pixel size.
+	 * The width leaves out the reserved scrollbar gutter (see the panel's
+	 * `scrollbar-gutter`), so a fit-width photo never overflows sideways; the height is the
+	 * border box minus the border, so a horizontal scrollbar appearing once
+	 * zoomed doesn't count as a resize. Both come off the fractional rect, not
+	 * `clientWidth`: a rounded-up integer could size the photo a
+	 * fraction of a pixel past the panel and give it a scrollbar. */
+	function measure() {
 		const container = containerRef.current;
 		const img = imgRef.current;
-		if (!anchor || !container || !img || zoom === MIN_ZOOM) return;
+		if (!container || !img || img.naturalWidth === 0) return;
+		const rect = container.getBoundingClientRect();
+		const border = container.clientLeft;
+		const gutter = container.offsetWidth - container.clientWidth - 2 * border;
+		setGeometry({
+			naturalWidth: img.naturalWidth,
+			naturalHeight: img.naturalHeight,
+			panelWidth: rect.width - 2 * border - gutter,
+			panelHeight: rect.height - 2 * container.clientTop,
+		});
+	}
 
-		const containerRect = container.getBoundingClientRect();
+	function handleLoad() {
+		setStatus("loaded");
+		measure();
+	}
+
+	// A server-rendered `<img>` can finish loading before React hydrates and
+	// attaches `onLoad`, which would leave the skeleton up forever.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: mount-only check; `handleLoad` only reads refs and setters.
+	useLayoutEffect(() => {
+		const img = imgRef.current;
+		if (!img?.complete) return;
+		if (img.naturalWidth > 0) handleLoad();
+		else setStatus("error");
+	}, []);
+
+	// Re-measure when the panel itself resizes (rotation, window resize). The
+	// border box is observed, which a scrollbar appearing inside can't change.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `measure` only reads refs and a setter.
+	useEffect(() => {
+		const container = containerRef.current;
+		if (!container) return;
+		const observer = new ResizeObserver(() => measure());
+		observer.observe(container, { box: "border-box" });
+		return () => observer.disconnect();
+	}, []);
+
+	useLayoutEffect(() => {
+		zoomRef.current = zoom;
+		fillWidthRef.current = fillWidth;
+	});
+
+	/** Scrolls so the anchored image point lands back on its viewport point.
+	 * The image's own current rect gives where its start sits at scroll 0,
+	 * which covers the panel border and the centering margin alike. */
+	function applyAnchor(anchor: PendingAnchor) {
+		const container = containerRef.current;
+		const img = imgRef.current;
+		if (!container || !img) return;
+		const imgRect = img.getBoundingClientRect();
 		container.scrollLeft = clamp(
 			anchoredScrollOffset(
 				anchor.fracX,
-				img.offsetWidth,
+				imgRect.width,
 				anchor.viewportX,
-				containerRect.left,
+				imgRect.left + container.scrollLeft,
 			),
 			0,
 			container.scrollWidth - container.clientWidth,
@@ -114,55 +285,172 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 		container.scrollTop = clamp(
 			anchoredScrollOffset(
 				anchor.fracY,
-				img.offsetHeight,
+				imgRect.height,
 				anchor.viewportY,
-				containerRect.top,
+				imgRect.top + container.scrollTop,
 			),
 			0,
 			container.scrollHeight - container.clientHeight,
 		);
+	}
+
+	// Runs after the new zoom's layout lands but before the browser paints, so
+	// the scroll correction below is never visible as its own frame — a plain
+	// `useEffect` would flash the browser's own (wrong) default scroll position
+	// first.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: must re-run on every zoom change; `applyAnchor` only reads refs.
+	useLayoutEffect(() => {
+		const anchor = pendingAnchor.current;
+		pendingAnchor.current = null;
+		if (anchor) applyAnchor(anchor);
 	}, [zoom]);
 
 	/**
-	 * Changes the zoom level while keeping whatever image point sat under
-	 * `viewportPoint` — or the panel's own center, for the +/- buttons — at
-	 * that same screen position. Fitted (100%) has no scroll state of its own
-	 * to preserve, so it's left to its usual centered `object-contain` layout.
+	 * Changes the zoom level while keeping the image point under `from` — or
+	 * the panel's own center, for the toggle — landing under `to` (the
+	 * same point unless a two-finger drag moved it). The image's rect is its
+	 * rendered photo exactly, since the photo is sized to its own aspect ratio
+	 * rather than letterboxed inside a box.
 	 */
-	function zoomTo(next: number, viewportPoint?: { x: number; y: number }) {
+	function zoomTo(
+		next: number | null,
+		from?: { x: number; y: number },
+		to: { x: number; y: number } | undefined = from,
+	) {
 		const container = containerRef.current;
 		const img = imgRef.current;
-		if (container && img && next !== MIN_ZOOM) {
-			const containerRect = container.getBoundingClientRect();
-			const imgRect = img.getBoundingClientRect();
-			const point = viewportPoint ?? {
-				x: containerRect.left + containerRect.width / 2,
-				y: containerRect.top + containerRect.height / 2,
-			};
-			pendingAnchor.current = {
-				fracX: fractionAlong(point.x, imgRect.left, imgRect.width),
-				fracY: fractionAlong(point.y, imgRect.top, imgRect.height),
-				viewportX: point.x,
-				viewportY: point.y,
+		if (!container || !img) return;
+		const containerRect = container.getBoundingClientRect();
+		const imgRect = img.getBoundingClientRect();
+		const center = {
+			x: containerRect.left + containerRect.width / 2,
+			y: containerRect.top + containerRect.height / 2,
+		};
+		const start = from ?? center;
+		const end = to ?? center;
+		const anchor = {
+			fracX: fractionAlong(start.x, imgRect.left, imgRect.width),
+			fracY: fractionAlong(start.y, imgRect.top, imgRect.height),
+			viewportX: end.x,
+			viewportY: end.y,
+		};
+		if ((next ?? fillWidthRef.current) === zoomRef.current) {
+			// No re-render coming to run the layout effect — a pure pan.
+			applyAnchor(anchor);
+			return;
+		}
+		pendingAnchor.current = anchor;
+		setZoomSetting(next);
+	}
+
+	// Two-finger pinch to zoom the photo, not the page. `touch-action` on the
+	// panel already tells the browser not to pinch-zoom there; cancelling the
+	// two-finger `touchmove` covers browsers that ignore it, and it stops the
+	// browser's own two-finger scroll so the drag is tracked here instead.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: attached once; reads live values through refs.
+	useEffect(() => {
+		const container = containerRef.current;
+		if (!container) return;
+
+		function onTouchStart(event: TouchEvent) {
+			if (event.touches.length !== 2) return;
+			if (event.cancelable) event.preventDefault();
+			pinchRef.current = {
+				startDistance: touchDistance(event.touches),
+				startZoom: zoomRef.current,
+				lastMid: touchMidpoint(event.touches),
 			};
 		}
-		setZoom(next);
-	}
+
+		function onTouchMove(event: TouchEvent) {
+			const pinch = pinchRef.current;
+			if (!pinch) return;
+			// A third finger ends the pinch rather than pausing it — resuming
+			// later from a stale midpoint would jump the photo.
+			if (event.touches.length !== 2) {
+				pinchRef.current = null;
+				return;
+			}
+			if (event.cancelable) event.preventDefault();
+			const mid = touchMidpoint(event.touches);
+			const next = clamp(
+				(pinch.startZoom * touchDistance(event.touches)) /
+					Math.max(1, pinch.startDistance),
+				WHOLE,
+				MAX_PANEL_WIDTHS * fillWidthRef.current,
+			);
+			zoomTo(next, pinch.lastMid, mid);
+			pinch.lastMid = mid;
+		}
+
+		function onTouchEnd(event: TouchEvent) {
+			if (!pinchRef.current || event.touches.length >= 2) return;
+			pinchRef.current = null;
+			pinchEndedAt.current = performance.now();
+			// Whichever of the two is nearer (by ratio) — their snap windows
+			// overlap for a photo only just past `TOGGLE_MIN_FILL`.
+			const released = zoomRef.current;
+			const fill = fillWidthRef.current;
+			const nearerWhole = released / WHOLE < fill / released;
+			if (nearerWhole && snapsTo(released, WHOLE)) zoomTo(WHOLE);
+			else if (snapsTo(released, fill)) zoomTo(null);
+			else if (snapsTo(released, WHOLE)) zoomTo(WHOLE);
+		}
+
+		// Safari's own pinch gesture events — cancelling them is what stops
+		// an iOS page zoom where `touch-action` alone doesn't.
+		function onGesture(event: Event) {
+			event.preventDefault();
+		}
+
+		const active = { passive: false };
+		container.addEventListener("touchstart", onTouchStart, active);
+		container.addEventListener("touchmove", onTouchMove, active);
+		container.addEventListener("touchend", onTouchEnd);
+		container.addEventListener("touchcancel", onTouchEnd);
+		container.addEventListener("gesturestart", onGesture, active);
+		container.addEventListener("gesturechange", onGesture, active);
+		return () => {
+			container.removeEventListener("touchstart", onTouchStart);
+			container.removeEventListener("touchmove", onTouchMove);
+			container.removeEventListener("touchend", onTouchEnd);
+			container.removeEventListener("touchcancel", onTouchEnd);
+			container.removeEventListener("gesturestart", onGesture);
+			container.removeEventListener("gesturechange", onGesture);
+		};
+	}, []);
+
+	// Shown while loading too (most receipts are tall), then dropped for a
+	// photo whose whole and fit-width views would look the same.
+	const showToggle = !geometry || fillWidth >= TOGGLE_MIN_FILL;
 
 	return (
 		<div className="flex flex-col gap-3">
-			{previewUrl ? (
+			{/* `contain-inline-size`: the zoomed photo is sized in px, and under
+			    `lg` the page grid's single column is `auto` — without it, the
+			    photo's own width would feed back into the column's and widen
+			    the panel it's measured against on every zoom step. */}
+			<div className="relative contain-inline-size">
 				<div
 					ref={containerRef}
-					className="h-[45vh] min-h-40 overflow-auto rounded-box border border-hairline bg-base-100 lg:h-[75vh]"
+					className="h-[45vh] min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]"
 				>
 					<button
 						type="button"
-						className={`block w-full ${fitted ? "cursor-zoom-in" : "cursor-zoom-out"}`}
-						aria-label={fitted ? `Zoom in on ${filename}` : "Zoom out to fit"}
+						disabled={!ready}
+						className={`flex min-h-full w-full ${zoomedIn ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+						aria-label={
+							zoomedIn ? "Zoom out to fit width" : `Zoom in on ${filename}`
+						}
 						onClick={(e) => {
-							if (!fitted) {
-								zoomTo(MIN_ZOOM);
+							if (
+								performance.now() - pinchEndedAt.current <
+								PINCH_CLICK_GUARD_MS
+							) {
+								return;
+							}
+							if (zoomedIn) {
+								zoomTo(null);
 								return;
 							}
 							// A keyboard- or AT-triggered click carries `detail: 0`
@@ -170,75 +458,90 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 							// `clientX`/`clientY` of 0 — anchoring on that would
 							// zoom into the image's top-left corner instead of
 							// preserving a sensible position, so fall back to the
-							// same center-anchor the +/- buttons use.
+							// same center-anchor the toggle uses.
 							zoomTo(
-								CLICK_ZOOM,
+								TAP_PANEL_WIDTHS * fillWidth,
 								e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
 							);
 						}}
 					>
+						{/* Until the photo's size is known it fills the panel with
+						    `object-contain`; after, it's sized explicitly so every
+						    zoom level — whole included — is the same layout,
+						    centered by `m-auto` while smaller than the panel. */}
 						<img
 							ref={imgRef}
 							src={previewUrl}
 							loading="eager"
 							alt={`Scan of ${filename}`}
+							onLoad={handleLoad}
+							onError={() => setStatus("error")}
 							className={
-								fitted
-									? "mx-auto h-[45vh] w-full object-contain lg:h-[75vh]"
-									: "max-w-none"
+								size
+									? "m-auto max-w-none shrink-0"
+									: "h-full w-full object-contain"
 							}
-							style={fitted ? undefined : { width: `${zoom}%` }}
+							style={
+								size ? { width: size.width, height: size.height } : undefined
+							}
 						/>
 					</button>
 				</div>
-			) : (
-				<div className="rounded-box border border-base-content/20 bg-wash px-4 py-6 text-sm text-base-content/70">
-					No preview for this file.
-				</div>
-			)}
+
+				{status === "loading" && (
+					<output className="skeleton absolute inset-0 grid place-items-center rounded-box">
+						<span className="loading loading-spinner loading-md text-base-content/40" />
+						<span className="sr-only">Loading the receipt photo…</span>
+					</output>
+				)}
+				{status === "error" && (
+					<div className="absolute inset-0 grid place-items-center rounded-box border border-base-content/20 bg-wash px-4 text-center text-sm text-base-content/70">
+						Couldn't load the preview. Use Open to view the file.
+					</div>
+				)}
+			</div>
 
 			<div className="flex items-center justify-between gap-3">
 				<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
 					{filename}
 				</span>
-				{previewUrl && (
-					<div className="join">
+				{/* Unsized (40px) buttons under `lg`, stretched to a 44px touch
+				    target; the compact `btn-xs` only where the side-by-side
+				    desktop layout is. */}
+				<div className="join shrink-0">
+					{showToggle && (
 						<button
 							type="button"
-							className="btn btn-xs join-item"
-							aria-label="Zoom out"
-							disabled={zoom <= MIN_ZOOM}
-							onClick={() => zoomTo(Math.max(MIN_ZOOM, zoom - ZOOM_STEP))}
+							className="btn join-item max-lg:h-11 lg:btn-xs"
+							disabled={!ready}
+							onClick={() => zoomTo(showingWhole ? null : WHOLE)}
 						>
-							−
+							{/* Both labels share one grid cell, the idle one
+							    invisible, so the button keeps the longer label's
+							    width and "Open" beside it never shifts. */}
+							<span className="grid">
+								<span
+									className={`col-start-1 row-start-1 ${showingWhole ? "invisible" : ""}`}
+								>
+									Whole receipt
+								</span>
+								<span
+									className={`col-start-1 row-start-1 ${showingWhole ? "" : "invisible"}`}
+								>
+									Fit width
+								</span>
+							</span>
 						</button>
-						<button
-							type="button"
-							className="btn btn-xs join-item"
-							aria-label="Fit to panel"
-							onClick={() => zoomTo(MIN_ZOOM)}
-						>
-							{zoom}%
-						</button>
-						<button
-							type="button"
-							className="btn btn-xs join-item"
-							aria-label="Zoom in"
-							disabled={zoom >= MAX_ZOOM}
-							onClick={() => zoomTo(Math.min(MAX_ZOOM, zoom + ZOOM_STEP))}
-						>
-							+
-						</button>
-						<a
-							className="btn btn-xs join-item"
-							href={previewUrl}
-							target="_blank"
-							rel="noreferrer"
-						>
-							Open
-						</a>
-					</div>
-				)}
+					)}
+					<a
+						className="btn join-item max-lg:h-11 lg:btn-xs"
+						href={previewUrl}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Open
+					</a>
+				</div>
 			</div>
 		</div>
 	);
