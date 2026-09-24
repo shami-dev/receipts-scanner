@@ -16,8 +16,6 @@ interface ReviewDetailsPanelProps {
 	currency: string;
 	/** Raw text of the total field, which may not parse mid-typing. */
 	totalPaidInput: string;
-	/** How many item rows sit below — shown in the collapsed summary. */
-	itemCount: number;
 	/**
 	 * The lines-versus-total verdict, shown as a badge in the collapsed
 	 * summary. The full check (sums and actions) lives in the Items footer
@@ -45,20 +43,23 @@ const VALID_TOTAL = /^\d+(\.\d{1,2})?$/;
  * density — the design collapses today's two `card` sections into a single
  * two-column grid.
  *
- * Collapsed by default to a one-glance summary (store · date · total, then
- * address · items · total) with the totals badge beside it; "Edit receipt
- * details" opens the fields. The fields stay mounted while collapsed so the
- * draft and combobox state survive, which is only safe while they are valid —
- * a hidden invalid input would block Save with no visible message. So the panel
- * opens itself, and won't collapse, while a required field is blank or
- * malformed, and stays open once a date cue has appeared.
+ * Collapsed by default to a one-glance summary, one idea per line — store,
+ * address, date, then the total with the totals badge beside it — and no "·"
+ * separators to parse. No item count: the Items panel's own "Items · N" title
+ * already says it. The summary opens the fields, and keeps a `bg-wash` while
+ * they're open, same as an item row.
+ *
+ * The fields stay mounted while collapsed so the draft and combobox state
+ * survive, which is only safe while they are valid — a hidden invalid input
+ * would block Save with no visible message. So the panel opens itself, and
+ * won't collapse, while a required field is blank or malformed, and stays
+ * open once a date cue has appeared.
  */
 export function ReviewDetailsPanel({
 	store,
 	transactionDate,
 	currency,
 	totalPaidInput,
-	itemCount,
 	totalsStatus,
 	totalPaidWarning,
 	totalFieldHint,
@@ -93,47 +94,33 @@ export function ReviewDetailsPanel({
 				aria-controls="receipt-details-fields"
 				disabled={mustOpen}
 				onClick={() => setOpen((v) => !v)}
-				className="focus-ring-inset flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default disabled:hover:bg-transparent"
+				className={`focus-ring-inset flex w-full cursor-pointer items-start justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-wash disabled:cursor-default ${
+					open && !mustOpen ? "bg-wash" : "disabled:hover:bg-transparent"
+				}`}
 			>
 				<span className="flex min-w-0 flex-col gap-1">
-					<span className="flex flex-wrap items-baseline gap-x-2">
-						<span className="break-words font-medium text-base">
-							{store.name.trim() || "No store"}
-						</span>
-						<span aria-hidden="true" className="text-base-content/70">
-							·
-						</span>
-						<span className="text-sm text-base-content/70">
-							{formatReceiptDate(transactionDate, { weekday: undefined })}
-						</span>
+					<span className="break-words font-medium text-base">
+						{store.name.trim() || "No store"}
 					</span>
 					{address && (
 						<span className="break-words text-sm text-base-content/70">
 							{address}
 						</span>
 					)}
-					<span className="flex flex-wrap items-center gap-x-2 text-sm">
-						<span className="text-base-content/70">
-							{itemCount} {itemCount === 1 ? "item" : "items"}
-						</span>
-						<span aria-hidden="true" className="text-base-content/70">
-							·
-						</span>
-						<span className="font-medium">{totalText}</span>
+					<span className="text-sm text-base-content/70">
+						{formatReceiptDate(transactionDate, { weekday: undefined })}
+					</span>
+					<span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+						<span className="font-medium font-mono">{totalText}</span>
 						{totalsStatus.kind !== "dismissed" && (
-							<>
-								<span aria-hidden="true" className="text-base-content/70">
-									·
-								</span>
-								<TotalsBadge status={totalsStatus} currency={currency} />
-							</>
+							<TotalsBadge status={totalsStatus} currency={currency} />
 						)}
 					</span>
 				</span>
 				{!mustOpen && (
 					<CaretDownIcon
 						aria-hidden="true"
-						className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+						className={`mt-1 h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
 					/>
 				)}
 			</button>
@@ -195,8 +182,11 @@ export function ReviewDetailsPanel({
 						Currency
 					</span>
 					{/* Read-only. There is no draft setter for currency and multi-currency
-					    is not a feature — an editable select would invent one. */}
-					<div className="flex h-8 items-center rounded-field border border-hairline bg-base-200/50 px-3">
+					    is not a feature — an editable select would invent one. The
+					    inputs' own 20% border, with a `bg-wash` fill for "not
+					    editable": `bg-base-200/50` sat darker than night's panel
+					    and vanished, since night's base-200 is below its base-100. */}
+					<div className="flex h-8 items-center rounded-field border border-base-content/20 bg-wash px-3">
 						<span className="font-mono text-sm">{currency}</span>
 					</div>
 				</div>
