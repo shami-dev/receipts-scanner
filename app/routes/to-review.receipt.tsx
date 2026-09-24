@@ -675,7 +675,6 @@ function ReviewReceiptForm({
 							transactionDate={draft.transactionDate}
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
-							itemCount={draft.items.length}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
 							dateCue={

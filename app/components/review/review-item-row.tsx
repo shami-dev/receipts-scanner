@@ -140,9 +140,10 @@ function listMissing(missing: ManualItemField[]): string {
  * field it's about — with its checkbox by the field itself; non-food gets a
  * "Not food" badge in that same spot, with its checkbox full width below
  * both field stacks (a call about the whole line, not one field). Removing a
- * line is a separate, always-available "Remove item" link level with
- * Subcategory — on every line, food or not, with its own yes/no rather than
- * a second option paired with keeping it.
+ * line is a separate, always-available "Remove item" link — level with
+ * Subcategory, or on a non-food line across from that checkbox — on every
+ * line, food or not, with its own yes/no rather than a second option paired
+ * with keeping it.
  *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
  * checked against a reading, so it gets a shorter form — name, quantity, line
@@ -289,12 +290,10 @@ export function ReviewItemRow({
 	]
 		.filter(Boolean)
 		.join(" → ");
-	const summaryDetail =
-		missing.length > 0
-			? `Needs ${listMissing(missing)}`
-			: [productType ? printedName : "", categoryPath]
-					.filter(Boolean)
-					.join(" · ");
+	// The printed name gets its own line only when the title is the product
+	// type — otherwise the title already is the printed name.
+	const printedNameLine = productType && printedName !== productType;
+	const showBadges = subcategoryNeedsAttention || (needsAttention && isFlagged);
 
 	const quantityField = (
 		<label className="flex flex-col gap-2">
@@ -374,6 +373,47 @@ export function ReviewItemRow({
 		</label>
 	);
 
+	// On every line — food or not — so removing one is never buried behind a
+	// reason-specific control. Confirms in place rather than acting on the
+	// first click: a receipt line is one click away from an unconfirmed
+	// delete. It sits level with Subcategory at the foot of the right stack,
+	// except on a non-food line, where it shares the full-width footer with
+	// that line's "I reviewed" checkbox — stacked, the two sat on separate
+	// lines at opposite edges and read as misaligned.
+	const removePlacement = isFlagged ? "ml-auto" : "self-end sm:mt-auto";
+	const removeControl = confirmingRemove ? (
+		<div
+			className={`flex items-center justify-end gap-2 text-sm ${removePlacement}`}
+		>
+			<span className="text-base-content/70">Remove it?</span>
+			<button
+				type="button"
+				aria-label="Confirm removal"
+				className="btn btn-square btn-ghost btn-xs"
+				onClick={() => onRemove(id)}
+			>
+				<CheckIcon aria-hidden className="h-4 w-4" />
+			</button>
+			<button
+				type="button"
+				aria-label="Cancel removal"
+				className="btn btn-square btn-ghost btn-xs"
+				onClick={() => setConfirmingRemove(false)}
+			>
+				<XIcon aria-hidden className="h-4 w-4" />
+			</button>
+		</div>
+	) : (
+		<button
+			type="button"
+			className={`text-link focus-ring text-sm disabled:cursor-not-allowed disabled:opacity-50 ${removePlacement}`}
+			onClick={() => setConfirmingRemove(true)}
+			disabled={!canRemove}
+		>
+			Remove item
+		</button>
+	);
+
 	return (
 		<li className={`${TONE_ROW_TINT[tone]} ${collapsible ? "" : "px-5 py-4"}`}>
 			{collapsible && (
@@ -382,7 +422,7 @@ export function ReviewItemRow({
 					aria-expanded={open}
 					aria-controls={`item-${index}-fields`}
 					onClick={() => setOpen((v) => !v)}
-					className={`focus-ring-inset flex w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-wash ${
+					className={`focus-ring-inset flex w-full cursor-pointer items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-wash ${
 						open ? "bg-wash" : ""
 					}`}
 				>
@@ -410,37 +450,61 @@ export function ReviewItemRow({
 							<ExclamationMarkIcon className="h-4 w-4" />
 						)}
 					</span>
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span className="flex flex-wrap items-center gap-2">
-							<span className="break-words font-medium text-sm">
+					{/* One idea per line — name and price, the printed name,
+					    Category → Subcategory, then the badges — rather than
+					    "·"-joined fragments that wrap mid-phrase on a phone. */}
+					<span className="flex min-w-0 flex-1 flex-col gap-1">
+						{/* `leading-6` matches the 24px tone ring beside it, and
+						    `items-start` keeps the price on the name's first line
+						    when a long name wraps. */}
+						<span className="flex items-start justify-between gap-3 text-sm leading-6">
+							<span className="min-w-0 break-words font-medium">
 								{productType || printedName || "New item"}
 							</span>
-							{/* Named for what it's about, now that it sits beside the
-							    item name rather than the field (or, for non-food,
-							    the row-level control) it flags — a reader scanning
-							    collapsed rows shouldn't have to expand one to learn
-							    a generic "needs attention" means the subcategory,
-							    or that this line isn't food at all. */}
-							{subcategoryNeedsAttention && (
-								<Badge tone="info">New subcategory</Badge>
-							)}
-							{needsAttention && isFlagged && (
-								<Badge tone="info">Not food</Badge>
-							)}
+							<span className="shrink-0 font-mono font-medium">
+								{priceText}
+							</span>
 						</span>
-						{summaryDetail && (
+						{printedNameLine && (
 							<span className="break-words text-xs text-base-content/70">
-								{summaryDetail}
+								{printedName}
+							</span>
+						)}
+						{categoryPath && (
+							<span className="break-words text-xs text-base-content/70">
+								{categoryPath}
+							</span>
+						)}
+						{missing.length > 0 && (
+							<span className="break-words text-xs text-base-content/70">
+								Needs {listMissing(missing)}
+							</span>
+						)}
+						{/* Named for what it's about, now that it sits in the
+						    summary rather than by the field (or, for non-food, the
+						    row-level control) it flags — a reader scanning
+						    collapsed rows shouldn't have to expand one to learn a
+						    generic "needs attention" means the subcategory, or
+						    that this line isn't food at all. */}
+						{showBadges && (
+							<span className="flex flex-wrap items-center gap-2">
+								{subcategoryNeedsAttention && (
+									<Badge tone="info">New subcategory</Badge>
+								)}
+								{needsAttention && isFlagged && (
+									<Badge tone="info">Not food</Badge>
+								)}
 							</span>
 						)}
 					</span>
-					<span className="shrink-0 font-mono text-sm font-medium">
-						{priceText}
-					</span>
-					<CaretDownIcon
+					<span
 						aria-hidden="true"
-						className={`h-4 w-4 shrink-0 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-					/>
+						className="flex h-6 shrink-0 items-center text-base-content/70"
+					>
+						<CaretDownIcon
+							className={`h-4 w-4 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+						/>
+					</span>
 				</button>
 			)}
 			<div
@@ -566,51 +630,16 @@ export function ReviewItemRow({
 					{!manual && unitPriceField}
 					{!manual && totalField}
 
-					{/* Level with Subcategory in the left column, and on every
-					    line — food or not — so removing one is never buried
-					    behind a reason-specific control. Confirms in place
-					    rather than acting on the first click: a receipt line
-					    is one click away from an unconfirmed delete. */}
-					{confirmingRemove ? (
-						<div className="flex items-center justify-end gap-2 self-end text-sm sm:mt-auto">
-							<span className="text-base-content/70">Remove it?</span>
-							<button
-								type="button"
-								aria-label="Confirm removal"
-								className="btn btn-square btn-ghost btn-xs"
-								onClick={() => onRemove(id)}
-							>
-								<CheckIcon aria-hidden className="h-4 w-4" />
-							</button>
-							<button
-								type="button"
-								aria-label="Cancel removal"
-								className="btn btn-square btn-ghost btn-xs"
-								onClick={() => setConfirmingRemove(false)}
-							>
-								<XIcon aria-hidden className="h-4 w-4" />
-							</button>
-						</div>
-					) : (
-						<button
-							type="button"
-							className="text-link focus-ring self-end text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:mt-auto"
-							onClick={() => setConfirmingRemove(true)}
-							disabled={!canRemove}
-						>
-							Remove item
-						</button>
-					)}
+					{!isFlagged && removeControl}
 				</div>
 
 				{/* Non-food's acknowledgment now matches Subcategory's exactly
 				    — a plain "I reviewed" checkbox, not a radio pair, since
 				    keeping a line is never destructive and there's nothing to
-				    confirm. Removing one is the "Remove item" link above (with
-				    its own yes/no), the same on every line rather than a
-				    choice paired with this one. */}
+				    confirm. "Remove item" shares this footer row, on the far
+				    side, so the two line up at every width. */}
 				{isFlagged && (
-					<div className="col-span-full">
+					<div className="col-span-full flex flex-wrap items-center gap-3">
 						<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
 							<input
 								id={`item-${index}-nonfood-reviewed`}
@@ -621,6 +650,7 @@ export function ReviewItemRow({
 							/>
 							I reviewed
 						</label>
+						{removeControl}
 					</div>
 				)}
 			</div>

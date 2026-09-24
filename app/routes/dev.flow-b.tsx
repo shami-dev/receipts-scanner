@@ -524,7 +524,6 @@ export default function DevFlowB() {
 									transactionDate={draft.transactionDate}
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
-									itemCount={draft.items.length}
 									totalsStatus={totals}
 									totalPaidWarning={showCue}
 									dateCue={
