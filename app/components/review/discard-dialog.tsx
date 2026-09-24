@@ -83,7 +83,10 @@ export function DiscardDialog({
 						<h2 id={headingId} className="text-lg font-semibold tracking-tight">
 							Discard this receipt?
 						</h2>
-						<p id={descriptionId} className="mt-2 text-sm text-base-content/80">
+						<p
+							id={descriptionId}
+							className="mt-2 text-pretty text-sm text-base-content/80"
+						>
 							This removes the extracted items and the stored photo for good.
 						</p>
 					</div>
