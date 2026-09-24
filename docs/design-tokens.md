@@ -482,7 +482,10 @@ different collapses. Every panel's empty branch goes through `PanelEmpty`.
 - `focus-ring-inset` (offset −1px) for full-bleed rows and menu items, whose outer edge
   sits flush with a panel or popover border.
 
-daisyUI controls (`btn`, `select`) keep their own focus styles.
+Every other focusable element gets the same 1px width: a base `:focus-visible` rule
+covers controls with no ring of their own (instead of the browser's blue `auto` ring),
+and daisyUI's controls (`btn`, `input`, `select`, `checkbox`, `toggle`, `tab`, `link`, …)
+are narrowed from their 2px. daisyUI keeps its own offset and colour.
 
 ## Radius — 2 / 4 / 6 / 8px
 
