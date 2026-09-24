@@ -1,5 +1,6 @@
 import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
+import { DiscardOrKeepActions } from "./discard-or-keep-actions";
 
 /**
  * The review screen's food-only nudges, at receipt level.
@@ -74,22 +75,10 @@ export function NonFoodReceiptCue({
 			detail="This app tracks food and drink only."
 			ariaLabel="No food on this receipt"
 			actions={
-				<>
-					<button
-						type="button"
-						className="btn btn-error btn-sm"
-						onClick={onDiscard}
-					>
-						Discard this scan
-					</button>
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={onKeepReviewing}
-					>
-						Keep reviewing
-					</button>
-				</>
+				<DiscardOrKeepActions
+					onDiscard={onDiscard}
+					onKeepReviewing={onKeepReviewing}
+				/>
 			}
 		/>
 	);

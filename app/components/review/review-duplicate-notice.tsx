@@ -1,6 +1,7 @@
 import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { formatCurrency, formatDate } from "~/lib/format";
+import { DiscardOrKeepActions } from "./discard-or-keep-actions";
 
 interface ReviewDuplicateNoticeProps {
 	/** Store name on the saved receipt this one looks like. */
@@ -11,6 +12,8 @@ interface ReviewDuplicateNoticeProps {
 	currency: string;
 	/** Throw this scan away — the page's existing discard flow. */
 	onDiscard: () => void;
+	/** Not a duplicate: dismiss the notice and carry on reviewing. */
+	onKeepReviewing: () => void;
 	/** A save (or a discard) is already in flight; freeze both actions. */
 	isSaving: boolean;
 }
@@ -22,10 +25,10 @@ interface ReviewDuplicateNoticeProps {
  * file; this catches the same receipt re-photographed, re-cropped, or
  * re-encoded (HEIC vs JPEG).
  *
- * Carries its own Discard and Save anyway actions — Discard opens the page's
- * existing confirmation dialog, Save anyway is a plain `type="submit"` inside
- * the review form, which the form's own submit handler already treats as an
- * acknowledged duplicate.
+ * Carries the same Discard / Keep reviewing pair as the other discard cues
+ * (`DiscardOrKeepActions`). It never offers a save of its own — a "Save anyway"
+ * here saved a scan nobody had reviewed. Keep reviewing only dismisses it; the
+ * page's plain Save, whenever it comes, is what acknowledges the duplicate.
  *
  * `warning` colour, like `NonPurchaseCue` and `NonFoodReceiptCue`: never
  * blocks Save, so it reads as "check this" rather than "can't save".
@@ -36,6 +39,7 @@ export function ReviewDuplicateNotice({
 	totalPaidCents,
 	currency,
 	onDiscard,
+	onKeepReviewing,
 	isSaving,
 }: ReviewDuplicateNoticeProps) {
 	// Read the stored date as printed, not in the viewer's timezone — the
@@ -54,23 +58,11 @@ export function ReviewDuplicateNotice({
 			title="You may have already saved this receipt"
 			detail={`${store} · ${when} · ${formatCurrency(totalPaidCents, currency)} is already in your library.`}
 			actions={
-				<>
-					<button
-						type="button"
-						className="btn btn-error btn-sm"
-						onClick={onDiscard}
-						disabled={isSaving}
-					>
-						Discard this scan
-					</button>
-					<button
-						type="submit"
-						className="btn btn-ghost btn-sm"
-						disabled={isSaving}
-					>
-						Save anyway
-					</button>
-				</>
+				<DiscardOrKeepActions
+					onDiscard={onDiscard}
+					onKeepReviewing={onKeepReviewing}
+					disabled={isSaving}
+				/>
 			}
 		/>
 	);
