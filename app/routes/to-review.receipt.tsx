@@ -472,16 +472,6 @@ function ReviewReceiptForm({
 	const showNonPurchaseCue =
 		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
 
-	/** "Add a missing line" from the cue: append a row and bring it into view. */
-	function handleAddMissingLine() {
-		actions.addItem();
-		requestAnimationFrame(() => {
-			document
-				.getElementById("add-item")
-				?.scrollIntoView({ behavior: "smooth", block: "center" });
-		});
-	}
-
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
 		// The year gate lives here rather than in `validateDraft`, which cannot
@@ -702,7 +692,6 @@ function ReviewReceiptForm({
 									excludedCents={draft.excludedCents}
 									currency={draft.currency}
 									status={totals}
-									onAddMissingLine={handleAddMissingLine}
 									onReviewedChange={(reviewed) =>
 										setDismissedGapKey(reviewed ? gapKey : null)
 									}

@@ -54,8 +54,6 @@ interface ReviewTotalsFooterProps {
 	excludedCents: number;
 	currency: string;
 	status: TotalsStatus;
-	/** Append a blank line and scroll it into view. Offered only when a line looks missing. */
-	onAddMissingLine: () => void;
 	/**
 	 * "It's correct" ticked or unticked for the current gap — session-only,
 	 * nothing is persisted. The caller keys it on the gap, so any edit that
@@ -70,9 +68,9 @@ interface ReviewTotalsFooterProps {
  * sum, anything removed this session, then Total paid under a dashed rule,
  * with the verdict badge beside it. A gap adds an "It's correct" checkbox —
  * styled and behaving like the item rows' "I reviewed", a toggle, so
- * unticking brings the warning back — and "Add a missing line" while the
- * lines come up short and it is unticked. Neither blocks Save. "Add item"
- * closes the footer for any line the scan missed.
+ * unticking brings the warning back. Neither it nor a gap blocks Save. "Add
+ * item" closes the footer for any line the scan missed — the one way in,
+ * whether or not the totals disagree.
  *
  * The sums are not a live region: they change on every keystroke in a price
  * or the total, and announcing each one would be noise. A visually hidden
@@ -85,14 +83,12 @@ export function ReviewTotalsFooter({
 	excludedCents,
 	currency,
 	status,
-	onAddMissingLine,
 	onReviewedChange,
 	onAddItem,
 }: ReviewTotalsFooterProps) {
 	const money = (cents: number) => formatCurrency(cents, currency);
 	const hasGap = status.kind === "gap";
 	const reviewed = status.kind === "dismissed";
-	const lineLooksMissing = hasGap && status.gapCents > 0;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -121,36 +117,23 @@ export function ReviewTotalsFooter({
 				{hasGap ? "Items don't match the total" : ""}
 			</output>
 
-			{/* Checkbox first so it stays put when "Add a missing line"
-			    drops out on ticking. `checkbox-warning` carries the badge's
-			    amber, as the item rows' `checkbox-info` carries theirs. */}
+			{/* `checkbox-warning` carries the badge's amber, as the item rows'
+			    `checkbox-info` carries theirs. */}
 			{(hasGap || reviewed) && (
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-					<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							className="checkbox checkbox-warning checkbox-sm"
-							checked={reviewed}
-							onChange={(e) => onReviewedChange(e.target.checked)}
-						/>
-						It's correct
-					</label>
-					{lineLooksMissing && (
-						<button
-							type="button"
-							className="btn btn-outline btn-sm"
-							onClick={onAddMissingLine}
-						>
-							Add a missing line
-						</button>
-					)}
-				</div>
+				<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+					<input
+						type="checkbox"
+						className="checkbox checkbox-warning checkbox-sm"
+						checked={reviewed}
+						onChange={(e) => onReviewedChange(e.target.checked)}
+					/>
+					It's correct
+				</label>
 			)}
 
 			<p className="border-t border-hairline pt-4 text-sm text-base-content/70">
 				Scan missed an item?{" "}
 				<button
-					id="add-item"
 					type="button"
 					className="text-link focus-ring font-medium"
 					onClick={onAddItem}

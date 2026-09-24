@@ -426,15 +426,6 @@ export default function DevFlowB() {
 		dismissed: !showCue,
 	});
 
-	function handleAddMissingLine() {
-		actions.addItem();
-		requestAnimationFrame(() => {
-			document
-				.getElementById("add-item")
-				?.scrollIntoView({ behavior: "smooth", block: "center" });
-		});
-	}
-
 	const noop = () => undefined;
 
 	return (
@@ -567,7 +558,6 @@ export default function DevFlowB() {
 											excludedCents={draft.excludedCents}
 											currency={draft.currency}
 											status={totals}
-											onAddMissingLine={handleAddMissingLine}
 											onReviewedChange={(reviewed) =>
 												setDismissedGapKey(reviewed ? gapKey : null)
 											}
