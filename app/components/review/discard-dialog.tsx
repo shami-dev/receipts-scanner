@@ -108,7 +108,7 @@ export function DiscardDialog({
 							<span className="text-sm text-base-content/70">
 								{formatReceiptDate(transactionDate)}
 							</span>
-							<span className="text-pretty font-mono text-sm">
+							<span className="text-pretty text-sm">
 								{`${itemCount} ${itemCount === 1 ? "item" : "items"} · ${formatCurrency(totalPaidCents, currency)}`}
 							</span>
 						</div>
