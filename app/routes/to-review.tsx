@@ -140,20 +140,44 @@ function scannedLabel(iso: string): string {
 	})}`;
 }
 
-function ToReviewEmptyState({ address }: { address: string | null }) {
+/**
+ * Nothing waiting. With an inbound address it's the other way in besides
+ * Upload, so the empty state is built around it rather than leaving the
+ * address in a rail beside an empty list.
+ */
+function ToReviewEmptyState({
+	address,
+	onReplaceAddress,
+}: {
+	address: string | null;
+	onReplaceAddress: () => void;
+}) {
 	return (
-		<div className="rounded-box border border-hairline px-5 py-14 text-center">
-			<p className="font-medium">Nothing waiting for review</p>
-			<p className="mt-1 text-sm text-base-content/70">
-				{address
-					? `Scanned receipts land here, or forward one to ${address}.`
-					: "Scanned receipts land here until you review them."}
-			</p>
-			<Link to="/upload" className="btn btn-primary btn-sm mt-4">
-				Go to Upload
-			</Link>
+		<div className="flex flex-col gap-4">
+			<div className="rounded-box border border-hairline px-5 py-12 text-center">
+				<p className="font-medium">You&apos;re all caught up</p>
+				<p className="mx-auto mt-1 max-w-prose text-pretty text-sm text-base-content/70">
+					{address
+						? "Scan a receipt on Upload, or forward one to your receipts address below."
+						: "Scan a receipt on Upload and it waits here until you review it."}
+				</p>
+				<Link
+					to="/upload"
+					className={`btn btn-sm mt-4 ${address ? "btn-outline" : "btn-primary"}`}
+				>
+					Go to Upload
+				</Link>
+			</div>
+			{address && <AddressCard email={address} onReplace={onReplaceAddress} />}
 		</div>
 	);
+}
+
+/** The line under the page title. */
+function summaryLine(count: number): string {
+	return count > 0
+		? `${describeCount(count, "receipt")} waiting. They count towards your spending once reviewed.`
+		: "Scanned and emailed receipts wait here until you review them.";
 }
 
 /** "Emailed from x@y.com" — the second detail line, email rows only. */
@@ -164,9 +188,15 @@ function emailedLabel(row: ToReviewRow): string {
 function ToReviewRowItem({
 	row,
 	onDiscard,
+	primary,
 }: {
 	row: ToReviewRow;
 	onDiscard: (token: string) => void;
+	/**
+	 * A lone row's Review is the page's main action; with two or more, "Review
+	 * all" in the header is, and each row's Review steps back to outline.
+	 */
+	primary: boolean;
 }) {
 	// Line one is the receipt itself — when it was bought, how many lines —
 	// then how long it has been waiting; line two is only the email
@@ -222,7 +252,10 @@ function ToReviewRowItem({
 					>
 						Discard
 					</button>
-					<Link className="btn btn-primary btn-sm" to={reviewUrl(row.token)}>
+					<Link
+						className={`btn btn-sm ${primary ? "btn-primary" : "btn-outline"}`}
+						to={reviewUrl(row.token)}
+					>
 						Review
 					</Link>
 				</div>
@@ -378,9 +411,12 @@ export default function ToReview({
 	}
 
 	const discarding = rows.find((row) => row.token === discardToken);
+	// The address sits in a side rail beside the queue (below it on mobile);
+	// with nothing queued the empty state carries it instead.
+	const hasRail = address !== null && rows.length > 0;
 
 	return (
-		<div className="mx-auto max-w-3xl">
+		<div className={`mx-auto ${hasRail ? "max-w-5xl" : "max-w-3xl"}`}>
 			{showSavedToast && (
 				<Toast tone="success" onDismiss={() => setShowSavedToast(false)}>
 					Receipt saved. It counts towards your spending from now on.
@@ -410,36 +446,75 @@ export default function ToReview({
 				</Toast>
 			)}
 
-			{address && (
-				<AddressCard email={address} onReplace={() => setReplaceOpen(true)} />
-			)}
+			<header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+				<div className="min-w-0">
+					<h1 className="font-semibold text-2xl tracking-tight">To review</h1>
+					<p className="text-pretty text-base-content/70 text-sm">
+						{summaryLine(rows.length)}
+					</p>
+				</div>
+				{/* Opens the oldest; its "Save and next" walks the rest. One row
+				    already has its own Review button. */}
+				{rows.length > 1 && (
+					<Link
+						className="btn btn-primary btn-sm"
+						to={reviewUrl(rows[0].token)}
+					>
+						Review all
+					</Link>
+				)}
+			</header>
 
-			{failedEmails.length > 0 && (
-				<Panel tone="error" title="Needs attention" divided className="mb-4">
-					{failedEmails.map((row) => (
-						<FailedEmailRowItem
-							key={row.id}
-							row={row}
-							onDismiss={handleDismissEmail}
-							isDismissing={dismissingEmailId === row.id}
-						/>
-					))}
-				</Panel>
-			)}
+			<div
+				className={
+					hasRail ? "grid items-start gap-4 lg:grid-cols-3" : undefined
+				}
+			>
+				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
+					{failedEmails.length > 0 && (
+						<Panel tone="error" title="Needs attention" divided>
+							{failedEmails.map((row) => (
+								<FailedEmailRowItem
+									key={row.id}
+									row={row}
+									onDismiss={handleDismissEmail}
+									isDismissing={dismissingEmailId === row.id}
+								/>
+							))}
+						</Panel>
+					)}
 
-			{rows.length === 0 ? (
-				<ToReviewEmptyState address={address} />
-			) : (
-				<Panel tone="warning" title={`To review · ${rows.length}`} divided>
-					{rows.map((row) => (
-						<ToReviewRowItem
-							key={row.token}
-							row={row}
-							onDiscard={openDiscard}
+					{rows.length === 0 ? (
+						<ToReviewEmptyState
+							address={address}
+							onReplaceAddress={() => setReplaceOpen(true)}
 						/>
-					))}
-				</Panel>
-			)}
+					) : (
+						<Panel divided>
+							{rows.map((row) => (
+								<ToReviewRowItem
+									key={row.token}
+									row={row}
+									onDiscard={openDiscard}
+									primary={rows.length === 1}
+								/>
+							))}
+						</Panel>
+					)}
+				</div>
+
+				{hasRail && address && (
+					<aside
+						aria-label="Forward receipts by email"
+						className="lg:sticky lg:top-4"
+					>
+						<AddressCard
+							email={address}
+							onReplace={() => setReplaceOpen(true)}
+						/>
+					</aside>
+				)}
+			</div>
 
 			{discarding && (
 				<DiscardDialog
