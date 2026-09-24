@@ -107,15 +107,6 @@ export function ReceiptEditForm({
 		(entry) => entry.item.pantryRelevant === false,
 	).length;
 
-	function handleAddMissingLine() {
-		actions.addItem();
-		requestAnimationFrame(() => {
-			document
-				.getElementById("add-item")
-				?.scrollIntoView({ behavior: "smooth", block: "center" });
-		});
-	}
-
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
 		const problem =
@@ -207,7 +198,6 @@ export function ReceiptEditForm({
 								excludedCents={draft.excludedCents}
 								currency={draft.currency}
 								status={totals}
-								onAddMissingLine={handleAddMissingLine}
 								onReviewedChange={(reviewed) =>
 									setDismissedGapKey(reviewed ? gapKey : null)
 								}

@@ -1,6 +1,9 @@
 import { Link } from "react-router";
+import { CheckIcon, WarningIcon } from "~/components/icons";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { SubcategoryImage } from "~/components/subcategory-image";
+import { Badge } from "~/components/ui/badge";
+import { Banner } from "~/components/ui/banner";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { createReceiptDraft } from "~/lib/receipt-draft";
@@ -102,19 +105,22 @@ export function ReceiptView({
 					</dl>
 
 					{reconciliation.matches ? (
-						<p className="rounded-field border border-success/40 bg-success/10 px-4 py-2 text-sm">
-							✓ Lines add up to the total
-						</p>
+						<Banner
+							tone="success"
+							icon={<CheckIcon aria-hidden className="h-5 w-5" />}
+							title="Lines add up to the total"
+						/>
 					) : (
-						<p className="rounded-field border border-warning bg-warning/10 px-4 py-2 text-sm">
-							Lines add up to{" "}
-							{formatCurrency(reconciliation.linesTotalCents, receipt.currency)}{" "}
-							— {gap} {reconciliation.gapCents > 0 ? "short of" : "over"} the
-							total paid.{" "}
-							<Link to={editHref} className="text-link focus-ring">
-								Edit to fix
-							</Link>
-						</p>
+						<Banner
+							tone="warning"
+							icon={<WarningIcon aria-hidden className="h-5 w-5" />}
+							title={`Lines add up to ${formatCurrency(reconciliation.linesTotalCents, receipt.currency)} — ${gap} ${reconciliation.gapCents > 0 ? "short of" : "over"} the total paid.`}
+							actions={
+								<Link to={editHref} className="text-link focus-ring text-sm">
+									Edit to fix
+								</Link>
+							}
+						/>
 					)}
 
 					<div className="rounded-box border border-hairline">
@@ -141,19 +147,22 @@ export function ReceiptView({
 									>
 										{item.rawName}
 										{item.pantryRelevant === false && (
-											<span className="badge badge-ghost badge-xs ml-2 align-middle">
-												Non-food
+											<span className="ml-2 align-middle">
+												<Badge tone="info">Not food</Badge>
 											</span>
 										)}
 									</p>
-									<span className="badge badge-ghost badge-sm col-start-1 row-start-2 min-w-0 max-w-full gap-1 justify-self-start sm:col-start-2 sm:row-start-1">
+									<Badge
+										tone="neutral"
+										className="col-start-1 row-start-2 min-w-0 max-w-full justify-self-start sm:col-start-2 sm:row-start-1"
+									>
 										<SubcategoryImage
 											subcategory={item.subcategory}
 											categoryId={item.category}
 											size={16}
 										/>
 										<span className="truncate">{item.subcategory}</span>
-									</span>
+									</Badge>
 									<span className="row-span-2 text-right text-base-content/70 tabular-nums sm:row-span-1">
 										{quantityLabel(item.quantity, item.unit)}
 									</span>

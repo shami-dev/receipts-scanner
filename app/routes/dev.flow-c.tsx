@@ -11,6 +11,7 @@ import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { SubcategoryImage } from "~/components/subcategory-image";
 import { ThemeMenu } from "~/components/theme-menu";
+import { Badge } from "~/components/ui/badge";
 import { UserMenu } from "~/components/user-menu";
 import {
 	buildCategoryBreakdown,
@@ -715,11 +716,7 @@ export default function DevFlowC() {
 						<PanelCard
 							tone="dashed"
 							title="Locked panel"
-							meta={
-								<span className="badge badge-neutral badge-soft badge-sm">
-									Needs 3 months
-								</span>
-							}
+							meta={<Badge tone="neutral">Needs 3 months</Badge>}
 						>
 							<p className="px-4 py-4 text-base text-base-content/70">
 								Locked until there is enough history.
@@ -730,11 +727,7 @@ export default function DevFlowC() {
 							title={
 								<span className="font-mono">Under the hood · coverage</span>
 							}
-							meta={
-								<span className="badge badge-warning badge-soft badge-sm">
-									Not built yet
-								</span>
-							}
+							meta={<Badge tone="warning">Not built yet</Badge>}
 						>
 							<p className="px-4 py-4 text-base text-base-content/70">
 								Specified so the page is laid out around it.

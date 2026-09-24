@@ -25,7 +25,7 @@ export function ReviewQueueStrip({
 	onSkip,
 }: ReviewQueueStripProps) {
 	return (
-		<section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-box border border-hairline bg-base-200/50 px-5 py-4">
+		<section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-box border border-base-content/20 bg-wash px-5 py-4">
 			<div className="flex flex-col gap-1">
 				<span className="text-sm font-medium">
 					Receipt <span className="tabular-nums">{position}</span> of{" "}

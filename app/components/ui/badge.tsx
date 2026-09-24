@@ -20,24 +20,38 @@ export type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
 // `whitespace-nowrap` on every tone: a multi-word label ("Ready to scan") in a
 // narrow row would otherwise break mid-pill, growing it to two lines without
 // the row reserving room for that and overlapping the detail line underneath.
+// `font-medium` is set here, not left to the caller's own text weight, so the
+// same badge doesn't render bolder inside a `font-medium` ancestor (the
+// totals-footer's `dt`) than a plain one (the details-panel summary) — the
+// two "Totals match" pills looked like different components until this did.
 const TONE_CLASS: Record<BadgeTone, string> = {
-	neutral: "badge badge-sm whitespace-nowrap gap-1 badge-neutral badge-soft",
-	info: "badge badge-sm whitespace-nowrap gap-1 badge-soft badge-info",
-	success: "badge badge-sm whitespace-nowrap gap-1 badge-soft badge-success",
-	warning: "badge badge-sm whitespace-nowrap gap-1 badge-soft badge-warning",
-	danger: "badge badge-sm whitespace-nowrap gap-1 badge-soft badge-error",
+	neutral:
+		"badge badge-sm whitespace-nowrap gap-1 font-medium badge-neutral badge-soft",
+	info: "badge badge-sm whitespace-nowrap gap-1 font-medium badge-soft badge-info",
+	success:
+		"badge badge-sm whitespace-nowrap gap-1 font-medium badge-soft badge-success",
+	warning:
+		"badge badge-sm whitespace-nowrap gap-1 font-medium badge-soft badge-warning",
+	danger:
+		"badge badge-sm whitespace-nowrap gap-1 font-medium badge-soft badge-error",
 };
 
 interface BadgeProps {
 	tone: BadgeTone;
 	/** An icon in the 12px slot before the label — size it `h-3 w-3`. */
 	icon?: ReactNode;
+	/** Layout utilities only (grid placement, truncation) — never a tone override. */
+	className?: string;
 	children: ReactNode;
 }
 
-export function Badge({ tone, icon, children }: BadgeProps) {
+export function Badge({ tone, icon, className, children }: BadgeProps) {
 	return (
-		<span className={TONE_CLASS[tone]}>
+		<span
+			className={
+				className ? `${TONE_CLASS[tone]} ${className}` : TONE_CLASS[tone]
+			}
+		>
 			{icon}
 			{children}
 		</span>

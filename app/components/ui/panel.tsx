@@ -9,7 +9,8 @@ import type { ReactNode } from "react";
  * Flow A has no alert anywhere — quota and nothing-to-scan are full sections —
  * so this is the panel that replaces a generic Alert. `warning` is the
  * `border-warning/40 bg-warning/10` treatment shared by the unfinished-reviews
- * and quota panels; `muted` is the quiet `bg-base-200/50` framing.
+ * and quota panels; `muted` is the quiet `bg-wash` framing, with the inputs'
+ * own 20% border — `bg-base-200/50` sank below night's base-100 panel.
  */
 type PanelTone = "neutral" | "warning" | "error" | "muted";
 
@@ -31,8 +32,8 @@ const TONE: Record<PanelTone, { root: string; edge: string; divide: string }> =
 			divide: "divide-error/20",
 		},
 		muted: {
-			root: "border-hairline bg-base-200/50",
-			edge: "border-hairline",
+			root: "border-base-content/20 bg-wash",
+			edge: "border-base-content/20",
 			divide: "divide-hairline-soft",
 		},
 	};
