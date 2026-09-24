@@ -410,15 +410,21 @@ function ReviewReceiptForm({
 
 	// The receipt looks like one already saved: the loader's hit, or a fresher
 	// one the action found against the edited draft. The notice is purely
-	// informational — the choice is the page's existing Discard (it's the same
-	// one) and Save (keep both). Saving sends this id as the acknowledgement, so
-	// the action lets it through; editing the draft into a *different* match
-	// makes the action hold again with the new one.
+	// informational — the choice is Discard (it's the same one) or Keep
+	// reviewing (it isn't), and the page's own Save is what keeps both. Saving
+	// sends this id as the acknowledgement, so the action lets it through;
+	// editing the draft into a *different* match makes the action hold again
+	// with the new one — and since the dismissal is keyed on the id, the
+	// notice comes back for it.
 	const duplicateMatch =
 		actionData && "duplicateWarning" in actionData
 			? actionData.duplicateWarning
 			: possibleDuplicate;
-	const showDuplicateNotice = duplicateMatch != null;
+	const [dismissedDuplicateId, setDismissedDuplicateId] = useState<
+		string | null
+	>(null);
+	const showDuplicateNotice =
+		duplicateMatch != null && duplicateMatch.id !== dismissedDuplicateId;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -572,11 +578,6 @@ function ReviewReceiptForm({
 		submit(fd, { method: "post" });
 	}
 
-	// "Save anyway" while the duplicate notice is up — the notice supplies the
-	// warning, this button is the "keep it regardless" answer, and it still
-	// works in one click.
-	const saveLabel = showDuplicateNotice ? "Save anyway" : "Save";
-
 	return (
 		<main className="container mx-auto max-w-6xl">
 			<form
@@ -618,6 +619,10 @@ function ReviewReceiptForm({
 						totalPaidCents={duplicateMatch.totalPaidCents}
 						currency={duplicateMatch.currency}
 						onDiscard={handleDiscard}
+						onKeepReviewing={() => {
+							setDismissedDuplicateId(duplicateMatch.id);
+							scrollToPhoto();
+						}}
 						isSaving={isSaving}
 					/>
 				)}
@@ -708,7 +713,7 @@ function ReviewReceiptForm({
 						</Panel>
 
 						<ReviewSaveBar
-							saveLabel={saveLabel}
+							saveLabel="Save"
 							isSaving={isSaving}
 							onDiscard={handleDiscard}
 							onLater={handleReviewLater}

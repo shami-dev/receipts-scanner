@@ -1,5 +1,6 @@
 import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
+import { DiscardOrKeepActions } from "./discard-or-keep-actions";
 
 interface NonPurchaseCueProps {
 	/** Throw this scan away — the page's existing discard flow. */
@@ -37,22 +38,10 @@ export function NonPurchaseCue({
 			title="This doesn't look like a purchase receipt"
 			detail="It reads as a coupon or information slip, not something bought."
 			actions={
-				<>
-					<button
-						type="button"
-						className="btn btn-error btn-sm"
-						onClick={onDiscard}
-					>
-						Discard this scan
-					</button>
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={onLeaveAsIs}
-					>
-						Keep reviewing
-					</button>
-				</>
+				<DiscardOrKeepActions
+					onDiscard={onDiscard}
+					onKeepReviewing={onLeaveAsIs}
+				/>
 			}
 		/>
 	);

@@ -64,7 +64,7 @@ const NOTES: Record<StateId, string> = {
 	discard:
 		"The one destructive action in the flow. It names what disappears and shows the receipt so you can be sure it's the right one, kept deliberately short — a title, one sentence, the receipt line, and Cancel or Discard.",
 	duplicate:
-		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
+		"The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block, and never a shortcut past the review: it offers the same Discard / Keep reviewing pair as the other discard cues, with no save of its own — Keep reviewing just dismisses it, and the page's plain Save is the acknowledgement. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn't acknowledged.",
 	"implausible-date":
 		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "It\'s correct" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
 	"non-purchase":
@@ -371,9 +371,9 @@ export default function DevFlowB() {
 		string | null
 	>(null);
 	const [dismissedNonPurchase, setDismissedNonPurchase] = useState(false);
+	const [dismissedDuplicate, setDismissedDuplicate] = useState(false);
 
 	const isSaving = active === "saving";
-	const saveLabel = active === "duplicate" ? "Save anyway" : "Save";
 	const { draft, actions } =
 		active === "non-food"
 			? nonFoodDraft
@@ -463,13 +463,14 @@ export default function DevFlowB() {
 							</h1>
 						</div>
 
-						{active === "duplicate" && (
+						{active === "duplicate" && !dismissedDuplicate && (
 							<ReviewDuplicateNotice
 								store="Continente Bom Dia"
 								transactionDate={new Date("2026-08-25T00:00:00Z")}
 								totalPaidCents={1345}
 								currency="EUR"
 								onDiscard={noop}
+								onKeepReviewing={() => setDismissedDuplicate(true)}
 								isSaving={isSaving}
 							/>
 						)}
@@ -560,7 +561,7 @@ export default function DevFlowB() {
 								</section>
 
 								<ReviewSaveBar
-									saveLabel={saveLabel}
+									saveLabel="Save"
 									isSaving={isSaving}
 									onDiscard={noop}
 									onLater={noop}
