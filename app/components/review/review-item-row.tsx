@@ -139,7 +139,9 @@ function listMissing(missing: ManualItemField[]): string {
  * beside the item name in the collapsed summary — not buried inside the
  * field it's about — with its checkbox by the field itself; non-food gets a
  * "Not food" badge in that same spot, with its checkbox full width below
- * both field stacks (a call about the whole line, not one field). Removing a
+ * both field stacks (a call about the whole line, not one field). Ticking
+ * either turns its badge green with a check rather than removing it, so the
+ * summary keeps its height and the checkbox stays under the pointer. Removing a
  * line is a separate, always-available "Remove item" link — level with
  * Subcategory, or on a non-food line across from that checkbox — on every
  * line, food or not, with its own yes/no rather than a second option paired
@@ -293,7 +295,15 @@ export function ReviewItemRow({
 	// The printed name gets its own line only when the title is the product
 	// type — otherwise the title already is the printed name.
 	const printedNameLine = productType && printedName !== productType;
-	const showBadges = subcategoryNeedsAttention || (needsAttention && isFlagged);
+	// The badges outlive the acknowledgement: ticking "I reviewed" turns them
+	// green with a check rather than removing them. Removing them shrank the
+	// summary above the open fields, so the checkbox just clicked jumped up out
+	// from under the pointer — and the row lost the record of what was looked at.
+	const showBadges = isProposed || isFlagged;
+	const badgeTone = acknowledged ? "success" : "info";
+	const badgeIcon = acknowledged ? (
+		<CheckIcon aria-hidden className="h-3 w-3" />
+	) : undefined;
 
 	const quantityField = (
 		<label className="flex flex-col gap-2">
@@ -488,11 +498,15 @@ export function ReviewItemRow({
 						    that this line isn't food at all. */}
 						{showBadges && (
 							<span className="flex flex-wrap items-center gap-2">
-								{subcategoryNeedsAttention && (
-									<Badge tone="info">New subcategory</Badge>
+								{isProposed && (
+									<Badge tone={badgeTone} icon={badgeIcon}>
+										New subcategory
+									</Badge>
 								)}
-								{needsAttention && isFlagged && (
-									<Badge tone="info">Not food</Badge>
+								{isFlagged && (
+									<Badge tone={badgeTone} icon={badgeIcon}>
+										Not food
+									</Badge>
 								)}
 							</span>
 						)}
