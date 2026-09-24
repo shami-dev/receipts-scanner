@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { formatCurrency, formatDayTime, formatReceiptDate } from "~/lib/format";
+import { useEffect, useId, useRef } from "react";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
 
 interface DiscardDialogProps {
 	open: boolean;
@@ -10,30 +10,19 @@ interface DiscardDialogProps {
 	totalPaidCents: number;
 	currency: string;
 	itemCount: number;
-	/** When the pending row was created — i.e. when the scan happened. */
-	createdAt: Date;
 	previewUrl: string | null;
 	/** Dismiss without discarding (Cancel, Escape, backdrop). */
 	onCancel: () => void;
-	/** "Keep it for later" — leave the review in place and go back to /upload. */
-	onKeepForLater: () => void;
-	/** Discard permanently — only reachable once the checkbox is ticked. */
+	/** Discard permanently. */
 	onConfirm: () => void;
-	/** A discard (or a save) is in flight; freeze the controls. */
+	/** A discard is in flight; freeze the controls. */
 	isSaving: boolean;
 }
 
 /**
- * Replaces the old `window.confirm()` that guarded a discard. Discarding is the
- * one destructive action in the flow — it deletes a paid extraction and an
- * unrecoverable file — so this dialog is deliberately slower than the rest of
- * the product: it names what disappears, shows the receipt so the user can be
- * sure it is the right one, and is honest that the scan is not refunded (which
- * matches the standing no-refunds decision — a refund is the way around a cap).
- *
- * The acknowledgement checkbox keeps "Discard permanently" disabled until it is
- * ticked. "Keep it for later" is a full third option, because the most common
- * intent behind a Discard click is uncertainty, not deletion.
+ * Replaces the old `window.confirm()` that guarded a discard. Kept deliberately
+ * short: a title, one sentence naming what's lost, a compact receipt line so
+ * the user can confirm it's the right one, and Cancel + Discard.
  *
  * Built on a native `<dialog>` for the focus trap, Escape handling and inertness
  * of the page behind it. `showModal()` cannot run on the server, so the effect
@@ -48,18 +37,15 @@ export function DiscardDialog({
 	totalPaidCents,
 	currency,
 	itemCount,
-	createdAt,
 	previewUrl,
 	onCancel,
-	onKeepForLater,
 	onConfirm,
 	isSaving,
 }: DiscardDialogProps) {
 	const ref = useRef<HTMLDialogElement>(null);
-	const keepButtonRef = useRef<HTMLButtonElement>(null);
+	const cancelButtonRef = useRef<HTMLButtonElement>(null);
 	const headingId = useId();
 	const descriptionId = useId();
-	const [ack, setAck] = useState(false);
 
 	/** Escape / backdrop / Cancel — ignored while a discard is being submitted. */
 	function dismiss() {
@@ -75,18 +61,10 @@ export function DiscardDialog({
 		if (!open) return;
 		const dialog = ref.current;
 		if (!dialog) return;
-		setAck(false);
 		dialog.showModal();
-		// Land focus on the safe default rather than the ack checkbox that
-		// `showModal()` would otherwise pick as the first focusable child.
-		keepButtonRef.current?.focus();
+		cancelButtonRef.current?.focus();
 		return () => dialog.close();
 	}, [open]);
-
-	const summary = `${storeName} · ${formatReceiptDate(transactionDate)} · ${formatCurrency(
-		totalPaidCents,
-		currency,
-	)}`;
 
 	return (
 		<dialog
@@ -99,15 +77,14 @@ export function DiscardDialog({
 				dismiss();
 			}}
 		>
-			<div className="modal-box max-w-lg p-0">
+			<div className="modal-box max-w-md p-0">
 				<div className="flex flex-col gap-4 px-6 pt-6 pb-5">
 					<div>
 						<h2 id={headingId} className="text-lg font-semibold tracking-tight">
 							Discard this receipt?
 						</h2>
 						<p id={descriptionId} className="mt-2 text-sm text-base-content/80">
-							This removes the extracted items and the stored photo. Neither can
-							be brought back, and the scan it used isn't refunded.
+							This removes the extracted items and the stored photo for good.
 						</p>
 					</div>
 
@@ -121,84 +98,41 @@ export function DiscardDialog({
 						) : (
 							<div className="h-12 w-10 shrink-0 rounded-field border border-hairline bg-track" />
 						)}
-						<div className="min-w-0">
-							<p className="truncate text-sm font-medium">{summary}</p>
-							<p className="mt-1 text-xs text-base-content/70">
-								{itemCount} {itemCount === 1 ? "item" : "items"} · scanned{" "}
-								{formatDayTime(createdAt)}
-							</p>
+						<div className="flex min-w-0 flex-col gap-1">
+							<span className="text-pretty break-words font-medium text-base">
+								{storeName}
+							</span>
+							<span className="text-sm text-base-content/70">
+								{formatReceiptDate(transactionDate)}
+							</span>
+							<span className="text-pretty font-mono text-sm">
+								{`${itemCount} ${itemCount === 1 ? "item" : "items"} · ${formatCurrency(totalPaidCents, currency)}`}
+							</span>
 						</div>
 					</div>
-
-					<ul className="flex flex-col gap-2 text-xs text-base-content/80">
-						<li className="flex gap-2">
-							<span className="shrink-0 text-base-content/50">—</span>
-							<span>
-								The photo is deleted from storage. If you've thrown the paper
-								away, there's no second copy.
-							</span>
-						</li>
-						<li className="flex gap-2">
-							<span className="shrink-0 text-base-content/50">—</span>
-							<span>
-								The scan stays counted against today's limit, since the reading
-								already happened.
-							</span>
-						</li>
-						<li className="flex gap-2">
-							<span className="shrink-0 text-base-content/50">—</span>
-							<span>
-								Not sure yet? Keeping it for later costs nothing — an unfinished
-								review stays open until it expires.
-							</span>
-						</li>
-					</ul>
-
-					<label className="flex cursor-pointer items-start gap-3 rounded-box border border-hairline px-4 py-3">
-						<input
-							type="checkbox"
-							className="checkbox checkbox-sm mt-0.5"
-							checked={ack}
-							onChange={(e) => setAck(e.target.checked)}
-						/>
-						<span className="text-sm">
-							I understand the photo and the items are gone for good.
-						</span>
-					</label>
 				</div>
 
-				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline bg-base-200/60 px-6 py-4">
-					{/* The safe default takes initial focus, not the ack checkbox. */}
+				<div className="flex items-center justify-end gap-2 border-t border-hairline bg-base-200/60 px-6 py-4">
 					<button
-						ref={keepButtonRef}
+						ref={cancelButtonRef}
 						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={onKeepForLater}
+						className="btn btn-outline btn-sm"
+						onClick={dismiss}
 						disabled={isSaving}
 					>
-						Keep it for later
+						Cancel
 					</button>
-					<div className="flex items-center gap-2">
-						<button
-							type="button"
-							className="btn btn-outline btn-sm"
-							onClick={dismiss}
-							disabled={isSaving}
-						>
-							Cancel
-						</button>
-						<button
-							type="button"
-							className="btn btn-error btn-sm"
-							onClick={onConfirm}
-							disabled={!ack || isSaving}
-						>
-							{isSaving && (
-								<span className="loading loading-spinner loading-xs" />
-							)}
-							Discard permanently
-						</button>
-					</div>
+					<button
+						type="button"
+						className="btn btn-error btn-sm"
+						onClick={onConfirm}
+						disabled={isSaving}
+					>
+						{isSaving && (
+							<span className="loading loading-spinner loading-xs" />
+						)}
+						Discard
+					</button>
 				</div>
 			</div>
 			{/* Click-outside dismissal — a plain button so the parent's `open`

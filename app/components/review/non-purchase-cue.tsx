@@ -1,4 +1,4 @@
-import { XCircleIcon } from "~/components/icons";
+import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 
 interface NonPurchaseCueProps {
@@ -20,13 +20,11 @@ interface NonPurchaseCueProps {
  * offers a way out (Discard) and a way past (Leave it), and never blocks Save
  * — same footing as `ReviewDuplicateNotice` and the relevance panel.
  *
- * `danger` rather than `warning`: this and `ReviewDuplicateNotice` are the two
- * cues where the likely right move is *not* to save. The amber cues
- * (the Items footer's totals check, and `DatePlausibilityCue` in its dismissible tier) say
- * "check this"; these say "you probably shouldn't keep this", so they get the
- * stronger colour. `DatePlausibilityCue` also turns `danger` for a year the
- * action refuses outright — there the colour means "this cannot be saved as
- * it is", which is the strongest reading of the three.
+ * `warning`, not `danger`: Save still works here, so it reads as "check this"
+ * like the other advisory cues. `danger` is reserved for a banner that means
+ * the save can't go through, or already failed — `DatePlausibilityCue`'s
+ * hard tier for a year the action refuses outright is the one review cue
+ * that still earns it.
  */
 export function NonPurchaseCue({
 	onDiscard,
@@ -34,8 +32,8 @@ export function NonPurchaseCue({
 }: NonPurchaseCueProps) {
 	return (
 		<Banner
-			tone="danger"
-			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="This doesn't look like a purchase receipt"
 			detail="It reads as a coupon or information slip, not something bought."
 			actions={

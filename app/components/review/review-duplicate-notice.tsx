@@ -1,4 +1,4 @@
-import { XCircleIcon } from "~/components/icons";
+import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { formatCurrency, formatDate } from "~/lib/format";
 
@@ -9,6 +9,10 @@ interface ReviewDuplicateNoticeProps {
 	transactionDate: Date;
 	totalPaidCents: number;
 	currency: string;
+	/** Throw this scan away — the page's existing discard flow. */
+	onDiscard: () => void;
+	/** A save (or a discard) is already in flight; freeze both actions. */
+	isSaving: boolean;
 }
 
 /**
@@ -18,19 +22,21 @@ interface ReviewDuplicateNoticeProps {
  * file; this catches the same receipt re-photographed, re-cropped, or
  * re-encoded (HEIC vs JPEG).
  *
- * Informational only — it carries no actions. The decision is the two controls
- * the page already has: **Discard** if it's the same receipt, **Save anyway**
- * (the primary button relabels itself while this is up) to keep both.
+ * Carries its own Discard and Save anyway actions — Discard opens the page's
+ * existing confirmation dialog, Save anyway is a plain `type="submit"` inside
+ * the review form, which the form's own submit handler already treats as an
+ * acknowledged duplicate.
  *
- * `danger` colour, not `warning`: alongside `NonPurchaseCue` this is one of the
- * two cues where the likely right move is not to save, so it reads louder than
- * the "check this" amber cues.
+ * `warning` colour, like `NonPurchaseCue` and `NonFoodReceiptCue`: never
+ * blocks Save, so it reads as "check this" rather than "can't save".
  */
 export function ReviewDuplicateNotice({
 	store,
 	transactionDate,
 	totalPaidCents,
 	currency,
+	onDiscard,
+	isSaving,
 }: ReviewDuplicateNoticeProps) {
 	// Read the stored date as printed, not in the viewer's timezone — the
 	// `timeZone: "UTC"` convention the rest of the app uses for receipt dates.
@@ -43,15 +49,27 @@ export function ReviewDuplicateNotice({
 
 	return (
 		<Banner
-			tone="danger"
-			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="You may have already saved this receipt"
-			detail={
+			detail={`${store} · ${when} · ${formatCurrency(totalPaidCents, currency)} is already in your library.`}
+			actions={
 				<>
-					{store} · {when} · {formatCurrency(totalPaidCents, currency)} is
-					already in your library. <span className="font-medium">Discard</span>{" "}
-					this one if it&apos;s the same receipt, or{" "}
-					<span className="font-medium">Save anyway</span> to keep both copies.
+					<button
+						type="button"
+						className="btn btn-error btn-sm"
+						onClick={onDiscard}
+						disabled={isSaving}
+					>
+						Discard this scan
+					</button>
+					<button
+						type="submit"
+						className="btn btn-ghost btn-sm"
+						disabled={isSaving}
+					>
+						Save anyway
+					</button>
 				</>
 			}
 		/>

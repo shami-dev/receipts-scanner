@@ -164,9 +164,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 		knownSubcategories,
 		knownProductTypes,
 		filename: pending.filename,
-		// When the scan happened — shown in the discard dialog so the user can
-		// be sure which receipt they are throwing away.
-		createdAt: pending.createdAt,
 		// The picture of the receipt, rendered beside the fields. Cloudinary
 		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 		// component could not compose this URL even if it wanted to.
@@ -345,7 +342,6 @@ function ReviewReceiptForm({
 		extracted,
 		knownSubcategories,
 		knownProductTypes,
-		createdAt,
 		possibleDuplicate,
 	} = loaderData;
 	const { draft, actions } = useReceiptDraft(extracted);
@@ -643,6 +639,8 @@ function ReviewReceiptForm({
 						transactionDate={duplicateMatch.transactionDate}
 						totalPaidCents={duplicateMatch.totalPaidCents}
 						currency={duplicateMatch.currency}
+						onDiscard={handleDiscard}
+						isSaving={isSaving}
 					/>
 				)}
 
@@ -751,10 +749,8 @@ function ReviewReceiptForm({
 				totalPaidCents={draft.totalPaidCents}
 				currency={draft.currency}
 				itemCount={draft.items.length}
-				createdAt={createdAt}
 				previewUrl={previewUrl}
 				onCancel={() => setDiscardOpen(false)}
-				onKeepForLater={() => navigate("/to-review")}
 				onConfirm={handleConfirmDiscard}
 				isSaving={isSaving}
 			/>

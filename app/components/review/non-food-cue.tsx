@@ -1,4 +1,4 @@
-import { WarningIcon, XCircleIcon } from "~/components/icons";
+import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 
 /**
@@ -20,7 +20,8 @@ import { Banner } from "~/components/ui/banner";
  * review screen (`to-review.receipt.tsx`) dropped it: a per-line badge the
  * user can clear is a better fit there than a receipt-level count that can't
  * reflect those acknowledgements. {@link NonFoodReceiptCue} is the discard
- * warning when every line is non-food, unchanged on both screens.
+ * warning when every line is non-food, unchanged on both screens — `warning`
+ * tone, since Save still works.
  */
 
 interface NonFoodReceiptRollupProps {
@@ -67,8 +68,8 @@ export function NonFoodReceiptCue({
 }: NonFoodReceiptCueProps) {
 	return (
 		<Banner
-			tone="danger"
-			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="No food or drink on this receipt"
 			detail="This app tracks food and drink only."
 			ariaLabel="No food on this receipt"
