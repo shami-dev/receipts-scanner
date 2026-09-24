@@ -84,7 +84,7 @@ describe("mapPendingReceiptToToReviewRow", () => {
 		expect(row.totalCents).toBe(0);
 	});
 
-	it("counts reconciliation failures as needing a look", () => {
+	it("flags a totals mismatch when reconciliation failed", () => {
 		const row = mapPendingReceiptToToReviewRow(
 			entry({
 				extracted: {
@@ -99,12 +99,12 @@ describe("mapPendingReceiptToToReviewRow", () => {
 				},
 			}),
 		);
-		expect(row.needsReviewCount).toBe(1);
+		expect(row.totalsMismatch).toBe(true);
 	});
 
-	it("defaults needsReviewCount to 0 with no reconciliation snapshot", () => {
+	it("reports no totals mismatch with no reconciliation snapshot", () => {
 		const row = mapPendingReceiptToToReviewRow(entry());
-		expect(row.needsReviewCount).toBe(0);
+		expect(row.totalsMismatch).toBe(false);
 	});
 
 	it("carries the source fields through for an email-sourced row", () => {

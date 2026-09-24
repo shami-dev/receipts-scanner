@@ -1,4 +1,4 @@
-import { formatCurrency, formatDate } from "~/lib/format";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
@@ -56,13 +56,10 @@ export function savedReceiptToExtraction(
 
 /** "13/09/2026" — the UTC day the date input shows, whatever the viewer's zone. */
 function formatChangeDate(iso: string): string {
-	const date = new Date(iso);
-	if (Number.isNaN(date.getTime())) return "no date";
-	return formatDate(date, "en-GB", {
+	return formatReceiptDate(iso, {
+		weekday: undefined,
 		day: "2-digit",
 		month: "2-digit",
-		year: "numeric",
-		timeZone: "UTC",
 	});
 }
 

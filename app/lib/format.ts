@@ -51,18 +51,25 @@ export function formatShareLabel(percent: number): string {
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
-export function formatDate(
-	date: Date,
-	locale = "en-GB",
-	options: Intl.DateTimeFormatOptions = {},
-): string {
+function dateFormatter(
+	locale: string,
+	options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
 	const key = `${locale}:${JSON.stringify(options)}`;
 	let formatter = dateFormatters.get(key);
 	if (!formatter) {
 		formatter = new Intl.DateTimeFormat(locale, options);
 		dateFormatters.set(key, formatter);
 	}
-	return formatter.format(date);
+	return formatter;
+}
+
+export function formatDate(
+	date: Date,
+	locale = "en-GB",
+	options: Intl.DateTimeFormatOptions = {},
+): string {
+	return dateFormatter(locale, options).format(date);
 }
 
 /** "3 items" / "1 item" — pluralizes `noun` by appending "s". */
@@ -78,6 +85,7 @@ export function describeCount(count: number, noun: string): string {
  * ISO string, and always reads/prints in UTC so the viewer's timezone can't
  * shift the calendar day. An unparseable string reads back as "no date"
  * rather than the raw input, matching `describeDraftChanges`' fallback.
+ * The year is always four digits.
  */
 export function formatReceiptDate(
 	date: Date | string,
@@ -85,14 +93,22 @@ export function formatReceiptDate(
 ): string {
 	const resolved = typeof date === "string" ? parseIsoDateOnly(date) : date;
 	if (!resolved || Number.isNaN(resolved.getTime())) return "no date";
-	return formatDate(resolved, "en-GB", {
+	// `year: "numeric"` prints year 109 as "109"; the year is always four
+	// digits here, so a misread year shows as "0109" rather than passing for
+	// a shorter, plausible-looking number.
+	return dateFormatter("en-GB", {
 		weekday: "short",
 		day: "numeric",
 		month: "short",
 		year: "numeric",
 		timeZone: "UTC",
 		...options,
-	});
+	})
+		.formatToParts(resolved)
+		.map((part) =>
+			part.type === "year" ? part.value.padStart(4, "0") : part.value,
+		)
+		.join("");
 }
 
 /**

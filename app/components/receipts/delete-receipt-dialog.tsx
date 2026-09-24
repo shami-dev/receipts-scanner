@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { formatCurrency, formatDate } from "~/lib/format";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
 
 interface DeleteReceiptDialogProps {
 	open: boolean;
@@ -52,13 +52,7 @@ export function DeleteReceiptDialog({
 		return () => dialog.close();
 	}, [open]);
 
-	const summary = `${storeName} · ${formatDate(transactionDate, "en-GB", {
-		weekday: "short",
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	})}`;
+	const summary = `${storeName} · ${formatReceiptDate(transactionDate)}`;
 
 	return (
 		<dialog

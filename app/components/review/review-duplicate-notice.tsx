@@ -1,6 +1,6 @@
 import { WarningIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { formatCurrency, formatDate } from "~/lib/format";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import { DiscardOrKeepActions } from "./discard-or-keep-actions";
 
 interface ReviewDuplicateNoticeProps {
@@ -42,14 +42,9 @@ export function ReviewDuplicateNotice({
 	onKeepReviewing,
 	isSaving,
 }: ReviewDuplicateNoticeProps) {
-	// Read the stored date as printed, not in the viewer's timezone — the
-	// `timeZone: "UTC"` convention the rest of the app uses for receipt dates.
-	const when = formatDate(new Date(transactionDate), undefined, {
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	});
+	// `formatReceiptDate` reads the stored date in UTC, as printed, and keeps
+	// the year four digits — the convention for every receipt date.
+	const when = formatReceiptDate(transactionDate, { weekday: undefined });
 
 	return (
 		<Banner

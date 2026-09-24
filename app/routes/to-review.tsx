@@ -6,6 +6,7 @@ import {
 	useSearchParams,
 	useSubmit,
 } from "react-router";
+import { EnvelopeIcon } from "~/components/icons";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { AddressCard } from "~/components/to-review/address-card";
@@ -16,7 +17,12 @@ import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { readInboundEmailEnv } from "~/lib/env.server";
-import { describeCount, formatCurrency, formatDate } from "~/lib/format";
+import {
+	describeCount,
+	formatCurrency,
+	formatDate,
+	formatReceiptDate,
+} from "~/lib/format";
 import {
 	getOrCreateInboundAddress,
 	inboundAddressString,
@@ -118,9 +124,20 @@ function reviewUrl(token: string): string {
 	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
 
-/** "Scanned 15 Sept" — drops the year, since a 30-day queue never spans one. */
+/**
+ * "Scanned 15 Sept" — the year only once it isn't this one, since a review can
+ * wait indefinitely. Read and printed in UTC, like `formatReceiptDate`, so the
+ * server and the browser agree on the day and the year and hydration matches.
+ */
 function scannedLabel(iso: string): string {
-	return `Scanned ${formatDate(new Date(iso), "en-GB", { day: "numeric", month: "short" })}`;
+	const date = new Date(iso);
+	const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
+	return `Scanned ${formatDate(date, "en-GB", {
+		day: "numeric",
+		month: "short",
+		year: sameYear ? undefined : "numeric",
+		timeZone: "UTC",
+	})}`;
 }
 
 function ToReviewEmptyState({ address }: { address: string | null }) {
@@ -151,16 +168,18 @@ function ToReviewRowItem({
 	row: ToReviewRow;
 	onDiscard: (token: string) => void;
 }) {
-	// Line one always carries the scanned date, upload or email alike, plus
-	// whatever else needs surfacing; line two is only the email provenance —
-	// kept separate so it doesn't get lost in a longer joined string.
-	const lineOneParts = [
+	// Line one is the receipt itself — when it was bought, how many lines —
+	// then how long it has been waiting; line two is only the email
+	// provenance, kept separate so it doesn't get lost in a longer joined
+	// string. Each part is glued with no-break spaces so a narrow row wraps
+	// between parts, never inside a date ("Scanned 17 / Sept").
+	const lineOne = [
+		formatReceiptDate(row.transactionDate),
 		describeCount(row.itemCount, "item"),
 		scannedLabel(row.createdAt),
-	];
-	if (row.needsReviewCount > 0) {
-		lineOneParts.push(`${row.needsReviewCount} need a look`);
-	}
+	]
+		.map((part) => part.replaceAll(" ", "\u00a0"))
+		.join(" · ");
 
 	return (
 		<FileRow
@@ -168,38 +187,44 @@ function ToReviewRowItem({
 			mono={false}
 			thumb={
 				<FileThumb
-					size="md"
+					size="xl"
+					lazy
 					thumbnailUrl={row.previewUrl}
 					label={row.fileLabel}
 				/>
 			}
 			title={`${row.store} · ${formatCurrency(row.totalCents, row.currency)}`}
+			badges={
+				row.totalsMismatch ? (
+					<Badge tone="warning">Totals don&apos;t match</Badge>
+				) : undefined
+			}
 			detail={
 				<>
-					<span>{lineOneParts.join(" · ")}</span>
+					<span>{lineOne}</span>
 					{row.source === "email" && (
 						<>
 							<br />
-							<span>{emailedLabel(row)}</span>
+							<span className="inline-flex items-center gap-1">
+								<EnvelopeIcon aria-hidden className="h-4 w-4 shrink-0" />
+								{emailedLabel(row)}
+							</span>
 						</>
 					)}
 				</>
 			}
 			action={
-				<div className="flex flex-col items-end gap-2">
-					<Badge tone="warning">Needs review</Badge>
-					<div className="flex items-center gap-2">
-						<button
-							type="button"
-							className="btn btn-outline btn-sm"
-							onClick={() => onDiscard(row.token)}
-						>
-							Discard
-						</button>
-						<Link className="btn btn-primary btn-sm" to={reviewUrl(row.token)}>
-							Review
-						</Link>
-					</div>
+				<div className="flex items-center gap-2">
+					<button
+						type="button"
+						className="btn btn-ghost btn-sm text-error"
+						onClick={() => onDiscard(row.token)}
+					>
+						Discard
+					</button>
+					<Link className="btn btn-primary btn-sm" to={reviewUrl(row.token)}>
+						Review
+					</Link>
 				</div>
 			}
 		/>
