@@ -46,6 +46,7 @@ let schema: DbModule["schema"];
 
 const USER_ID = "user-1";
 const OTHER_USER_ID = "user-2";
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 const extracted: ExtractedReceipt = {
 	store: { name: "REWE", address: "Hauptstr. 1" },
@@ -115,7 +116,6 @@ describe("pending receipts", () => {
 			contentType: "application/pdf",
 			extracted,
 		});
-		expect(entry?.expiresAt.getTime()).toBeGreaterThan(Date.now());
 	});
 
 	it("carries the review preview URL, and defaults it to null", async () => {
@@ -185,24 +185,22 @@ describe("pending receipts", () => {
 		).resolves.toBeUndefined();
 	});
 
-	it("expires a review and releases the PDF it was holding", async () => {
+	it("keeps a review, and the PDF it holds, however old it gets", async () => {
 		await db.insert(schema.pendingReceipts).values({
-			id: "expired-token",
+			id: "old-token",
 			userId: USER_ID,
 			filename: "old.pdf",
 			cloudinaryPublicId: "receipts/user-1/old.pdf",
 			contentType: "application/pdf",
 			extracted,
-			createdAt: new Date(Date.now() - 2 * pendingReceipts.PENDING_TTL_MS),
-			expiresAt: new Date(Date.now() - pendingReceipts.PENDING_TTL_MS),
+			createdAt: new Date(Date.now() - ONE_YEAR_MS),
 		});
 
 		await expect(
-			pendingReceipts.getPendingReceipt("expired-token", USER_ID),
-		).resolves.toBeUndefined();
+			pendingReceipts.getPendingReceipt("old-token", USER_ID),
+		).resolves.toMatchObject({ id: "old-token" });
 
-		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/old.pdf");
-		await expect(db.select().from(schema.pendingReceipts)).resolves.toEqual([]);
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
 	});
 
 	it("keeps the stored PDF when a review ends in a saved receipt", async () => {
@@ -296,7 +294,6 @@ describe("listPendingReceipts", () => {
 			contentType: "image/jpeg",
 			extracted,
 			createdAt,
-			expiresAt: new Date(createdAt.getTime() + pendingReceipts.PENDING_TTL_MS),
 		});
 		return id;
 	}
@@ -327,26 +324,18 @@ describe("listPendingReceipts", () => {
 		).resolves.toMatchObject([{ id: mine }]);
 	});
 
-	it("leaves out a review that has expired", async () => {
-		const live = await seed(USER_ID, "live.jpg", new Date());
-		await db.insert(schema.pendingReceipts).values({
-			id: "stale",
-			userId: USER_ID,
-			filename: "stale.jpg",
-			cloudinaryPublicId: "receipts/user-1/stale.jpg",
-			contentType: "image/jpeg",
-			extracted,
-			createdAt: new Date(Date.now() - 2 * pendingReceipts.PENDING_TTL_MS),
-			expiresAt: new Date(Date.now() - pendingReceipts.PENDING_TTL_MS),
-		});
+	it("still lists a review left for a year", async () => {
+		const old = await seed(
+			USER_ID,
+			"old.jpg",
+			new Date(Date.now() - ONE_YEAR_MS),
+		);
+		const recent = await seed(USER_ID, "recent.jpg", new Date());
 
 		await expect(
 			pendingReceipts.listPendingReceipts(USER_ID),
-		).resolves.toMatchObject([{ id: live }]);
-
-		// Listing runs the same lazy sweep every other read does, so the stale
-		// row's Cloudinary blob is reclaimed rather than merely hidden.
-		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/stale.jpg");
+		).resolves.toMatchObject([{ id: old }, { id: recent }]);
+		expect(deleteReceiptFile).not.toHaveBeenCalled();
 	});
 
 	it("is empty when nothing is open", async () => {

@@ -1,16 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
-
-// Long enough that a review is never lost to a clock — a draft left for weeks is
-// still there. The TTL's real job is cleanup: `cleanupExpired` is the only thing
-// that reclaims a Cloudinary blob whose review was abandoned, and it runs lazily
-// on this user's next upload or review load (there is no cron).
-export const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type PendingReceiptEntry = {
 	id: string;
@@ -32,7 +26,6 @@ export type PendingReceiptEntry = {
 	/** The email's subject line, for an `"email"`-sourced row. */
 	sourceSubject: string | null;
 	createdAt: Date;
-	expiresAt: Date;
 };
 
 /**
@@ -44,9 +37,10 @@ export type PendingReceiptEntry = {
  * by the time a row exists — the token in the URL is the row id, and no
  * request carries the buffer.
  *
- * A row owns its Cloudinary blob until the receipt is saved: expiry deletes
- * both, so an abandoned review does not permanently reserve that file's
- * content hash, while a saved receipt keeps the blob as its dedupe record.
+ * A row stays until the user saves or discards it — nothing expires it. It owns
+ * its Cloudinary blob until then: discarding deletes both, so a rejected file
+ * does not reserve its content hash, while a saved receipt keeps the blob as
+ * its dedupe record.
  */
 
 type PendingRow = typeof pendingReceipts.$inferSelect;
@@ -65,7 +59,6 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		sourceFrom: row.sourceFrom,
 		sourceSubject: row.sourceSubject,
 		createdAt: row.createdAt,
-		expiresAt: row.expiresAt,
 	};
 }
 
@@ -83,31 +76,6 @@ async function deleteBlobBestEffort(publicId: string): Promise<void> {
 	}
 }
 
-/**
- * Drops this user's expired rows and the Cloudinary blobs they own.
- *
- * Scoped to one user like every other query here, which is enough for the
- * case that matters: only the user who abandoned a review can be blocked by
- * the blob it left behind, and their next upload sweeps it. Rows are also
- * filtered by `expiresAt` on read, so anything this misses is inert rather
- * than visible.
- */
-async function cleanupExpired(userId: string): Promise<void> {
-	const expired = await db
-		.delete(pendingReceipts)
-		.where(
-			and(
-				eq(pendingReceipts.userId, userId),
-				lte(pendingReceipts.expiresAt, new Date()),
-			),
-		)
-		.returning();
-
-	await Promise.all(
-		expired.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
-	);
-}
-
 export async function setPendingReceipt(entry: {
 	userId: string;
 	filename: string;
@@ -119,8 +87,6 @@ export async function setPendingReceipt(entry: {
 	sourceFrom?: string;
 	sourceSubject?: string;
 }): Promise<string> {
-	await cleanupExpired(entry.userId);
-
 	const id = randomUUID();
 	const now = new Date();
 	await db.insert(pendingReceipts).values({
@@ -135,7 +101,6 @@ export async function setPendingReceipt(entry: {
 		sourceFrom: entry.sourceFrom ?? null,
 		sourceSubject: entry.sourceSubject ?? null,
 		createdAt: now,
-		expiresAt: new Date(now.getTime() + PENDING_TTL_MS),
 	});
 	return id;
 }
@@ -144,17 +109,13 @@ export async function getPendingReceipt(
 	token: string,
 	userId: string,
 ): Promise<PendingReceiptEntry | undefined> {
-	await cleanupExpired(userId);
-
 	const row = await db.query.pendingReceipts.findFirst({
 		where: and(
 			eq(pendingReceipts.id, token),
 			eq(pendingReceipts.userId, userId),
 		),
 	});
-	if (!row) return undefined;
-	if (row.expiresAt.getTime() <= Date.now()) return undefined;
-	return toEntry(row);
+	return row ? toEntry(row) : undefined;
 }
 
 /**
@@ -165,24 +126,18 @@ export async function findPendingReceiptByPublicId(
 	userId: string,
 	cloudinaryPublicId: string,
 ): Promise<PendingReceiptEntry | undefined> {
-	await cleanupExpired(userId);
-
 	const row = await db.query.pendingReceipts.findFirst({
 		where: and(
 			eq(pendingReceipts.userId, userId),
 			eq(pendingReceipts.cloudinaryPublicId, cloudinaryPublicId),
 		),
 	});
-	if (!row) return undefined;
-	if (row.expiresAt.getTime() <= Date.now()) return undefined;
-	return toEntry(row);
+	return row ? toEntry(row) : undefined;
 }
 
 async function fetchPendingReceipts(
 	userId: string,
 ): Promise<PendingReceiptEntry[]> {
-	await cleanupExpired(userId);
-
 	const rows = await db.query.pendingReceipts.findMany({
 		where: eq(pendingReceipts.userId, userId),
 		// `createdAt` has whole-second precision, and a batch's rows are created
@@ -191,8 +146,7 @@ async function fetchPendingReceipts(
 		// review it moves to next always agree with the order `/to-review` shows.
 		orderBy: (table, { asc }) => [asc(table.createdAt), asc(table.id)],
 	});
-	const now = Date.now();
-	return rows.filter((row) => row.expiresAt.getTime() > now).map(toEntry);
+	return rows.map(toEntry);
 }
 
 /**
@@ -214,10 +168,10 @@ const pendingReceiptsCache = new WeakMap<
  * upload redirected to. This is what turns those rows into a queue — `/to-review`
  * lists them, and the review page reads the same order to know it is
  * "Receipt 2 of 5" and where to go next, so a batch abandoned halfway can be
- * finished days later, which the 30-day TTL is what makes safe.
+ * finished whenever the user comes back to it.
  *
  * Ordered by `createdAt` so the queue matches the order the files were
- * selected in, and filtered by expiry on read like every other query here.
+ * selected in.
  * Pass `request` to share one fetch with every other caller reading this
  * user's queue on the same navigation.
  */
@@ -277,10 +231,10 @@ export async function deletePendingReceipt(
  * by construction not a saved receipt (the ingest pre-flight resolves an
  * already-saved file to `saved` and never opens a second review for it), so
  * the row is the blob's only owner. Leaving it would reserve that file's
- * content hash as a false duplicate for the next 30 days.
+ * content hash as a false duplicate for good.
  *
- * The delete is best-effort for the same reason expiry's is: a surviving blob
- * costs storage, while failing the request would cost the user their choice.
+ * The delete is best-effort: a surviving blob costs storage, while failing the
+ * request would cost the user their choice.
  */
 export async function discardPendingReceipt(
 	token: string,

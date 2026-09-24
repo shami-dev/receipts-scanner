@@ -1,9 +1,6 @@
 import type { FailedInboundEmail } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 
-/** Fewer days than this left on a pending row surfaces an expiry hint. */
-const EXPIRY_WARNING_DAYS = 7;
-
 export interface ToReviewRow {
 	token: string;
 	filename: string;
@@ -20,8 +17,6 @@ export interface ToReviewRow {
 	transactionDate: string;
 	/** ISO 8601, when the scan happened. */
 	createdAt: string;
-	expiresInDays: number;
-	expiresSoon: boolean;
 	/** How this row came to exist. */
 	source: "upload" | "email";
 	/** The sender's address, for an `"email"`-sourced row. */
@@ -39,13 +34,7 @@ function fileLabel(name: string): string {
 
 export function mapPendingReceiptToToReviewRow(
 	entry: PendingReceiptEntry,
-	now: Date = new Date(),
 ): ToReviewRow {
-	const expiresInDays = Math.max(
-		0,
-		Math.ceil((entry.expiresAt.getTime() - now.getTime()) / 86_400_000),
-	);
-
 	return {
 		token: entry.id,
 		filename: entry.filename,
@@ -59,8 +48,6 @@ export function mapPendingReceiptToToReviewRow(
 			entry.extracted.receipt.reconciliation?.failures.length ?? 0,
 		transactionDate: entry.extracted.receipt.transactionDate,
 		createdAt: entry.createdAt.toISOString(),
-		expiresInDays,
-		expiresSoon: expiresInDays < EXPIRY_WARNING_DAYS,
 		source: entry.source,
 		sourceFrom: entry.sourceFrom,
 		sourceSubject: entry.sourceSubject,

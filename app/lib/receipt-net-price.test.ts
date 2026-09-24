@@ -79,8 +79,8 @@ describe("toNetLine", () => {
 
 describe("toNetLine on a row from before the shape changed", () => {
 	/**
-	 * A `pending_receipts` row written by the previous deploy has an hour of TTL
-	 * and no discount decomposition on its lines. It must not send those lines
+	 * A `pending_receipts` row written by an earlier deploy is still waiting, with
+	 * no discount decomposition on its lines. It must not send those lines
 	 * down the derive branch, and must never produce a NaN.
 	 */
 	it("treats a missing discount as none", () => {
