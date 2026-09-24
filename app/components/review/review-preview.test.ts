@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { anchoredScrollOffset, clamp, fractionAlong } from "./review-preview";
+import {
+	anchoredScrollOffset,
+	clamp,
+	fillWidthZoom,
+	fractionAlong,
+	renderedSize,
+	snapsTo,
+} from "./review-preview";
 
 /**
  * Pure-function coverage for the zoom-anchor math — the fix for a `+`/click
@@ -95,5 +102,68 @@ describe("anchoredScrollOffset", () => {
 		expect(
 			anchoredScrollOffset(fracY, zoomedImgHeight, click.y, containerRect.top),
 		).toBeCloseTo(652, 0);
+	});
+});
+
+/** A 1206×9127 Lidl roll — the real, extreme aspect ratio (~1:7.6) the
+ * fit-width default exists for — in a 622×459 panel (a tablet-width review
+ * page, measured live). */
+const tallReceipt = {
+	naturalWidth: 1206,
+	naturalHeight: 9127,
+	panelWidth: 622,
+	panelHeight: 459,
+};
+
+describe("fillWidthZoom", () => {
+	it("is 100 for a photo that already fills the width when whole", () => {
+		expect(
+			fillWidthZoom({
+				naturalWidth: 1600,
+				naturalHeight: 900,
+				panelWidth: 622,
+				panelHeight: 459,
+			}),
+		).toBe(100);
+	});
+
+	it("is the whole-photo width's shortfall for a tall receipt", () => {
+		// Whole, the roll is 459 × 1206/9127 ≈ 60.65px wide, so filling 622px
+		// takes ≈ 10.26× that.
+		expect(fillWidthZoom(tallReceipt)).toBeCloseTo(1025.6, 1);
+	});
+
+	it("falls back to whole for a photo with no size yet", () => {
+		expect(fillWidthZoom({ ...tallReceipt, naturalWidth: 0 })).toBe(100);
+	});
+});
+
+describe("renderedSize", () => {
+	it("is the object-contain size at 100", () => {
+		const { width, height } = renderedSize(tallReceipt, 100);
+		expect(height).toBeCloseTo(459);
+		expect(width).toBeCloseTo((459 * 1206) / 9127);
+	});
+
+	it("spans the panel's width exactly at the fill-width zoom", () => {
+		const { width } = renderedSize(tallReceipt, fillWidthZoom(tallReceipt));
+		expect(width).toBeCloseTo(622);
+	});
+
+	it("keeps the aspect ratio at any zoom", () => {
+		const { width, height } = renderedSize(tallReceipt, 437);
+		expect(height / width).toBeCloseTo(9127 / 1206);
+	});
+});
+
+describe("snapsTo", () => {
+	it("snaps a release just either side of the target", () => {
+		expect(snapsTo(103, 100)).toBe(true);
+		expect(snapsTo(97, 100)).toBe(true);
+	});
+
+	it("leaves a release clearly away from the target alone", () => {
+		expect(snapsTo(110, 100)).toBe(false);
+		expect(snapsTo(900, 1025.6)).toBe(false);
 	});
 });
