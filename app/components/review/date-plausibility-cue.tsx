@@ -33,8 +33,10 @@ interface DatePlausibilityCueProps {
  * boundary — warns in amber and can be waved through, or the cue would
  * reappear on every re-render. A year outside `2000 … now` is not a judgement
  * call but a misread, the action refuses to save it, and a dismiss action
- * would only lead to a failed Save; that tier is `danger`, like the duplicate
- * and non-purchase cues, and names the range instead of offering a way past.
+ * would only lead to a failed Save; that tier is `danger` — the one review
+ * cue that is, since `danger` means "can't save" and every other cue (the
+ * duplicate and non-purchase ones included) only warns — and names the range
+ * instead of offering a way past.
  */
 export function DatePlausibilityCue({
 	transactionDate,

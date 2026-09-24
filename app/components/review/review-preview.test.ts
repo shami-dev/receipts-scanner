@@ -136,6 +136,34 @@ describe("fillWidthZoom", () => {
 	it("falls back to whole for a photo with no size yet", () => {
 		expect(fillWidthZoom({ ...tallReceipt, naturalWidth: 0 })).toBe(100);
 	});
+
+	it("fits the paper, not the photo, for a receipt shot on a table", () => {
+		// A 3:4 photo is width-bound when whole in a 384 × 700 panel (100%);
+		// a receipt covering 0.4 of its width takes 2.5× to span the panel.
+		const tablePhoto = {
+			naturalWidth: 1200,
+			naturalHeight: 1600,
+			panelWidth: 384,
+			panelHeight: 700,
+		};
+		expect(fillWidthZoom(tablePhoto)).toBe(100);
+		expect(fillWidthZoom(tablePhoto, 0.4)).toBeCloseTo(250);
+	});
+
+	it("zooms a landscape photo in to its paper too", () => {
+		// Whole, the landscape photo already spans the panel; paper 0.9 of it wide takes 1/0.9.
+		expect(
+			fillWidthZoom(
+				{
+					naturalWidth: 1600,
+					naturalHeight: 900,
+					panelWidth: 622,
+					panelHeight: 459,
+				},
+				0.9,
+			),
+		).toBeCloseTo(111.1, 1);
+	});
 });
 
 describe("renderedSize", () => {
