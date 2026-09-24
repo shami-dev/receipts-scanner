@@ -4,11 +4,10 @@ import { Banner } from "./banner";
 
 /**
  * Server-rendered markup only, as in `components/ui/toast.test.tsx` — this
- * repo has no DOM environment, so interaction (the dismiss button's click, a
- * focused jump target) is out of reach here and was checked in a browser
- * instead. What's worth pinning: the tone → class mapping, the one
- * radius/padding shape every banner shares, and the live-region/jump-target
- * accessibility story the review cues rely on.
+ * repo has no DOM environment, so interaction (the dismiss button's click)
+ * is out of reach here and was checked in a browser instead. What's worth
+ * pinning: the tone → class mapping, the one radius/padding shape every
+ * banner shares, and the live region the review cues rely on.
  */
 function markup(node: React.ReactElement): string {
 	return renderToStaticMarkup(node);
@@ -43,24 +42,14 @@ describe("Banner", () => {
 		expect(html).toContain("px-5 py-4");
 	});
 
-	it("announces itself from a live region and names a jump target by id", () => {
-		const withId = markup(
-			<Banner
-				id="reconciliation-cue"
-				tone="warning"
-				icon={<span />}
-				title="The items don't add up to the total paid"
-			/>,
-		);
-		const withoutId = markup(
+	it("announces itself from a live region", () => {
+		const html = markup(
 			<Banner tone="danger" icon={<span />} title="A duplicate notice" />,
 		);
 
 		// `<output>` is the implicit `role="status"` / `aria-live="polite"`.
-		expect(withId).toContain("<output");
-		expect(withId).toContain('id="reconciliation-cue"');
-		expect(withId).toContain('tabindex="-1"');
-		expect(withoutId).not.toContain("tabindex");
+		expect(html).toContain("<output");
+		expect(html).not.toContain("tabindex");
 	});
 
 	it("renders the detail line only when one is passed", () => {

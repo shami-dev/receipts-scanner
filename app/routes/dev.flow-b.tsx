@@ -3,26 +3,22 @@ import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
-import { ReconciliationCue } from "~/components/review/reconciliation-cue";
-import {
-	type LinesSum,
-	ReviewDetailsPanel,
-} from "~/components/review/review-details-panel";
+import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewSmallScreenNote } from "~/components/review/review-small-screen-note";
+import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
 } from "~/lib/review-date-plausibility";
-import { reconcileDraft } from "~/lib/review-reconciliation";
+import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/dev.flow-b";
 
@@ -60,11 +56,11 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. A subcategory outside the vocabulary gets a small info-toned 'New subcategory' badge beside the item name in the collapsed summary, not buried in the field it's about, plus an 'I reviewed.' checkbox by the field itself — checking it clears the badge and turns the row's status green without changing any data, unchecking brings it back; nothing about it blocks saving or forces the row open.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. A subcategory outside the vocabulary gets a small info-toned 'New subcategory' badge beside the item name in the collapsed summary, not buried in the field it's about, plus an 'I reviewed' checkbox by the field itself — checking it clears the badge and turns the row's status green without changing any data, unchecking brings it back; nothing about it blocks saving or forces the row open.",
 	"non-food":
-		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus the same 'I reviewed.' checkbox the proposed-subcategory case uses, full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus the same 'I reviewed' checkbox the proposed-subcategory case uses, full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
-		"The flow's one red Gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the cue tracks corrections as they are made rather than showing a stale snapshot. It states the gap in plain money — never the oracle's raw-cents developer message — and offers the two moves that resolve it: add the line that was missed, or dismiss it as already correct. It never blocks the save. The Total paid field and the lines-sum box carry the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.",
+		'The flow\'s one amber gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the check tracks corrections as they are made rather than showing a stale snapshot. It sits at the foot of the Items panel like the bottom of a receipt — Items, anything removed this sitting, then Total paid with the verdict badge — so the sums sit right under the lines they add up. Two moves resolve it: add the line that was missed, or tick "It\'s correct" — a checkbox like the item rows\' "I reviewed", and like theirs a toggle, so unticking brings the warning back. It never blocks the save. The Total paid field carries the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.',
 	saving:
 		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the To review list.",
 	batch:
@@ -427,33 +423,12 @@ export default function DevFlowB() {
 		NON_PURCHASE_FIXTURE.receipt.isPurchase === false &&
 		!dismissedNonPurchase;
 
-	// Same "still open" logic as the live route (sketch 5).
-	const openCheckIds = [
-		showNonPurchaseCue && "non-purchase-cue",
-		showDateCue && "date-plausibility-cue",
-		showCue && "reconciliation-cue",
-	].filter((id): id is string => typeof id === "string");
-	function handleJumpToCheck() {
-		const target = document.getElementById(openCheckIds[0]);
-		target?.scrollIntoView({ behavior: "smooth", block: "center" });
-		target?.focus({ preventScroll: true });
-	}
-
-	const gapLabel = formatCurrency(
-		Math.abs(reconciliation.gapCents),
-		draft.currency,
-	);
-	const linesSum: LinesSum = {
-		text: formatCurrency(reconciliation.linesTotalCents, draft.currency),
-		badge: reconciliation.matches
-			? { label: "Matches", tone: "success" }
-			: showCue
-				? {
-						label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
-						tone: "warning",
-					}
-				: null,
-	};
+	// Outside the "Lines don't add up" state the gallery's fixtures aren't
+	// meant to flag a gap, so any that does reads as already answered.
+	const totals = totalsStatus(reconciliation, {
+		totalEntered: draft.totalPaidInput.trim() !== "",
+		dismissed: !showCue,
+	});
 
 	function handleAddMissingLine() {
 		actions.addItem();
@@ -550,20 +525,8 @@ export default function DevFlowB() {
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
 									itemCount={draft.items.length}
-									linesSum={linesSum}
+									totalsStatus={totals}
 									totalPaidWarning={showCue}
-									cue={
-										showCue ? (
-											<ReconciliationCue
-												linesTotalCents={reconciliation.linesTotalCents}
-												totalPaidCents={draft.totalPaidCents}
-												excludedCents={draft.excludedCents}
-												currency={draft.currency}
-												onAddLine={handleAddMissingLine}
-												onLeaveAsIs={() => setDismissedGapKey(gapKey)}
-											/>
-										) : undefined
-									}
 									dateCue={
 										showDateCue ? (
 											<DatePlausibilityCue
@@ -607,41 +570,24 @@ export default function DevFlowB() {
 											/>
 										))}
 									</ul>
-									<div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4">
-										<p className="text-sm text-base-content/70">
-											Scan missed an item?{" "}
-											<button
-												id="add-item"
-												type="button"
-												className="text-link focus-ring font-medium"
-												onClick={actions.addItem}
-											>
-												Add item
-											</button>
-										</p>
+									<div className="border-t border-hairline px-5 py-4">
+										<ReviewTotalsFooter
+											linesTotalCents={reconciliation.linesTotalCents}
+											totalPaidCents={draft.totalPaidCents}
+											excludedCents={draft.excludedCents}
+											currency={draft.currency}
+											status={totals}
+											onAddMissingLine={handleAddMissingLine}
+											onReviewedChange={(reviewed) =>
+												setDismissedGapKey(reviewed ? gapKey : null)
+											}
+											onAddItem={actions.addItem}
+										/>
 									</div>
 								</section>
 
 								<ReviewSaveBar
-									headline={
-										isSaving ? (
-											"Saving…"
-										) : openCheckIds.length > 0 ? (
-											<>
-												{openCheckIds.length}{" "}
-												{openCheckIds.length === 1 ? "check" : "checks"} still
-												open ·{" "}
-												<button
-													type="button"
-													className="text-link focus-ring"
-													onClick={handleJumpToCheck}
-												>
-													Jump to{" "}
-													{openCheckIds.length === 1 ? "it" : "the first"} ↑
-												</button>
-											</>
-										) : undefined
-									}
+									headline={isSaving ? "Saving…" : undefined}
 									saveLabel={saveLabel}
 									saveLabelShort="Save"
 									isSaving={isSaving}

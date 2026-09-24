@@ -10,7 +10,7 @@ import { Banner } from "~/components/ui/banner";
  * keeps anyway stays in the receipt's total but is left out of every food
  * insight (`pantryOnlyConditions` in `receipts.server.ts`). The model's call
  * stands: the per-line UI (`ReviewItemRow`) is a "Not food" badge beside the
- * item name, an "I reviewed." checkbox that acknowledges it, and a separate,
+ * item name, an "I reviewed" checkbox that acknowledges it, and a separate,
  * always-available "Remove item" link (with its own yes/no) — never an
  * editable Food/Non-food choice; nothing repeats that here.
  *

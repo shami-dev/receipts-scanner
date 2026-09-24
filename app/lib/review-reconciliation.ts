@@ -24,7 +24,7 @@ import { reconcileReceipt } from "~/lib/reconciliation";
 export interface DraftReconciliation {
 	/**
 	 * The line totals summed and netted against any basket-level discount — the
-	 * figure the "Lines add up to" field shows. This mirrors `checkTotal`'s
+	 * figure the Items footer shows. This mirrors `checkTotal`'s
 	 * `expected` (`reconciliation.ts`); the oracle does not expose it, so it is
 	 * recomputed here and must track any change to how `checkTotal` forms it.
 	 */
@@ -93,5 +93,33 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 		linesTotalCents,
 		matches: !totalFailed,
 		gapCents: adjustedTotalPaidCents - linesTotalCents,
+	};
+}
+
+/**
+ * Where the lines-versus-total check stands, for the Items footer and the
+ * details summary badge — one derivation instead of one per call site.
+ *
+ * - `match` — the oracle passes.
+ * - `no-total` — the total field is blank, so there is nothing to check yet
+ *   (a blank total parses to 0 cents and would otherwise flash a bogus gap).
+ * - `gap` — an unresolved mismatch; the footer offers its actions.
+ * - `dismissed` — the reviewer ticked "It's correct" for this exact gap.
+ */
+export type TotalsStatus =
+	| { kind: "match" }
+	| { kind: "no-total" }
+	| { kind: "gap"; gapCents: number }
+	| { kind: "dismissed"; gapCents: number };
+
+export function totalsStatus(
+	reconciliation: DraftReconciliation,
+	{ totalEntered, dismissed }: { totalEntered: boolean; dismissed: boolean },
+): TotalsStatus {
+	if (reconciliation.matches) return { kind: "match" };
+	if (!totalEntered) return { kind: "no-total" };
+	return {
+		kind: dismissed ? "dismissed" : "gap",
+		gapCents: reconciliation.gapCents,
 	};
 }

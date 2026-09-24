@@ -11,21 +11,17 @@ import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
-import { ReconciliationCue } from "~/components/review/reconciliation-cue";
-import {
-	type LinesSum,
-	ReviewDetailsPanel,
-} from "~/components/review/review-details-panel";
+import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -53,7 +49,7 @@ import {
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
 import { nextInQueue } from "~/lib/review-queue";
-import { reconcileDraft } from "~/lib/review-reconciliation";
+import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/to-review.receipt";
 
@@ -433,15 +429,17 @@ function ReviewReceiptForm({
 	// A blank total parses to 0 cents, which would flash a bogus gap while the
 	// field is being retyped — so hold the cue until a total is entered.
 	const totalEntered = draft.totalPaidInput.trim() !== "";
-	// "It's correct" dismisses the gap it was shown for. A later edit that
+	// "It's correct" dismisses the gap it was ticked for. A later edit that
 	// moves the gap re-arms the cue; the same gap stays dismissed — but keyed
 	// on the item ids too (never reused), so removing a line and re-adding one
 	// that lands on the same gap value comes back armed rather than already
 	// dismissed.
 	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
-	const showReconciliationCue =
-		totalEntered && !reconciliation.matches && gapKey !== dismissedGapKey;
+	const totals = totalsStatus(reconciliation, {
+		totalEntered,
+		dismissed: gapKey === dismissedGapKey,
+	});
 
 	// A model misread that garbles the transaction date's year is otherwise
 	// invisible — the date field looks like any other. Re-run live, same shape
@@ -477,41 +475,6 @@ function ReviewReceiptForm({
 	const [dismissedNonPurchase, setDismissedNonPurchase] = useState(false);
 	const showNonPurchaseCue =
 		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
-
-	// The still-open dismissible cues, in the order they sit on the page —
-	// "Jump to it" always lands on the first one. A duplicate/non-purchase
-	// notice with no numeric cue never "un-blocks" this list; it is answered by
-	// Save itself ("Save anyway"), not by scrolling to it.
-	const openCheckIds = [
-		showNonPurchaseCue && "non-purchase-cue",
-		showDateCue && "date-plausibility-cue",
-		showReconciliationCue && "reconciliation-cue",
-	].filter((id): id is string => typeof id === "string");
-
-	function handleJumpToCheck() {
-		const target = document.getElementById(openCheckIds[0]);
-		target?.scrollIntoView({ behavior: "smooth", block: "center" });
-		target?.focus({ preventScroll: true });
-	}
-
-	const gapLabel = `${formatCurrency(
-		Math.abs(reconciliation.gapCents),
-		draft.currency,
-	)}`;
-	const linesSum: LinesSum = {
-		text: formatCurrency(reconciliation.linesTotalCents, draft.currency),
-		badge: reconciliation.matches
-			? { label: "Matches", tone: "success" }
-			: !totalEntered
-				? { label: "Enter a total to check", tone: "neutral" }
-				: showReconciliationCue
-					? {
-							label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
-							tone: "warning",
-						}
-					: // Dismissed: the reviewer said it's right, so stop flagging it.
-						null,
-	};
 
 	/** "Add a missing line" from the cue: append a row and bring it into view. */
 	function handleAddMissingLine() {
@@ -713,20 +676,8 @@ function ReviewReceiptForm({
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
 							itemCount={draft.items.length}
-							linesSum={linesSum}
-							totalPaidWarning={showReconciliationCue}
-							cue={
-								showReconciliationCue ? (
-									<ReconciliationCue
-										linesTotalCents={reconciliation.linesTotalCents}
-										totalPaidCents={draft.totalPaidCents}
-										excludedCents={draft.excludedCents}
-										currency={draft.currency}
-										onAddLine={handleAddMissingLine}
-										onLeaveAsIs={() => setDismissedGapKey(gapKey)}
-									/>
-								) : undefined
-							}
+							totalsStatus={totals}
+							totalPaidWarning={totals.kind === "gap"}
 							dateCue={
 								showDateCue ? (
 									<DatePlausibilityCue
@@ -748,17 +699,18 @@ function ReviewReceiptForm({
 							title={`Items · ${draft.items.length}`}
 							divided
 							footer={
-								<p className="text-sm text-base-content/70">
-									Scan missed an item?{" "}
-									<button
-										id="add-item"
-										type="button"
-										className="text-link focus-ring font-medium"
-										onClick={actions.addItem}
-									>
-										Add item
-									</button>
-								</p>
+								<ReviewTotalsFooter
+									linesTotalCents={reconciliation.linesTotalCents}
+									totalPaidCents={draft.totalPaidCents}
+									excludedCents={draft.excludedCents}
+									currency={draft.currency}
+									status={totals}
+									onAddMissingLine={handleAddMissingLine}
+									onReviewedChange={(reviewed) =>
+										setDismissedGapKey(reviewed ? gapKey : null)
+									}
+									onAddItem={actions.addItem}
+								/>
 							}
 						>
 							{draft.items.map((entry, index) => (
@@ -782,24 +734,7 @@ function ReviewReceiptForm({
 						</Panel>
 
 						<ReviewSaveBar
-							headline={
-								isSaving ? (
-									"Saving…"
-								) : openCheckIds.length > 0 ? (
-									<>
-										{openCheckIds.length}{" "}
-										{openCheckIds.length === 1 ? "check" : "checks"} still open
-										·{" "}
-										<button
-											type="button"
-											className="text-link focus-ring"
-											onClick={handleJumpToCheck}
-										>
-											Jump to {openCheckIds.length === 1 ? "it" : "the first"} ↑
-										</button>
-									</>
-								) : undefined
-							}
+							headline={isSaving ? "Saving…" : undefined}
 							saveLabel={saveLabel}
 							saveLabelShort={showDuplicateNotice ? "Save anyway" : "Save"}
 							isSaving={isSaving}
