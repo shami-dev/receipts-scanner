@@ -731,7 +731,6 @@ function ReviewReceiptForm({
 						</Panel>
 
 						<ReviewSaveBar
-							headline={isSaving ? "Saving…" : undefined}
 							saveLabel={saveLabel}
 							saveLabelShort={showDuplicateNotice ? "Save anyway" : "Save"}
 							isSaving={isSaving}

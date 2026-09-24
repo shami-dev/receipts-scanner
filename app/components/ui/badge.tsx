@@ -32,12 +32,14 @@ interface BadgeProps {
 	tone: BadgeTone;
 	/** An icon in the 12px slot before the label — size it `h-3 w-3`. */
 	icon?: ReactNode;
+	/** Layout utilities only (grid placement, truncation) — never a tone override. */
+	className?: string;
 	children: ReactNode;
 }
 
-export function Badge({ tone, icon, children }: BadgeProps) {
+export function Badge({ tone, icon, className, children }: BadgeProps) {
 	return (
-		<span className={TONE_CLASS[tone]}>
+		<span className={`${TONE_CLASS[tone]} ${className ?? ""}`}>
 			{icon}
 			{children}
 		</span>

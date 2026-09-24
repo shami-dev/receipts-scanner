@@ -77,7 +77,7 @@ export function ReplaceAddressDialog({
 					</button>
 					<button
 						type="button"
-						className="btn btn-warning btn-sm"
+						className="btn btn-error btn-sm"
 						onClick={onConfirm}
 						disabled={isReplacing}
 					>

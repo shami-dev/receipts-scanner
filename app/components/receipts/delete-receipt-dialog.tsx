@@ -77,7 +77,7 @@ export function DeleteReceiptDialog({
 						Delete this receipt?
 					</h2>
 
-					<div className="rounded-box border border-hairline bg-base-200/50 px-4 py-3">
+					<div className="rounded-box border border-base-content/20 bg-wash px-4 py-3">
 						<p className="text-sm font-medium">{summary}</p>
 						<p className="mt-1 text-xs text-base-content/70">
 							{formatCurrency(totalPaidCents, currency)} · {itemCount}{" "}

@@ -91,7 +91,7 @@ export function DiscardDialog({
 						</p>
 					</div>
 
-					<div className="flex items-center gap-4 rounded-box border border-hairline bg-base-200/50 px-4 py-4">
+					<div className="flex items-center gap-4 rounded-box border border-base-content/20 bg-wash px-4 py-4">
 						{previewUrl ? (
 							<img
 								src={previewUrl}

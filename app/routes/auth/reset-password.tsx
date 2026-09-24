@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 import { authClient } from "~/lib/auth-client";
 
 export default function ResetPassword() {
@@ -100,9 +102,12 @@ export default function ResetPassword() {
 
 					<form onSubmit={handleSubmit} className="space-y-4">
 						{error && (
-							<div className="alert alert-soft alert-error w-fit max-w-full">
-								<span>{error}</span>
-							</div>
+							<Banner
+								tone="danger"
+								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+								title={error}
+								className="w-fit max-w-full"
+							/>
 						)}
 
 						<div className="flex flex-col gap-2">

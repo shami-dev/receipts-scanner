@@ -577,7 +577,6 @@ export default function DevFlowB() {
 								</section>
 
 								<ReviewSaveBar
-									headline={isSaving ? "Saving…" : undefined}
 									saveLabel={saveLabel}
 									saveLabelShort="Save"
 									isSaving={isSaving}
