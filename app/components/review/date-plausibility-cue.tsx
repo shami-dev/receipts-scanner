@@ -25,7 +25,7 @@ interface DatePlausibilityCueProps {
  * (`app/lib/review-date-plausibility.ts`) for what counts as implausible and
  * why the bounds are loose.
  *
- * Unlike `ReconciliationCue`, there is no "fix it" action: nothing here can
+ * Unlike the totals check (`ReviewTotalsFooter`), there is no "fix it" action: nothing here can
  * guess the right date, only the user reading the photo can.
  *
  * Two tiers, and they differ only in whether dismissing is on offer. A date
@@ -60,7 +60,6 @@ export function DatePlausibilityCue({
 	if (!yearCheck.inRange) {
 		return (
 			<Banner
-				id="date-plausibility-cue"
 				tone="danger"
 				icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
 				title="This date can't be saved"
@@ -77,7 +76,6 @@ export function DatePlausibilityCue({
 
 	return (
 		<Banner
-			id="date-plausibility-cue"
 			tone="warning"
 			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="This date doesn't look right"

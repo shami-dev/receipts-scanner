@@ -133,7 +133,7 @@ function listMissing(missing: ManualItemField[]): string {
  * or a subcategory outside the vocabulary — worth knowing but not blocking;
  * `success` is a clean or acknowledged line. Acknowledging writes nothing
  * back on its own (session-only — a reload starts every row unjudged again)
- * and looks the same for both reasons: a plain "I reviewed." checkbox, never
+ * and looks the same for both reasons: a plain "I reviewed" checkbox, never
  * a radio, since keeping a line is never destructive and there's nothing to
  * confirm. A proposed subcategory gets a "New subcategory" badge
  * beside the item name in the collapsed summary — not buried inside the
@@ -552,7 +552,7 @@ export function ReviewItemRow({
 									checked={acknowledged}
 									onChange={(e) => setAcknowledged(e.target.checked)}
 								/>
-								I reviewed.
+								I reviewed
 							</label>
 						)}
 					</div>
@@ -604,7 +604,7 @@ export function ReviewItemRow({
 				</div>
 
 				{/* Non-food's acknowledgment now matches Subcategory's exactly
-				    — a plain "I reviewed." checkbox, not a radio pair, since
+				    — a plain "I reviewed" checkbox, not a radio pair, since
 				    keeping a line is never destructive and there's nothing to
 				    confirm. Removing one is the "Remove item" link above (with
 				    its own yes/no), the same on every line rather than a
@@ -619,7 +619,7 @@ export function ReviewItemRow({
 								checked={acknowledged}
 								onChange={(e) => setAcknowledged(e.target.checked)}
 							/>
-							I reviewed.
+							I reviewed
 						</label>
 					</div>
 				)}

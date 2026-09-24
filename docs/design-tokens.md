@@ -405,7 +405,7 @@ opts out of by not being a real `.input`.
 
 ### Text link
 
-An inline action inside running text — the review save bar's "Jump to it", the
+An inline action inside running text — the review Items footer's "Add item", the
 receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
 `focus-ring` for keyboard focus. It is the store table's link look, pulled into a

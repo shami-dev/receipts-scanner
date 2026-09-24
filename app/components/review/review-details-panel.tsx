@@ -1,28 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { CaretDownIcon, CheckIcon } from "~/components/icons";
-import { Badge } from "~/components/ui/badge";
+import { CaretDownIcon } from "~/components/icons";
+import { TotalsBadge } from "~/components/review/review-totals-footer";
 import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
+import type { TotalsStatus } from "~/lib/review-reconciliation";
 import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
-
-/**
- * The "Lines add up to" read-only field and its badge — `null` once the
- * reviewer has dismissed the gap ("It's correct"), since a flag they have
- * already answered is only nagging. Fed as a prop rather than
- * computed here: the route runs the live `total` reconciliation oracle
- * (`reconcileDraft`) and passes the result. `null` hides the field.
- *
- * `warning` is the unresolved gap; `neutral` is a gap the reviewer has dismissed
- * or one that cannot be judged yet (no total entered).
- */
-export interface LinesSum {
-	/** Pre-formatted, e.g. `€68.14`. */
-	text: string;
-	badge: { label: string; tone: "success" | "warning" | "neutral" } | null;
-}
 
 interface ReviewDetailsPanelProps {
 	store: ExtractedReceipt["store"];
@@ -31,15 +16,19 @@ interface ReviewDetailsPanelProps {
 	currency: string;
 	/** Raw text of the total field, which may not parse mid-typing. */
 	totalPaidInput: string;
-	/** How many item rows sit below — shown next to the lines sum. */
+	/** How many item rows sit below — shown in the collapsed summary. */
 	itemCount: number;
-	linesSum: LinesSum | null;
+	/**
+	 * The lines-versus-total verdict, shown as a badge in the collapsed
+	 * summary. The full check (sums and actions) lives in the Items footer
+	 * (`ReviewTotalsFooter`); a gap the reviewer has marked correct shows no
+	 * badge here, since the flag is already answered.
+	 */
+	totalsStatus: TotalsStatus;
 	/** Rings the total field when the `total` oracle reports an unresolved gap. */
 	totalPaidWarning?: boolean;
 	/** Extra hint under the total field, e.g. when it disagrees with the lines. */
 	totalFieldHint?: string;
-	/** The reconciliation cue, rendered inside the panel below the fields. */
-	cue?: ReactNode;
 	/** The date-plausibility cue, rendered full-width right after the Date/Currency row. */
 	dateCue?: ReactNode;
 	onStoreChange: (field: "name" | "address", value: string) => void;
@@ -57,7 +46,7 @@ const VALID_TOTAL = /^\d+(\.\d{1,2})?$/;
  * two-column grid.
  *
  * Collapsed by default to a one-glance summary (store · date · total, then
- * address · currency · lines) with the lines-sum badge beside it; "Edit receipt
+ * address · items · total) with the totals badge beside it; "Edit receipt
  * details" opens the fields. The fields stay mounted while collapsed so the
  * draft and combobox state survive, which is only safe while they are valid —
  * a hidden invalid input would block Save with no visible message. So the panel
@@ -70,10 +59,9 @@ export function ReviewDetailsPanel({
 	currency,
 	totalPaidInput,
 	itemCount,
-	linesSum,
+	totalsStatus,
 	totalPaidWarning,
 	totalFieldHint,
-	cue,
 	dateCue,
 	onStoreChange,
 	onTransactionDateChange,
@@ -132,23 +120,12 @@ export function ReviewDetailsPanel({
 							·
 						</span>
 						<span className="font-medium">{totalText}</span>
-						{linesSum?.badge && (
+						{totalsStatus.kind !== "dismissed" && (
 							<>
 								<span aria-hidden="true" className="text-base-content/70">
 									·
 								</span>
-								<Badge
-									tone={linesSum.badge.tone}
-									icon={
-										linesSum.badge.tone === "success" && (
-											<CheckIcon aria-hidden className="h-3 w-3" />
-										)
-									}
-								>
-									{linesSum.badge.tone === "success"
-										? "Totals match"
-										: linesSum.badge.label}
-								</Badge>
+								<TotalsBadge status={totalsStatus} currency={currency} />
 							</>
 						)}
 					</span>
@@ -254,26 +231,7 @@ export function ReviewDetailsPanel({
 						</span>
 					)}
 				</label>
-
-				{linesSum && (
-					<div className="flex flex-col gap-2">
-						<span className="flex items-center gap-2 text-sm font-medium text-base-content/70">
-							Lines add up to
-						</span>
-						<div
-							className={`flex h-8 items-center justify-between gap-2 rounded-field border px-3 ${
-								linesSum.badge?.tone === "warning"
-									? "border-warning bg-warning/10"
-									: "border-hairline bg-base-200/50"
-							}`}
-						>
-							<span className="font-mono text-sm">{linesSum.text}</span>
-						</div>
-					</div>
-				)}
 			</div>
-
-			{cue && <div className="px-5 pb-5">{cue}</div>}
 		</Panel>
 	);
 }

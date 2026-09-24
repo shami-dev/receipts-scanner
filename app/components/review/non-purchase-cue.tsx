@@ -22,7 +22,7 @@ interface NonPurchaseCueProps {
  *
  * `danger` rather than `warning`: this and `ReviewDuplicateNotice` are the two
  * cues where the likely right move is *not* to save. The amber cues
- * (`ReconciliationCue`, and `DatePlausibilityCue` in its dismissible tier) say
+ * (the Items footer's totals check, and `DatePlausibilityCue` in its dismissible tier) say
  * "check this"; these say "you probably shouldn't keep this", so they get the
  * stronger colour. `DatePlausibilityCue` also turns `danger` for a year the
  * action refuses outright — there the colour means "this cannot be saved as
@@ -34,7 +34,6 @@ export function NonPurchaseCue({
 }: NonPurchaseCueProps) {
 	return (
 		<Banner
-			id="non-purchase-cue"
 			tone="danger"
 			icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
 			title="This doesn't look like a purchase receipt"

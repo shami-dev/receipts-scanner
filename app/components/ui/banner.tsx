@@ -15,8 +15,7 @@ import { XIcon } from "~/components/icons";
  * constraint rather than a status (the small-screen note).
  *
  * An `<output>`, carrying the implicit `role="status"`/`aria-live="polite"`
- * the review cues rely on to be announced when they appear mid-edit. Pass
- * `id` for a "jump to it" scroll target (see `to-review.receipt.tsx`).
+ * the review cues rely on to be announced when they appear mid-edit.
  */
 export type BannerTone = "success" | "info" | "warning" | "danger" | "neutral";
 
@@ -46,8 +45,6 @@ interface BannerProps {
 	actions?: ReactNode;
 	/** Renders a top-right dismiss `X`, e.g. the small-screen note. */
 	onDismiss?: () => void;
-	/** A "jump to it" scroll target — the review cues that need one. */
-	id?: string;
 	/**
 	 * Names the region for assistive tech when `title`'s visible text isn't a
 	 * good landmark name on its own (e.g. it restates a count that changes).
@@ -63,16 +60,13 @@ export function Banner({
 	detail,
 	actions,
 	onDismiss,
-	id,
 	ariaLabel,
 	className,
 }: BannerProps) {
 	return (
 		<output
-			id={id}
-			tabIndex={id ? -1 : undefined}
 			aria-label={ariaLabel}
-			className={`${id ? "focus-ring " : ""}block rounded-box border px-5 py-4 ${TONE_CLASS[tone]} ${className ?? ""}`}
+			className={`block rounded-box border px-5 py-4 ${TONE_CLASS[tone]} ${className ?? ""}`}
 		>
 			<div className="flex items-start gap-3">
 				<span

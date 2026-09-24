@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 interface ReviewSaveBarProps {
-	/** Optional status line — open checks or "Saving…". Omit when there is nothing to say. */
+	/** Optional status line — "Saving…", or an edit's change count. Omit when there is nothing to say. */
 	headline?: ReactNode;
 	detail?: ReactNode;
 	/** Button label — "Save · next receipt" in a batch, "Save receipt" alone. */

@@ -2,18 +2,14 @@ import { useMemo, useState } from "react";
 import { useNavigate, useNavigation, useSubmit } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
-import { ReconciliationCue } from "~/components/review/reconciliation-cue";
-import {
-	type LinesSum,
-	ReviewDetailsPanel,
-} from "~/components/review/review-details-panel";
+import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
-import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	createReceiptDraft,
@@ -25,7 +21,7 @@ import {
 	checkTransactionYear,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
-import { reconcileDraft } from "~/lib/review-reconciliation";
+import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 import { describeDraftChanges } from "~/lib/saved-receipt-draft";
 
 interface ReceiptEditFormProps {
@@ -87,8 +83,10 @@ export function ReceiptEditForm({
 	// than come back already dismissed.
 	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
-	const showReconciliationCue =
-		totalEntered && !reconciliation.matches && gapKey !== dismissedGapKey;
+	const totals = totalsStatus(reconciliation, {
+		totalEntered,
+		dismissed: gapKey === dismissedGapKey,
+	});
 
 	const datePlausibility = useMemo(
 		() => checkTransactionDatePlausibility(draft.transactionDate),
@@ -104,24 +102,6 @@ export function ReceiptEditForm({
 	const showDateCue =
 		!datePlausibility.plausible &&
 		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
-
-	const gapLabel = formatCurrency(
-		Math.abs(reconciliation.gapCents),
-		draft.currency,
-	);
-	const linesSum: LinesSum = {
-		text: formatCurrency(reconciliation.linesTotalCents, draft.currency),
-		badge: reconciliation.matches
-			? { label: "Matches", tone: "success" }
-			: !totalEntered
-				? { label: "Enter a total to check", tone: "neutral" }
-				: showReconciliationCue
-					? {
-							label: `${gapLabel} ${reconciliation.gapCents > 0 ? "short" : "over"}`,
-							tone: "warning",
-						}
-					: null,
-	};
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -199,20 +179,8 @@ export function ReceiptEditForm({
 						currency={draft.currency}
 						totalPaidInput={draft.totalPaidInput}
 						itemCount={draft.items.length}
-						linesSum={linesSum}
-						totalPaidWarning={showReconciliationCue}
-						cue={
-							showReconciliationCue ? (
-								<ReconciliationCue
-									linesTotalCents={reconciliation.linesTotalCents}
-									totalPaidCents={draft.totalPaidCents}
-									excludedCents={draft.excludedCents}
-									currency={draft.currency}
-									onAddLine={handleAddMissingLine}
-									onLeaveAsIs={() => setDismissedGapKey(gapKey)}
-								/>
-							) : undefined
-						}
+						totalsStatus={totals}
+						totalPaidWarning={totals.kind === "gap"}
 						dateCue={
 							showDateCue ? (
 								<DatePlausibilityCue
@@ -234,14 +202,18 @@ export function ReceiptEditForm({
 						title={`Items · ${draft.items.length}`}
 						divided
 						footer={
-							<button
-								id="add-item"
-								type="button"
-								className="btn btn-outline btn-sm"
-								onClick={actions.addItem}
-							>
-								Add an item
-							</button>
+							<ReviewTotalsFooter
+								linesTotalCents={reconciliation.linesTotalCents}
+								totalPaidCents={draft.totalPaidCents}
+								excludedCents={draft.excludedCents}
+								currency={draft.currency}
+								status={totals}
+								onAddMissingLine={handleAddMissingLine}
+								onReviewedChange={(reviewed) =>
+									setDismissedGapKey(reviewed ? gapKey : null)
+								}
+								onAddItem={actions.addItem}
+							/>
 						}
 					>
 						{draft.items.map((entry, index) => (

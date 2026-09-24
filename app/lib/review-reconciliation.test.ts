@@ -10,7 +10,7 @@ import {
 	updateItemPriceInput,
 	updateTotalPaidInput,
 } from "~/lib/receipt-draft";
-import { reconcileDraft } from "~/lib/review-reconciliation";
+import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
 function item(
 	overrides: Partial<ExtractedReceiptItem> = {},
@@ -179,5 +179,34 @@ describe("reconcileDraft", () => {
 		const result = reconcileDraft(d);
 		expect(result.linesTotalCents).toBe(100);
 		expect(result.matches).toBe(true);
+	});
+});
+
+describe("totalsStatus", () => {
+	const matching = { linesTotalCents: 200, matches: true, gapCents: 0 };
+	const short = { linesTotalCents: 200, matches: false, gapCents: 120 };
+
+	it("reports a match even before a total is typed", () => {
+		expect(
+			totalsStatus(matching, { totalEntered: false, dismissed: false }),
+		).toEqual({ kind: "match" });
+	});
+
+	it("holds the verdict while the total field is blank", () => {
+		expect(
+			totalsStatus(short, { totalEntered: false, dismissed: false }),
+		).toEqual({ kind: "no-total" });
+	});
+
+	it("reports an unresolved gap with its signed size", () => {
+		expect(
+			totalsStatus(short, { totalEntered: true, dismissed: false }),
+		).toEqual({ kind: "gap", gapCents: 120 });
+	});
+
+	it("reports a gap the reviewer marked correct as dismissed", () => {
+		expect(
+			totalsStatus(short, { totalEntered: true, dismissed: true }),
+		).toEqual({ kind: "dismissed", gapCents: 120 });
 	});
 });

@@ -94,7 +94,7 @@ export function Toast({
 	return (
 		<div className="toast toast-end z-50">
 			{/* `<output>` carries an implicit `role="status"` /
-			 * `aria-live="polite"` (as in `review/reconciliation-cue.tsx`), so the
+			 * `aria-live="polite"` (as in `ui/banner.tsx`), so the
 			 * message is announced without stealing focus from wherever the
 			 * arrival navigation left it.
 			 *
