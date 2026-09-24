@@ -76,9 +76,9 @@ export function Banner({
 					{icon}
 				</span>
 				<div className="min-w-0 grow">
-					<p className="text-sm font-medium">{title}</p>
+					<p className="text-pretty text-sm font-medium">{title}</p>
 					{detail && (
-						<p className="mt-1 max-w-prose text-xs text-base-content/70">
+						<p className="mt-1 max-w-prose text-pretty text-xs text-base-content/70">
 							{detail}
 						</p>
 					)}
