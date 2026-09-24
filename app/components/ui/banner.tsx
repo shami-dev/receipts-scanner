@@ -10,9 +10,9 @@ import { XIcon } from "~/components/icons";
  * § Banner.
  *
  * `success`/`info`/`warning`/`danger` are the four status roles — `danger` is
- * "can't save, or the likely right move is to discard", stronger than
- * `warning`'s "check this". `neutral` is for a banner that states a fact or
- * constraint rather than a status (the small-screen note).
+ * "can't save, or the save already failed", stronger than `warning`'s "check
+ * this, but Save still works". `neutral` is for a banner that states a fact
+ * or constraint rather than a status.
  *
  * An `<output>`, carrying the implicit `role="status"`/`aria-live="polite"`
  * the review cues rely on to be announced when they appear mid-edit.
@@ -43,7 +43,7 @@ interface BannerProps {
 	detail?: ReactNode;
 	/** Buttons (or other trailing content), wrapped below the detail line. */
 	actions?: ReactNode;
-	/** Renders a top-right dismiss `X`, e.g. the small-screen note. */
+	/** Renders a top-right dismiss `X` for a banner the user can clear. */
 	onDismiss?: () => void;
 	/**
 	 * Names the region for assistive tech when `title`'s visible text isn't a
@@ -76,9 +76,9 @@ export function Banner({
 					{icon}
 				</span>
 				<div className="min-w-0 grow">
-					<p className="text-sm font-medium">{title}</p>
+					<p className="text-pretty text-sm font-medium">{title}</p>
 					{detail && (
-						<p className="mt-1 max-w-prose text-xs text-base-content/70">
+						<p className="mt-1 max-w-prose text-pretty text-xs text-base-content/70">
 							{detail}
 						</p>
 					)}

@@ -44,7 +44,7 @@ describe("Banner", () => {
 
 	it("announces itself from a live region", () => {
 		const html = markup(
-			<Banner tone="danger" icon={<span />} title="A duplicate notice" />,
+			<Banner tone="danger" icon={<span />} title="Can't be saved" />,
 		);
 
 		// `<output>` is the implicit `role="status"` / `aria-live="polite"`.
@@ -92,16 +92,12 @@ describe("Banner", () => {
 			<Banner
 				tone="neutral"
 				icon={<span />}
-				title="Easier on a bigger screen"
+				title="A dismissible note"
 				onDismiss={() => undefined}
 			/>,
 		);
 		const notDismissible = markup(
-			<Banner
-				tone="neutral"
-				icon={<span />}
-				title="Easier on a bigger screen"
-			/>,
+			<Banner tone="neutral" icon={<span />} title="A dismissible note" />,
 		);
 
 		expect(dismissible).toContain('aria-label="Dismiss"');

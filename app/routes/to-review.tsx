@@ -420,10 +420,8 @@ export default function ToReview({
 					totalPaidCents={discarding.totalCents}
 					currency={discarding.currency}
 					itemCount={discarding.itemCount}
-					createdAt={new Date(discarding.createdAt)}
 					previewUrl={discarding.previewUrl}
 					onCancel={() => setDiscardToken(null)}
-					onKeepForLater={() => setDiscardToken(null)}
 					onConfirm={handleConfirmDiscard}
 					isSaving={isDiscarding}
 				/>

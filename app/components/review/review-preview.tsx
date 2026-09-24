@@ -193,8 +193,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 				</div>
 			) : (
 				<div className="rounded-box border border-hairline bg-base-200/50 px-4 py-6 text-sm text-base-content/70">
-					No preview available for this file — the fields beside it are still
-					the extraction of the receipt you uploaded.
+					No preview for this file.
 				</div>
 			)}
 
