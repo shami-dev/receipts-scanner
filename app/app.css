@@ -259,15 +259,20 @@
 /* -------------------------------------------------------------------------- */
 /* Focus rings — one keyboard indicator for the app's own controls.           */
 /*                                                                            */
-/* A 2px solid `base-content` outline on `:focus-visible` only, so a mouse    */
+/* A 1px solid `base-content` outline on `:focus-visible` only, so a mouse    */
 /* click draws nothing. The page's own ink is the colour because it clears    */
 /* the 3:1 non-text minimum against every ground a control sits on, in both   */
 /* themes — the old chart-column ring at `base-content/40` measured ~2.4:1.    */
 /*                                                                            */
 /* `focus-ring` sits 1px outside the element: chart columns, nav links, text  */
 /* links. `focus-ring-inset` sits 1px inside, for full-bleed rows and menu    */
-/* items whose outer edge is flush with a panel or popover border. daisyUI    */
-/* controls (`btn`, `select`) keep their own focus styles.                    */
+/* items whose outer edge is flush with a panel or popover border.            */
+/*                                                                            */
+/* Everything else is held to the same 1px width by the two rules below the  */
+/* utilities: a base `:focus-visible` for any control with no ring of its own */
+/* (which would otherwise get the browser's blue `auto` ring), and a width    */
+/* override for daisyUI's controls, which draw 2px. daisyUI keeps its own     */
+/* offset and colour — a `btn-primary` still rings in primary.                */
 /* -------------------------------------------------------------------------- */
 @utility focus-ring {
 	&:focus-visible {
@@ -279,6 +284,24 @@
 	&:focus-visible {
 		outline: 1px solid var(--color-base-content);
 		outline-offset: -1px;
+	}
+}
+@layer base {
+	:focus-visible {
+		outline: 1px solid var(--color-base-content);
+		outline-offset: 1px;
+	}
+}
+/* daisyUI emits into `@layer utilities { @layer daisyui.l1.l2.l3 { … } }`, so
+ * the outer utilities layer wins on layer precedence alone (same trick as the
+ * component-sizing block further down). Text fields ring on `:focus`, not
+ * `:focus-visible` — that is daisyUI's own choice, kept; only the width moves.
+ * `.input:focus-within` covers a `label.input` wrapping its own `<input>`. */
+@layer utilities {
+	:where(.btn, .checkbox, .radio, .toggle, .link, .range, .tab):focus-visible,
+	:where(.btn, .toggle):has(:focus-visible),
+	:where(.input, .select, .textarea):is(:focus, :focus-within) {
+		outline-width: 1px;
 	}
 }
 
