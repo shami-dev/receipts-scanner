@@ -1,4 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	detectPaperBounds,
+	type PaperBounds,
+	toLuminance,
+} from "~/lib/paper-bounds";
 
 interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
@@ -25,6 +30,9 @@ const SNAP_RATIO = 1.05;
 /** A two-finger release can fire a stray `click` on some mobile browsers; a
  * click that lands this soon after a pinch ends is ignored. */
 const PINCH_CLICK_GUARD_MS = 400;
+/** The long side, in px, of the downscaled copy the paper is found in —
+ * tuned against the bench corpus, where it takes well under a millisecond. */
+const PAPER_SCAN_SIZE = 128;
 
 /** The image point that should stay under the same screen position across a
  * zoom-level change, expressed both as a fraction of the image (for after the
@@ -91,18 +99,18 @@ export function anchoredScrollOffset(
 }
 
 /**
- * The zoom at which the photo spans the panel's full width — the default view.
- * Exactly 100 (whole) for a photo that is already width-bound when whole
- * (landscape); more for one that is height-bound, like a long thermal roll
- * that would otherwise be a thin, unreadable strip.
+ * The zoom at which the paper spans the panel's full width — the default view.
+ * `paperWidth` is the paper's share of the photo's width: 1 (the default)
+ * when the whole photo is the receipt, less for a receipt photographed on a
+ * table. Never below 100 (whole): a photo that is already width-bound when
+ * whole (landscape) stays whole; one that is height-bound, like a long thermal
+ * roll that would otherwise be a thin, unreadable strip, zooms in.
  */
-export function fillWidthZoom(geometry: Geometry): number {
+export function fillWidthZoom(geometry: Geometry, paperWidth = 1): number {
 	const { naturalWidth, naturalHeight, panelWidth, panelHeight } = geometry;
-	if (naturalWidth <= 0 || panelHeight <= 0) return WHOLE;
-	return (
-		WHOLE *
-		Math.max(1, (panelWidth * naturalHeight) / (panelHeight * naturalWidth))
-	);
+	if (naturalWidth <= 0 || panelHeight <= 0 || paperWidth <= 0) return WHOLE;
+	const fit = Math.min(panelWidth / naturalWidth, panelHeight / naturalHeight);
+	return WHOLE * Math.max(1, panelWidth / (naturalWidth * fit * paperWidth));
 }
 
 /** The photo's rendered size at `zoom` — the whole-photo (object-contain)
@@ -125,6 +133,31 @@ export function snapsTo(zoom: number, target: number): boolean {
 	return zoom < target * SNAP_RATIO && zoom > target / SNAP_RATIO;
 }
 
+/**
+ * Where the receipt sits inside the loaded photo, read off a small downscaled
+ * copy — see `detectPaperBounds`. `null` when there is no clear paper to fit
+ * to, or when the canvas can't be read (a photo served without CORS taints
+ * it); either way the view falls back to fitting the whole photo.
+ */
+function readPaperBounds(img: HTMLImageElement): PaperBounds | null {
+	const scale =
+		PAPER_SCAN_SIZE / Math.max(img.naturalWidth, img.naturalHeight, 1);
+	const width = Math.max(1, Math.round(img.naturalWidth * scale));
+	const height = Math.max(1, Math.round(img.naturalHeight * scale));
+	const canvas = document.createElement("canvas");
+	canvas.width = width;
+	canvas.height = height;
+	const context = canvas.getContext("2d", { willReadFrequently: true });
+	if (!context) return null;
+	try {
+		context.drawImage(img, 0, 0, width, height);
+		const { data } = context.getImageData(0, 0, width, height);
+		return detectPaperBounds(toLuminance(data), width, height);
+	} catch {
+		return null;
+	}
+}
+
 function touchDistance(touches: TouchList): number {
 	const [a, b] = [touches[0], touches[1]];
 	return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -141,7 +174,10 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  *
  * It opens at the panel's width, not the whole photo: a long thermal roll
  * shrunk to fit a box is a thin strip nobody can read, while at full width it
- * reads straight away and scrolls inside the panel. "Whole receipt" toggles to
+ * reads straight away and scrolls inside the panel. "Width" is the paper's,
+ * not the photo's, whenever the receipt can be found inside it — a phone shot
+ * of a receipt on a table is mostly table — and the view opens on the paper's
+ * top-left corner. "Whole receipt" toggles to
  * the entire photo and back; a pinch or a tap zooms further for faded print;
  * "Open" is the way out to the full file in a new tab.
  *
@@ -193,6 +229,7 @@ function ZoomablePreview({
 	const [zoomSetting, setZoomSetting] = useState<number | null>(null);
 	const [status, setStatus] = useState<LoadStatus>("loading");
 	const [geometry, setGeometry] = useState<Geometry | null>(null);
+	const [paper, setPaper] = useState<PaperBounds | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const imgRef = useRef<HTMLImageElement>(null);
 	const pendingAnchor = useRef<PendingAnchor | null>(null);
@@ -203,8 +240,13 @@ function ZoomablePreview({
 	const fillWidthRef = useRef(WHOLE);
 	const pinchRef = useRef<Pinch | null>(null);
 	const pinchEndedAt = useRef(0);
+	// The first fitted view scrolls to the paper's top; later fit-width
+	// changes (a rotation, the toggle) only line its left edge up again.
+	const openedOnPaper = useRef(false);
 
-	const fillWidth = geometry ? fillWidthZoom(geometry) : WHOLE;
+	const fillWidth = geometry
+		? fillWidthZoom(geometry, paper ? paper.right - paper.left : 1)
+		: WHOLE;
 	const zoom = zoomSetting ?? fillWidth;
 	const zoomedIn = zoom > fillWidth + 0.5;
 	const showingWhole = zoom === WHOLE;
@@ -235,6 +277,7 @@ function ZoomablePreview({
 
 	function handleLoad() {
 		setStatus("loaded");
+		if (imgRef.current) setPaper(readPaperBounds(imgRef.current));
 		measure();
 	}
 
@@ -298,12 +341,33 @@ function ZoomablePreview({
 	// the scroll correction below is never visible as its own frame — a plain
 	// `useEffect` would flash the browser's own (wrong) default scroll position
 	// first.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: must re-run on every zoom change; `applyAnchor` only reads refs.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: must re-run on every zoom change and once the paper is found; `applyAnchor` only reads refs, and `geometry`/`zoomSetting` only change alongside `zoom`.
 	useLayoutEffect(() => {
 		const anchor = pendingAnchor.current;
 		pendingAnchor.current = null;
 		if (anchor) applyAnchor(anchor);
-	}, [zoom]);
+		// At fit width the paper exactly spans the panel, so there is only one
+		// right horizontal scroll: its left edge. The anchor's is overridden.
+		const container = containerRef.current;
+		const img = imgRef.current;
+		if (!paper || zoomSetting !== null || !geometry || !container || !img) {
+			return;
+		}
+		const rendered = img.getBoundingClientRect();
+		container.scrollLeft = clamp(
+			paper.left * rendered.width,
+			0,
+			container.scrollWidth - container.clientWidth,
+		);
+		if (!openedOnPaper.current) {
+			openedOnPaper.current = true;
+			container.scrollTop = clamp(
+				paper.top * rendered.height,
+				0,
+				container.scrollHeight - container.clientHeight,
+			);
+		}
+	}, [zoom, paper]);
 
 	/**
 	 * Changes the zoom level while keeping the image point under `from` — or
@@ -471,6 +535,10 @@ function ZoomablePreview({
 						    centered by `m-auto` while smaller than the panel. */}
 						<img
 							ref={imgRef}
+							// Lets `readPaperBounds` read the pixels back off a
+							// canvas. Cloudinary answers every delivery with
+							// `Access-Control-Allow-Origin: *`.
+							crossOrigin="anonymous"
 							src={previewUrl}
 							loading="eager"
 							alt={`Scan of ${filename}`}

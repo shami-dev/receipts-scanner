@@ -7,7 +7,6 @@ import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
-import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
@@ -28,8 +27,7 @@ import type { Route } from "./+types/dev.flow-b";
  * without seeding a pending row and spending an OpenAI scan.
  *
  * The live route (`to-review.receipt.tsx`) renders the same components with real
- * data. The queue strip and discard dialog each land here as their own state in
- * a later PR.
+ * data.
  */
 export async function loader(_: Route.LoaderArgs) {
 	if (!import.meta.env.DEV) {
@@ -44,7 +42,7 @@ const STATES = [
 	{ id: "reconcile", label: "3 · Lines don't add up" },
 	{ id: "saving", label: "4 · Saving" },
 	{ id: "discard", label: "5 · Discard dialog" },
-	{ id: "batch", label: "6 · To review progress" },
+	{ id: "batch", label: "6 · More waiting" },
 	{ id: "duplicate", label: "7 · Possible duplicate" },
 	{ id: "implausible-date", label: "8 · Date looks wrong" },
 	{ id: "non-purchase", label: "9 · Not a purchase" },
@@ -60,15 +58,15 @@ const NOTES: Record<StateId, string> = {
 	reconcile:
 		'The flow\'s one amber gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the check tracks corrections as they are made rather than showing a stale snapshot. It sits at the foot of the Items panel like the bottom of a receipt — Items, anything removed this sitting, then Total paid with the verdict badge — so the sums sit right under the lines they add up. Two moves resolve it: add the line that was missed, or tick "It\'s correct" — a checkbox like the item rows\' "I reviewed", and like theirs a toggle, so unticking brings the warning back. It never blocks the save. The Total paid field carries the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.',
 	saving:
-		"Both save controls disable together and show the same spinner, so there is no moment where one looks live while the other is busy. Saving always advances to the next receipt waiting in the To review list.",
+		"Every button in the bar disables together and the save in flight shows the spinner, so there is no moment where one looks live while another is busy.",
 	batch:
-		'The queue strip answers the only two questions a low-patience user has here: how much is left, and whether stopping loses anything. It counts the To review list, not the upload the receipt came from — a review is finished by leaving the queue, so the receipts before this one are not "done", just other receipts still waiting, which is why there is no done / to-go split or progress bar. The copy says outright that the rest wait in the To review list, so Skip for now is a safe move; it moves to the next receipt in To review order, wrapping to the first. Skip confirms first only when the draft has unsaved edits. No time estimate and no Previous: one would be fiction, the other needs a rule for what saving means after navigating backwards.',
+		'Other receipts are waiting in To review. Scanning a second receipt is not a decision to review a batch, so nothing here assumes one: there is no queue counter, and Save always ends the review — back to the To review list while others wait there, to the dashboard once it is empty. "Save and next" is the opt-in to keep going, shown only while another receipt is waiting; it is the same save, then the next receipt in To review order. Review later leaves this one where it is.',
 	discard:
 		"The one destructive action in the flow. It names what disappears and shows the receipt so you can be sure it's the right one, kept deliberately short — a title, one sentence, the receipt line, and Cancel or Discard.",
 	duplicate:
 		'The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block: "Save anyway" goes straight through and "Not a duplicate" just dismisses it. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn\'t acknowledged.',
 	"implausible-date":
-		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "Leave it, this is right" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
+		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "It\'s correct" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
 	"non-purchase":
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
 };
@@ -375,8 +373,7 @@ export default function DevFlowB() {
 	const [dismissedNonPurchase, setDismissedNonPurchase] = useState(false);
 
 	const isSaving = active === "saving";
-	const saveLabel =
-		active === "duplicate" ? "Save anyway" : "Save · next receipt";
+	const saveLabel = active === "duplicate" ? "Save anyway" : "Save";
 	const { draft, actions } =
 		active === "non-food"
 			? nonFoodDraft
@@ -460,10 +457,6 @@ export default function DevFlowB() {
 			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8">
 				<Frame>
 					<div className="flex flex-col gap-6">
-						{active === "batch" && (
-							<ReviewQueueStrip position={2} total={5} onSkip={noop} />
-						)}
-
 						<div className="flex flex-col gap-2">
 							<h1 className="text-2xl font-semibold tracking-tight">
 								Review this receipt
@@ -568,10 +561,10 @@ export default function DevFlowB() {
 
 								<ReviewSaveBar
 									saveLabel={saveLabel}
-									saveLabelShort="Save"
 									isSaving={isSaving}
 									onDiscard={noop}
 									onLater={noop}
+									onSaveAndNext={active === "batch" ? noop : undefined}
 								/>
 							</div>
 						</div>

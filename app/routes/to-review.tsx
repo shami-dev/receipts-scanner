@@ -252,19 +252,25 @@ export default function ToReview({
 	const [dismissError, setDismissError] = useState(false);
 	const [searchParams, setSearchParams] = useSearchParams();
 	// `?expired=1` — a review link led nowhere (`/to-review/receipt` redirects here
-	// when its token is missing or gone). Captured into state once and stripped
-	// straight back off the URL, so a plain refresh doesn't pin the toast.
+	// when its token is missing or gone). `?saved=1` — a review's plain Save,
+	// which comes back here while other receipts are still waiting. Captured
+	// into state once and stripped straight back off the URL, so a plain
+	// refresh doesn't pin the toast.
 	const [showExpiredToast, setShowExpiredToast] = useState(
 		() => searchParams.get("expired") === "1",
+	);
+	const [showSavedToast, setShowSavedToast] = useState(
+		() => searchParams.get("saved") === "1",
 	);
 	// Runs once, off the URL this route mounted with.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
-		if (searchParams.has("expired")) {
+		if (searchParams.has("expired") || searchParams.has("saved")) {
 			setSearchParams(
 				(prev) => {
 					const next = new URLSearchParams(prev);
 					next.delete("expired");
+					next.delete("saved");
 					return next;
 				},
 				{ replace: true },
@@ -357,6 +363,11 @@ export default function ToReview({
 
 	return (
 		<div className="mx-auto max-w-3xl">
+			{showSavedToast && (
+				<Toast tone="success" onDismiss={() => setShowSavedToast(false)}>
+					Receipt saved. It counts towards your spending from now on.
+				</Toast>
+			)}
 			{showExpiredToast && (
 				<Toast tone="warning" onDismiss={() => setShowExpiredToast(false)}>
 					We couldn&apos;t find that review — it may have been saved, discarded

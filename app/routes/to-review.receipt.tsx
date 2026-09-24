@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	data,
 	redirect,
@@ -15,7 +15,6 @@ import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
-import { ReviewQueueStrip } from "~/components/review/review-queue-strip";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -84,13 +83,13 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
 type ReviewOutcome = "saved" | "discarded";
 
 /**
- * Where a finished review goes: the next receipt waiting in the To review list, in the
- * order `/to-review` lists them, and only once the To review list is empty the dashboard.
+ * Where "Save and next" and a discard go: the next receipt waiting in the To
+ * review list, in the order `/to-review` lists them, and only once the To review
+ * list is empty the dashboard. A plain Save goes to `afterSave` instead.
  *
  * `queueBefore` is the queue as it was *before* the finished review left it —
  * its position is what "next" is relative to, and a row that is already gone
- * has none. Shared by saving and discarding: a file the user threw away is as
- * finished as one they saved.
+ * has none.
  *
  * The outcome rides along either way. On the dashboard it is the confirmation
  * toast; on the next review it is the same toast, because a different receipt
@@ -112,6 +111,16 @@ function nextReview(
 	return redirect(`/dashboard?${outcome}=1`);
 }
 
+/**
+ * Where a plain Save goes: it ends the review without committing to the next
+ * one. Back to the To review list while others are waiting there — the user
+ * picks what, if anything, comes next — and to the dashboard once it's empty.
+ */
+function afterSave(queueBefore: readonly { id: string }[], savedToken: string) {
+	const othersWaiting = queueBefore.some((entry) => entry.id !== savedToken);
+	return redirect(othersWaiting ? "/to-review?saved=1" : "/dashboard?saved=1");
+}
+
 function reviewPath(token: string): string {
 	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
@@ -130,11 +139,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 		return redirect("/to-review?expired=1");
 	}
 
-	// Where this review sits in the To review list, in the order `/to-review` lists it.
-	// Shares the layout loader's read of the same queue (its nav count).
+	// Whether another receipt is waiting after this one — "Save and next" only
+	// shows when there is. Shares the layout loader's read of the same queue
+	// (its nav count).
 	const queue = await listPendingReceipts(user.id, { request });
-	const queueIds = queue.map((entry) => entry.id);
-	const position = queueIds.indexOf(token) + 1;
+	const hasNext =
+		nextInQueue(
+			queue.map((entry) => entry.id),
+			token,
+		) !== null;
 
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
@@ -156,11 +169,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 	return {
 		token,
-		position,
-		queueLength: queue.length,
-		// "Skip for now" — the next review in To review order, or null when this is
-		// the only one waiting.
-		skipToToken: nextInQueue(queueIds, token),
+		hasNext,
 		knownSubcategories,
 		knownProductTypes,
 		filename: pending.filename,
@@ -292,7 +301,9 @@ export async function action({ request }: Route.ActionArgs) {
 	const queue = await listPendingReceipts(userId);
 	await deletePendingReceipt(token, userId);
 
-	return nextReview(queue, token, "saved");
+	return formData.get("next") === "1"
+		? nextReview(queue, token, "saved")
+		: afterSave(queue, token);
 }
 
 /** The toast a review opens with when the previous one just ended. */
@@ -334,9 +345,7 @@ function ReviewReceiptForm({
 }: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
 	const {
 		token,
-		position,
-		queueLength,
-		skipToToken,
+		hasNext,
 		filename,
 		previewUrl,
 		extracted,
@@ -350,6 +359,10 @@ function ReviewReceiptForm({
 	const navigation = useNavigation();
 	const navigate = useNavigate();
 	const submit = useSubmit();
+	const formRef = useRef<HTMLFormElement>(null);
+	// Set by "Save and next" just before it submits the form, read (and reset)
+	// by `handleSubmit` — so Enter in a field, and plain Save, stay plain Save.
+	const saveAndNext = useRef(false);
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	// `?saved=1` / `?discarded=1` — the review before this one just ended (see
@@ -378,6 +391,7 @@ function ReviewReceiptForm({
 	}, []);
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
+	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
 		actionData && "error" in actionData ? actionData.error : null;
 	// `actionData` holds the previous submission's error until the new one
@@ -405,8 +419,6 @@ function ReviewReceiptForm({
 			? actionData.duplicateWarning
 			: possibleDuplicate;
 	const showDuplicateNotice = duplicateMatch != null;
-
-	const inQueue = queueLength > 1 && position > 0;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -474,6 +486,8 @@ function ReviewReceiptForm({
 
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
+		const advance = saveAndNext.current;
+		saveAndNext.current = false;
 		// The year gate lives here rather than in `validateDraft`, which cannot
 		// reach `review-date-plausibility` without `receipt-draft` and it
 		// importing each other. The action checks it again regardless; this is
@@ -494,7 +508,14 @@ function ReviewReceiptForm({
 		if (duplicateMatch) {
 			fd.set("acknowledgedDuplicateId", duplicateMatch.id);
 		}
+		if (advance) fd.set("next", "1");
 		submit(fd, { method: "post" });
+	}
+
+	/** "Save and next": the same save, then on to the next receipt waiting. */
+	function handleSaveAndNext() {
+		saveAndNext.current = true;
+		formRef.current?.requestSubmit();
 	}
 
 	/**
@@ -517,29 +538,6 @@ function ReviewReceiptForm({
 
 	function handleDiscard() {
 		setDiscardOpen(true);
-	}
-
-	/**
-	 * "Skip for now" on the queue strip: move to the next review in the To review list
-	 * without saving this one. `pending_receipts.extracted` still holds the
-	 * original extraction, so this review re-opens unchanged later — but any
-	 * edits made in this sitting are dropped, so confirm first when the draft
-	 * has diverged. An untouched skip stays frictionless. This is not the
-	 * destructive-discard path (no paid file is deleted), so a `confirm()` is
-	 * proportionate here.
-	 */
-	function handleSkip() {
-		if (!skipToToken) return;
-		const edited = !draftMatchesExtraction(draft, extracted);
-		if (
-			edited &&
-			!window.confirm(
-				"Skip to the next receipt? Your unsaved changes to this one will be lost.",
-			)
-		) {
-			return;
-		}
-		navigate(reviewPath(skipToToken));
 	}
 
 	/**
@@ -577,25 +575,15 @@ function ReviewReceiptForm({
 	// "Save anyway" while the duplicate notice is up — the notice supplies the
 	// warning, this button is the "keep it regardless" answer, and it still
 	// works in one click.
-	const saveLabel = showDuplicateNotice
-		? "Save anyway"
-		: inQueue
-			? "Save · next receipt"
-			: "Save receipt";
+	const saveLabel = showDuplicateNotice ? "Save anyway" : "Save";
 
 	return (
 		<main className="container mx-auto max-w-6xl">
-			<form onSubmit={handleSubmit} className="flex flex-col gap-6">
-				{inQueue && (
-					<div className="hidden sm:block">
-						<ReviewQueueStrip
-							position={position}
-							total={queueLength}
-							onSkip={skipToToken ? handleSkip : undefined}
-						/>
-					</div>
-				)}
-
+			<form
+				ref={formRef}
+				onSubmit={handleSubmit}
+				className="flex flex-col gap-6"
+			>
 				<div className="flex flex-col gap-2">
 					<h1 className="text-2xl font-semibold tracking-tight">
 						Review this receipt
@@ -721,10 +709,11 @@ function ReviewReceiptForm({
 
 						<ReviewSaveBar
 							saveLabel={saveLabel}
-							saveLabelShort={showDuplicateNotice ? "Save anyway" : "Save"}
 							isSaving={isSaving}
 							onDiscard={handleDiscard}
 							onLater={handleReviewLater}
+							onSaveAndNext={hasNext ? handleSaveAndNext : undefined}
+							savingNext={savingNext}
 						/>
 					</div>
 				</div>

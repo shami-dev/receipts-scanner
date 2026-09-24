@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { detectPaperBounds, otsuThreshold, toLuminance } from "./paper-bounds";
+
+const DARK = 40;
+const LIGHT = 220;
+
+/** A `width × height` luminance grid of `background`, with a `fill` rectangle
+ * spanning columns `x0…x1` and rows `y0…y1` (end-exclusive). */
+function photo(
+	width: number,
+	height: number,
+	rect: { x0: number; x1: number; y0: number; y1: number },
+	{ background = DARK, fill = LIGHT } = {},
+): Uint8Array {
+	const gray = new Uint8Array(width * height).fill(background);
+	for (let y = rect.y0; y < rect.y1; y++) {
+		for (let x = rect.x0; x < rect.x1; x++) gray[y * width + x] = fill;
+	}
+	return gray;
+}
+
+describe("toLuminance", () => {
+	it("weights red, green and blue per Rec. 601 and ignores alpha", () => {
+		expect([
+			...toLuminance([255, 255, 255, 0, 0, 0, 0, 255, 255, 0, 0, 255]),
+		]).toEqual([255, 0, 76]);
+	});
+});
+
+describe("otsuThreshold", () => {
+	it("cuts between two clusters", () => {
+		const t = otsuThreshold([
+			...Array(50).fill(DARK),
+			...Array(50).fill(LIGHT),
+		]);
+		expect(t).toBeGreaterThanOrEqual(DARK);
+		expect(t).toBeLessThan(LIGHT);
+	});
+});
+
+describe("detectPaperBounds", () => {
+	it("finds a light strip on a dark table, padded a little", () => {
+		// 100 × 100, paper in columns 30–64 and rows 10–89.
+		const bounds = detectPaperBounds(
+			photo(100, 100, { x0: 30, x1: 65, y0: 10, y1: 90 }),
+			100,
+			100,
+		);
+		expect(bounds).not.toBeNull();
+		expect(bounds?.left).toBeCloseTo(0.28);
+		expect(bounds?.right).toBeCloseTo(0.67);
+		expect(bounds?.top).toBeCloseTo(0.08);
+		expect(bounds?.bottom).toBeCloseTo(0.92);
+	});
+
+	it("keeps the padded box inside the photo", () => {
+		const bounds = detectPaperBounds(
+			photo(100, 100, { x0: 0, x1: 40, y0: 0, y1: 100 }),
+			100,
+			100,
+		);
+		expect(bounds?.left).toBe(0);
+		expect(bounds?.right).toBeCloseTo(0.42);
+		expect(bounds?.top).toBe(0);
+		expect(bounds?.bottom).toBe(1);
+	});
+
+	it("survives dark print on the paper — the margins keep it one region", () => {
+		const gray = photo(100, 100, { x0: 30, x1: 65, y0: 10, y1: 90 });
+		for (let y = 20; y < 80; y += 4) {
+			for (let x = 34; x < 61; x++) gray[y * 100 + x] = DARK;
+		}
+		const bounds = detectPaperBounds(gray, 100, 100);
+		expect(bounds?.left).toBeCloseTo(0.28);
+		expect(bounds?.right).toBeCloseTo(0.67);
+	});
+
+	it("picks the largest light region over a smaller glare patch", () => {
+		const gray = photo(100, 100, { x0: 40, x1: 70, y0: 0, y1: 100 });
+		for (let y = 5; y < 15; y++) {
+			for (let x = 2; x < 12; x++) gray[y * 100 + x] = LIGHT;
+		}
+		const bounds = detectPaperBounds(gray, 100, 100);
+		expect(bounds?.left).toBeCloseTo(0.38);
+		expect(bounds?.right).toBeCloseTo(0.72);
+	});
+
+	it("gives up on low contrast — white paper on a white table", () => {
+		expect(
+			detectPaperBounds(
+				photo(
+					100,
+					100,
+					{ x0: 30, x1: 65, y0: 10, y1: 90 },
+					{ background: 200 },
+				),
+				100,
+				100,
+			),
+		).toBeNull();
+	});
+
+	it("gives up when the paper already spans nearly the whole width", () => {
+		expect(
+			detectPaperBounds(
+				photo(100, 100, { x0: 5, x1: 95, y0: 0, y1: 100 }),
+				100,
+				100,
+			),
+		).toBeNull();
+	});
+
+	it("gives up when the light region is too small to be the receipt", () => {
+		expect(
+			detectPaperBounds(
+				photo(100, 100, { x0: 10, x1: 20, y0: 10, y1: 30 }),
+				100,
+				100,
+			),
+		).toBeNull();
+	});
+
+	it("gives up on a flat image or one shorter than its stated size", () => {
+		expect(
+			detectPaperBounds(new Uint8Array(100).fill(LIGHT), 10, 10),
+		).toBeNull();
+		expect(detectPaperBounds(new Uint8Array(10), 10, 10)).toBeNull();
+	});
+});

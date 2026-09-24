@@ -1,0 +1,161 @@
+/**
+ * Finding the receipt inside a photo of it, so the review preview can open
+ * fitted to the paper rather than to the whole photo. A phone shot of a long
+ * thermal roll on a table is mostly table: fitted to the photo's width, the
+ * paper is a thin strip nobody can read.
+ *
+ * Pure and deliberately simple: split the pixels into light and dark with
+ * Otsu's threshold, take the largest connected light region, and return its
+ * box. It only answers when the answer is clear — light paper on a clearly
+ * darker surface, narrower than the photo — and returns `null` otherwise, so
+ * the caller falls back to fitting the whole photo. A white receipt on a white
+ * table is `null`, not a guess.
+ */
+
+/** Where the paper sits in the photo, each edge as a fraction (0-1) of the
+ * photo's width or height. */
+export interface PaperBounds {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+}
+
+/** The light and dark halves must differ by at least this much (0-255
+ * luminance), or there is no paper-against-background to find. */
+const MIN_CONTRAST = 60;
+/** The paper must cover at least this share of the photo — anything smaller
+ * is glare or a label, not the receipt. */
+const MIN_AREA = 0.05;
+/** A paper box at least this wide (as a share of the photo's width) is close
+ * enough to the whole photo that fitting to it gains nothing. */
+const MAX_WIDTH = 0.8;
+/** Breathing room kept around the paper, as a share of the photo's width. */
+const PAD = 0.02;
+
+/** 8-bit luminance (Rec. 601 weights) from a canvas's RGBA bytes, one value
+ * per pixel. Alpha is ignored — a photo has none. */
+export function toLuminance(rgba: ArrayLike<number>): Uint8Array {
+	const gray = new Uint8Array(Math.floor(rgba.length / 4));
+	for (let i = 0; i < gray.length; i++) {
+		const p = i * 4;
+		gray[i] = Math.round(
+			0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2],
+		);
+	}
+	return gray;
+}
+
+/** Otsu's threshold over 8-bit luminance values: the cut that best separates
+ * them into two classes. A value is "light" when it is above the result. */
+export function otsuThreshold(gray: ArrayLike<number>): number {
+	const histogram = new Array<number>(256).fill(0);
+	for (let i = 0; i < gray.length; i++) histogram[gray[i]]++;
+	const total = gray.length;
+	let sumAll = 0;
+	for (let v = 0; v < 256; v++) sumAll += v * histogram[v];
+
+	let best = 0;
+	let bestVariance = -1;
+	let weightDark = 0;
+	let sumDark = 0;
+	for (let v = 0; v < 256; v++) {
+		weightDark += histogram[v];
+		if (weightDark === 0) continue;
+		const weightLight = total - weightDark;
+		if (weightLight === 0) break;
+		sumDark += v * histogram[v];
+		const meanDark = sumDark / weightDark;
+		const meanLight = (sumAll - sumDark) / weightLight;
+		const variance = weightDark * weightLight * (meanDark - meanLight) ** 2;
+		if (variance > bestVariance) {
+			bestVariance = variance;
+			best = v;
+		}
+	}
+	return best;
+}
+
+/**
+ * The receipt's box inside a photo, from its 8-bit luminance (row-major,
+ * `width × height`), or `null` when there is no clear paper to fit to. Meant
+ * for a small downscaled copy — a hundred or so pixels a side is plenty, and
+ * the work is linear in the pixel count.
+ */
+export function detectPaperBounds(
+	gray: ArrayLike<number>,
+	width: number,
+	height: number,
+): PaperBounds | null {
+	const count = width * height;
+	if (width <= 0 || height <= 0 || gray.length < count) return null;
+
+	const threshold = otsuThreshold(gray);
+	let darkSum = 0;
+	let darkCount = 0;
+	let lightSum = 0;
+	for (let i = 0; i < count; i++) {
+		if (gray[i] > threshold) lightSum += gray[i];
+		else {
+			darkSum += gray[i];
+			darkCount++;
+		}
+	}
+	const lightCount = count - darkCount;
+	if (lightCount === 0 || darkCount === 0) return null;
+	if (lightSum / lightCount - darkSum / darkCount < MIN_CONTRAST) return null;
+
+	// Largest 4-connected light region, by flood fill with an explicit stack.
+	const seen = new Uint8Array(count);
+	const stack = new Int32Array(count);
+	let bestArea = 0;
+	let best = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+	for (let start = 0; start < count; start++) {
+		if (seen[start] || gray[start] <= threshold) continue;
+		seen[start] = 1;
+		let top = 0;
+		stack[top++] = start;
+		let area = 0;
+		let minX = width;
+		let maxX = 0;
+		let minY = height;
+		let maxY = 0;
+		while (top > 0) {
+			const at = stack[--top];
+			area++;
+			const x = at % width;
+			const y = (at - x) / width;
+			if (x < minX) minX = x;
+			if (x > maxX) maxX = x;
+			if (y < minY) minY = y;
+			if (y > maxY) maxY = y;
+			const neighbours = [
+				x > 0 ? at - 1 : -1,
+				x < width - 1 ? at + 1 : -1,
+				y > 0 ? at - width : -1,
+				y < height - 1 ? at + width : -1,
+			];
+			for (const next of neighbours) {
+				if (next >= 0 && !seen[next] && gray[next] > threshold) {
+					seen[next] = 1;
+					stack[top++] = next;
+				}
+			}
+		}
+		if (area > bestArea) {
+			bestArea = area;
+			best = { minX, maxX, minY, maxY };
+		}
+	}
+
+	if (bestArea < MIN_AREA * count) return null;
+	const boxWidth = (best.maxX + 1 - best.minX) / width;
+	if (boxWidth >= MAX_WIDTH) return null;
+
+	return {
+		left: Math.max(0, best.minX / width - PAD),
+		right: Math.min(1, (best.maxX + 1) / width + PAD),
+		top: Math.max(0, best.minY / height - PAD),
+		bottom: Math.min(1, (best.maxY + 1) / height + PAD),
+	};
+}
