@@ -38,7 +38,6 @@ function entry(
 		sourceFrom: null,
 		sourceSubject: null,
 		createdAt: new Date("2026-09-15T09:00:00.000Z"),
-		expiresAt: new Date("2026-10-15T09:00:00.000Z"),
 		extracted: {
 			store: { name: "Continente", address: null },
 			receipt: {
@@ -54,7 +53,7 @@ function entry(
 
 describe("mapPendingReceiptToToReviewRow", () => {
 	it("reads store, total and item count off the extraction", () => {
-		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
+		const row = mapPendingReceiptToToReviewRow(entry());
 		expect(row.store).toBe("Continente");
 		expect(row.totalCents).toBe(4599);
 		expect(row.currency).toBe("EUR");
@@ -69,7 +68,6 @@ describe("mapPendingReceiptToToReviewRow", () => {
 					receipt: entry().extracted.receipt,
 				},
 			}),
-			NOW,
 		);
 		expect(row.store).toBe("Unknown store");
 	});
@@ -82,7 +80,6 @@ describe("mapPendingReceiptToToReviewRow", () => {
 					receipt: { ...entry().extracted.receipt, totalPaidCents: 0 },
 				},
 			}),
-			NOW,
 		);
 		expect(row.totalCents).toBe(0);
 	});
@@ -101,38 +98,13 @@ describe("mapPendingReceiptToToReviewRow", () => {
 					},
 				},
 			}),
-			NOW,
 		);
 		expect(row.needsReviewCount).toBe(1);
 	});
 
 	it("defaults needsReviewCount to 0 with no reconciliation snapshot", () => {
-		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
+		const row = mapPendingReceiptToToReviewRow(entry());
 		expect(row.needsReviewCount).toBe(0);
-	});
-
-	it("is not expiring soon with three weeks left", () => {
-		const row = mapPendingReceiptToToReviewRow(entry(), NOW);
-		expect(row.expiresSoon).toBe(false);
-		expect(row.expiresInDays).toBeGreaterThan(7);
-	});
-
-	it("flags an expiry inside the 7-day warning window", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({ expiresAt: new Date("2026-09-20T12:00:00.000Z") }),
-			NOW,
-		);
-		expect(row.expiresSoon).toBe(true);
-		expect(row.expiresInDays).toBe(4);
-	});
-
-	it("floors expiresInDays at 0 for a row past its expiry", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({ expiresAt: new Date("2026-09-10T12:00:00.000Z") }),
-			NOW,
-		);
-		expect(row.expiresInDays).toBe(0);
-		expect(row.expiresSoon).toBe(true);
 	});
 
 	it("carries the source fields through for an email-sourced row", () => {
@@ -142,7 +114,6 @@ describe("mapPendingReceiptToToReviewRow", () => {
 				sourceFrom: "shop@example.com",
 				sourceSubject: "Your receipt",
 			}),
-			NOW,
 		);
 		expect(row.source).toBe("email");
 		expect(row.sourceFrom).toBe("shop@example.com");

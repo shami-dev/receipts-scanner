@@ -25,7 +25,7 @@ flowchart LR
     B -- yes --> A2
     B -- no --> C["OpenAI extraction<br/>gpt-4o, JSON mode"]
     C --> D["Zod validation<br/>+ taxonomy check"]
-    D --> E["Cloudinary blob +<br/>pending row, 1h TTL"]
+    D --> E["Cloudinary blob +<br/>pending row, kept until reviewed"]
     E --> F["Human review<br/>edit every field"]
     F --> H[("Turso / libSQL<br/>via Drizzle")]
     H --> I["Dashboard"]

@@ -436,7 +436,7 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
  * `vercelPreset()` spreads requests across lambdas: the process that handled
  * the upload is usually not the one that serves the review page, so an
  * in-memory handoff loses the extraction and the review bounces to
- * `/to-review?expired=1`. The PDF itself is not stored here — it is uploaded to
+ * `/to-review?missing=1`. The PDF itself is not stored here — it is uploaded to
  * Cloudinary first and referenced by `cloudinaryPublicId`, so no request has
  * to carry the buffer.
  */
@@ -492,8 +492,6 @@ export const pendingReceipts = sqliteTable(
 		createdAt: integer("created_at", { mode: "timestamp" })
 			.notNull()
 			.default(sql`(unixepoch())`),
-
-		expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
 	},
 	(table) => [
 		// One pending row per uploaded file per user: re-uploading a PDF whose

@@ -131,12 +131,12 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const url = new URL(request.url);
 	const token = url.searchParams.get("token");
 	if (!token) {
-		return redirect("/to-review?expired=1");
+		return redirect("/to-review?missing=1");
 	}
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/to-review?expired=1");
+		return redirect("/to-review?missing=1");
 	}
 
 	// Whether another receipt is waiting after this one — "Save and next" only
@@ -201,7 +201,7 @@ export async function action({ request }: Route.ActionArgs) {
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/to-review?expired=1");
+		return redirect("/to-review?missing=1");
 	}
 
 	// "This is not a receipt I want to keep" — the Discard button.

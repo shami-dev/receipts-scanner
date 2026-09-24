@@ -528,7 +528,7 @@ export function receiptPublicId(
 /**
  * Deletes a receipt file, and the image-type preview copy a PDF carries.
  *
- * Only ever called for a blob whose pending review expired: once a receipt is
+ * Only ever called for a blob whose pending review was discarded: once a receipt is
  * saved, its file is what makes a re-upload of the same file a duplicate, so
  * it must outlive the review.
  *

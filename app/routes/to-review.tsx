@@ -161,13 +161,6 @@ function ToReviewRowItem({
 	if (row.needsReviewCount > 0) {
 		lineOneParts.push(`${row.needsReviewCount} need a look`);
 	}
-	if (row.expiresSoon) {
-		lineOneParts.push(
-			row.expiresInDays <= 0
-				? "expires today"
-				: `expires in ${describeCount(row.expiresInDays, "day")}`,
-		);
-	}
 
 	return (
 		<FileRow
@@ -251,13 +244,13 @@ export default function ToReview({
 	const [replaceError, setReplaceError] = useState(false);
 	const [dismissError, setDismissError] = useState(false);
 	const [searchParams, setSearchParams] = useSearchParams();
-	// `?expired=1` — a review link led nowhere (`/to-review/receipt` redirects here
+	// `?missing=1` — a review link led nowhere (`/to-review/receipt` redirects here
 	// when its token is missing or gone). `?saved=1` — a review's plain Save,
 	// which comes back here while other receipts are still waiting. Captured
 	// into state once and stripped straight back off the URL, so a plain
 	// refresh doesn't pin the toast.
-	const [showExpiredToast, setShowExpiredToast] = useState(
-		() => searchParams.get("expired") === "1",
+	const [showMissingToast, setShowMissingToast] = useState(
+		() => searchParams.get("missing") === "1",
 	);
 	const [showSavedToast, setShowSavedToast] = useState(
 		() => searchParams.get("saved") === "1",
@@ -265,11 +258,11 @@ export default function ToReview({
 	// Runs once, off the URL this route mounted with.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
-		if (searchParams.has("expired") || searchParams.has("saved")) {
+		if (searchParams.has("missing") || searchParams.has("saved")) {
 			setSearchParams(
 				(prev) => {
 					const next = new URLSearchParams(prev);
-					next.delete("expired");
+					next.delete("missing");
 					next.delete("saved");
 					return next;
 				},
@@ -368,10 +361,10 @@ export default function ToReview({
 					Receipt saved. It counts towards your spending from now on.
 				</Toast>
 			)}
-			{showExpiredToast && (
-				<Toast tone="warning" onDismiss={() => setShowExpiredToast(false)}>
-					We couldn&apos;t find that review — it may have been saved, discarded
-					or expired.
+			{showMissingToast && (
+				<Toast tone="warning" onDismiss={() => setShowMissingToast(false)}>
+					We couldn&apos;t find that review — it may have been saved or
+					discarded.
 				</Toast>
 			)}
 			{discardError && (
