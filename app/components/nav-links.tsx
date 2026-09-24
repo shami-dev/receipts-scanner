@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from "react-router";
 import type { Icon } from "~/components/icons";
+import { Badge } from "~/components/ui/badge";
 
 export interface NavLinkEntry {
 	to: string;
@@ -7,6 +8,8 @@ export interface NavLinkEntry {
 	icon: Icon;
 	/** The one filled call-to-action; styled by `primaryClassName`. */
 	primary?: boolean;
+	/** A count shown as a neutral pill after the label, e.g. items pending review. */
+	count?: number;
 }
 
 interface NavLinksProps {
@@ -38,7 +41,7 @@ export function NavLinks({
 	);
 	return (
 		<>
-			{links.map(({ to, label, icon: Icon, primary }, index) => {
+			{links.map(({ to, label, icon: Icon, primary, count }, index) => {
 				const link = (
 					<NavLink
 						key={asListItems ? undefined : to}
@@ -53,6 +56,9 @@ export function NavLinks({
 									: "right"
 						}
 						onClick={onNavigate}
+						aria-label={
+							count && count > 0 ? `${label}, ${count} pending` : undefined
+						}
 						className={({ isActive }) =>
 							primary && primaryClassName
 								? primaryClassName
@@ -61,6 +67,11 @@ export function NavLinks({
 					>
 						<Icon aria-hidden className={iconClassName} />
 						{label}
+						{count && count > 0 ? (
+							<Badge tone="neutral" aria-hidden>
+								{count}
+							</Badge>
+						) : null}
 					</NavLink>
 				);
 				return asListItems ? <li key={to}>{link}</li> : link;
