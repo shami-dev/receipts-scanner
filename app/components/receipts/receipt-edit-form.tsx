@@ -81,13 +81,14 @@ export function ReceiptEditForm({
 
 	const reconciliation = useMemo(() => reconcileDraft(draft), [draft]);
 	const totalEntered = draft.totalPaidInput.trim() !== "";
-	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
-		null,
-	);
+	// Keyed on the gap plus the current item ids (never reused), not the gap
+	// value alone — dismissing at a gap of €X, then removing and re-adding a
+	// line that brings the gap back to the same €X, must re-arm the cue rather
+	// than come back already dismissed.
+	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
+	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const showReconciliationCue =
-		totalEntered &&
-		!reconciliation.matches &&
-		reconciliation.gapCents !== dismissedGapCents;
+		totalEntered && !reconciliation.matches && gapKey !== dismissedGapKey;
 
 	const datePlausibility = useMemo(
 		() => checkTransactionDatePlausibility(draft.transactionDate),
@@ -208,9 +209,7 @@ export function ReceiptEditForm({
 									excludedCents={draft.excludedCents}
 									currency={draft.currency}
 									onAddLine={handleAddMissingLine}
-									onLeaveAsIs={() =>
-										setDismissedGapCents(reconciliation.gapCents)
-									}
+									onLeaveAsIs={() => setDismissedGapKey(gapKey)}
 								/>
 							) : undefined
 						}

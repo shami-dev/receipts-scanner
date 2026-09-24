@@ -371,14 +371,14 @@ describe("addItem / removeItem", () => {
 		expect(draft.items.map((entry) => entry.id)).toEqual([0, 2]);
 	});
 
-	it("starts a new row with every field empty, not prefilled", () => {
+	it("starts a new row with every field empty except a prefilled quantity of 1", () => {
 		const draft = addItem(createReceiptDraft(makeExtracted()));
 		expect(draft.items[2]).toMatchObject({
-			quantityInput: "",
+			quantityInput: "1",
 			unitInput: "",
 			totalInput: "",
 			manual: { categoryChosen: false },
-			item: { rawName: "", quantity: null, totalPriceCents: 0 },
+			item: { rawName: "", quantity: 1, totalPriceCents: 0 },
 		});
 	});
 
@@ -481,7 +481,7 @@ describe("validateDraft", () => {
 		expect(validateDraft(draft)).toBe("Enter a valid transaction date.");
 	});
 
-	it("refuses a hand-added row until it has a name, a price and a category", () => {
+	it("refuses a hand-added row until it has a name, a price, a category and a subcategory", () => {
 		let draft = addItem(createReceiptDraft(makeExtracted()));
 		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
 
@@ -490,7 +490,22 @@ describe("validateDraft", () => {
 		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
 
 		draft = updateItemField(draft, 2, "category", "PRODUCE");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+
+		draft = updateItemField(draft, 2, "subcategory", "Fruit");
 		expect(validateDraft(draft)).toBeNull();
+	});
+
+	it("refuses a hand-added row with a zero or blank quantity", () => {
+		let draft = addItem(createReceiptDraft(makeExtracted()));
+		draft = updateItemField(draft, 2, "rawName", "Bananas");
+		draft = updateItemPriceInput(draft, 2, "total", "1.20");
+		draft = updateItemField(draft, 2, "category", "PRODUCE");
+		draft = updateItemField(draft, 2, "subcategory", "Fruit");
+		expect(validateDraft(draft)).toBeNull();
+
+		draft = commitItemQuantity(updateItemQuantityInput(draft, 2, ""), 2);
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
 	});
 
 	it("still accepts an implausible but real date", () => {
@@ -676,8 +691,23 @@ describe("a hand-added row", () => {
 			"name",
 			"price",
 			"category",
+			"subcategory",
 		]);
 		expect(missingManualFields(draft.items[0])).toEqual([]);
+	});
+
+	it("lists a blanked-out quantity as missing too", () => {
+		const draft = commitItemQuantity(
+			updateItemQuantityInput(added(), 2, ""),
+			2,
+		);
+		expect(missingManualFields(draft.items[2])).toEqual([
+			"name",
+			"quantity",
+			"price",
+			"category",
+			"subcategory",
+		]);
 	});
 
 	it("counts the category as chosen only once it is picked", () => {
@@ -689,7 +719,8 @@ describe("a hand-added row", () => {
 	});
 
 	it("keeps a blank quantity and price blank on blur", () => {
-		let draft = commitItemQuantity(added(), 2);
+		let draft = updateItemQuantityInput(added(), 2, "");
+		draft = commitItemQuantity(draft, 2);
 		draft = commitItemPrice(draft, 2, "total");
 		expect(draft.items[2]).toMatchObject({
 			quantityInput: "",
