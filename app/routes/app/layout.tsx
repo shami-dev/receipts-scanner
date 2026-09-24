@@ -45,7 +45,8 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 
 	// Ordered by the job each does: understand (Dashboard), inspect
 	// (Receipts), resolve exceptions (To review), then add new data (Upload) —
-	// the one primary action, so it alone is filled.
+	// the one primary action, so it alone is a button. Outlined, not filled:
+	// a filled one here competed with every page's own primary action.
 	const navLinks: NavLinkEntry[] = [
 		{ to: "/dashboard", label: "Dashboard", icon: ChartBarIcon },
 		{ to: "/receipts", label: "Receipts", icon: ReceiptIcon },
@@ -113,7 +114,6 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 									activeClassName="bg-wash font-medium"
 									inactiveClassName="hover:bg-wash"
 									iconClassName="h-4 w-4"
-									primaryClassName="focus-ring-inset flex items-center gap-2 whitespace-nowrap rounded-field bg-primary px-3 py-2 text-primary-content text-sm"
 								/>
 							</ul>
 						</div>
@@ -136,7 +136,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 							activeClassName="border-primary font-medium"
 							inactiveClassName="relative border-transparent after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:origin-left after:scale-x-0 after:bg-base-content/30 after:transition-transform after:duration-250 hover:after:scale-x-100 data-[active-side=left]:after:origin-right motion-reduce:after:transition-none"
 							iconClassName="h-4 w-4"
-							primaryClassName="btn btn-primary btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
+							primaryClassName="btn btn-outline btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
 						/>
 					</div>
 
