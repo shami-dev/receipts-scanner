@@ -59,4 +59,8 @@ describe("formatReceiptDate", () => {
 		expect(formatReceiptDate("not-a-date")).toBe("no date");
 		expect(formatReceiptDate(new Date(Number.NaN))).toBe("no date");
 	});
+
+	it("pads the year to four digits", () => {
+		expect(formatReceiptDate("0109-09-01")).toBe("Sun, 1 Sept 0109");
+	});
 });

@@ -12,7 +12,8 @@ export interface ToReviewRow {
 	totalCents: number;
 	currency: string;
 	itemCount: number;
-	needsReviewCount: number;
+	/** The reconciliation checks failed — items, subtotal and total paid disagree. */
+	totalsMismatch: boolean;
 	/** ISO 8601, from the pending row's `transactionDate`. */
 	transactionDate: string;
 	/** ISO 8601, when the scan happened. */
@@ -44,8 +45,8 @@ export function mapPendingReceiptToToReviewRow(
 		totalCents: entry.extracted.receipt.totalPaidCents,
 		currency: entry.extracted.receipt.currency,
 		itemCount: entry.extracted.receipt.items.length,
-		needsReviewCount:
-			entry.extracted.receipt.reconciliation?.failures.length ?? 0,
+		totalsMismatch:
+			(entry.extracted.receipt.reconciliation?.failures.length ?? 0) > 0,
 		transactionDate: entry.extracted.receipt.transactionDate,
 		createdAt: entry.createdAt.toISOString(),
 		source: entry.source,

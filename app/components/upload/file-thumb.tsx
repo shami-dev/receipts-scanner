@@ -8,12 +8,13 @@
  *    `<img>`,
  * 4. a dashed empty box for a format we cannot read at all.
  */
-type ThumbSize = "sm" | "md" | "lg";
+type ThumbSize = "sm" | "md" | "lg" | "xl";
 
 const SIZE: Record<ThumbSize, string> = {
 	sm: "w-8 h-10",
 	md: "w-10 h-12",
 	lg: "w-11 h-14",
+	xl: "w-14 h-18",
 };
 
 interface FileThumbProps {
@@ -24,6 +25,8 @@ interface FileThumbProps {
 	label?: string | null;
 	/** Greyed to match an excluded or on-hold row. */
 	dimmed?: boolean;
+	/** Defer fetching the image until it nears the viewport — for long lists. */
+	lazy?: boolean;
 }
 
 export function FileThumb({
@@ -32,6 +35,7 @@ export function FileThumb({
 	objectUrl,
 	label,
 	dimmed,
+	lazy,
 }: FileThumbProps) {
 	const src = thumbnailUrl ?? objectUrl ?? null;
 	const dim = dimmed ? "opacity-60" : "";
@@ -41,7 +45,13 @@ export function FileThumb({
 			<div
 				className={`${SIZE[size]} shrink-0 overflow-hidden rounded-field border border-hairline ${dim}`}
 			>
-				<img src={src} alt="" className="h-full w-full object-cover" />
+				<img
+					src={src}
+					alt=""
+					loading={lazy ? "lazy" : undefined}
+					decoding={lazy ? "async" : undefined}
+					className="h-full w-full object-cover"
+				/>
 			</div>
 		);
 	}
