@@ -376,9 +376,7 @@ export default function DevFlowB() {
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
-	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
-		null,
-	);
+	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
 	>(null);
@@ -407,10 +405,13 @@ export default function DevFlowB() {
 	// The real shared `total` oracle, re-run live over the active draft — the
 	// same call the route makes.
 	const reconciliation = reconcileDraft(draft);
+	// Keyed on the gap plus the item ids (never reused), same as the route —
+	// see `to-review.receipt.tsx`.
+	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
 	const showCue =
 		active === "reconcile" &&
 		!reconciliation.matches &&
-		reconciliation.gapCents !== dismissedGapCents;
+		gapKey !== dismissedGapKey;
 
 	const datePlausibility = checkTransactionDatePlausibility(
 		draft.transactionDate,
@@ -559,9 +560,7 @@ export default function DevFlowB() {
 												excludedCents={draft.excludedCents}
 												currency={draft.currency}
 												onAddLine={handleAddMissingLine}
-												onLeaveAsIs={() =>
-													setDismissedGapCents(reconciliation.gapCents)
-												}
+												onLeaveAsIs={() => setDismissedGapKey(gapKey)}
 											/>
 										) : undefined
 									}

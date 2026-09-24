@@ -62,8 +62,10 @@ const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
 
 const MISSING_LABEL: Record<ManualItemField, string> = {
 	name: "name",
+	quantity: "quantity",
 	price: "price",
 	category: "category",
+	subcategory: "subcategory",
 };
 
 /**
@@ -93,7 +95,7 @@ function Select({
 			<select
 				{...props}
 				className={`select select-bordered select-sm w-full cursor-pointer bg-none pr-9 ${
-					placeholderShown ? "text-base-content/50" : ""
+					placeholderShown ? "text-base-content/70" : ""
 				}`}
 			>
 				{children}
@@ -147,8 +149,9 @@ function listMissing(missing: ManualItemField[]): string {
  * total, category, subcategory — with every field starting empty. Unit is
  * never stored and unit price is derived from the total, and product type is
  * the model's own label; asking for any of them would be busywork. It stays
- * `warning` until a name, a price and a category are all filled
- * (`missingManualFields`), and Save refuses it until then.
+ * `warning` until a name, a positive quantity, a price, a category and a
+ * subcategory are all filled (`missingManualFields`), and Save refuses it
+ * until then.
  *
  * The summary button carries a persistent `bg-wash` while its own fields are
  * open — otherwise, toggling one row among many gives no lasting sign of

@@ -433,15 +433,15 @@ function ReviewReceiptForm({
 	// A blank total parses to 0 cents, which would flash a bogus gap while the
 	// field is being retyped — so hold the cue until a total is entered.
 	const totalEntered = draft.totalPaidInput.trim() !== "";
-	// "It's correct" dismisses the gap it was shown for. A later edit
-	// that moves the gap re-arms the cue; the same gap stays dismissed.
-	const [dismissedGapCents, setDismissedGapCents] = useState<number | null>(
-		null,
-	);
+	// "It's correct" dismisses the gap it was shown for. A later edit that
+	// moves the gap re-arms the cue; the same gap stays dismissed — but keyed
+	// on the item ids too (never reused), so removing a line and re-adding one
+	// that lands on the same gap value comes back armed rather than already
+	// dismissed.
+	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
+	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const showReconciliationCue =
-		totalEntered &&
-		!reconciliation.matches &&
-		reconciliation.gapCents !== dismissedGapCents;
+		totalEntered && !reconciliation.matches && gapKey !== dismissedGapKey;
 
 	// A model misread that garbles the transaction date's year is otherwise
 	// invisible — the date field looks like any other. Re-run live, same shape
@@ -723,9 +723,7 @@ function ReviewReceiptForm({
 										excludedCents={draft.excludedCents}
 										currency={draft.currency}
 										onAddLine={handleAddMissingLine}
-										onLeaveAsIs={() =>
-											setDismissedGapCents(reconciliation.gapCents)
-										}
+										onLeaveAsIs={() => setDismissedGapKey(gapKey)}
 									/>
 								) : undefined
 							}

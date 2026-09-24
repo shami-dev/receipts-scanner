@@ -502,6 +502,17 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Placeholder ink — daisyUI's reset (`base/reset.css`) sets `::placeholder`   */
+/* to `currentColor` at 50%, which measures 2.78:1 on white: below the        */
+/* project's own muted-text floor of `/70` (4.74:1, see the category-scale    */
+/* block above and docs/design-tokens.md). This rule is unlayered, so it      */
+/* beats the reset's `@layer base` one on layer precedence alone.             */
+/* -------------------------------------------------------------------------- */
+::placeholder {
+	color: color-mix(in oklch, currentColor 70%, transparent);
+}
+
+/* -------------------------------------------------------------------------- */
 /* daisyUI component sizing — pulled back onto the type scale.                 */
 /*                                                                            */
 /* daisyUI sizes its own components with hardcoded rem literals that bypass   */

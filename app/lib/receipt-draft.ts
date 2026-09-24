@@ -171,8 +171,11 @@ function createEmptyItem(): ExtractedReceiptItem {
 		category: "OTHER",
 		subcategory: "",
 		productType: "",
-		// Blank until typed; read as one everywhere, same as an unprinted one.
-		quantity: null,
+		// Prefilled with a real 1 rather than left null — a hand-added row is
+		// required to have a positive quantity (`missingManualFields`), so
+		// starting it already valid means the row doesn't open red on a field
+		// the vast majority of lines never need to touch.
+		quantity: 1,
 		unit: "pieces",
 		unitPriceCents: 0,
 		grossPriceCents: 0,
@@ -512,7 +515,7 @@ export function commitItemPrice(
 	});
 }
 
-/** Every field starts empty, so there's nothing to clear before typing. */
+/** Every field starts empty except quantity, which starts at a real 1. */
 export function addItem(draft: ReceiptDraft): ReceiptDraft {
 	return {
 		...draft,
@@ -521,7 +524,7 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 			{
 				id: draft.nextItemId,
 				item: createEmptyItem(),
-				quantityInput: "",
+				quantityInput: "1",
 				unitInput: "",
 				totalInput: "",
 				manual: { categoryChosen: false },
@@ -578,14 +581,22 @@ export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 
 /* ---------- Validation ---------- */
 
-export type ManualItemField = "name" | "price" | "category";
+export type ManualItemField =
+	| "name"
+	| "quantity"
+	| "price"
+	| "category"
+	| "subcategory";
 
 /**
  * What a hand-added row still needs before it can be saved — empty for a
  * finished one, and always empty for a scanned one (whose blanks are the
- * scan's, and flagged as such by the row itself). A name, a price and a
- * chosen category are the minimum that makes the line mean something: without
- * them it would save as a nameless, free "Other".
+ * scan's, and flagged as such by the row itself). A name, a positive
+ * quantity, a price, a chosen category and a subcategory are the minimum
+ * that makes the line mean something: without them it would save as a
+ * nameless, free, uncategorised "Other". The subcategory only has to be
+ * non-empty — a proposed free-text name the taxonomy doesn't yet know is
+ * still a real answer, not a missing one.
  */
 export function missingManualFields(
 	entry: ReceiptItemDraft,
@@ -593,8 +604,11 @@ export function missingManualFields(
 	if (!entry.manual) return [];
 	const missing: ManualItemField[] = [];
 	if (entry.item.rawName.trim() === "") missing.push("name");
+	if (entry.item.quantity === null || entry.item.quantity <= 0)
+		missing.push("quantity");
 	if (entry.item.totalPriceCents <= 0) missing.push("price");
 	if (!entry.manual.categoryChosen) missing.push("category");
+	if (entry.item.subcategory.trim() === "") missing.push("subcategory");
 	return missing;
 }
 
