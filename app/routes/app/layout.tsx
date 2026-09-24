@@ -51,8 +51,9 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 		{ to: "/receipts", label: "Receipts", icon: ReceiptIcon },
 		{
 			to: "/to-review",
-			label: pendingCount > 0 ? `To review (${pendingCount})` : "To review",
+			label: "To review",
 			icon: TrayIcon,
+			count: pendingCount,
 		},
 		{ to: "/upload", label: "Upload", icon: CloudArrowUpIcon, primary: true },
 	];

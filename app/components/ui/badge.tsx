@@ -43,11 +43,20 @@ interface BadgeProps {
 	/** Layout utilities only (grid placement, truncation) — never a tone override. */
 	className?: string;
 	children: ReactNode;
+	/** Hide from the accessibility tree when the surrounding element already announces the count. */
+	"aria-hidden"?: boolean;
 }
 
-export function Badge({ tone, icon, className, children }: BadgeProps) {
+export function Badge({
+	tone,
+	icon,
+	className,
+	children,
+	"aria-hidden": ariaHidden,
+}: BadgeProps) {
 	return (
 		<span
+			aria-hidden={ariaHidden}
 			className={
 				className ? `${TONE_CLASS[tone]} ${className}` : TONE_CLASS[tone]
 			}
