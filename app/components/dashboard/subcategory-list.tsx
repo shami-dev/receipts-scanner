@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import { ExpandToggle } from "~/components/dashboard/expand-toggle";
 import { CaretRightIcon } from "~/components/icons";
@@ -68,12 +68,13 @@ function CategorySquare({ row }: { row: SubcategoryRow }) {
  * Rows are ranked by spend; the swatch carries the category's colour and the
  * printed amount and share carry the numbers.
  *
- * Every visible row has its products ready or loading the moment it mounts —
- * either from `preloadedItems` (shipped with the page) or from its own
- * fetcher (`SubcategoryListRow`) — rather than waiting for a click, so opening
- * one is instant. Every row also keeps its own open/closed state, so opening
- * a second row does not close the first. `cap`/"Show all" governs which rows
- * exist at all — a row that isn't rendered yet fetches nothing.
+ * A visible row's products come from `preloadedItems` (shipped with the page
+ * for the initial top rows) or, failing that, from its own fetcher
+ * (`SubcategoryListRow`), started on intent — hover, focus, or the click that
+ * opens it — rather than for every row the moment it mounts. Every row keeps
+ * its own open/closed state, so opening a second row does not close the
+ * first. `cap`/"Show all" governs which rows exist at all — a row that isn't
+ * rendered yet fetches nothing.
  */
 export function SubcategoryList({
 	rows,
@@ -147,15 +148,17 @@ function SubcategoryListRow({
 	const caretClass = `h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`;
 	const preloaded = preloadedItems[row.id];
 
-	// Fired once the row mounts (and again if the period it's asking about
-	// moves under it) rather than on click, so an already-visible row never
-	// makes the reader wait to expand it. Skipped when the caller already
-	// shipped this row's items — the common case for the initially-visible
-	// rows, preloaded server-side by the dashboard loader.
-	useEffect(() => {
+	// Started on hover/focus (to have the products ready by the time a click
+	// lands) or by the click itself, whichever comes first — never on mount,
+	// so a row nobody touches never fetches. Skipped once already in flight
+	// or resolved, and entirely when the caller already shipped this row's
+	// items (the initially-visible rows, preloaded server-side by the
+	// dashboard loader).
+	function ensureLoaded() {
 		if (preloaded !== undefined) return;
+		if (fetcher.state !== "idle" || fetcher.data !== undefined) return;
 		fetcher.load(subcategoryItemsUrl(row.id, fromIso, toIso));
-	}, [row.id, fromIso, toIso, preloaded, fetcher.load]);
+	}
 
 	const expansion: RowExpansion =
 		preloaded !== undefined
@@ -180,7 +183,12 @@ function SubcategoryListRow({
 				type="button"
 				aria-expanded={open}
 				aria-controls={regionId}
-				onClick={() => setOpen((v) => !v)}
+				onClick={() => {
+					ensureLoaded();
+					setOpen((v) => !v);
+				}}
+				onPointerEnter={ensureLoaded}
+				onFocus={ensureLoaded}
 				// Full-bleed rows divided by hairlines, like By category, so
 				// the hover wash runs edge to edge; `px-4` is the header's inset.
 				className="focus-ring-inset flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer"
@@ -204,7 +212,12 @@ function SubcategoryListRow({
 				type="button"
 				aria-expanded={open}
 				aria-controls={regionId}
-				onClick={() => setOpen((v) => !v)}
+				onClick={() => {
+					ensureLoaded();
+					setOpen((v) => !v);
+				}}
+				onPointerEnter={ensureLoaded}
+				onFocus={ensureLoaded}
 				className="focus-ring-inset hidden w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[0.75rem_minmax(0,1fr)_5rem_3rem_1rem] cursor-pointer"
 			>
 				<CategorySquare row={row} />
@@ -251,8 +264,9 @@ function ItemList({
 }: {
 	expansion: RowExpansion;
 	period: DashboardPeriod;
-	/** The row's products load on mount, not on open, so a failed load needs
-	 *  its own retry — closing and reopening the row doesn't fetch again. */
+	/** A failed load needs its own retry — closing and reopening the row
+	 *  doesn't fetch again, since `ensureLoaded` sees `fetcher.data` is
+	 *  already set (to the error). */
 	onRetry: () => void;
 }) {
 	if (expansion.status === "loading") {
