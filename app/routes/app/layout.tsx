@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import { NavLink, Outlet } from "react-router";
 import {
 	ChartBarIcon,
+	ChartLineIcon,
 	CloudArrowUpIcon,
 	ListIcon,
 	ReceiptIcon,
@@ -43,12 +44,14 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 	const menuPanelRef = useRef<HTMLDivElement>(null);
 	const menuPanelId = useId();
 
-	// Ordered by the job each does: understand (Dashboard), inspect
-	// (Receipts), resolve exceptions (To review), then add new data (Upload) —
+	// Ordered by the job each does: understand (Dashboard, then Prices — the
+	// same question per product), inspect (Receipts), resolve exceptions (To
+	// review), then add new data (Upload) —
 	// the one primary action, so it alone is a button. Outlined, not filled:
 	// a filled one here competed with every page's own primary action.
 	const navLinks: NavLinkEntry[] = [
 		{ to: "/dashboard", label: "Dashboard", icon: ChartBarIcon },
+		{ to: "/prices", label: "Prices", icon: ChartLineIcon },
 		{ to: "/receipts", label: "Receipts", icon: ReceiptIcon },
 		{
 			to: "/to-review",
