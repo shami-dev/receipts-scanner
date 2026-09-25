@@ -541,4 +541,24 @@ describe("dismissing a failed email", () => {
 
 		expect(await inbound.listFailedInboundEmails(USER_ID)).toHaveLength(1);
 	});
+
+	it("dismisses the listed emails together, and only those", async () => {
+		const failed = (id: string) => ({
+			id,
+			userId: USER_ID,
+			providerEmailId: `provider-${id}`,
+			from: "shop@example.com",
+			subject: null,
+			status: "failed" as const,
+			results: { attachments: [], failure: "no-attachment" as const },
+		});
+		await db
+			.insert(schema.inboundEmails)
+			.values([failed("bulk-1"), failed("bulk-2"), failed("bulk-later")]);
+
+		await inbound.dismissInboundEmails(["bulk-1", "bulk-2"], USER_ID);
+
+		const left = await inbound.listFailedInboundEmails(USER_ID);
+		expect(left.map((row) => row.id)).toEqual(["bulk-later"]);
+	});
 });

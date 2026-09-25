@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
@@ -240,10 +240,26 @@ export async function discardPendingReceipt(
 	token: string,
 	userId: string,
 ): Promise<void> {
+	await discardPendingReceipts([token], userId);
+}
+
+/**
+ * The To review list's "Discard selected": {@link discardPendingReceipt} for
+ * several reviews in one statement. A token that is gone or someone else's is
+ * skipped, not an error — the rest still go.
+ */
+export async function discardPendingReceipts(
+	tokens: readonly string[],
+	userId: string,
+): Promise<void> {
+	if (tokens.length === 0) return;
 	const deleted = await db
 		.delete(pendingReceipts)
 		.where(
-			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
+			and(
+				inArray(pendingReceipts.id, [...tokens]),
+				eq(pendingReceipts.userId, userId),
+			),
 		)
 		.returning();
 
