@@ -10,6 +10,10 @@ import {
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { auth } from "~/lib/auth.server";
+import {
+	authRateLimitedResponse,
+	consumeAuthAttempt,
+} from "~/lib/auth-rate-limit.server";
 
 import type { Route } from "./+types/forgot-password";
 
@@ -19,6 +23,11 @@ export async function action({ request }: Route.ActionArgs) {
 
 	if (typeof email !== "string" || !email) {
 		return data({ error: "Email is required" }, { status: 400 });
+	}
+
+	const attempt = await consumeAuthAttempt(request, "password_reset", email);
+	if (!attempt.allowed) {
+		return authRateLimitedResponse(attempt);
 	}
 
 	try {

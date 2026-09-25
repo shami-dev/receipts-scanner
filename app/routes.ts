@@ -12,6 +12,8 @@ export default [
 	route("/api/inbound-email", "routes/api/inbound-email.ts"),
 	// Cookie-only endpoint (no page): the nav theme toggle posts here.
 	route("resources/theme", "routes/resources.theme.tsx"),
+	// Action-only (no page): the user menu's Sign out button posts here.
+	route("logout", "routes/logout.ts"),
 	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
 	// loads a row's products here when it is expanded.
 	route(
