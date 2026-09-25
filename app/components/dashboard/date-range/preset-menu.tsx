@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { CaretRightIcon, CheckIcon } from "~/components/icons";
 import { RANGE_PRESETS } from "./presets";
 
@@ -8,29 +9,36 @@ import { RANGE_PRESETS } from "./presets";
  */
 interface PresetMenuProps {
 	activeId: string;
-	onSelect: (id: string) => void;
+	presetHref: (id: string) => string;
+	onNavigate: () => void;
 	onCustom: () => void;
 }
 
-export function PresetMenu({ activeId, onSelect, onCustom }: PresetMenuProps) {
+export function PresetMenu({
+	activeId,
+	presetHref,
+	onNavigate,
+	onCustom,
+}: PresetMenuProps) {
 	return (
 		<div className="flex flex-col p-2">
 			{RANGE_PRESETS.map((preset, i) => {
 				const active = activeId === preset.id;
 				return (
-					<button
+					<Link
 						key={preset.id}
-						type="button"
+						to={presetHref(preset.id)}
+						replace
 						data-autofocus={i === 0 || undefined}
 						aria-current={active ? "true" : undefined}
 						className={`focus-ring-inset flex cursor-pointer items-center justify-between rounded-field px-3 py-2 text-left font-semibold text-sm ${
 							active ? "text-primary" : "text-base-content hover:bg-wash"
 						}`}
-						onClick={() => onSelect(preset.id)}
+						onClick={onNavigate}
 					>
 						{preset.label}
 						{active && <CheckIcon aria-hidden className="h-3 w-3" />}
-					</button>
+					</Link>
 				);
 			})}
 

@@ -23,8 +23,10 @@ interface DateRangePickerProps {
 	/** `?from` / `?to` when a custom range is active, else "" — seeds the calendar. */
 	customFrom: string;
 	customTo: string;
-	onApplyPreset: (id: string) => void;
-	onApplyCustom: (from: string, to: string) => void;
+	/** Href for a preset's own link — the caller's `withParams(searchParams, { range: id })`. */
+	presetHref: (id: string) => string;
+	/** The page's current params with `range`/`from`/`to` stripped — carried as the custom-range form's hidden fields so the rest of the query survives the submit. */
+	customRangeParams: URLSearchParams;
 	className?: string;
 }
 
@@ -33,8 +35,8 @@ export function DateRangePicker({
 	buttonLabel,
 	customFrom,
 	customTo,
-	onApplyPreset,
-	onApplyCustom,
+	presetHref,
+	customRangeParams,
 	className,
 }: DateRangePickerProps) {
 	const [open, setOpen] = useState(false);
@@ -115,14 +117,10 @@ export function DateRangePicker({
 	// Close before the URL change: React Router runs the navigation in a
 	// transition, and a `setOpen(false)` batched with it would be deferred until
 	// the loader resolves, leaving the popover hanging open through the reload.
-	function handlePreset(id: string) {
+	// Runs from the preset `<Link>`'s own `onClick` and the custom-range
+	// `<Form>`'s `onSubmit`, ahead of each one's own navigation.
+	function closeBeforeNavigate() {
 		flushSync(() => setOpen(false));
-		onApplyPreset(id);
-	}
-
-	function handleCustom(from: string, to: string) {
-		flushSync(() => setOpen(false));
-		onApplyCustom(from, to);
 	}
 
 	return (
@@ -161,16 +159,18 @@ export function DateRangePicker({
 					{view === "presets" ? (
 						<PresetMenu
 							activeId={activeId}
-							onSelect={handlePreset}
+							presetHref={presetHref}
+							onNavigate={closeBeforeNavigate}
 							onCustom={() => setView("calendar")}
 						/>
 					) : (
 						<CustomRangePanel
 							initialFrom={customFrom}
 							initialTo={customTo}
+							hiddenParams={customRangeParams}
 							onBack={() => setView("presets")}
 							onCancel={close}
-							onApply={handleCustom}
+							onNavigate={closeBeforeNavigate}
 						/>
 					)}
 				</div>
