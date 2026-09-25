@@ -1,0 +1,213 @@
+/**
+ * Monthly per-store price points for one product — the "Price history" data
+ * layer ([[price-history-plan]] in memory; nothing else reads this module
+ * yet, `/prices` and the dashboard panel are later PRs).
+ *
+ * Pure and separately tested, the way `category-breakdown.ts` and
+ * `store-chain.ts` are: the userId-scoped query
+ * (`getPriceHistoryPurchasesForUser` in `receipts.server.ts`) hands back raw
+ * purchase lines, already restricted to rows this module can trust — see
+ * that function's own docstring for exactly what it excludes and why. This
+ * file only grasps what to do with lines that passed that gate.
+ */
+
+import { monthKeyOf } from "~/lib/date-range";
+import { chainOf } from "~/lib/store-chain";
+
+export type PriceHistoryUnit = "pieces" | "kg";
+
+/**
+ * One receipt line eligible for price history: the query has already thrown
+ * out anything this module could not price correctly (no printed breakdown,
+ * or a `kg` line with no printed weight).
+ */
+export interface PriceHistoryPurchase {
+	productTypeId: string;
+	productTypeName: string;
+	/** The store name as confirmed at review — folded onto its chain here, the same way "By store" does. */
+	storeName: string;
+	transactionDate: Date;
+	unit: PriceHistoryUnit;
+	/** The printed amount to divide by: a weight for `kg`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
+	quantity: number;
+	grossPriceCents: number;
+	/** The line's whole discount, including any loyalty-card slice. */
+	discountCents: number;
+	/** The loyalty-card-specific slice of `discountCents`, `0` when none applies. */
+	loyaltyDiscountCents: number;
+}
+
+/** One store-month's price, or `null` when a month has no purchases at all — those are gaps, never filled. */
+export interface PriceHistoryPoint {
+	monthKey: string;
+	unitPriceCents: number;
+	/** Purchases the mean was struck over — the no-offer ones this month, or every purchase when the month had only offers. */
+	purchaseCount: number;
+	/**
+	 * True when every purchase this month was a general offer, `false` the
+	 * moment at least one no-offer purchase exists. A hollow point: drawn but
+	 * never joined to the line, and skipped when picking the two points
+	 * `changePercent` compares.
+	 */
+	offerOnly: boolean;
+}
+
+export interface StorePriceHistory {
+	/** A canonical chain name or a lone store's own confirmed name — `chainOf`'s output. */
+	storeName: string;
+	/** Ascending by `monthKey`. */
+	points: PriceHistoryPoint[];
+	/**
+	 * Percent change from this store's earliest to its latest *solid*
+	 * (non-`offerOnly`) point, rounded to the nearest whole percent — positive
+	 * is a price rise. `null` with fewer than two solid points: one purchase,
+	 * or a store only ever seen on offer, says nothing about a trend.
+	 */
+	changePercent: number | null;
+}
+
+export interface ProductPriceHistory {
+	productTypeId: string;
+	productTypeName: string;
+	/** Ranked by total spend at that store on this product, largest first — the first entry is the chart's headline line. */
+	stores: StorePriceHistory[];
+}
+
+/** The general (non-loyalty) discount taken off a line — what an in-store, non-card price still reflects. */
+function openDiscountCents(p: PriceHistoryPurchase): number {
+	return p.discountCents - p.loyaltyDiscountCents;
+}
+
+/** Whether any of that discount came from something other than a loyalty card. */
+function isOffer(p: PriceHistoryPurchase): boolean {
+	return openDiscountCents(p) > 0;
+}
+
+/**
+ * The price anyone walking in pays for this purchase: the gross price minus
+ * every discount but the loyalty-card one, divided by the printed amount.
+ * Rounded to the cent — this is itself a plotted figure, not an intermediate
+ * one, so it is rounded once here rather than carrying fractional cents into
+ * the monthly mean.
+ */
+function unitPriceCentsOf(p: PriceHistoryPurchase): number {
+	return Math.round((p.grossPriceCents - openDiscountCents(p)) / p.quantity);
+}
+
+function mean(values: number[]): number {
+	return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+}
+
+/** Ascending `monthKey`, ties broken by nothing further — `monthKeyOf` is already unique per bucket. */
+function byMonthKey(a: PriceHistoryPoint, b: PriceHistoryPoint): number {
+	return a.monthKey.localeCompare(b.monthKey);
+}
+
+/**
+ * One store's purchases of one product, folded into monthly points.
+ *
+ * A month with only general-offer purchases still gets a point — the plan
+ * calls it hollow rather than absent, so the chart shows *something* was
+ * bought, just not at the regular price — struck from the offer purchases
+ * themselves instead of being left out.
+ */
+function buildStoreHistory(
+	storeName: string,
+	purchases: PriceHistoryPurchase[],
+): StorePriceHistory {
+	const byMonth = new Map<string, PriceHistoryPurchase[]>();
+	for (const p of purchases) {
+		const key = monthKeyOf(p.transactionDate);
+		const bucket = byMonth.get(key);
+		if (bucket) bucket.push(p);
+		else byMonth.set(key, [p]);
+	}
+
+	const points = [...byMonth.entries()]
+		.map(([monthKey, monthPurchases]): PriceHistoryPoint => {
+			const noOffer = monthPurchases.filter((p) => !isOffer(p));
+			const priced = noOffer.length > 0 ? noOffer : monthPurchases;
+			return {
+				monthKey,
+				unitPriceCents: mean(priced.map(unitPriceCentsOf)),
+				purchaseCount: priced.length,
+				offerOnly: noOffer.length === 0,
+			};
+		})
+		.sort(byMonthKey);
+
+	const solid = points.filter((point) => !point.offerOnly);
+	const first = solid[0];
+	const last = solid[solid.length - 1];
+	const changePercent =
+		solid.length >= 2 && first.unitPriceCents > 0
+			? Math.round(
+					((last.unitPriceCents - first.unitPriceCents) /
+						first.unitPriceCents) *
+						100,
+				)
+			: null;
+
+	return { storeName, points, changePercent };
+}
+
+/** A store's total spend on this product, across every purchase — how `buildPriceHistory` ranks its lines. */
+function totalSpentCents(purchases: PriceHistoryPurchase[]): number {
+	return purchases.reduce(
+		(sum, p) => sum + (p.grossPriceCents - openDiscountCents(p)),
+		0,
+	);
+}
+
+/**
+ * Every product with enough history to chart, each with one price line per
+ * store it was bought at.
+ *
+ * A product needs purchases in at least two distinct calendar months —
+ * anywhere, not necessarily the same store — to appear at all; a single
+ * month is a price, not yet a history. Products are returned in the order
+ * their purchases first appear; a caller ranking `/prices` cards by spend
+ * does that itself, the way `rankSubcategoryItems` ranks a different list.
+ */
+export function buildPriceHistory(
+	purchases: PriceHistoryPurchase[],
+): ProductPriceHistory[] {
+	const byProduct = new Map<string, PriceHistoryPurchase[]>();
+	for (const p of purchases) {
+		const bucket = byProduct.get(p.productTypeId);
+		if (bucket) bucket.push(p);
+		else byProduct.set(p.productTypeId, [p]);
+	}
+
+	const result: ProductPriceHistory[] = [];
+	for (const [productTypeId, productPurchases] of byProduct) {
+		const monthsSeen = new Set(
+			productPurchases.map((p) => monthKeyOf(p.transactionDate)),
+		);
+		if (monthsSeen.size < 2 || productPurchases.length === 0) continue;
+
+		const byStore = new Map<string, PriceHistoryPurchase[]>();
+		for (const p of productPurchases) {
+			const key = chainOf(p.storeName);
+			const bucket = byStore.get(key);
+			if (bucket) bucket.push(p);
+			else byStore.set(key, [p]);
+		}
+
+		const stores = [...byStore.entries()]
+			.map(([storeName, storePurchases]) => ({
+				history: buildStoreHistory(storeName, storePurchases),
+				totalCents: totalSpentCents(storePurchases),
+			}))
+			.sort((a, b) => b.totalCents - a.totalCents)
+			.map((entry) => entry.history);
+
+		result.push({
+			productTypeId,
+			productTypeName: productPurchases[0].productTypeName,
+			stores,
+		});
+	}
+
+	return result;
+}

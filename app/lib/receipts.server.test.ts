@@ -1270,6 +1270,68 @@ describe("getSpendingByStoreForUserInRange", () => {
 	});
 });
 
+describe("getPriceHistoryPurchasesForUser", () => {
+	it("excludes a kg line with no printed weight, but keeps a pieces line with no printed count", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					productType: "Tomato",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Iogurte",
+					productType: "Yoghurt",
+					unit: "pieces",
+					quantity: null,
+					totalPriceCents: 89,
+				}),
+			]),
+		);
+
+		const rows = await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(rows.map((r) => r.productTypeName)).toEqual(["Yoghurt"]);
+		expect(rows[0]).toMatchObject({ unit: "pieces", quantity: 1 });
+	});
+
+	it("keeps a kg line whose weight was printed, dividing by it", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					unit: "kg",
+					quantity: 0.5,
+					totalPriceCents: 150,
+				}),
+			]),
+		);
+
+		const rows = await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(rows).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
+	});
+
+	it("excludes a line saved before the breakdown columns existed", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		await db
+			.update(schema.receiptItems)
+			.set({ grossPriceCents: null, unit: null, quantityPrinted: null });
+
+		await expect(
+			receiptsServer.getPriceHistoryPurchasesForUser(USER_ID),
+		).resolves.toEqual([]);
+	});
+
+	it("is scoped to the requesting user", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+
+		await expect(
+			receiptsServer.getPriceHistoryPurchasesForUser("someone-else"),
+		).resolves.toEqual([]);
+	});
+});
+
 describe("getFirstReceiptDateForUser", () => {
 	it("returns the earliest transaction date on record", async () => {
 		await confirm(
@@ -1635,6 +1697,8 @@ describe("getReceiptForUser", () => {
 					taxClass: "A",
 					taxRatePercent: 6,
 					discountPercent: 10,
+					quantity: 2,
+					unit: "pieces",
 				}),
 			]),
 		);
@@ -1650,6 +1714,8 @@ describe("getReceiptForUser", () => {
 			discountPercent: 10,
 			originalUnitPriceCents: null,
 			loyaltyDiscountCents: null,
+			unit: "pieces",
+			quantityPrinted: 2,
 		});
 	});
 
@@ -1770,6 +1836,36 @@ describe("updateReceiptForUser", () => {
 		const [itemAfter] = await db.select().from(schema.receiptItems);
 		expect(itemAfter.productId).toBe(itemBefore.productId);
 		expect(await db.select().from(schema.products)).toHaveLength(1);
+	});
+
+	it("keeps a kg line's unprinted weight null through a resave, rather than fabricating one from the net quantity", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+			]),
+		);
+		const before = await saved();
+		expect(before.items[0]).toMatchObject({
+			unit: "kg",
+			quantityPrinted: null,
+		});
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			before.id,
+			savedReceiptToExtraction(before),
+		);
+
+		const after = await saved();
+		expect(after.items[0]).toMatchObject({ unit: "kg", quantityPrinted: null });
 	});
 
 	it("honours a category fix even when an alias names the old product, and leaves the alias and old product alone", async () => {

@@ -6,6 +6,7 @@ import {
 	eq,
 	gte,
 	inArray,
+	isNotNull,
 	isNull,
 	lt,
 	lte,
@@ -16,6 +17,7 @@ import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
+import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
@@ -428,6 +430,10 @@ export type ReceiptDetailItem = {
 	originalUnitPriceCents: number | null;
 	loyaltyDiscountCents: number | null;
 	discountPercent: number | null;
+	/** Null on a line saved before this column existed. */
+	unit: "pieces" | "kg" | null;
+	/** The receipt's own printed amount; null there too if it printed none. */
+	quantityPrinted: number | null;
 };
 
 export type ReceiptDetail = {
@@ -501,6 +507,8 @@ export async function getReceiptForUser(
 			originalUnitPriceCents: item.originalUnitPriceCents,
 			loyaltyDiscountCents: item.loyaltyDiscountCents,
 			discountPercent: item.discountPercent,
+			unit: item.unit,
+			quantityPrinted: item.quantityPrinted,
 		})),
 	};
 }
@@ -852,6 +860,83 @@ export async function getSpendingsByProductForUserInSubcategories(
 		totalCents: Number(row.totalCents ?? 0),
 		purchaseCount: Number(row.purchaseCount ?? 0),
 	}));
+}
+
+/**
+ * Every purchase line this user's "Price history" ([[price-history-plan]])
+ * can plot — the raw material `buildPriceHistory` (`price-history.ts`) folds
+ * into monthly per-store points, across every product in one round trip
+ * rather than one query per `/prices` card.
+ *
+ * Excludes what that module could not price correctly:
+ * - **No printed breakdown.** `grossPriceCents`/`unit` are null on a row saved
+ *   before those columns existed (or, for `unit`, briefly between the two
+ *   migrations that added them) — old rows are left out, not backfilled, same
+ *   as the breakdown columns already are elsewhere.
+ * - **A `kg` line with no printed weight.** `quantityPrinted` null there means
+ *   the receipt gave no amount to divide by; the net `quantity` column
+ *   defaults a missing amount to `1`, which would plot a fabricated €/kg.
+ *   A `pieces` line with no printed count has no such problem — `quantity`'s
+ *   default of `1` is the correct reading of "the receipt didn't say, so it
+ *   was one" — so only `kg` lines are checked.
+ *
+ * Not scoped to `pantryRelevant`: a household's price history is about what
+ * it actually bought and paid for, food or not, the same reading the spend
+ * breakdowns take before a food-only filter is layered on top.
+ */
+export async function getPriceHistoryPurchasesForUser(
+	userId: string,
+): Promise<PriceHistoryPurchase[]> {
+	const rows = await db
+		.select({
+			productTypeId: productTypes.id,
+			productTypeName: productTypes.name,
+			storeName: stores.name,
+			transactionDate: receipts.transactionDate,
+			unit: receiptItems.unit,
+			quantity: receiptItems.quantity,
+			quantityPrinted: receiptItems.quantityPrinted,
+			grossPriceCents: receiptItems.grossPriceCents,
+			discountCents: receiptItems.discountCents,
+			loyaltyDiscountCents: receiptItems.loyaltyDiscountCents,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
+		.where(
+			and(
+				eq(receipts.userId, userId),
+				isNotNull(receiptItems.grossPriceCents),
+				isNotNull(receiptItems.unit),
+			),
+		);
+
+	const priceable: PriceHistoryPurchase[] = [];
+	for (const row of rows) {
+		// Narrowed by the `where` above; re-checked because Drizzle's column
+		// types stay nullable regardless of the SQL filter.
+		if (row.grossPriceCents === null || row.unit === null) continue;
+		if (row.unit === "kg" && row.quantityPrinted === null) continue;
+		// Defends the division in `price-history.ts` the same way `toNetLine`
+		// guards it: a non-positive quantity is not a real amount to divide by,
+		// whatever a bad extraction printed.
+		if (row.quantity <= 0) continue;
+
+		priceable.push({
+			productTypeId: row.productTypeId,
+			productTypeName: row.productTypeName,
+			storeName: row.storeName,
+			transactionDate: row.transactionDate,
+			unit: row.unit,
+			quantity: row.quantity,
+			grossPriceCents: row.grossPriceCents,
+			discountCents: row.discountCents ?? 0,
+			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
+		});
+	}
+	return priceable;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -1470,6 +1555,8 @@ async function insertReceiptItem(
 		originalUnitPriceCents: item.originalUnitPriceCents ?? null,
 		loyaltyDiscountCents: item.loyaltyDiscountCents ?? null,
 		discountPercent: item.discountPercent ?? null,
+		unit: item.unit,
+		quantityPrinted: item.quantity,
 	});
 }
 
