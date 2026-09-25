@@ -15,6 +15,7 @@ import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
+import { StreamedPriceHistoryPanel } from "~/components/prices/price-history-panel";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import {
@@ -32,8 +33,14 @@ import {
 	resolveComparisonPlan,
 } from "~/lib/period-comparison";
 import {
+	buildPriceHistory,
+	rankPriceHistoryBySpend,
+} from "~/lib/price-history";
+import { buildPricePanel, type PricePanel } from "~/lib/price-history-cards";
+import {
 	getFirstReceiptDateForUser,
 	getMonthlySpendForUserInRange,
+	getPriceHistoryPurchasesForUser,
 	getSpendingByStoreForUserInRange,
 	getSpendingsByCategoryForUserInRange,
 	getSpendingsByProductForUserInSubcategories,
@@ -107,6 +114,19 @@ export async function loader({ request }: Route.LoaderArgs) {
 	if (firstReceiptDate === null) {
 		return { ready: false as const };
 	}
+
+	// "Price history" doesn't depend on the period, and the page must not wait
+	// for it: started before the period's queries, handed to the page as a
+	// promise, and streamed in behind a skeleton. A failure only hides the panel.
+	const pricePanel: Promise<PricePanel | null> =
+		getPriceHistoryPurchasesForUser(user.id)
+			.then(({ purchases }) =>
+				buildPricePanel(rankPriceHistoryBySpend(buildPriceHistory(purchases))),
+			)
+			.catch((error) => {
+				console.error("price history panel failed", error);
+				return null;
+			});
 
 	const {
 		from,
@@ -217,6 +237,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		byCategory,
 		bySubcategory,
 		subcategoryPreload,
+		pricePanel,
 		// The resolved window — every row outside the preload above fetches
 		// itself from `resources/subcategory-items` with these bounds, see
 		// `subcategoryItemsUrl`.
@@ -521,6 +542,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		toIso,
 		receiptCount,
 		itemCount,
+		pricePanel,
 	} = data;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const navigation = useNavigation();
@@ -625,6 +647,8 @@ function DashboardReady({ data }: { data: ReadyData }) {
 					comparison={periodComparison}
 					className="lg:group-has-[[data-subs-expanded=true]]/main:col-span-2"
 				/>
+
+				<StreamedPriceHistoryPanel panel={pricePanel} loadKey={location.key} />
 			</main>
 		</>
 	);

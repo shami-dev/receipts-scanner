@@ -75,7 +75,7 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 								A product shows up here once you&apos;ve bought it in two
 								different months.
 							</p>
-							<Link to="/upload" className="link link-primary mt-2 text-sm">
+							<Link to="/upload" className="btn btn-primary btn-sm mt-2">
 								Upload receipts
 							</Link>
 						</div>

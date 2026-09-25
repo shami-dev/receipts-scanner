@@ -5,8 +5,10 @@ import type {
 	StorePriceHistory,
 } from "~/lib/price-history";
 import {
+	buildPricePanel,
 	buildPricesPage,
 	priceMonths,
+	pricePanelCardCount,
 	priceTicks,
 	spreadLabels,
 } from "~/lib/price-history-cards";
@@ -335,5 +337,90 @@ describe("buildPricesPage", () => {
 		expect(page([], 3).omittedNote).toBe(
 			"3 purchases aren't shown because their receipts don't include the weight.",
 		);
+	});
+});
+
+describe("pricePanelCardCount", () => {
+	it("shows three cards, or six once there are six", () => {
+		expect([0, 1, 2, 3, 5, 6, 9].map(pricePanelCardCount)).toEqual([
+			0, 1, 2, 3, 3, 6, 6,
+		]);
+	});
+});
+
+describe("buildPricePanel", () => {
+	const product = (id: string, s: StorePriceHistory[]) =>
+		history(s, { productId: id, productName: id.toUpperCase() });
+
+	it("isn't drawn when no product qualifies", () => {
+		expect(buildPricePanel([])).toBeNull();
+	});
+
+	it("keeps the ranked order and caps at an even row", () => {
+		const ranked = ["a", "b", "c", "d", "e"].map((id) =>
+			product(id, [
+				store("LIDL", [point("2026-04", 100), point("2026-05", 110)], 10),
+			]),
+		);
+		const panel = buildPricePanel(ranked);
+		expect(panel?.cards.map((c) => c.productId)).toEqual(["a", "b", "c"]);
+	});
+
+	it("says the change and since when, and at which store", () => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store("MERCADONA", [point("2026-05", 120), point("2026-09", 125)], 4),
+			]),
+		]);
+		expect(panel?.cards[0]).toMatchObject({
+			priceText: "€1.25",
+			unitLabel: "per kg",
+			change: { direction: "up", text: "4%" },
+			summary: "4% since May",
+			storeText: "at MERCADONA",
+		});
+	});
+
+	it("says latest or offer price while there's no change to show", () => {
+		const panel = buildPricePanel([
+			product("one", [store("LIDL", [point("2026-04", 100)])]),
+			product("offer", [
+				store("LIDL", [point("2026-04", 90, { offerOnly: true })]),
+			]),
+		]);
+		expect(panel?.cards.map((c) => c.summary)).toEqual([
+			"Latest price",
+			"Offer price",
+		]);
+	});
+
+	it("plots only the headline store, scaled to its own prices", () => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store("MERCADONA", [point("2026-04", 100), point("2026-06", 200)], 100),
+				store("LIDL", [point("2026-05", 1000)]),
+			]),
+		]);
+		const card = panel?.cards[0];
+		expect(card?.points.map((p) => [p.monthIndex, p.yFraction])).toEqual([
+			[0, 0.1],
+			[2, 0.9],
+		]);
+		expect(card?.segments).toHaveLength(1);
+		expect(card?.segments[0].dotted).toBe(true);
+	});
+
+	it("puts a flat line mid-plot and labels the axis's two ends", () => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store("LIDL", [point("2026-04", 100), point("2026-09", 100)], 0),
+			]),
+		]);
+		expect(panel?.cards[0].points.every((p) => p.yFraction === 0.5)).toBe(true);
+		expect(panel).toMatchObject({
+			monthCount: 6,
+			firstMonthLabel: "Apr",
+			lastMonthLabel: "Sept",
+		});
 	});
 });
