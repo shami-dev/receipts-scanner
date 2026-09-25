@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useFetcher, useSearchParams } from "react-router";
+import { data, Link, useFetcher, useSearchParams } from "react-router";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { MagnifyingGlassIcon, XIcon } from "~/components/icons";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import { Toast } from "~/components/ui/toast";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { receiptThumbnailUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
@@ -16,6 +16,7 @@ import {
 	resolveDateRange,
 } from "~/lib/date-range";
 import { fileTypeFromContentType } from "~/lib/file-type";
+import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
 import {
 	getFirstReceiptDateForUser,
@@ -71,13 +72,16 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const url = new URL(request.url);
+	// "Receipt deleted", from the detail page's delete — which can land on the
+	// empty state below when it removed the last one.
+	const { toast, headers } = await readFlash(request);
 
 	// No receipts on record at all: nothing to search or filter, so the route
 	// short-circuits to the same empty state the dashboard shows for the same
 	// reason (see `DashboardEmptyState`'s doc comment).
 	const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
 	if (firstReceiptDate === null) {
-		return { ready: false as const };
+		return data({ ready: false as const, toast }, { headers });
 	}
 
 	const rawRange = url.searchParams.get("range") ?? "3months";
@@ -150,23 +154,27 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		productTypeMatch?.receiptCount ??
 		monthSubtotals.reduce((sum, m) => sum + m.receiptCount, 0);
 
-	return {
-		ready: true as const,
-		rows: page.rows.map(toReceiptRow),
-		nextCursor: page.nextCursor,
-		monthSubtotals,
-		totalCents,
-		receiptCount,
-		rangeParam,
-		rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
-		customFrom: rangeParam === "custom" ? fromParam : "",
-		customTo: rangeParam === "custom" ? toParam : "",
-		chain: chain || null,
-		storeQuery,
-		productTypeId: productTypeId ?? null,
-		productTypeName,
-		lineCount: productTypeMatch?.lineCount ?? 0,
-	};
+	return data(
+		{
+			ready: true as const,
+			toast,
+			rows: page.rows.map(toReceiptRow),
+			nextCursor: page.nextCursor,
+			monthSubtotals,
+			totalCents,
+			receiptCount,
+			rangeParam,
+			rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
+			customFrom: rangeParam === "custom" ? fromParam : "",
+			customTo: rangeParam === "custom" ? toParam : "",
+			chain: chain || null,
+			storeQuery,
+			productTypeId: productTypeId ?? null,
+			productTypeName,
+			lineCount: productTypeMatch?.lineCount ?? 0,
+		},
+		{ headers },
+	);
 }
 
 type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
@@ -298,25 +306,6 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 	const [storeInput, setStoreInput] = useState(storeQuery);
 	const fetcher = useFetcher<Route.ComponentProps["loaderData"]>();
 
-	// Set once from the URL a delete redirected back with, then stripped so a
-	// refresh of this page doesn't re-show it — the toast is a one-shot receipt
-	// of that navigation, not page state.
-	const [showDeletedToast, setShowDeletedToast] = useState(
-		() => searchParams.get("deleted") === "1",
-	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount to consume the redirect's own query param
-	useEffect(() => {
-		if (searchParams.get("deleted") !== "1") return;
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.delete("deleted");
-				return next;
-			},
-			{ replace: true },
-		);
-	}, []);
-
 	// A real filter change (range, custom dates or store) reloads the route and
 	// replaces the list from page one; a "Load more" fetch does not touch these,
 	// since it goes through `fetcher` instead.
@@ -407,12 +396,6 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 
 	return (
 		<div className="mx-auto max-w-3xl">
-			{showDeletedToast && (
-				<Toast tone="success" onDismiss={() => setShowDeletedToast(false)}>
-					Receipt deleted
-				</Toast>
-			)}
-
 			{(chain || productTypeName) && (
 				<div className="mb-3 flex flex-wrap items-center gap-2">
 					<Link
@@ -524,9 +507,19 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 
 export default function Receipts({ loaderData }: Route.ComponentProps) {
 	if (!loaderData.ready) {
-		return <DashboardEmptyState />;
+		return (
+			<>
+				<DashboardEmptyState />
+				<FlashToast toast={loaderData.toast} />
+			</>
+		);
 	}
-	return <ReceiptsReady data={loaderData} />;
+	return (
+		<>
+			<ReceiptsReady data={loaderData} />
+			<FlashToast toast={loaderData.toast} />
+		</>
+	);
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

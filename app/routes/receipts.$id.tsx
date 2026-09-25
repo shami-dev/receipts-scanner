@@ -1,20 +1,14 @@
-import { useEffect, useState } from "react";
-import {
-	data,
-	Link,
-	redirect,
-	useNavigation,
-	useSearchParams,
-	useSubmit,
-} from "react-router";
+import { useState } from "react";
+import { data, Link, useNavigation, useSubmit } from "react-router";
 import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
 import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import { Toast } from "~/components/ui/toast";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { receiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { fileTypeFromContentType } from "~/lib/file-type";
+import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import { formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
@@ -42,11 +36,15 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 
 	// The edit form's suggestion lists are only worth fetching when it's open.
 	// Global taxonomy tables, no user scoping — see the queries' own comments.
-	const [receipt, knownSubcategories, knownProductTypes] = await Promise.all([
-		getReceiptForUser(user.id, params.id),
-		editing ? listSubcategoryNamesByCategory() : null,
-		editing ? listProductTypeNamesBySubcategory() : null,
-	]);
+	// The flash is "Changes saved", from an edit's own save redirecting back
+	// here.
+	const [receipt, knownSubcategories, knownProductTypes, flash] =
+		await Promise.all([
+			getReceiptForUser(user.id, params.id),
+			editing ? listSubcategoryNamesByCategory() : null,
+			editing ? listProductTypeNamesBySubcategory() : null,
+			readFlash(request),
+		]);
 	if (!receipt) {
 		throw new Response("Not Found", { status: 404 });
 	}
@@ -56,22 +54,26 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 			? fileTypeFromContentType(receipt.sourceContentType)
 			: null;
 
-	return {
-		id: receipt.id,
-		storeName: receipt.storeName,
-		transactionDate: receipt.transactionDate,
-		totalPaidCents: receipt.totalPaidCents,
-		currency: receipt.currency,
-		filename: receipt.sourceFilename,
-		extracted: savedReceiptToExtraction(receipt),
-		previewUrl:
-			receipt.sourcePublicId && fileType
-				? receiptPreviewUrl(receipt.sourcePublicId, fileType)
-				: null,
-		editing,
-		knownSubcategories: knownSubcategories ?? {},
-		knownProductTypes: knownProductTypes ?? {},
-	};
+	return data(
+		{
+			id: receipt.id,
+			storeName: receipt.storeName,
+			transactionDate: receipt.transactionDate,
+			totalPaidCents: receipt.totalPaidCents,
+			currency: receipt.currency,
+			filename: receipt.sourceFilename,
+			extracted: savedReceiptToExtraction(receipt),
+			previewUrl:
+				receipt.sourcePublicId && fileType
+					? receiptPreviewUrl(receipt.sourcePublicId, fileType)
+					: null,
+			editing,
+			knownSubcategories: knownSubcategories ?? {},
+			knownProductTypes: knownProductTypes ?? {},
+			toast: flash.toast,
+		},
+		{ headers: flash.headers },
+	);
 }
 
 export async function action({ request, params, context }: Route.ActionArgs) {
@@ -89,7 +91,10 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		if (!deleted) {
 			throw new Response("Not Found", { status: 404 });
 		}
-		return redirect("/receipts?deleted=1");
+		return redirectWithToast("/receipts", {
+			tone: "success",
+			message: "Receipt deleted",
+		});
 	}
 
 	if (intent !== "update") {
@@ -128,7 +133,10 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		throw new Response("Not Found", { status: 404 });
 	}
 
-	return redirect(`/receipts/${encodeURIComponent(params.id)}?saved=1`);
+	return redirectWithToast(`/receipts/${encodeURIComponent(params.id)}`, {
+		tone: "success",
+		message: "Changes saved",
+	});
 }
 
 export default function ReceiptDetail({
@@ -147,6 +155,7 @@ export default function ReceiptDetail({
 		editing,
 		knownSubcategories,
 		knownProductTypes,
+		toast,
 	} = loaderData;
 	const viewHref = `/receipts/${encodeURIComponent(id)}`;
 	const [deleteOpen, setDeleteOpen] = useState(false);
@@ -155,27 +164,6 @@ export default function ReceiptDetail({
 	const isDeleting =
 		navigation.state !== "idle" &&
 		navigation.formData?.get("intent") === "delete";
-
-	// The redirect after a saved edit lands here with `?saved=1`. Consumed into
-	// state and stripped from the URL, so a refresh doesn't re-show the toast.
-	// Keyed on the param rather than run once on mount like `/receipts`'
-	// `?deleted=1`: saving redirects from `?edit` to this same route, which
-	// re-renders the mounted component instead of mounting a new one.
-	const [searchParams, setSearchParams] = useSearchParams();
-	const [showSavedToast, setShowSavedToast] = useState(false);
-	const savedParam = searchParams.get("saved");
-	useEffect(() => {
-		if (savedParam !== "1") return;
-		setShowSavedToast(true);
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.delete("saved");
-				return next;
-			},
-			{ replace: true },
-		);
-	}, [savedParam, setSearchParams]);
 
 	function handleConfirmDelete() {
 		const fd = new FormData();
@@ -187,11 +175,9 @@ export default function ReceiptDetail({
 
 	return (
 		<main className="container mx-auto max-w-6xl">
-			{showSavedToast && !editing && (
-				<Toast tone="success" onDismiss={() => setShowSavedToast(false)}>
-					Changes saved
-				</Toast>
-			)}
+			{/* No `!editing` guard needed: the only flash here is "Changes saved",
+			 * which the save redirect sets on the plain view URL. */}
+			<FlashToast toast={toast} />
 
 			{editing ? (
 				<>

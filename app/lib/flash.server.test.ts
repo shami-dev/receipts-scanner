@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { flashHeaders, readFlash, redirectWithToast } from "~/lib/flash.server";
+
+/** A request carrying the cookies a response's `Set-Cookie` headers set. */
+function requestWithCookies(headers: Headers): Request {
+	const cookie = headers
+		.getSetCookie()
+		.map((line) => line.split(";")[0])
+		.join("; ");
+	return new Request("https://example.test/", { headers: { Cookie: cookie } });
+}
+
+describe("flash toasts", () => {
+	it("hands a toast to the next request exactly once", async () => {
+		const set = await flashHeaders({ tone: "success", message: "Saved" });
+		const { toast, headers } = await readFlash(requestWithCookies(set));
+
+		expect(toast).toMatchObject({ tone: "success", message: "Saved" });
+		expect(typeof toast?.id).toBe("string");
+		// The read clears it: the cookie comes back expired.
+		const [cleared] = headers.getSetCookie();
+		expect(cleared).toMatch(/^flash=;/);
+		expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
+	});
+
+	it("gives each flash its own id", async () => {
+		const a = await readFlash(
+			requestWithCookies(await flashHeaders({ tone: "neutral", message: "x" })),
+		);
+		const b = await readFlash(
+			requestWithCookies(await flashHeaders({ tone: "neutral", message: "x" })),
+		);
+		expect(a.toast?.id).not.toBe(b.toast?.id);
+	});
+
+	it("sets no cookie when there is nothing to read", async () => {
+		const { toast, headers } = await readFlash(
+			new Request("https://example.test/"),
+		);
+		expect(toast).toBeNull();
+		expect(headers.getSetCookie()).toEqual([]);
+	});
+
+	it("ignores a tampered cookie", async () => {
+		const set = await flashHeaders({ tone: "success", message: "Saved" });
+		const [name, value] = set.getSetCookie()[0].split(";")[0].split("=");
+		const forged = new Request("https://example.test/", {
+			headers: { Cookie: `${name}=${value.slice(0, -4)}AAAA` },
+		});
+		const { toast } = await readFlash(forged);
+		expect(toast).toBeNull();
+	});
+
+	it("serializes HttpOnly, Lax, short-lived", async () => {
+		const [line] = (
+			await flashHeaders({ tone: "warning", message: "Gone" })
+		).getSetCookie();
+		expect(line).toMatch(/HttpOnly/);
+		expect(line).toMatch(/SameSite=Lax/);
+		expect(line).toMatch(/Max-Age=60/);
+	});
+
+	it("redirects with the toast's cookie attached", async () => {
+		const response = await redirectWithToast("/receipts", {
+			tone: "success",
+			message: "Receipt deleted",
+		});
+		expect(response.status).toBe(302);
+		expect(response.headers.get("Location")).toBe("/receipts");
+		const { toast } = await readFlash(requestWithCookies(response.headers));
+		expect(toast?.message).toBe("Receipt deleted");
+	});
+});

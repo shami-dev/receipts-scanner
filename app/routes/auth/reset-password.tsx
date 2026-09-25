@@ -1,15 +1,9 @@
 import { APIError } from "better-auth/api";
-import {
-	data,
-	Form,
-	Link,
-	redirect,
-	useNavigation,
-	useSearchParams,
-} from "react-router";
+import { data, Form, Link, useNavigation, useSearchParams } from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { auth } from "~/lib/auth.server";
+import { redirectWithToast } from "~/lib/flash.server";
 
 import type { Route } from "./+types/reset-password";
 
@@ -56,7 +50,10 @@ export async function action({ request }: Route.ActionArgs) {
 		throw error;
 	}
 
-	return redirect("/login?reset=success");
+	return redirectWithToast("/login", {
+		tone: "success",
+		message: "Your password has been reset. Sign in with your new password.",
+	});
 }
 
 export default function ResetPassword({ actionData }: Route.ComponentProps) {

@@ -4,7 +4,6 @@ import {
 	redirect,
 	useNavigate,
 	useNavigation,
-	useSearchParams,
 	useSubmit,
 } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
@@ -18,10 +17,12 @@ import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { userContext } from "~/lib/context";
+import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -79,8 +80,46 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
 	};
 }
 
-/** How a review was finished — named in the URL of wherever it goes next. */
+/** How a review was finished — the toast wherever it goes next says which. */
 type ReviewOutcome = "saved" | "discarded";
+
+/**
+ * What the page a finished review lands on says about it. Landing on the next
+ * review gets its own wording, because a different receipt filling the same
+ * form is otherwise easy to mistake for a discard that did nothing.
+ */
+const OUTCOME_TOAST: Record<
+	ReviewOutcome,
+	Record<"next" | "elsewhere", { tone: ToastTone; message: string }>
+> = {
+	saved: {
+		next: { tone: "success", message: "Receipt saved. Here's the next one." },
+		elsewhere: {
+			tone: "success",
+			message: "Receipt saved. It counts towards your spending from now on.",
+		},
+	},
+	// Not a win, just a thing that happened — hence the quiet tone.
+	discarded: {
+		next: {
+			tone: "neutral",
+			message: "Receipt discarded. Here's the next one.",
+		},
+		elsewhere: {
+			tone: "neutral",
+			message: "Receipt discarded. The photo and the extracted items are gone.",
+		},
+	},
+};
+
+/** Where a review link that leads nowhere (no token, or one gone) ends up. */
+function missingReview() {
+	return redirectWithToast("/to-review", {
+		tone: "warning",
+		message:
+			"We couldn't find that review — it may have been saved or discarded.",
+	});
+}
 
 /**
  * Where "Save and next" and a discard go: the next receipt waiting in the To
@@ -90,11 +129,6 @@ type ReviewOutcome = "saved" | "discarded";
  * `queueBefore` is the queue as it was *before* the finished review left it —
  * its position is what "next" is relative to, and a row that is already gone
  * has none.
- *
- * The outcome rides along either way. On the dashboard it is the confirmation
- * toast; on the next review it is the same toast, because a different receipt
- * filling the same form is otherwise easy to mistake for a discard that did
- * nothing.
  */
 function nextReview(
 	queueBefore: readonly { id: string }[],
@@ -106,9 +140,9 @@ function nextReview(
 		finishedToken,
 	);
 	if (next) {
-		return redirect(`${reviewPath(next)}&${outcome}=1`);
+		return redirectWithToast(reviewPath(next), OUTCOME_TOAST[outcome].next);
 	}
-	return redirect(`/dashboard?${outcome}=1`);
+	return redirectWithToast("/dashboard", OUTCOME_TOAST[outcome].elsewhere);
 }
 
 /**
@@ -118,7 +152,10 @@ function nextReview(
  */
 function afterSave(queueBefore: readonly { id: string }[], savedToken: string) {
 	const othersWaiting = queueBefore.some((entry) => entry.id !== savedToken);
-	return redirect(othersWaiting ? "/to-review?saved=1" : "/dashboard?saved=1");
+	return redirectWithToast(
+		othersWaiting ? "/to-review" : "/dashboard",
+		OUTCOME_TOAST.saved.elsewhere,
+	);
 }
 
 function reviewPath(token: string): string {
@@ -131,12 +168,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const url = new URL(request.url);
 	const token = url.searchParams.get("token");
 	if (!token) {
-		return redirect("/to-review?missing=1");
+		return missingReview();
 	}
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/to-review?missing=1");
+		return missingReview();
 	}
 
 	// Whether another receipt is waiting after this one — "Save and next" only
@@ -157,7 +194,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// The duplicate check runs alongside it: same shop, date and total as a
 	// receipt already saved means this is probably the same purchase, whatever
 	// the two photos looked like. Advisory — the page shows it, the user decides.
-	const [knownSubcategories, knownProductTypes, possibleDuplicate] =
+	//
+	// The flash is the toast for the review that just ended, when this one is
+	// the "next" it advanced to.
+	const [knownSubcategories, knownProductTypes, possibleDuplicate, flash] =
 		await Promise.all([
 			listSubcategoryNamesByCategory(),
 			listProductTypeNamesBySubcategory(),
@@ -165,23 +205,28 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				user.id,
 				duplicateCriteria(pending.extracted),
 			),
+			readFlash(request),
 		]);
 
-	return {
-		token,
-		hasNext,
-		knownSubcategories,
-		knownProductTypes,
-		filename: pending.filename,
-		// The picture of the receipt, rendered beside the fields. Cloudinary
-		// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
-		// component could not compose this URL even if it wanted to.
-		previewUrl: pending.previewUrl,
-		extracted: pending.extracted,
-		// A saved receipt this one looks like a second copy of, or null. Re-checked
-		// authoritatively in the action against the edited draft.
-		possibleDuplicate: possibleDuplicate ?? null,
-	};
+	return data(
+		{
+			token,
+			hasNext,
+			knownSubcategories,
+			knownProductTypes,
+			filename: pending.filename,
+			// The picture of the receipt, rendered beside the fields. Cloudinary
+			// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
+			// component could not compose this URL even if it wanted to.
+			previewUrl: pending.previewUrl,
+			extracted: pending.extracted,
+			// A saved receipt this one looks like a second copy of, or null. Re-checked
+			// authoritatively in the action against the edited draft.
+			possibleDuplicate: possibleDuplicate ?? null,
+			toast: flash.toast,
+		},
+		{ headers: flash.headers },
+	);
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -201,7 +246,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 	const pending = await getPendingReceipt(token, user.id);
 	if (!pending) {
-		return redirect("/to-review?missing=1");
+		return missingReview();
 	}
 
 	// "This is not a receipt I want to keep" — the Discard button.
@@ -306,18 +351,6 @@ export async function action({ request, context }: Route.ActionArgs) {
 		: afterSave(queue, token);
 }
 
-/** The toast a review opens with when the previous one just ended. */
-const CONFIRMATION: Record<
-	ReviewOutcome,
-	{ tone: ToastTone; message: string }
-> = {
-	saved: { tone: "success", message: "Receipt saved. Here's the next one." },
-	discarded: {
-		tone: "neutral",
-		message: "Receipt discarded. Here's the next one.",
-	},
-};
-
 /**
  * Working the To review list advances by redirecting to `/to-review/receipt?token=<next>`, which
  * changes a search param without unmounting the route — so React keeps the same
@@ -352,6 +385,7 @@ function ReviewReceiptForm({
 		knownSubcategories,
 		knownProductTypes,
 		possibleDuplicate,
+		toast,
 	} = loaderData;
 	const { draft, actions } = useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -363,32 +397,6 @@ function ReviewReceiptForm({
 	// Set by "Save and next" just before it submits the form, read (and reset)
 	// by `handleSubmit` — so Enter in a field, and plain Save, stay plain Save.
 	const saveAndNext = useRef(false);
-	const [searchParams, setSearchParams] = useSearchParams();
-
-	// `?saved=1` / `?discarded=1` — the review before this one just ended (see
-	// `nextReview`). Read once on mount, which is once per receipt since the
-	// form is keyed on the token, and stripped straight back off the URL so a
-	// refresh doesn't replay it — same shape as the dashboard's confirmation.
-	const [confirmation, setConfirmation] = useState<ReviewOutcome | null>(() => {
-		if (searchParams.get("saved") === "1") return "saved";
-		if (searchParams.get("discarded") === "1") return "discarded";
-		return null;
-	});
-	// Runs once, off the URL this receipt mounted with.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
-	useEffect(() => {
-		if (searchParams.has("saved") || searchParams.has("discarded")) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.delete("saved");
-					next.delete("discarded");
-					return next;
-				},
-				{ replace: true },
-			);
-		}
-	}, []);
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
@@ -591,14 +599,8 @@ function ReviewReceiptForm({
 					</h1>
 				</div>
 
-				{confirmation && !errorMessage && (
-					<Toast
-						tone={CONFIRMATION[confirmation].tone}
-						onDismiss={() => setConfirmation(null)}
-					>
-						{CONFIRMATION[confirmation].message}
-					</Toast>
-				)}
+				{/* The review before this one just ended (see `nextReview`). */}
+				{!errorMessage && <FlashToast toast={toast} />}
 
 				{errorMessage && (
 					<Toast

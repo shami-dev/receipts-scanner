@@ -1,23 +1,22 @@
 import { APIError } from "better-auth/api";
-import { useEffect, useState } from "react";
-import {
-	data,
-	Form,
-	Link,
-	redirect,
-	useNavigation,
-	useSearchParams,
-} from "react-router";
+import { data, Form, Link, redirect, useNavigation } from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { Toast } from "~/components/ui/toast";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { auth } from "~/lib/auth.server";
 import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
+import { readFlash } from "~/lib/flash.server";
 
 import type { Route } from "./+types/login";
+
+/** The one flash that lands here: a password reset's success. */
+export async function loader({ request }: Route.LoaderArgs) {
+	const { toast, headers } = await readFlash(request);
+	return data({ toast }, { headers });
+}
 
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData();
@@ -58,41 +57,19 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 }
 
-export default function Login({ actionData }: Route.ComponentProps) {
-	const [searchParams, setSearchParams] = useSearchParams();
+export default function Login({
+	loaderData,
+	actionData,
+}: Route.ComponentProps) {
 	const navigation = useNavigation();
 	// "loading" too: after a successful sign-in the action's redirect keeps
 	// the button busy until /dashboard has loaded.
 	const isSubmitting =
 		navigation.state !== "idle" && navigation.formMethod === "POST";
-	// Captured into state once rather than read from `searchParams` on every
-	// render — the effect below strips `?reset=success` right back off the URL,
-	// and left in place it would reappear on a plain refresh.
-	const [resetSuccess, setResetSuccess] = useState(
-		() => searchParams.get("reset") === "success",
-	);
-	// Runs once, off the URL this route mounted with.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
-	useEffect(() => {
-		if (searchParams.has("reset")) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.delete("reset");
-					return next;
-				},
-				{ replace: true },
-			);
-		}
-	}, []);
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
-			{resetSuccess && (
-				<Toast tone="success" onDismiss={() => setResetSuccess(false)}>
-					Your password has been reset. Sign in with your new password.
-				</Toast>
-			)}
+			<FlashToast toast={loaderData.toast} />
 			<div className="card w-full max-w-md bg-base-100 shadow-xl">
 				<div className="card-body">
 					<h1 className="card-title text-2xl">Sign in</h1>
