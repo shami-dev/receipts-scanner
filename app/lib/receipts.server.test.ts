@@ -1623,6 +1623,36 @@ describe("getReceiptForUser", () => {
 		).toBe("Milk");
 	});
 
+	it("keeps the printed price breakdown, net total untouched", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Leite",
+					unitPriceCents: 99,
+					grossPriceCents: 198,
+					discountCents: 20,
+					totalPriceCents: 178,
+					taxClass: "A",
+					taxRatePercent: 6,
+					discountPercent: 10,
+				}),
+			]),
+		);
+		const [row] = await db.select().from(schema.receipts);
+
+		const found = await receiptsServer.getReceiptForUser(USER_ID, row.id);
+		expect(found?.items[0]).toMatchObject({
+			totalPriceCents: 178,
+			grossPriceCents: 198,
+			discountCents: 20,
+			taxClass: "A",
+			taxRatePercent: 6,
+			discountPercent: 10,
+			originalUnitPriceCents: null,
+			loyaltyDiscountCents: null,
+		});
+	});
+
 	it("is undefined for another user's receipt", async () => {
 		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
 		const [row] = await db.select().from(schema.receipts);

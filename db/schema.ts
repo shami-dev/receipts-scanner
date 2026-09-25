@@ -392,6 +392,36 @@ export const receiptItems = sqliteTable(
 		totalPriceCents: integer("total_price_cents").notNull(),
 
 		/**
+		 * The printed breakdown behind `totalPriceCents`: the pre-discount gross
+		 * price, the discount taken off it (`grossPriceCents - discountCents ===
+		 * totalPriceCents`), and the tax marker and rate the receipt printed for
+		 * this line. `receipt-net-price.ts`'s `toNetLine` used to reduce this away
+		 * entirely at the persistence boundary; these columns are what stops that
+		 * reduction from being a loss.
+		 *
+		 * Nullable, not defaulted: a row written before this column existed has no
+		 * known breakdown, and `saved-receipt-draft.ts` treats a null the same way
+		 * it always treated a saved receipt — gross = total, no discount, tax
+		 * unknown — rather than inventing one.
+		 */
+		grossPriceCents: integer("gross_price_cents"),
+		discountCents: integer("discount_cents"),
+		taxClass: text("tax_class"),
+		taxRatePercent: real("tax_rate_percent"),
+
+		/**
+		 * Promotion detail the receipt sometimes prints alongside the discount
+		 * above: the shelf price before any promotion, the loyalty-card-specific
+		 * slice of the discount, and the discount expressed as a percent. All
+		 * optional on the extraction itself — most receipts print none of them —
+		 * so null means either "not printed" or "row predates this column",
+		 * indistinguishably, same as the fields above.
+		 */
+		originalUnitPriceCents: integer("original_unit_price_cents"),
+		loyaltyDiscountCents: integer("loyalty_discount_cents"),
+		discountPercent: real("discount_percent"),
+
+		/**
 		 * Whether this line is food or drink. This app tracks food only, so a
 		 * non-food line (cleaning products, toiletries, homeware) is flagged
 		 * `false` — the review screen offers it for removal, and a line the

@@ -420,6 +420,14 @@ export type ReceiptDetailItem = {
 	unitPriceCents: number;
 	totalPriceCents: number;
 	pantryRelevant: boolean;
+	/** Null on a line saved before this breakdown was stored. */
+	grossPriceCents: number | null;
+	discountCents: number | null;
+	taxClass: string | null;
+	taxRatePercent: number | null;
+	originalUnitPriceCents: number | null;
+	loyaltyDiscountCents: number | null;
+	discountPercent: number | null;
 };
 
 export type ReceiptDetail = {
@@ -486,6 +494,13 @@ export async function getReceiptForUser(
 			unitPriceCents: item.unitPriceCents,
 			totalPriceCents: item.totalPriceCents,
 			pantryRelevant: item.pantryRelevant,
+			grossPriceCents: item.grossPriceCents,
+			discountCents: item.discountCents,
+			taxClass: item.taxClass,
+			taxRatePercent: item.taxRatePercent,
+			originalUnitPriceCents: item.originalUnitPriceCents,
+			loyaltyDiscountCents: item.loyaltyDiscountCents,
+			discountPercent: item.discountPercent,
 		})),
 	};
 }
@@ -1432,8 +1447,10 @@ async function insertReceiptItem(
 	productId: string,
 	item: ReceiptLine,
 ): Promise<void> {
-	// The persistence boundary: the receipt's gross price and discount are
-	// reduced to the net pair these columns hold, and go no further.
+	// `quantity`/`unitPriceCents`/`totalPriceCents` stay net — nothing that
+	// reads them (the dashboard, `toNetLine`'s own callers) expects a discount
+	// folded in. The printed decomposition behind that net figure is written
+	// alongside it instead of being discarded.
 	const net = toNetLine(item);
 
 	await tx.insert(receiptItems).values({
@@ -1444,6 +1461,15 @@ async function insertReceiptItem(
 		unitPriceCents: net.unitPriceCents,
 		totalPriceCents: net.totalPriceCents,
 		pantryRelevant: item.pantryRelevant !== false,
+		grossPriceCents: item.grossPriceCents,
+		// `?? 0` guards the same pre-existing-shape gap `toNetLine` guards: a
+		// `pending_receipts` row written by the previous deploy has no discount.
+		discountCents: item.discountCents ?? 0,
+		taxClass: item.taxClass,
+		taxRatePercent: item.taxRatePercent,
+		originalUnitPriceCents: item.originalUnitPriceCents ?? null,
+		loyaltyDiscountCents: item.loyaltyDiscountCents ?? null,
+		discountPercent: item.discountPercent ?? null,
 	});
 }
 
