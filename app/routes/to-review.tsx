@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-	data,
-	Link,
-	useNavigation,
-	useSearchParams,
-	useSubmit,
-} from "react-router";
+import { data, Link, useNavigation, useSubmit } from "react-router";
 import { EnvelopeIcon } from "~/components/icons";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -13,12 +7,14 @@ import { AddressCard } from "~/components/to-review/address-card";
 import { BulkDiscardDialog } from "~/components/to-review/bulk-discard-dialog";
 import { ReplaceAddressDialog } from "~/components/to-review/replace-address-dialog";
 import { Badge } from "~/components/ui/badge";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { userContext } from "~/lib/context";
 import { readInboundEmailEnv } from "~/lib/env.server";
+import { readFlash } from "~/lib/flash.server";
 import {
 	describeCount,
 	formatCurrency,
@@ -71,9 +67,12 @@ function readIds(formData: FormData, name: string): string[] | null {
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const emailConfig = readInboundEmailEnv();
-	const [entries, failedEmails] = await Promise.all([
+	// "Receipt saved" from a review's plain Save that came back here, or a
+	// warning from a review link that led nowhere.
+	const [entries, failedEmails, flash] = await Promise.all([
 		listPendingReceipts(user.id, { request }),
 		listFailedInboundEmails(user.id, { request }),
+		readFlash(request),
 	]);
 
 	// Created on this first view of the card, not at signup — most users may
@@ -86,13 +85,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			)
 		: null;
 
-	return {
-		rows: entries.map((entry) => mapPendingReceiptToToReviewRow(entry)),
-		failedEmails: failedEmails.map((entry) =>
-			mapInboundEmailToFailedRow(entry),
-		),
-		address,
-	};
+	return data(
+		{
+			rows: entries.map((entry) => mapPendingReceiptToToReviewRow(entry)),
+			failedEmails: failedEmails.map((entry) =>
+				mapInboundEmailToFailedRow(entry),
+			),
+			address,
+			toast: flash.toast,
+		},
+		{ headers: flash.headers },
+	);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -408,33 +411,6 @@ export default function ToReview({
 	const [bulkDiscardRows, setBulkDiscardRows] = useState<ToReviewRow[] | null>(
 		null,
 	);
-	const [searchParams, setSearchParams] = useSearchParams();
-	// `?missing=1` — a review link led nowhere (`/to-review/receipt` redirects here
-	// when its token is missing or gone). `?saved=1` — a review's plain Save,
-	// which comes back here while other receipts are still waiting. Captured
-	// into state once and stripped straight back off the URL, so a plain
-	// refresh doesn't pin the toast.
-	const [showMissingToast, setShowMissingToast] = useState(
-		() => searchParams.get("missing") === "1",
-	);
-	const [showSavedToast, setShowSavedToast] = useState(
-		() => searchParams.get("saved") === "1",
-	);
-	// Runs once, off the URL this route mounted with.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
-	useEffect(() => {
-		if (searchParams.has("missing") || searchParams.has("saved")) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.delete("missing");
-					next.delete("saved");
-					return next;
-				},
-				{ replace: true },
-			);
-		}
-	}, []);
 
 	const submittedIntent =
 		navigation.state !== "idle" ? navigation.formData?.get("intent") : null;
@@ -582,17 +558,7 @@ export default function ToReview({
 
 	return (
 		<div className={`mx-auto ${hasRail ? "max-w-5xl" : "max-w-3xl"}`}>
-			{showSavedToast && (
-				<Toast tone="success" onDismiss={() => setShowSavedToast(false)}>
-					Receipt saved. It counts towards your spending from now on.
-				</Toast>
-			)}
-			{showMissingToast && (
-				<Toast tone="warning" onDismiss={() => setShowMissingToast(false)}>
-					We couldn&apos;t find that review — it may have been saved or
-					discarded.
-				</Toast>
-			)}
+			<FlashToast toast={loaderData.toast} />
 			{discardError && (
 				<Toast tone="error" onDismiss={() => setDiscardError(false)}>
 					{actionData && "error" in actionData

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
 	data,
 	useLocation,
@@ -17,7 +17,7 @@ import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { StreamedPriceHistoryPanel } from "~/components/prices/price-history-panel";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import { Toast, type ToastTone } from "~/components/ui/toast";
+import { FlashToast } from "~/components/ui/flash-toast";
 import {
 	buildCategoryBreakdown,
 	type CategoryBreakdown,
@@ -28,6 +28,7 @@ import {
 	parseDashboardRange,
 } from "~/lib/cookies.server";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
+import { readFlash } from "~/lib/flash.server";
 import { formatDateRangeCompact } from "~/lib/format";
 import {
 	buildPeriodComparison,
@@ -110,9 +111,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// The whole page is drawn from confirmed receipts; with none on record there
 	// is nothing to chart and every query below would just return zeros, so the
 	// route short-circuits to the empty state (see the audit doc §2.6).
+	// "Receipt saved" / "Receipt discarded" from a review that emptied the To
+	// review list — which can land on the empty state below, when discarding
+	// the only review there ever was.
+	const { toast, headers } = await readFlash(request);
 	const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
 	if (firstReceiptDate === null) {
-		return { ready: false as const };
+		return data({ ready: false as const, toast }, { headers });
 	}
 
 	// "Price history" doesn't depend on the period, and the page must not wait
@@ -254,15 +259,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
-	return data(payload, {
-		headers: {
-			"Set-Cookie": await dashboardRangeCookie.serialize({
-				range: rangeParam,
-				from: payload.customFrom,
-				to: payload.customTo,
-			}),
-		},
-	});
+	headers.append(
+		"Set-Cookie",
+		await dashboardRangeCookie.serialize({
+			range: rangeParam,
+			from: payload.customFrom,
+			to: payload.customTo,
+		}),
+	);
+	return data({ ...payload, toast }, { headers });
 }
 
 /** Forward the loader's `Set-Cookie` on the document response too. */
@@ -444,74 +449,11 @@ function CategoryPanels({
 
 type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 
-/**
- * How a review that has just ended reads on the page it lands on. Both come
- * from `upload.review.tsx`'s `nextReview`, which sends the last receipt of a
- * queue here with the outcome in the query string.
- */
-const CONFIRMATION: Record<
-	"saved" | "discarded",
-	{ tone: ToastTone; message: string }
-> = {
-	saved: {
-		tone: "success",
-		message: "Receipt saved. It counts towards your spending from now on.",
-	},
-	// Not a win, just a thing that happened — hence the quiet tone.
-	discarded: {
-		tone: "neutral",
-		message: "Receipt discarded. The photo and the extracted items are gone.",
-	},
-};
-
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-	const [searchParams, setSearchParams] = useSearchParams();
-	// `?saved=1` / `?discarded=1` are set once, by the redirect a review's own
-	// save or discard action sends here when it empties the To review list
-	// (`to-review.receipt.tsx`'s `nextReview`).
-	// Captured into state on the first render rather than read from
-	// `searchParams` on every one: the effect below strips the param right back
-	// off the URL, and left in place it would reappear on a plain refresh and
-	// get cloned into every other query-string navigation this page does
-	// (`setRange`, ...), pinning a stale confirmation to the dashboard
-	// indefinitely. State, not a ref, because dismissing the toast — by hand or
-	// on its own timer — has to re-render the page without it.
-	const [confirmation, setConfirmation] = useState<
-		keyof typeof CONFIRMATION | null
-	>(() => {
-		if (searchParams.get("saved") === "1") return "saved";
-		if (searchParams.get("discarded") === "1") return "discarded";
-		return null;
-	});
-	// Runs once, off the URL this route mounted with — not on every
-	// `searchParams`/`setSearchParams` identity change a later range switch
-	// produces.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
-	useEffect(() => {
-		if (searchParams.has("saved") || searchParams.has("discarded")) {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					next.delete("saved");
-					next.delete("discarded");
-					return next;
-				},
-				{ replace: true },
-			);
-		}
-	}, []);
-
 	// Rendered after both branches below, and out of the flow: it is fixed to
 	// the corner, so neither the chart nor the empty state — where discarding
 	// your only-ever review lands — moves to make room for it.
-	const toast = confirmation !== null && (
-		<Toast
-			tone={CONFIRMATION[confirmation].tone}
-			onDismiss={() => setConfirmation(null)}
-		>
-			{CONFIRMATION[confirmation].message}
-		</Toast>
-	);
+	const toast = <FlashToast toast={loaderData.toast} />;
 
 	if (!loaderData.ready) {
 		return (
