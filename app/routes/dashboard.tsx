@@ -243,8 +243,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// `subcategoryItemsUrl`.
 		fromIso: from.toISOString(),
 		toIso: to.toISOString(),
-		receiptCount: totals.receiptCount,
-		itemCount: totals.itemCount,
+		// Formatted here, not in the component: `from`/`to` are calendar days
+		// in the server's timezone, and the browser re-reading them from the ISO
+		// strings above would land on its own — a different day wherever the two
+		// differ, and a hydration mismatch.
+		caption: describeBasis(from, to, totals.receiptCount, totals.itemCount),
 		rangeLabel,
 		rangeParam,
 		rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
@@ -540,8 +543,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		subcategoryPreload,
 		fromIso,
 		toIso,
-		receiptCount,
-		itemCount,
+		caption,
 		pricePanel,
 	} = data;
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -589,12 +591,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 			<SpendingHeader
 				title={describeSpendingTitle(rangeParam, rangeLabel)}
 				totalCents={byCategory.totalCents}
-				caption={describeBasis(
-					new Date(fromIso),
-					new Date(toIso),
-					receiptCount,
-					itemCount,
-				)}
+				caption={caption}
 				isReloading={isReloading}
 				headline={periodComparison?.headline ?? null}
 				picker={
