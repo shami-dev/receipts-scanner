@@ -524,8 +524,8 @@ function GalleryPicker({ label = "September 2026" }: { label?: string }) {
 			buttonLabel={label}
 			customFrom=""
 			customTo=""
-			onApplyPreset={() => undefined}
-			onApplyCustom={() => undefined}
+			presetHref={() => "#"}
+			customRangeParams={new URLSearchParams()}
 		/>
 	);
 }

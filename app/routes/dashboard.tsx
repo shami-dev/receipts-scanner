@@ -49,7 +49,7 @@ import {
 	getSpendingsBySubcategoryForUserInRange,
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
-import type { DashboardPeriod } from "~/lib/receipts-link";
+import { type DashboardPeriod, withParams } from "~/lib/receipts-link";
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
@@ -488,7 +488,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		caption,
 		pricePanel,
 	} = data;
-	const [searchParams, setSearchParams] = useSearchParams();
+	const [searchParams] = useSearchParams();
 	const navigation = useNavigation();
 	const location = useLocation();
 	// A period switch is a same-route reload: hold the current render at reduced
@@ -507,26 +507,15 @@ function DashboardReady({ data }: { data: ReadyData }) {
 	// through unresolved so `/receipts` re-resolves the period itself.
 	const period: DashboardPeriod = { rangeParam, customFrom, customTo };
 
-	function setRange(range: string) {
-		const next = new URLSearchParams(searchParams);
-		next.set("range", range);
-		next.delete("from");
-		next.delete("to");
-		setSearchParams(next, { replace: true });
+	function presetHref(range: string) {
+		return `?${withParams(searchParams, { range })}`;
 	}
 
-	function applyCustomRange(from: string, to: string) {
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.set("range", "custom");
-				next.set("from", from);
-				next.set("to", to);
-				return next;
-			},
-			{ replace: true },
-		);
-	}
+	const customRangeParams = withParams(searchParams, {
+		range: null,
+		from: null,
+		to: null,
+	});
 
 	return (
 		<>
@@ -542,8 +531,8 @@ function DashboardReady({ data }: { data: ReadyData }) {
 						buttonLabel={rangeButtonLabel}
 						customFrom={customFrom}
 						customTo={customTo}
-						onApplyPreset={setRange}
-						onApplyCustom={applyCustomRange}
+						presetHref={presetHref}
+						customRangeParams={customRangeParams}
 					/>
 				}
 			/>

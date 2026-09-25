@@ -1,21 +1,26 @@
 import { useState } from "react";
 import { DayPicker, type DateRange as RdpDateRange } from "react-day-picker";
+import { Form } from "react-router";
 import { CaretLeftIcon } from "~/components/icons";
 import { toDateParam } from "~/lib/date-range";
 import { formatDate } from "~/lib/format";
 
 /**
  * The second view of the date-range popover: a `react-day-picker` range
- * calendar with a "‹ Presets" back link, a From/To summary and Cancel / Apply.
- * Apply hands two `YYYY-MM-DD` strings up; the parent writes the URL.
+ * calendar with a "‹ Presets" back link, a From/To summary and Cancel /
+ * Apply. Apply is a GET-form submit — `range=custom` plus the picked
+ * `from`/`to` land as hidden fields alongside the rest of the page's query.
  */
 interface CustomRangePanelProps {
 	/** `?from` / `?to` when a custom range is active, else "" — seeds the calendar. */
 	initialFrom: string;
 	initialTo: string;
+	/** The page's current params with `range`/`from`/`to` stripped — carried as hidden fields. */
+	hiddenParams: URLSearchParams;
 	onBack: () => void;
 	onCancel: () => void;
-	onApply: (from: string, to: string) => void;
+	/** Runs on submit, ahead of the form's own navigation — closes the popover. */
+	onNavigate: () => void;
 }
 
 const SUMMARY_FORMAT: Intl.DateTimeFormatOptions = {
@@ -53,16 +58,42 @@ function seedRange(from: string, to: string): RdpDateRange | undefined {
 export function CustomRangePanel({
 	initialFrom,
 	initialTo,
+	hiddenParams,
 	onBack,
 	onCancel,
-	onApply,
+	onNavigate,
 }: CustomRangePanelProps) {
 	const [range, setRange] = useState<RdpDateRange | undefined>(() =>
 		seedRange(initialFrom, initialTo),
 	);
 
 	return (
-		<div className="flex flex-col gap-3 p-3">
+		<Form
+			method="get"
+			replace
+			className="flex flex-col gap-3 p-3"
+			onSubmit={onNavigate}
+		>
+			{[...hiddenParams].map(([name, value]) => (
+				<input
+					key={`${name}=${value}`}
+					type="hidden"
+					name={name}
+					value={value}
+				/>
+			))}
+			<input type="hidden" name="range" value="custom" />
+			<input
+				type="hidden"
+				name="from"
+				value={range?.from ? toDateParam(range.from) : ""}
+			/>
+			<input
+				type="hidden"
+				name="to"
+				value={range?.to ? toDateParam(range.to) : ""}
+			/>
+
 			<button
 				type="button"
 				data-autofocus
@@ -101,18 +132,13 @@ export function CustomRangePanel({
 					Cancel
 				</button>
 				<button
-					type="button"
+					type="submit"
 					className="btn btn-primary btn-sm"
 					disabled={!range?.from || !range?.to}
-					onClick={() => {
-						if (range?.from && range?.to) {
-							onApply(toDateParam(range.from), toDateParam(range.to));
-						}
-					}}
 				>
 					Apply
 				</button>
 			</div>
-		</div>
+		</Form>
 	);
 }

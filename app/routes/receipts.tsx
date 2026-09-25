@@ -372,7 +372,7 @@ function groupRowsByMonth(
 }
 
 function ReceiptsReady({ data }: { data: ReadyData }) {
-	const [searchParams, setSearchParams] = useSearchParams();
+	const [searchParams] = useSearchParams();
 	const navigation = useNavigation();
 	const {
 		rows,
@@ -391,15 +391,15 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		lineCount,
 	} = data;
 
-	function setRange(range: string) {
-		setSearchParams(withParams(searchParams, { range }), { replace: true });
+	function presetHref(range: string) {
+		return `?${withParams(searchParams, { range })}`;
 	}
 
-	function applyCustomRange(from: string, to: string) {
-		setSearchParams(withParams(searchParams, { range: "custom", from, to }), {
-			replace: true,
-		});
-	}
+	const customRangeParams = withParams(searchParams, {
+		range: null,
+		from: null,
+		to: null,
+	});
 
 	// "Load more" asks for one page more — the loader re-reads pages 1..N+1, so
 	// what's on screen always matches the URL (refresh, Back, a shared link).
@@ -458,8 +458,8 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 					buttonLabel={rangeButtonLabel}
 					customFrom={customFrom}
 					customTo={customTo}
-					onApplyPreset={setRange}
-					onApplyCustom={applyCustomRange}
+					presetHref={presetHref}
+					customRangeParams={customRangeParams}
 				/>
 			</div>
 
