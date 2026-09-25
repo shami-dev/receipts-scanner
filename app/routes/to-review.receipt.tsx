@@ -1,13 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-	data,
-	Form,
-	redirect,
-	useBeforeUnload,
-	useBlocker,
-	useNavigation,
-	useSubmit,
-} from "react-router";
+import { data, Form, redirect, useNavigation, useSubmit } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
@@ -24,6 +16,7 @@ import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -404,22 +397,7 @@ function ReviewReceiptForm({
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const isDirty = !draftMatchesExtraction(draft, extracted);
-	// Guards "Review later" / Back / Forward, not the save's or discard's own
-	// POST-then-redirect (`isSaving` covers those navigations too, so it must
-	// stay excluded here or a successful submit's own redirect would block on
-	// itself).
-	const blocker = useBlocker(
-		({ currentLocation, nextLocation }) =>
-			isDirty &&
-			!isSaving &&
-			currentLocation.pathname + currentLocation.search !==
-				nextLocation.pathname + nextLocation.search,
-	);
-	// The only guard possible for a tab close or reload — the browser's own
-	// prompt, not `UnsavedChangesDialog` (no client-side navigation to block).
-	useBeforeUnload((e) => {
-		if (isDirty) e.preventDefault();
-	});
+	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
 		actionData && "error" in actionData ? actionData.error : null;
@@ -738,11 +716,7 @@ function ReviewReceiptForm({
 				formId={discardFormId}
 				isSaving={isSaving}
 			/>
-			<UnsavedChangesDialog
-				open={blocker.state === "blocked"}
-				onStay={() => blocker.reset?.()}
-				onLeave={() => blocker.proceed?.()}
-			/>
+			<UnsavedChangesDialog {...unsavedChangesGuard} />
 		</main>
 	);
 }

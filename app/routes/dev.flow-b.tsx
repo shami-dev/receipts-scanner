@@ -9,6 +9,7 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
+import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
@@ -46,6 +47,7 @@ const STATES = [
 	{ id: "duplicate", label: "7 · Possible duplicate" },
 	{ id: "implausible-date", label: "8 · Date looks wrong" },
 	{ id: "non-purchase", label: "9 · Not a purchase" },
+	{ id: "unsaved", label: "10 · Unsaved changes" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -69,6 +71,8 @@ const NOTES: Record<StateId, string> = {
 		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "It\'s correct" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
 	"non-purchase":
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
+	unsaved:
+		"Guards Review later, Cancel, a nav link, and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. Stay dismisses it in place; Leave lets the blocked navigation through and the edits are gone. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -593,6 +597,12 @@ export default function DevFlowB() {
 					onCancel={() => setActive("review")}
 					formId={discardFormId}
 					isSaving={false}
+				/>
+				{/* The gallery has no real navigation to block, so both buttons just close it. */}
+				<UnsavedChangesDialog
+					open={active === "unsaved"}
+					onStay={() => setActive("review")}
+					onLeave={() => setActive("review")}
 				/>
 
 				<aside className="flex gap-4 rounded-box border border-hairline bg-base-100 px-5 py-4">

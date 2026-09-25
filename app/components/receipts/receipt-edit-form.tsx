@@ -1,10 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-	useBeforeUnload,
-	useBlocker,
-	useNavigation,
-	useSubmit,
-} from "react-router";
+import { useNavigation, useSubmit } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
@@ -16,6 +11,7 @@ import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	createReceiptDraft,
@@ -75,23 +71,7 @@ export function ReceiptEditForm({
 	const submit = useSubmit();
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const isDirty = changes.length > 0;
-	// Guards Link clicks and Back/Forward, not the save's own POST-then-redirect
-	// (`isSaving` covers that navigation too, so it must stay excluded here or
-	// the redirect right after a successful save would get blocked on itself).
-	// Compared as pathname + search, not pathname alone — Cancel's `viewHref`
-	// only drops the `?edit` query, leaving the pathname unchanged.
-	const blocker = useBlocker(
-		({ currentLocation, nextLocation }) =>
-			isDirty &&
-			!isSaving &&
-			currentLocation.pathname + currentLocation.search !==
-				nextLocation.pathname + nextLocation.search,
-	);
-	// The only guard possible for a tab close or reload — the browser's own
-	// prompt, not `UnsavedChangesDialog` (no client-side navigation to block).
-	useBeforeUnload((e) => {
-		if (isDirty) e.preventDefault();
-	});
+	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
 	const errorMessage =
 		clientError ??
 		(!isSaving && serverError != null && !serverErrorDismissed
@@ -266,11 +246,7 @@ export function ReceiptEditForm({
 				</div>
 			</form>
 
-			<UnsavedChangesDialog
-				open={blocker.state === "blocked"}
-				onStay={() => blocker.reset?.()}
-				onLeave={() => blocker.proceed?.()}
-			/>
+			<UnsavedChangesDialog {...unsavedChangesGuard} />
 		</>
 	);
 }
