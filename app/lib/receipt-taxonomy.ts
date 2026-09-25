@@ -212,7 +212,7 @@ export function subcategoryKey(value: string): string {
 
 /**
  * The `subcategories` row id for a category and an already-resolved
- * subcategory name — the same derivation `findOrCreateSubcategory` uses at
+ * subcategory name — the same derivation `lineTaxonomy` uses at
  * write time (`receipts.server.ts`), duplicated here so the review screen can
  * look up a subcategory's own product types before anything is saved.
  *

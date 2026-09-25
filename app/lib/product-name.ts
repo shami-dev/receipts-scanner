@@ -9,9 +9,9 @@
  * identity — accents, case, punctuation, spacing, and how a pack size is
  * spelled — and stops there. No stemming, no stopword removal, no fuzzy
  * matching: those are later layers, and a false merge here is expensive
- * because the losing spelling is never written down. `resolveProduct` returns
- * early on an alias hit, so a merged line leaves behind no `products` row and
- * no raw name of its own to split back out later.
+ * because the losing spelling is never written down. `persistExtractedReceipts`
+ * writes nothing but the item on an alias hit, so a merged line leaves behind
+ * no `products` row and no raw name of its own to split back out later.
  *
  * The output is a lookup key, never a display string. `products.rawName` keeps
  * the receipt's own wording; this only decides which `products` row a line
@@ -130,7 +130,7 @@ const PUNCTUATION = /[^\p{L}\p{N}]+/gu;
  * with every pack size rewritten in one base unit.
  *
  * Returns `""` only for input that holds no letters or digits at all —
- * `resolveProduct` skips the cascade for those rather than keying on it.
+ * `persistExtractedReceipts` skips the cascade for those rather than keying on it.
  */
 export function normalizeProductName(rawName: string): string {
 	// Decompose, then drop the combining marks: `Pêssego` and `Pessego` are the

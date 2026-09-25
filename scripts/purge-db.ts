@@ -69,8 +69,8 @@ async function purgeDb() {
 	// Explicit rather than left to `ON DELETE CASCADE` from `user`, which only
 	// fires when libSQL is enforcing foreign keys. A pending draft that survived
 	// a purge would still carry the category IDs it was classified under, and
-	// saving it would write a retired ID back (`findOrCreateCategory` inserts
-	// whatever string it is given).
+	// saving it would write a retired ID back (`lineTaxonomy` takes
+	// whatever string it is given as the category id).
 	await db.delete(pendingReceipts);
 	console.log("  deleted pending_receipts");
 	await db.delete(lastUploadBatch);

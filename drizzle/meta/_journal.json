@@ -134,6 +134,13 @@
 			"when": 1790355727537,
 			"tag": "0018_auth_rate_limit",
 			"breakpoints": true
+		},
+		{
+			"idx": 19,
+			"version": "6",
+			"when": 1790372797836,
+			"tag": "0019_stores_address_index",
+			"breakpoints": true
 		}
 	]
 }

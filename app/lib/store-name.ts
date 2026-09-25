@@ -36,7 +36,7 @@ export function normalizeStoreName(name: string): string {
  * The display/storage casing for a store name: uppercase, like the receipt
  * header it was read from. Applied where a store name is first captured from
  * a scan (`createReceiptDraft`) and again where it is persisted
- * (`findOrCreateStore`), so `stores.name` is uppercase regardless of which
+ * (`resolveStore`), so `stores.name` is uppercase regardless of which
  * casing the model or a manual correction used.
  *
  * The trailing `normalize("NFC")` guards against a model output in

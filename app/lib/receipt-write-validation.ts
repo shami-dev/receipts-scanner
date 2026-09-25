@@ -8,7 +8,7 @@ import { isValidCategoryId } from "~/lib/receipt-taxonomy";
  *
  * Money must arrive as integer cents and quantities as finite numbers — both
  * feed `toNetLine`'s arithmetic — and each line's category must be one of the
- * taxonomy's ids: `findOrCreateCategory` (`receipts.server.ts`) would
+ * taxonomy's ids: `lineTaxonomy` (`receipts.server.ts`) would
  * otherwise mint a global category row from whatever string was posted.
  */
 export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {

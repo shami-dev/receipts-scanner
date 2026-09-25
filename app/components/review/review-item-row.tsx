@@ -198,7 +198,7 @@ export function ReviewItemRow({
 	);
 
 	// The product-type bucket to suggest from is keyed by the *subcategory's*
-	// own id, derived the same way `resolveProduct` derives it at save time —
+	// own id, derived the same way `lineTaxonomy` derives it at save time —
 	// so what's offered here always matches what Save will actually write to.
 	const subcategoryDbId = subcategoryIdFor(
 		item.category,

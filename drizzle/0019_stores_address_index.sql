@@ -1,0 +1,1 @@
+CREATE INDEX `stores_address_idx` ON `stores` (`address`);
