@@ -8,8 +8,8 @@ function purchase(
 	overrides: Partial<PriceHistoryPurchase> & { transactionDate: Date },
 ): PriceHistoryPurchase {
 	return {
-		productTypeId: "banana",
-		productTypeName: "Bananas",
+		productId: "banana",
+		productName: "Bananas",
 		storeName: "LIDL",
 		unit: "kg",
 		quantity: 1,
@@ -38,9 +38,88 @@ describe("buildPriceHistory", () => {
 		]);
 		expect(result).toHaveLength(1);
 		expect(result[0]).toMatchObject({
-			productTypeId: "banana",
-			productTypeName: "Bananas",
+			productId: "banana",
+			productName: "Bananas",
+			unit: "kg",
 		});
+	});
+
+	it("never merges two different products, even of the same product type", () => {
+		// A 250g bag and a 1kg bag of coffee are different `products` rows
+		// (different printed names) under one product type — the bug this
+		// guards was grouping by the type and averaging the two together.
+		const result = buildPriceHistory([
+			purchase({
+				transactionDate: d("2026-06-01"),
+				productId: "coffee-250g",
+				productName: "Cafe 250G",
+				unit: "pieces",
+				grossPriceCents: 250,
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				productId: "coffee-250g",
+				productName: "Cafe 250G",
+				unit: "pieces",
+				grossPriceCents: 250,
+			}),
+			purchase({
+				transactionDate: d("2026-06-01"),
+				productId: "coffee-1kg",
+				productName: "Cafe 1KG",
+				unit: "pieces",
+				grossPriceCents: 900,
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				productId: "coffee-1kg",
+				productName: "Cafe 1KG",
+				unit: "pieces",
+				grossPriceCents: 900,
+			}),
+		]);
+		expect(result).toHaveLength(2);
+		const byId = new Map(result.map((r) => [r.productId, r]));
+		expect(byId.get("coffee-250g")?.stores[0].points[0].unitPriceCents).toBe(
+			250,
+		);
+		expect(byId.get("coffee-1kg")?.stores[0].points[0].unitPriceCents).toBe(
+			900,
+		);
+	});
+
+	it("splits one product id into separate lines if its purchases disagree on unit", () => {
+		// Defensive: a product's unit should never actually vary, but the two are
+		// independent facts on the row, and a mixed bucket would silently average
+		// a €/kg figure with a €/item one.
+		const result = buildPriceHistory([
+			purchase({
+				transactionDate: d("2026-06-01"),
+				unit: "kg",
+				quantity: 1,
+				grossPriceCents: 200,
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				unit: "kg",
+				quantity: 1,
+				grossPriceCents: 200,
+			}),
+			purchase({
+				transactionDate: d("2026-06-01"),
+				unit: "pieces",
+				quantity: 1,
+				grossPriceCents: 50,
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				unit: "pieces",
+				quantity: 1,
+				grossPriceCents: 50,
+			}),
+		]);
+		expect(result).toHaveLength(2);
+		expect(result.map((r) => r.unit).sort()).toEqual(["kg", "pieces"]);
 	});
 
 	it("divides by the printed amount, per kg", () => {

@@ -862,6 +862,18 @@ export async function getSpendingsByProductForUserInSubcategories(
 	}));
 }
 
+export interface PriceHistoryPurchases {
+	purchases: PriceHistoryPurchase[];
+	/**
+	 * Per `productId`, how many of that product's purchases were left out
+	 * because a `kg` line's receipt printed no weight — the count behind the
+	 * plan's "N purchases aren't shown because their receipts don't include
+	 * the weight." copy. Only that one reason is counted here; a row excluded
+	 * for predating the breakdown columns is a different, unstated case.
+	 */
+	omittedForNoPrintedWeight: Map<string, number>;
+}
+
 /**
  * Every purchase line this user's "Price history" ([[price-history-plan]])
  * can plot — the raw material `buildPriceHistory` (`price-history.ts`) folds
@@ -878,7 +890,8 @@ export async function getSpendingsByProductForUserInSubcategories(
  *   defaults a missing amount to `1`, which would plot a fabricated €/kg.
  *   A `pieces` line with no printed count has no such problem — `quantity`'s
  *   default of `1` is the correct reading of "the receipt didn't say, so it
- *   was one" — so only `kg` lines are checked.
+ *   was one" — so only `kg` lines are checked. Counted, not just dropped —
+ *   see `omittedForNoPrintedWeight`.
  *
  * Not scoped to `pantryRelevant`: a household's price history is about what
  * it actually bought and paid for, food or not, the same reading the spend
@@ -886,11 +899,11 @@ export async function getSpendingsByProductForUserInSubcategories(
  */
 export async function getPriceHistoryPurchasesForUser(
 	userId: string,
-): Promise<PriceHistoryPurchase[]> {
+): Promise<PriceHistoryPurchases> {
 	const rows = await db
 		.select({
-			productTypeId: productTypes.id,
-			productTypeName: productTypes.name,
+			productId: products.id,
+			productName: products.rawName,
 			storeName: stores.name,
 			transactionDate: receipts.transactionDate,
 			unit: receiptItems.unit,
@@ -903,7 +916,6 @@ export async function getPriceHistoryPurchasesForUser(
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
 		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
 		.innerJoin(stores, eq(receipts.storeId, stores.id))
 		.where(
 			and(
@@ -913,20 +925,27 @@ export async function getPriceHistoryPurchasesForUser(
 			),
 		);
 
-	const priceable: PriceHistoryPurchase[] = [];
+	const purchases: PriceHistoryPurchase[] = [];
+	const omittedForNoPrintedWeight = new Map<string, number>();
 	for (const row of rows) {
 		// Narrowed by the `where` above; re-checked because Drizzle's column
 		// types stay nullable regardless of the SQL filter.
 		if (row.grossPriceCents === null || row.unit === null) continue;
-		if (row.unit === "kg" && row.quantityPrinted === null) continue;
+		if (row.unit === "kg" && row.quantityPrinted === null) {
+			omittedForNoPrintedWeight.set(
+				row.productId,
+				(omittedForNoPrintedWeight.get(row.productId) ?? 0) + 1,
+			);
+			continue;
+		}
 		// Defends the division in `price-history.ts` the same way `toNetLine`
 		// guards it: a non-positive quantity is not a real amount to divide by,
 		// whatever a bad extraction printed.
 		if (row.quantity <= 0) continue;
 
-		priceable.push({
-			productTypeId: row.productTypeId,
-			productTypeName: row.productTypeName,
+		purchases.push({
+			productId: row.productId,
+			productName: row.productName,
 			storeName: row.storeName,
 			transactionDate: row.transactionDate,
 			unit: row.unit,
@@ -936,7 +955,7 @@ export async function getPriceHistoryPurchasesForUser(
 			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
 		});
 	}
-	return priceable;
+	return { purchases, omittedForNoPrintedWeight };
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

@@ -22,8 +22,17 @@ export type PriceHistoryUnit = "pieces" | "kg";
  * or a `kg` line with no printed weight).
  */
 export interface PriceHistoryPurchase {
-	productTypeId: string;
-	productTypeName: string;
+	/**
+	 * `receipt_items.product_id` — the specific real-world product (loose
+	 * tomatoes by weight, a 250g bag of coffee, a 1kg bag of the same coffee),
+	 * not the coarser `product_types` row those all share ("Produce", "Coffee").
+	 * That distinction is exactly what price history has to keep: a 250g bag
+	 * and a 1kg bag of the same coffee are two different prices to track, not
+	 * one average of both.
+	 */
+	productId: string;
+	/** The printed name behind `productId` — the card's title. */
+	productName: string;
 	/** The store name as confirmed at review — folded onto its chain here, the same way "By store" does. */
 	storeName: string;
 	transactionDate: Date;
@@ -67,8 +76,10 @@ export interface StorePriceHistory {
 }
 
 export interface ProductPriceHistory {
-	productTypeId: string;
-	productTypeName: string;
+	productId: string;
+	productName: string;
+	/** Shared by every purchase folded into this history — see `PriceHistoryPurchase.productId`'s doc for why a product's unit never varies within one of these. */
+	unit: PriceHistoryUnit;
 	/** Ranked by total spend at that store on this product, largest first — the first entry is the chart's headline line. */
 	stores: StorePriceHistory[];
 }
@@ -163,24 +174,33 @@ function totalSpentCents(purchases: PriceHistoryPurchase[]): number {
  * Every product with enough history to chart, each with one price line per
  * store it was bought at.
  *
- * A product needs purchases in at least two distinct calendar months —
- * anywhere, not necessarily the same store — to appear at all; a single
- * month is a price, not yet a history. Products are returned in the order
- * their purchases first appear; a caller ranking `/prices` cards by spend
- * does that itself, the way `rankSubcategoryItems` ranks a different list.
+ * Grouped by `productId` *and* `unit` — the specific product, pack size and
+ * all — never by the coarser product type: a 250g bag of coffee and a 1kg
+ * bag are two different things to price, and merging them would average two
+ * unrelated prices into one meaningless line. `unit` rides along in the key
+ * too, not just implied by `productId`: a product's unit is in practice
+ * always the same, but the two are independent facts on the row, and a mixed
+ * bucket would silently average a €/kg figure with a €/item one. A product
+ * needs purchases in at least two distinct calendar months — anywhere, not
+ * necessarily the same store — to appear at all; a single month is a price,
+ * not yet a history. Products are returned in the order their purchases
+ * first appear; a caller ranking `/prices` cards by spend does that itself,
+ * the way `rankSubcategoryItems` ranks a different list.
  */
 export function buildPriceHistory(
 	purchases: PriceHistoryPurchase[],
 ): ProductPriceHistory[] {
 	const byProduct = new Map<string, PriceHistoryPurchase[]>();
 	for (const p of purchases) {
-		const bucket = byProduct.get(p.productTypeId);
+		const key = `${p.productId}:${p.unit}`;
+		const bucket = byProduct.get(key);
 		if (bucket) bucket.push(p);
-		else byProduct.set(p.productTypeId, [p]);
+		else byProduct.set(key, [p]);
 	}
 
 	const result: ProductPriceHistory[] = [];
-	for (const [productTypeId, productPurchases] of byProduct) {
+	for (const productPurchases of byProduct.values()) {
+		const productId = productPurchases[0].productId;
 		const monthsSeen = new Set(
 			productPurchases.map((p) => monthKeyOf(p.transactionDate)),
 		);
@@ -203,8 +223,9 @@ export function buildPriceHistory(
 			.map((entry) => entry.history);
 
 		result.push({
-			productTypeId,
-			productTypeName: productPurchases[0].productTypeName,
+			productId,
+			productName: productPurchases[0].productName,
+			unit: productPurchases[0].unit,
 			stores,
 		});
 	}

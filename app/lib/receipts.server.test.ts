@@ -1291,9 +1291,49 @@ describe("getPriceHistoryPurchasesForUser", () => {
 			]),
 		);
 
-		const rows = await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(rows.map((r) => r.productTypeName)).toEqual(["Yoghurt"]);
-		expect(rows[0]).toMatchObject({ unit: "pieces", quantity: 1 });
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases.map((r) => r.productName)).toEqual(["Iogurte"]);
+		expect(purchases[0]).toMatchObject({ unit: "pieces", quantity: 1 });
+		expect(omittedForNoPrintedWeight.size).toBe(1);
+		expect([...omittedForNoPrintedWeight.values()]).toEqual([1]);
+	});
+
+	it("counts purchases omitted for an unprinted weight, per product", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					productType: "Tomato",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+			]),
+			receipt(
+				"Lidl",
+				[
+					line({
+						rawName: "Tomate",
+						productType: "Tomato",
+						unit: "kg",
+						quantity: null,
+						totalPriceCents: 160,
+					}),
+				],
+				160,
+				"2026-08-21",
+			),
+		);
+		const [tomate] = await db
+			.select()
+			.from(schema.products)
+			.where(eq(schema.products.rawName, "Tomate"));
+
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toEqual([]);
+		expect(omittedForNoPrintedWeight.get(tomate.id)).toBe(2);
 	});
 
 	it("keeps a kg line whose weight was printed, dividing by it", async () => {
@@ -1308,8 +1348,37 @@ describe("getPriceHistoryPurchasesForUser", () => {
 			]),
 		);
 
-		const rows = await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(rows).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
+	});
+
+	it("keeps two pack sizes of the same product type as distinct products", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Cafe 250G",
+					productType: "Coffee",
+					unit: "pieces",
+					totalPriceCents: 250,
+				}),
+				line({
+					rawName: "Cafe 1KG",
+					productType: "Coffee",
+					unit: "pieces",
+					totalPriceCents: 900,
+				}),
+			]),
+		);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		const ids = new Set(purchases.map((p) => p.productId));
+		expect(ids.size).toBe(2);
+		expect(purchases.map((p) => p.productName).sort()).toEqual([
+			"Cafe 1KG",
+			"Cafe 250G",
+		]);
 	});
 
 	it("excludes a line saved before the breakdown columns existed", async () => {
@@ -1318,17 +1387,18 @@ describe("getPriceHistoryPurchasesForUser", () => {
 			.update(schema.receiptItems)
 			.set({ grossPriceCents: null, unit: null, quantityPrinted: null });
 
-		await expect(
-			receiptsServer.getPriceHistoryPurchasesForUser(USER_ID),
-		).resolves.toEqual([]);
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toEqual([]);
+		expect(omittedForNoPrintedWeight.size).toBe(0);
 	});
 
 	it("is scoped to the requesting user", async () => {
 		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
 
-		await expect(
-			receiptsServer.getPriceHistoryPurchasesForUser("someone-else"),
-		).resolves.toEqual([]);
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser("someone-else");
+		expect(purchases).toEqual([]);
 	});
 });
 
