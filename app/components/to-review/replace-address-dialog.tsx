@@ -1,12 +1,23 @@
 import { useEffect, useId, useRef } from "react";
+import { XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
 
 interface ReplaceAddressDialogProps {
 	open: boolean;
 	email: string;
 	onCancel: () => void;
-	onConfirm: () => void;
+	/**
+	 * The `id` of the caller's `<Form>` / `<fetcher.Form>` that does the work —
+	 * the confirm button submits it, so the dialog knows nothing about routes.
+	 */
+	formId: string;
 	/** A replace is in flight; freeze the controls. */
 	isReplacing: boolean;
+	/**
+	 * Why the last attempt failed. Shown inside the dialog, which stays open so
+	 * the user can retry — a page toast would sit behind its backdrop.
+	 */
+	error?: string | null;
 }
 
 /**
@@ -20,8 +31,9 @@ export function ReplaceAddressDialog({
 	open,
 	email,
 	onCancel,
-	onConfirm,
+	formId,
 	isReplacing,
+	error,
 }: ReplaceAddressDialogProps) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -63,6 +75,13 @@ export function ReplaceAddressDialog({
 						accepting mail right away. Anything still set up to forward there —
 						a mail rule, a scanner app — will need the new address instead.
 					</p>
+					{error && (
+						<Banner
+							tone="danger"
+							icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+							title={error}
+						/>
+					)}
 				</div>
 
 				<div className="flex items-center justify-end gap-2 border-t border-hairline bg-base-200/60 px-6 py-4">
@@ -76,9 +95,9 @@ export function ReplaceAddressDialog({
 						Cancel
 					</button>
 					<button
-						type="button"
+						type="submit"
+						form={formId}
 						className="btn btn-error btn-sm"
-						onClick={onConfirm}
 						disabled={isReplacing}
 					>
 						{isReplacing && (

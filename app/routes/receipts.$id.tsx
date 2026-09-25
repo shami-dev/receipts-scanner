@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { data, Link, useNavigation, useSubmit } from "react-router";
+import { useId, useState } from "react";
+import { data, Form, Link, useNavigation } from "react-router";
 import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
 import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
@@ -159,17 +159,11 @@ export default function ReceiptDetail({
 	} = loaderData;
 	const viewHref = `/receipts/${encodeURIComponent(id)}`;
 	const [deleteOpen, setDeleteOpen] = useState(false);
-	const submit = useSubmit();
+	const deleteFormId = useId();
 	const navigation = useNavigation();
 	const isDeleting =
 		navigation.state !== "idle" &&
 		navigation.formData?.get("intent") === "delete";
-
-	function handleConfirmDelete() {
-		const fd = new FormData();
-		fd.set("intent", "delete");
-		submit(fd, { method: "post" });
-	}
 
 	const dateLabel = formatReceiptDate(transactionDate);
 
@@ -222,6 +216,11 @@ export default function ReceiptDetail({
 				</>
 			)}
 
+			{/* A plain navigation: the delete redirects to /receipts, so there's
+			    nothing to come back to here. */}
+			<Form id={deleteFormId} method="post" hidden>
+				<input type="hidden" name="intent" value="delete" />
+			</Form>
 			<DeleteReceiptDialog
 				open={deleteOpen}
 				storeName={storeName}
@@ -230,7 +229,7 @@ export default function ReceiptDetail({
 				currency={currency}
 				itemCount={extracted.receipt.items.length}
 				onCancel={() => setDeleteOpen(false)}
-				onConfirm={handleConfirmDelete}
+				formId={deleteFormId}
 				isDeleting={isDeleting}
 			/>
 		</main>

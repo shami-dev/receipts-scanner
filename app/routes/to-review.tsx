@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { data, Link, useNavigation, useSubmit } from "react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import { data, Link, useFetcher } from "react-router";
 import { EnvelopeIcon } from "~/components/icons";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -366,162 +366,235 @@ function SelectionBar({
 	);
 }
 
+/**
+ * The action's `{ error }` once a fetcher has settled on one. Hidden while a
+ * retry is in flight, so a second identical failure visibly drops out and
+ * back in rather than looking like the first one still sitting there.
+ */
+function settledError(fetcher: {
+	state: string;
+	data?: Route.ComponentProps["actionData"];
+}): string | null {
+	return fetcher.state === "idle" && fetcher.data && "error" in fetcher.data
+		? fetcher.data.error
+		: null;
+}
+
 function FailedEmailRowItem({
 	row,
-	onDismiss,
-	isDismissing,
+	dismissingAll,
 }: {
 	row: FailedEmailRow;
-	onDismiss: (id: string) => void;
-	isDismissing: boolean;
+	dismissingAll: boolean;
 }) {
+	// Its own fetcher, so two quick dismisses both land — a second navigation
+	// would cancel the first. A failure shows in the row itself, not a toast:
+	// with several rows in flight, their toasts would pile up in one corner.
+	const fetcher = useFetcher<typeof action>();
+
 	return (
 		<li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
 			<Badge tone="danger">Nothing to scan</Badge>
 			<p className="min-w-0 grow text-sm">{row.message}</p>
-			<button
-				type="button"
-				className="btn btn-ghost btn-sm shrink-0"
-				onClick={() => onDismiss(row.id)}
-				disabled={isDismissing}
-			>
-				Dismiss
-			</button>
+			<fetcher.Form method="post" className="shrink-0">
+				<input type="hidden" name="emailId" value={row.id} />
+				<button
+					type="submit"
+					name="intent"
+					value="dismissEmail"
+					className="btn btn-ghost btn-sm"
+					disabled={dismissingAll || fetcher.state !== "idle"}
+				>
+					Dismiss
+				</button>
+			</fetcher.Form>
+			{settledError(fetcher) && (
+				<p role="alert" className="basis-full text-error text-sm">
+					Couldn&apos;t dismiss that email. Please try again.
+				</p>
+			)}
 		</li>
 	);
 }
 
-export default function ToReview({
-	loaderData,
-	actionData,
-}: Route.ComponentProps) {
+/** Emails that arrived with nothing to scan, each dismissible, plus Dismiss all. */
+function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
+	const dismissAll = useFetcher<typeof action>();
+	const [errorDismissed, setErrorDismissed] = useState(false);
+	const error = errorDismissed ? null : settledError(dismissAll);
+	const dismissingAll = dismissAll.state !== "idle";
+	const formId = useId();
+
+	return (
+		<>
+			{/* Outside the panel: its header's meta slot is a `<span>`, no place
+			    for a `<form>`. Sends the ids this page listed, not "every failed
+			    email", so one that fails after the page loads isn't hidden unseen. */}
+			<dismissAll.Form
+				id={formId}
+				hidden
+				method="post"
+				onSubmit={() => setErrorDismissed(false)}
+			>
+				<input type="hidden" name="intent" value="dismissAllEmails" />
+				{emails.map((row) => (
+					<input key={row.id} type="hidden" name="emailId" value={row.id} />
+				))}
+			</dismissAll.Form>
+			{error && (
+				<Toast tone="error" onDismiss={() => setErrorDismissed(true)}>
+					Couldn&apos;t dismiss those emails. Please try again.
+				</Toast>
+			)}
+			<Panel
+				tone="error"
+				title="Needs attention"
+				meta={
+					emails.length > 1 && (
+						<button
+							type="submit"
+							form={formId}
+							className="btn btn-ghost btn-xs"
+							disabled={dismissingAll}
+						>
+							{dismissingAll && (
+								<span className="loading loading-spinner loading-xs" />
+							)}
+							Dismiss all
+						</button>
+					)
+				}
+				divided
+			>
+				{emails.map((row) => (
+					<FailedEmailRowItem
+						key={row.id}
+						row={row}
+						dismissingAll={dismissingAll}
+					/>
+				))}
+			</Panel>
+		</>
+	);
+}
+
+/*
+ * The three confirm dialogs below each own a fetcher and are mounted only
+ * while open, so every opening starts with a fresh one — no error left over
+ * from the last attempt. None of them closes itself on success: the parent
+ * mounts each only while the thing it acts on is still on the page, so the
+ * revalidation that drops a discarded row, or brings back a new address,
+ * unmounts it. A failure changes nothing, so the dialog stays for a retry.
+ */
+
+function DiscardReceiptDialog({
+	row,
+	onCancel,
+}: {
+	row: ToReviewRow;
+	onCancel: () => void;
+}) {
+	const fetcher = useFetcher<typeof action>();
+	const formId = useId();
+	return (
+		<>
+			<fetcher.Form id={formId} method="post" hidden>
+				<input type="hidden" name="intent" value="discard" />
+				<input type="hidden" name="token" value={row.token} />
+			</fetcher.Form>
+			<DiscardDialog
+				open
+				storeName={row.store}
+				transactionDate={row.transactionDate}
+				totalPaidCents={row.totalCents}
+				currency={row.currency}
+				itemCount={row.itemCount}
+				previewUrl={row.previewUrl}
+				onCancel={onCancel}
+				formId={formId}
+				isSaving={fetcher.state !== "idle"}
+				error={settledError(fetcher)}
+			/>
+		</>
+	);
+}
+
+function DiscardSelectedDialog({
+	receipts,
+	onCancel,
+}: {
+	receipts: ToReviewRow[];
+	onCancel: () => void;
+}) {
+	const fetcher = useFetcher<typeof action>();
+	const formId = useId();
+	return (
+		<>
+			<fetcher.Form id={formId} method="post" hidden>
+				<input type="hidden" name="intent" value="discardSelected" />
+				{receipts.map((row) => (
+					<input key={row.token} type="hidden" name="token" value={row.token} />
+				))}
+			</fetcher.Form>
+			<BulkDiscardDialog
+				open
+				receipts={receipts}
+				onCancel={onCancel}
+				formId={formId}
+				isSaving={fetcher.state !== "idle"}
+				error={settledError(fetcher)}
+			/>
+		</>
+	);
+}
+
+function ReplaceAddressConfirm({
+	email,
+	onCancel,
+}: {
+	email: string;
+	onCancel: () => void;
+}) {
+	const fetcher = useFetcher<typeof action>();
+	const formId = useId();
+	return (
+		<>
+			<fetcher.Form id={formId} method="post" hidden>
+				<input type="hidden" name="intent" value="replaceAddress" />
+			</fetcher.Form>
+			<ReplaceAddressDialog
+				open
+				email={email}
+				onCancel={onCancel}
+				formId={formId}
+				isReplacing={fetcher.state !== "idle"}
+				error={
+					settledError(fetcher) &&
+					"Couldn't replace your address. Please try again."
+				}
+			/>
+		</>
+	);
+}
+
+export default function ToReview({ loaderData }: Route.ComponentProps) {
 	const { rows, failedEmails, address } = loaderData;
-	const navigation = useNavigation();
-	const submit = useSubmit();
 	const [discardToken, setDiscardToken] = useState<string | null>(null);
-	const [discardError, setDiscardError] = useState(false);
-	const [replaceOpen, setReplaceOpen] = useState(false);
-	const [replaceError, setReplaceError] = useState(false);
-	const [dismissError, setDismissError] = useState<"one" | "all" | null>(null);
+	// The address the replace dialog was opened for — see the note above
+	// `DiscardReceiptDialog`: a new one coming back closes it.
+	const [replacingAddress, setReplacingAddress] = useState<string | null>(null);
 	const [selectedTokens, setSelectedTokens] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
-	// A snapshot taken when the dialog opens: the reload after a discard drops
-	// these rows before the dialog closes, and it shouldn't re-render empty.
+	// A snapshot taken when the dialog opens, so it keeps listing what it's
+	// about to discard rather than following the live selection.
 	const [bulkDiscardRows, setBulkDiscardRows] = useState<ToReviewRow[] | null>(
 		null,
 	);
 
-	const submittedIntent =
-		navigation.state !== "idle" ? navigation.formData?.get("intent") : null;
-	const isDiscarding = submittedIntent === "discard";
-	const isReplacing = submittedIntent === "replaceAddress";
-	const isBulkDiscarding = submittedIntent === "discardSelected";
-	const isDismissingAll = submittedIntent === "dismissAllEmails";
-	const dismissingEmailId =
-		submittedIntent === "dismissEmail"
-			? String(navigation.formData?.get("emailId") ?? "")
-			: null;
-
-	// Every one of discard / replace / dismiss reloads this same route rather
-	// than redirecting away, so its dialog (or its own error toast) only
-	// resolves once that round trip lands *and* succeeded — on a failure it
-	// stays open so the user can retry rather than losing the change silently.
-	const wasDiscarding = useRef(false);
-	useEffect(() => {
-		if (isDiscarding) {
-			wasDiscarding.current = true;
-			return;
-		}
-		if (!wasDiscarding.current) return;
-		wasDiscarding.current = false;
-		if (actionData && "error" in actionData) {
-			setDiscardError(true);
-			return;
-		}
-		setDiscardToken(null);
-	}, [isDiscarding, actionData]);
-
-	const wasReplacing = useRef(false);
-	useEffect(() => {
-		if (isReplacing) {
-			wasReplacing.current = true;
-			return;
-		}
-		if (!wasReplacing.current) return;
-		wasReplacing.current = false;
-		if (actionData && "error" in actionData) {
-			setReplaceError(true);
-			return;
-		}
-		setReplaceOpen(false);
-	}, [isReplacing, actionData]);
-
-	const wasBulkDiscarding = useRef(false);
-	useEffect(() => {
-		if (isBulkDiscarding) {
-			wasBulkDiscarding.current = true;
-			return;
-		}
-		if (!wasBulkDiscarding.current) return;
-		wasBulkDiscarding.current = false;
-		if (actionData && "error" in actionData) {
-			setDiscardError(true);
-			return;
-		}
-		setBulkDiscardRows(null);
-		setSelectedTokens(new Set());
-	}, [isBulkDiscarding, actionData]);
-
-	const wasDismissing = useRef<"one" | "all" | null>(null);
-	useEffect(() => {
-		if (dismissingEmailId !== null || isDismissingAll) {
-			wasDismissing.current = isDismissingAll ? "all" : "one";
-			return;
-		}
-		const which = wasDismissing.current;
-		if (!which) return;
-		wasDismissing.current = null;
-		if (actionData && "error" in actionData) setDismissError(which);
-	}, [dismissingEmailId, isDismissingAll, actionData]);
-
-	function handleConfirmDiscard() {
-		if (!discardToken) return;
-		const fd = new FormData();
-		fd.set("intent", "discard");
-		fd.set("token", discardToken);
-		submit(fd, { method: "post" });
-	}
-
-	function openDiscard(token: string) {
-		setDiscardError(false);
-		setDiscardToken(token);
-	}
-
-	function handleConfirmReplace() {
-		const fd = new FormData();
-		fd.set("intent", "replaceAddress");
-		submit(fd, { method: "post" });
-	}
-
-	function handleDismissEmail(emailId: string) {
-		setDismissError(null);
-		const fd = new FormData();
-		fd.set("intent", "dismissEmail");
-		fd.set("emailId", emailId);
-		submit(fd, { method: "post" });
-	}
-
-	function handleDismissAllEmails() {
-		setDismissError(null);
-		const fd = new FormData();
-		fd.set("intent", "dismissAllEmails");
-		for (const row of failedEmails) fd.append("emailId", row.id);
-		submit(fd, { method: "post" });
-	}
-
 	// Kept in the list's order, and only rows still here — a token discarded
-	// on its own, or by another tab, drops out of the selection with its row.
+	// on its own, in bulk, or by another tab drops out of the selection with
+	// its row.
 	const selectedRows = rows.filter((row) => selectedTokens.has(row.token));
 	const bulkSelect = rows.length > 1;
 
@@ -535,7 +608,6 @@ export default function ToReview({
 	}
 
 	function openDiscardSelected() {
-		setDiscardError(false);
 		// One receipt gets the usual dialog, with its photo and item count.
 		if (selectedRows.length === 1) {
 			setDiscardToken(selectedRows[0].token);
@@ -544,14 +616,12 @@ export default function ToReview({
 		setBulkDiscardRows(selectedRows);
 	}
 
-	function handleConfirmBulkDiscard() {
-		const fd = new FormData();
-		fd.set("intent", "discardSelected");
-		for (const row of bulkDiscardRows ?? []) fd.append("token", row.token);
-		submit(fd, { method: "post" });
-	}
-
 	const discarding = rows.find((row) => row.token === discardToken);
+	const bulkDiscardOpen =
+		bulkDiscardRows?.some((snapshot) =>
+			rows.some((row) => row.token === snapshot.token),
+		) ?? false;
+	const openReplace = () => setReplacingAddress(address);
 	// The address sits in a side rail beside the queue (below it on mobile);
 	// with nothing queued the empty state carries it instead.
 	const hasRail = address !== null && rows.length > 0;
@@ -559,25 +629,6 @@ export default function ToReview({
 	return (
 		<div className={`mx-auto ${hasRail ? "max-w-5xl" : "max-w-3xl"}`}>
 			<FlashToast toast={loaderData.toast} />
-			{discardError && (
-				<Toast tone="error" onDismiss={() => setDiscardError(false)}>
-					{actionData && "error" in actionData
-						? actionData.error
-						: "Something went wrong. Nothing was discarded. Please try again."}
-				</Toast>
-			)}
-			{replaceError && (
-				<Toast tone="error" onDismiss={() => setReplaceError(false)}>
-					Couldn&apos;t replace your address. Please try again.
-				</Toast>
-			)}
-			{dismissError && (
-				<Toast tone="error" onDismiss={() => setDismissError(null)}>
-					{dismissError === "all"
-						? "Couldn't dismiss those emails. Please try again."
-						: "Couldn't dismiss that email. Please try again."}
-				</Toast>
-			)}
 
 			<header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
 				<div className="min-w-0">
@@ -605,41 +656,13 @@ export default function ToReview({
 			>
 				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
 					{failedEmails.length > 0 && (
-						<Panel
-							tone="error"
-							title="Needs attention"
-							meta={
-								failedEmails.length > 1 && (
-									<button
-										type="button"
-										className="btn btn-ghost btn-xs"
-										onClick={handleDismissAllEmails}
-										disabled={isDismissingAll}
-									>
-										{isDismissingAll && (
-											<span className="loading loading-spinner loading-xs" />
-										)}
-										Dismiss all
-									</button>
-								)
-							}
-							divided
-						>
-							{failedEmails.map((row) => (
-								<FailedEmailRowItem
-									key={row.id}
-									row={row}
-									onDismiss={handleDismissEmail}
-									isDismissing={isDismissingAll || dismissingEmailId === row.id}
-								/>
-							))}
-						</Panel>
+						<NeedsAttentionPanel emails={failedEmails} />
 					)}
 
 					{rows.length === 0 ? (
 						<ToReviewEmptyState
 							address={address}
-							onReplaceAddress={() => setReplaceOpen(true)}
+							onReplaceAddress={openReplace}
 						/>
 					) : (
 						<Panel>
@@ -660,7 +683,7 @@ export default function ToReview({
 									<ToReviewRowItem
 										key={row.token}
 										row={row}
-										onDiscard={openDiscard}
+										onDiscard={setDiscardToken}
 										primary={rows.length === 1}
 										selection={
 											bulkSelect
@@ -683,44 +706,30 @@ export default function ToReview({
 						aria-label="Forward receipts by email"
 						className="lg:sticky lg:top-4"
 					>
-						<AddressCard
-							email={address}
-							onReplace={() => setReplaceOpen(true)}
-						/>
+						<AddressCard email={address} onReplace={openReplace} />
 					</aside>
 				)}
 			</div>
 
 			{discarding && (
-				<DiscardDialog
-					open={discardToken !== null}
-					storeName={discarding.store}
-					transactionDate={discarding.transactionDate}
-					totalPaidCents={discarding.totalCents}
-					currency={discarding.currency}
-					itemCount={discarding.itemCount}
-					previewUrl={discarding.previewUrl}
+				<DiscardReceiptDialog
+					key={discarding.token}
+					row={discarding}
 					onCancel={() => setDiscardToken(null)}
-					onConfirm={handleConfirmDiscard}
-					isSaving={isDiscarding}
 				/>
 			)}
 
-			<BulkDiscardDialog
-				open={bulkDiscardRows !== null}
-				receipts={bulkDiscardRows ?? []}
-				onCancel={() => setBulkDiscardRows(null)}
-				onConfirm={handleConfirmBulkDiscard}
-				isSaving={isBulkDiscarding}
-			/>
+			{bulkDiscardRows && bulkDiscardOpen && (
+				<DiscardSelectedDialog
+					receipts={bulkDiscardRows}
+					onCancel={() => setBulkDiscardRows(null)}
+				/>
+			)}
 
-			{address && (
-				<ReplaceAddressDialog
-					open={replaceOpen}
+			{address && replacingAddress === address && (
+				<ReplaceAddressConfirm
 					email={address}
-					onCancel={() => setReplaceOpen(false)}
-					onConfirm={handleConfirmReplace}
-					isReplacing={isReplacing}
+					onCancel={() => setReplacingAddress(null)}
 				/>
 			)}
 		</div>
