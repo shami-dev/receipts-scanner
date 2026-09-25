@@ -267,6 +267,23 @@ export function spreadLabels(fractions: number[], minGap: number): number[] {
 	return result;
 }
 
+/**
+ * The lines between a store's regular-price points: solid between
+ * neighbouring months, dotted across a gap — and dotted throughout for a
+ * secondary store. Offer-only points are never joined.
+ */
+function segmentsOf(
+	points: PriceChartPoint[],
+	alwaysDotted: boolean,
+): PriceChartSegment[] {
+	const solid = points.filter((p) => !p.offerOnly);
+	return solid.slice(1).map((to, i) => ({
+		from: solid[i],
+		to,
+		dotted: alwaysDotted || to.monthIndex - solid[i].monthIndex > 1,
+	}));
+}
+
 /** A label's height over the `h-36` plot: 16px of 144. */
 const LABEL_GAP = 16 / 144;
 
@@ -297,12 +314,7 @@ function buildCard(
 				offerOnly: p.offerOnly,
 			}),
 		);
-		const solid = points.filter((p) => !p.offerOnly);
-		const segments = solid.slice(1).map((to, i) => ({
-			from: solid[i],
-			to,
-			dotted: !headline || to.monthIndex - solid[i].monthIndex > 1,
-		}));
+		const segments = segmentsOf(points, !headline);
 		return {
 			storeName: store.storeName,
 			marker: MARKERS[storeIndex],
@@ -396,5 +408,122 @@ export function buildPricesPage(
 				: omittedForNoPrintedWeight === 1
 					? "1 purchase isn't shown because its receipt doesn't include the weight."
 					: `${omittedForNoPrintedWeight} purchases aren't shown because their receipts don't include the weight.`,
+	};
+}
+
+/** The dashboard panel shows three cards, or six once there are six to show — never a ragged row. */
+export function pricePanelCardCount(available: number): number {
+	return available >= 6 ? 6 : Math.min(available, 3);
+}
+
+export interface PricePanelCard {
+	productId: string;
+	title: string;
+	unitLabel: string;
+	/** The headline store's latest regular price, as on `/prices`. */
+	priceText: string;
+	change: PriceCard["change"];
+	/**
+	 * The line under the price: "4% since May" beside the change arrow, or
+	 * "Latest price" / "Offer price" while there's no change to show.
+	 */
+	summary: string;
+	/** "at MERCADONA". */
+	storeText: string;
+	/** `/prices`'s full sentence, for a screen reader. */
+	sentence: string;
+	/** The headline store only, scaled to its own prices so a small move still shows. */
+	points: PriceChartPoint[];
+	segments: PriceChartSegment[];
+}
+
+export interface PricePanel {
+	/** Months on the shared axis; a point's `monthIndex` is into this span. */
+	monthCount: number;
+	/** The axis's two end labels — "Apr" and "Sept". */
+	firstMonthLabel: string;
+	lastMonthLabel: string;
+	cards: PricePanelCard[];
+}
+
+/**
+ * The least a sparkline's scale spans: ±10% around the average price. Without
+ * a floor every line stretches to fill its plot, and a 1% move draws the same
+ * full swing as a 50% one.
+ */
+const SPARKLINE_MIN_SPREAD = 0.1;
+
+/**
+ * A sparkline's headline store, between 10% and 90% of its plot — on its own
+ * prices' range, widened to at least `SPARKLINE_MIN_SPREAD` around their
+ * average, so a small move draws as a small move and a flat line sits mid-plot.
+ */
+function sparklinePoints(
+	store: StorePriceHistory,
+	monthIndexOf: Map<string, number>,
+): PriceChartPoint[] {
+	const prices = store.points.map((p) => p.unitPriceCents);
+	const average = prices.reduce((sum, p) => sum + p, 0) / prices.length;
+	const lo = Math.min(
+		prices.reduce((min, p) => Math.min(min, p)),
+		average * (1 - SPARKLINE_MIN_SPREAD),
+	);
+	const hi = Math.max(
+		prices.reduce((max, p) => Math.max(max, p)),
+		average * (1 + SPARKLINE_MIN_SPREAD),
+	);
+	return store.points.map((p) => ({
+		monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
+		yFraction: 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
+		offerOnly: p.offerOnly,
+	}));
+}
+
+/**
+ * The dashboard's "Price history" panel: compact cards for the top of
+ * `ranked` (`rankPriceHistoryBySpend`), each plotting only its headline
+ * store. `null` when no product qualifies — the panel isn't drawn at all.
+ */
+export function buildPricePanel(
+	ranked: ProductPriceHistory[],
+): PricePanel | null {
+	const shown = ranked.slice(0, pricePanelCardCount(ranked.length));
+	if (shown.length === 0) return null;
+	const page = buildPricesPage(shown, 0);
+	const monthIndexOf = new Map(page.months.map((m, i) => [m.key, i]));
+	const lastYear = monthDate(
+		page.months[page.months.length - 1].key,
+	).getFullYear();
+
+	const cards = shown.map((history, index): PricePanelCard => {
+		const card = page.cards[index];
+		const store = history.stores[0];
+		const solid = solidPoints(store);
+		const summary =
+			card.change === null
+				? solid.length === 0
+					? "Offer price"
+					: "Latest price"
+				: `${card.change.text} since ${sentenceMonth(solid[0].monthKey, lastYear)}`;
+		const points = sparklinePoints(store, monthIndexOf);
+		return {
+			productId: card.productId,
+			title: card.title,
+			unitLabel: card.unitLabel,
+			priceText: card.priceText,
+			change: card.change,
+			summary,
+			storeText: `at ${store.storeName}`,
+			sentence: card.sentence,
+			points,
+			segments: segmentsOf(points, false),
+		};
+	});
+
+	return {
+		monthCount: page.months.length,
+		firstMonthLabel: page.months[0].label,
+		lastMonthLabel: page.months[page.months.length - 1].label,
+		cards,
 	};
 }
