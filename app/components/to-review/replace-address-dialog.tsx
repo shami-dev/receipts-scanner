@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
+import { ModalDialog } from "~/components/ui/modal-dialog";
 
 interface ReplaceAddressDialogProps {
 	open: boolean;
@@ -25,7 +26,8 @@ interface ReplaceAddressDialogProps {
  * unrecoverable the way a discard or a delete is — the pending receipts stay
  * untouched — but the old address stops accepting mail the moment this
  * confirms, so anything still set up to forward to it (a mail client rule, a
- * scanner app) silently starts bouncing.
+ * scanner app) silently starts bouncing. Built on the shared `ModalDialog`
+ * shell.
  */
 export function ReplaceAddressDialog({
 	open,
@@ -35,61 +37,25 @@ export function ReplaceAddressDialog({
 	isReplacing,
 	error,
 }: ReplaceAddressDialogProps) {
-	const ref = useRef<HTMLDialogElement>(null);
 	const cancelButtonRef = useRef<HTMLButtonElement>(null);
 	const headingId = useId();
 	const descriptionId = useId();
 
-	function dismiss() {
-		if (isReplacing) return;
-		onCancel();
-	}
-
-	useEffect(() => {
-		if (!open) return;
-		const dialog = ref.current;
-		if (!dialog) return;
-		dialog.showModal();
-		cancelButtonRef.current?.focus();
-		return () => dialog.close();
-	}, [open]);
-
 	return (
-		<dialog
-			ref={ref}
-			className="modal"
-			aria-labelledby={headingId}
-			aria-describedby={descriptionId}
-			onCancel={(e) => {
-				e.preventDefault();
-				dismiss();
-			}}
-		>
-			<div className="modal-box max-w-md p-0">
-				<div className="flex flex-col gap-4 px-6 pt-6 pb-5">
-					<h2 id={headingId} className="text-lg font-semibold tracking-tight">
-						Replace your receipts address?
-					</h2>
-					<p id={descriptionId} className="text-sm text-base-content/80">
-						<span className="font-mono text-xs">{email}</span> will stop
-						accepting mail right away. Anything still set up to forward there —
-						a mail rule, a scanner app — will need the new address instead.
-					</p>
-					{error && (
-						<Banner
-							tone="danger"
-							icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-							title={error}
-						/>
-					)}
-				</div>
-
-				<div className="flex items-center justify-end gap-2 border-t border-hairline bg-base-200/60 px-6 py-4">
+		<ModalDialog
+			open={open}
+			headingId={headingId}
+			descriptionId={descriptionId}
+			onCancel={onCancel}
+			busy={isReplacing}
+			initialFocusRef={cancelButtonRef}
+			footer={
+				<>
 					<button
 						ref={cancelButtonRef}
 						type="button"
 						className="btn btn-outline btn-sm"
-						onClick={dismiss}
+						onClick={onCancel}
 						disabled={isReplacing}
 					>
 						Cancel
@@ -105,15 +71,24 @@ export function ReplaceAddressDialog({
 						)}
 						Replace address
 					</button>
-				</div>
-			</div>
-			<button
-				type="button"
-				className="modal-backdrop cursor-pointer"
-				aria-label="Close"
-				tabIndex={-1}
-				onClick={dismiss}
-			/>
-		</dialog>
+				</>
+			}
+		>
+			<h2 id={headingId} className="text-lg font-semibold tracking-tight">
+				Replace your receipts address?
+			</h2>
+			<p id={descriptionId} className="text-sm text-base-content/80">
+				<span className="font-mono text-xs">{email}</span> will stop accepting
+				mail right away. Anything still set up to forward there — a mail rule, a
+				scanner app — will need the new address instead.
+			</p>
+			{error && (
+				<Banner
+					tone="danger"
+					icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+					title={error}
+				/>
+			)}
+		</ModalDialog>
 	);
 }
