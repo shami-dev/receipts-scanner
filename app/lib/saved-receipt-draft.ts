@@ -21,9 +21,11 @@ import type { ReceiptDetail } from "~/lib/receipts.server";
  * - **No discount.** The stored total is already net, so gross = total and
  *   `toNetLine` hands the same pair straight back on save.
  * - **Tax class `"?"`, rate 0** — nothing printed is known any more.
- * - **Unit** is inferred: a fractional quantity was weighed (`kg`), a whole one
- *   was counted. It only feeds the reconciliation oracle's rounding tolerance
- *   and is never stored, so a wrong guess costs at most half a cent of slack.
+ * - **Unit and printed quantity** come straight off the row when it has them.
+ *   Only a line saved before those columns existed falls back to a guess — a
+ *   fractional (net, already-defaulted) quantity was weighed (`kg`), a whole
+ *   one was counted — the same guess this function always made, now confined
+ *   to the rows that predate the real fact.
  * - **Category** falls back to `OTHER` for an id outside today's vocabulary,
  *   which only a row written under an older taxonomy could hold.
  */
@@ -43,8 +45,13 @@ export function savedReceiptToExtraction(
 					: "OTHER",
 				subcategory: item.subcategoryName,
 				productType: item.productTypeName,
-				quantity: item.quantity,
-				unit: Number.isInteger(item.quantity) ? "pieces" : "kg",
+				// `?? item.quantity` (the net, already-defaulted column) would be
+				// wrong here: a genuinely unprinted amount on a row that HAS these
+				// columns must stay `null`, not silently become the net default —
+				// see the docstring above. Only a row that predates the columns
+				// (`unit === null`) falls back to the net quantity at all.
+				quantity: item.unit === null ? item.quantity : item.quantityPrinted,
+				unit: item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
 				unitPriceCents: item.unitPriceCents,
 				grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
 				discountCents: item.discountCents ?? 0,

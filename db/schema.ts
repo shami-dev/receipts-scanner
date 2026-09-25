@@ -422,6 +422,23 @@ export const receiptItems = sqliteTable(
 		discountPercent: real("discount_percent"),
 
 		/**
+		 * How the line was priced, and the printed amount behind that pricing —
+		 * `"kg"` and the weight for loose produce, `"pieces"` and the item count
+		 * otherwise. Both come straight off the extraction (`canonicalLineSchema`'s
+		 * `unit`/`quantity`), distinct from `quantity` below: that column is
+		 * already defaulted to `1` when the receipt printed no amount, which is
+		 * indistinguishable from a genuine "1". `quantityPrinted` stays `null` in
+		 * that case, so a reader that needs to know whether the amount was
+		 * actually on the receipt — [[price-history-plan]]'s per-kg unit price,
+		 * which must not divide by a guessed weight — can tell the two apart.
+		 *
+		 * Nullable, not defaulted: a row written before these columns existed has
+		 * no known unit, same as the breakdown columns above.
+		 */
+		unit: text("unit", { enum: ["pieces", "kg"] }),
+		quantityPrinted: real("quantity_printed"),
+
+		/**
 		 * Whether this line is food or drink. This app tracks food only, so a
 		 * non-food line (cleaning products, toiletries, homeware) is flagged
 		 * `false` — the review screen offers it for removal, and a line the

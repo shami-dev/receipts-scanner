@@ -42,6 +42,8 @@ const saved: ReceiptDetail = {
 			originalUnitPriceCents: null,
 			loyaltyDiscountCents: null,
 			discountPercent: null,
+			unit: null,
+			quantityPrinted: null,
 		},
 		{
 			id: "i2",
@@ -60,6 +62,8 @@ const saved: ReceiptDetail = {
 			originalUnitPriceCents: null,
 			loyaltyDiscountCents: null,
 			discountPercent: null,
+			unit: null,
+			quantityPrinted: null,
 		},
 	],
 };
@@ -76,6 +80,15 @@ describe("savedReceiptToExtraction", () => {
 			taxRatePercent: 6,
 		});
 		expect(receipt.items[1].unit).toBe("kg");
+	});
+
+	it("hands back the stored unit and printed quantity instead of guessing, when the row has them", () => {
+		const withPrintedUnit = {
+			...saved,
+			items: [{ ...saved.items[0], unit: "kg" as const, quantityPrinted: 0.8 }],
+		};
+		const { receipt } = savedReceiptToExtraction(withPrintedUnit);
+		expect(receipt.items[0]).toMatchObject({ unit: "kg", quantity: 0.8 });
 	});
 
 	it("falls back to no discount and unknown tax for a line saved before the breakdown columns existed", () => {

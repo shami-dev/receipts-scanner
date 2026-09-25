@@ -573,6 +573,51 @@ describe("editing a discounted line", () => {
 		expect(draft.items[1].totalInput).toBe("9.50");
 	});
 
+	it("also resets a loyalty-card discount, not just the general one, when a unit price is typed", () => {
+		// Printed at 2.00, taken down to 1.50 by a Lidl Plus discount — the
+		// whole 50c cut is the loyalty one. Leaving `loyaltyDiscountCents` behind
+		// after a retype would read as "discounted below the printed price by
+		// more than the printed price" (and, in price history, plot a unit
+		// price higher than what was actually paid).
+		const extracted: ExtractedReceipt = {
+			store: { name: "Lidl", address: null },
+			receipt: {
+				transactionDate: "2026-03-15T12:00:00.000Z",
+				totalPaidCents: 150,
+				currency: "EUR",
+				items: [
+					{
+						rawName: "Milk",
+						category: "DAIRY",
+						subcategory: "Milk",
+						productType: "milk",
+						quantity: 1,
+						unit: "pieces",
+						unitPriceCents: 150,
+						grossPriceCents: 200,
+						discountCents: 50,
+						loyaltyDiscountCents: 50,
+						totalPriceCents: 150,
+						taxClass: "A",
+						taxRatePercent: 6,
+						pantryRelevant: true,
+					},
+				],
+			},
+		};
+		const draft = updateItemPriceInput(
+			createReceiptDraft(extracted),
+			0,
+			"unit",
+			"1.80",
+		);
+		const item = draft.items[0].item;
+		expect(item.discountCents).toBe(0);
+		expect(item.loyaltyDiscountCents).toBe(0);
+		expect(item.totalPriceCents).toBe(180);
+		expect(item.grossPriceCents).toBe(180);
+	});
+
 	it("carries a unit-price edit through a quantity other than one", () => {
 		// Milk is quantity 2 at 1.99 each — editing the unit price to 2.09 must
 		// move the total to 4.18, not leave it at the old 3.98.

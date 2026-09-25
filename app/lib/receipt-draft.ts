@@ -87,7 +87,12 @@ const OTHER_PRICE_FIELD = {
  * - **Unit price edited:** `totalPriceCents` becomes `round(quantity × unit)`.
  *   A typed unit price is a correction with no discount information behind
  *   it, so the discount decomposition is dropped with it — `discountCents`
- *   goes to zero and `grossPriceCents` matches the new total. On an
+ *   and `loyaltyDiscountCents` both go to zero and `grossPriceCents` matches
+ *   the new total. Both, not just the first: a line left with a stale
+ *   loyalty discount but no general discount reads as "discounted below the
+ *   printed price by more than the printed price", which both looks wrong
+ *   and, downstream, inflates price history's plotted price (which adds the
+ *   loyalty discount back in) by exactly that stale amount. On an
  *   undiscounted line this changes nothing about the discount fields.
  * - **Total edited:** `unitPriceCents` becomes `round(total ÷ quantity)`
  *   (or the total itself, if quantity is zero or negative — there is nothing
@@ -126,6 +131,7 @@ function setPriceCents(
 			unitPriceCents: cents,
 			totalPriceCents,
 			discountCents: 0,
+			loyaltyDiscountCents: 0,
 			grossPriceCents: totalPriceCents,
 		};
 	}

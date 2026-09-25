@@ -1270,6 +1270,138 @@ describe("getSpendingByStoreForUserInRange", () => {
 	});
 });
 
+describe("getPriceHistoryPurchasesForUser", () => {
+	it("excludes a kg line with no printed weight, but keeps a pieces line with no printed count", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					productType: "Tomato",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+				line({
+					rawName: "Iogurte",
+					productType: "Yoghurt",
+					unit: "pieces",
+					quantity: null,
+					totalPriceCents: 89,
+				}),
+			]),
+		);
+
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases.map((r) => r.productName)).toEqual(["Iogurte"]);
+		expect(purchases[0]).toMatchObject({ unit: "pieces", quantity: 1 });
+		expect(omittedForNoPrintedWeight.size).toBe(1);
+		expect([...omittedForNoPrintedWeight.values()]).toEqual([1]);
+	});
+
+	it("counts purchases omitted for an unprinted weight, per product", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					productType: "Tomato",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+			]),
+			receipt(
+				"Lidl",
+				[
+					line({
+						rawName: "Tomate",
+						productType: "Tomato",
+						unit: "kg",
+						quantity: null,
+						totalPriceCents: 160,
+					}),
+				],
+				160,
+				"2026-08-21",
+			),
+		);
+		const [tomate] = await db
+			.select()
+			.from(schema.products)
+			.where(eq(schema.products.rawName, "Tomate"));
+
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toEqual([]);
+		expect(omittedForNoPrintedWeight.get(tomate.id)).toBe(2);
+	});
+
+	it("keeps a kg line whose weight was printed, dividing by it", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					unit: "kg",
+					quantity: 0.5,
+					totalPriceCents: 150,
+				}),
+			]),
+		);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
+	});
+
+	it("keeps two pack sizes of the same product type as distinct products", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Cafe 250G",
+					productType: "Coffee",
+					unit: "pieces",
+					totalPriceCents: 250,
+				}),
+				line({
+					rawName: "Cafe 1KG",
+					productType: "Coffee",
+					unit: "pieces",
+					totalPriceCents: 900,
+				}),
+			]),
+		);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		const ids = new Set(purchases.map((p) => p.productId));
+		expect(ids.size).toBe(2);
+		expect(purchases.map((p) => p.productName).sort()).toEqual([
+			"Cafe 1KG",
+			"Cafe 250G",
+		]);
+	});
+
+	it("excludes a line saved before the breakdown columns existed", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		await db
+			.update(schema.receiptItems)
+			.set({ grossPriceCents: null, unit: null, quantityPrinted: null });
+
+		const { purchases, omittedForNoPrintedWeight } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toEqual([]);
+		expect(omittedForNoPrintedWeight.size).toBe(0);
+	});
+
+	it("is scoped to the requesting user", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser("someone-else");
+		expect(purchases).toEqual([]);
+	});
+});
+
 describe("getFirstReceiptDateForUser", () => {
 	it("returns the earliest transaction date on record", async () => {
 		await confirm(
@@ -1635,6 +1767,8 @@ describe("getReceiptForUser", () => {
 					taxClass: "A",
 					taxRatePercent: 6,
 					discountPercent: 10,
+					quantity: 2,
+					unit: "pieces",
 				}),
 			]),
 		);
@@ -1650,6 +1784,8 @@ describe("getReceiptForUser", () => {
 			discountPercent: 10,
 			originalUnitPriceCents: null,
 			loyaltyDiscountCents: null,
+			unit: "pieces",
+			quantityPrinted: 2,
 		});
 	});
 
@@ -1770,6 +1906,36 @@ describe("updateReceiptForUser", () => {
 		const [itemAfter] = await db.select().from(schema.receiptItems);
 		expect(itemAfter.productId).toBe(itemBefore.productId);
 		expect(await db.select().from(schema.products)).toHaveLength(1);
+	});
+
+	it("keeps a kg line's unprinted weight null through a resave, rather than fabricating one from the net quantity", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Tomate",
+					unit: "kg",
+					quantity: null,
+					totalPriceCents: 150,
+				}),
+			]),
+		);
+		const before = await saved();
+		expect(before.items[0]).toMatchObject({
+			unit: "kg",
+			quantityPrinted: null,
+		});
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			before.id,
+			savedReceiptToExtraction(before),
+		);
+
+		const after = await saved();
+		expect(after.items[0]).toMatchObject({ unit: "kg", quantityPrinted: null });
 	});
 
 	it("honours a category fix even when an alias names the old product, and leaves the alias and old product alone", async () => {
