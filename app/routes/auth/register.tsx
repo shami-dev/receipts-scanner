@@ -1,47 +1,67 @@
-import { useState } from "react";
-import { Link } from "react-router";
+import { APIError } from "better-auth/api";
+import { data, Form, Link, redirect, useNavigation } from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { authClient } from "~/lib/auth-client";
+import { auth } from "~/lib/auth.server";
+import {
+	authRateLimitedResponse,
+	consumeAuthAttempt,
+} from "~/lib/auth-rate-limit.server";
 
-export default function Register() {
-	const [name, setName] = useState("");
-	const [email, setEmail] = useState("");
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState<string | null>(null);
-	const [isLoading, setIsLoading] = useState(false);
+import type { Route } from "./+types/register";
 
-	// Redirect when already logged in is handled by auth layout loader (server-side).
-	// We avoid client-side useSession() + navigate() to prevent redirect loops.
+export async function action({ request }: Route.ActionArgs) {
+	const formData = await request.formData();
+	const name = formData.get("name");
+	const email = formData.get("email");
+	const password = formData.get("password");
 
-	async function handleSubmit(e: React.SyntheticEvent) {
-		e.preventDefault();
-		setError(null);
-		setIsLoading(true);
-
-		const { data, error: signUpError } = await authClient.signUp.email({
-			name,
-			email,
-			password,
-			callbackURL: "/dashboard",
-		});
-
-		if (signUpError) {
-			setIsLoading(false);
-			setError(signUpError.message ?? "Failed to sign up");
-			return;
-		}
-
-		if (data) {
-			// Full page redirect so the next request sends the session cookie; avoids loop.
-			window.location.replace("/dashboard");
-			return;
-		}
-
-		// Neither data nor signUpError: shouldn't happen, but don't strand the
-		// button in a permanent spinner if it does.
-		setIsLoading(false);
+	if (
+		typeof name !== "string" ||
+		!name ||
+		typeof email !== "string" ||
+		!email ||
+		typeof password !== "string" ||
+		!password
+	) {
+		return data(
+			{ error: "Name, email and password are required" },
+			{ status: 400 },
+		);
 	}
+
+	const attempt = await consumeAuthAttempt(request, "sign_up", email);
+	if (!attempt.allowed) {
+		return authRateLimitedResponse(attempt);
+	}
+
+	try {
+		// better-auth enforces the 8-character minimum itself (the input's
+		// `minLength` is the same rule, client-side) and signs the new account
+		// in, so `headers` carries its session cookies.
+		const { headers } = await auth.api.signUpEmail({
+			body: { name, email, password },
+			headers: request.headers,
+			returnHeaders: true,
+		});
+		return redirect("/dashboard", { headers });
+	} catch (error) {
+		if (error instanceof APIError) {
+			return data(
+				{ error: error.body?.message ?? "Failed to sign up" },
+				{ status: error.statusCode },
+			);
+		}
+		throw error;
+	}
+}
+
+export default function Register({ actionData }: Route.ComponentProps) {
+	const navigation = useNavigation();
+	// "loading" too: after a successful sign-up the action's redirect keeps
+	// the button busy until /dashboard has loaded.
+	const isSubmitting =
+		navigation.state !== "idle" && navigation.formMethod === "POST";
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
@@ -50,12 +70,12 @@ export default function Register() {
 					<h1 className="card-title text-2xl">Create account</h1>
 					<p className="text-base-content/70">Sign up for Receipts Scanner</p>
 
-					<form onSubmit={handleSubmit} className="space-y-4">
-						{error && (
+					<Form method="post" className="space-y-4">
+						{actionData?.error && (
 							<Banner
 								tone="danger"
 								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={error}
+								title={actionData.error}
 								className="w-fit max-w-full"
 							/>
 						)}
@@ -69,11 +89,10 @@ export default function Register() {
 							</label>
 							<input
 								id="name"
+								name="name"
 								type="text"
 								placeholder="Your name"
 								className="input input-bordered w-full"
-								value={name}
-								onChange={(e) => setName(e.target.value)}
 								required
 								autoComplete="name"
 							/>
@@ -88,11 +107,10 @@ export default function Register() {
 							</label>
 							<input
 								id="email"
+								name="email"
 								type="email"
 								placeholder="you@example.com"
 								className="input input-bordered w-full"
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
 								required
 								autoComplete="email"
 							/>
@@ -107,11 +125,10 @@ export default function Register() {
 							</label>
 							<input
 								id="password"
+								name="password"
 								type="password"
 								placeholder="Min. 8 characters"
 								className="input input-bordered w-full"
-								value={password}
-								onChange={(e) => setPassword(e.target.value)}
 								required
 								minLength={8}
 								autoComplete="new-password"
@@ -122,9 +139,9 @@ export default function Register() {
 							<button
 								type="submit"
 								className="btn btn-primary w-full"
-								disabled={isLoading}
+								disabled={isSubmitting}
 							>
-								{isLoading ? (
+								{isSubmitting ? (
 									<span className="loading loading-spinner loading-sm" />
 								) : (
 									"Create account"
@@ -134,7 +151,7 @@ export default function Register() {
 								Already have an account? Log in
 							</Link>
 						</div>
-					</form>
+					</Form>
 				</div>
 			</div>
 		</div>

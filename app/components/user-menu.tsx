@@ -1,8 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
+import { Form, useNavigation } from "react-router";
 import { CaretDownIcon, SignOutIcon, UserCircleIcon } from "~/components/icons";
 import { ThemeOptions } from "~/components/theme-menu";
 import { scansLeftLabel } from "~/components/upload/quota";
-import { authClient } from "~/lib/auth-client";
 
 interface UserMenuProps {
 	name: string | null | undefined;
@@ -25,24 +25,12 @@ interface UserMenuProps {
 export function UserMenu({ name, email, quota }: UserMenuProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const panelId = useId();
-	const [signingOut, setSigningOut] = useState(false);
+	const navigation = useNavigation();
+	// Stays true through the redirect's "loading" phase, until the marketing
+	// page has loaded and this menu unmounts.
+	const signingOut =
+		navigation.state !== "idle" && navigation.formAction === "/logout";
 	const label = name ?? email ?? "Account";
-
-	async function handleSignOut() {
-		setSigningOut(true);
-		await authClient.signOut({
-			fetchOptions: {
-				onSuccess: () => {
-					window.location.href = "/";
-				},
-				// A failed request never reaches `onSuccess`'s navigation, so
-				// without this the button would stay disabled forever.
-				onError: () => {
-					setSigningOut(false);
-				},
-			},
-		});
-	}
 
 	return (
 		<>
@@ -83,18 +71,19 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				<hr className="my-1 border-hairline-soft" />
 				<ul>
 					<li>
-						{/* No `hidePopover()` on click: a successful sign-out navigates
-						 * away via `window.location.href`, and a failed one should keep
-						 * the panel open so the disabled/pending state stays visible. */}
-						<button
-							type="button"
-							disabled={signingOut}
-							className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
-							onClick={() => void handleSignOut()}
-						>
-							<SignOutIcon aria-hidden className="h-4 w-4" />
-							{signingOut ? "Signing out…" : "Sign out"}
-						</button>
+						{/* No `hidePopover()` on submit: the panel stays open so the
+						 * pending "Signing out…" state is visible until the redirect
+						 * lands and the app layout unmounts. */}
+						<Form method="post" action="/logout">
+							<button
+								type="submit"
+								disabled={signingOut}
+								className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
+							>
+								<SignOutIcon aria-hidden className="h-4 w-4" />
+								{signingOut ? "Signing out…" : "Sign out"}
+							</button>
+						</Form>
 					</li>
 				</ul>
 			</div>

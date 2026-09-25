@@ -1,16 +1,70 @@
+import { APIError } from "better-auth/api";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import {
+	data,
+	Form,
+	Link,
+	redirect,
+	useNavigation,
+	useSearchParams,
+} from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { Toast } from "~/components/ui/toast";
-import { authClient } from "~/lib/auth-client";
+import { auth } from "~/lib/auth.server";
+import {
+	authRateLimitedResponse,
+	consumeAuthAttempt,
+} from "~/lib/auth-rate-limit.server";
 
-export default function Login() {
+import type { Route } from "./+types/login";
+
+export async function action({ request }: Route.ActionArgs) {
+	const formData = await request.formData();
+	const email = formData.get("email");
+	const password = formData.get("password");
+
+	if (
+		typeof email !== "string" ||
+		!email ||
+		typeof password !== "string" ||
+		!password
+	) {
+		return data({ error: "Email and password are required" }, { status: 400 });
+	}
+
+	const attempt = await consumeAuthAttempt(request, "sign_in", email);
+	if (!attempt.allowed) {
+		return authRateLimitedResponse(attempt);
+	}
+
+	try {
+		const { headers } = await auth.api.signInEmail({
+			body: { email, password },
+			headers: request.headers,
+			returnHeaders: true,
+		});
+		// `headers` carries the session cookies; they have to ride on the
+		// redirect, or /dashboard's loader sees no session and bounces back here.
+		return redirect("/dashboard", { headers });
+	} catch (error) {
+		if (error instanceof APIError) {
+			return data(
+				{ error: error.body?.message ?? "Failed to sign in" },
+				{ status: error.statusCode },
+			);
+		}
+		throw error;
+	}
+}
+
+export default function Login({ actionData }: Route.ComponentProps) {
 	const [searchParams, setSearchParams] = useSearchParams();
-	const [email, setEmail] = useState("");
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState<string | null>(null);
-	const [isLoading, setIsLoading] = useState(false);
+	const navigation = useNavigation();
+	// "loading" too: after a successful sign-in the action's redirect keeps
+	// the button busy until /dashboard has loaded.
+	const isSubmitting =
+		navigation.state !== "idle" && navigation.formMethod === "POST";
 	// Captured into state once rather than read from `searchParams` on every
 	// render — the effect below strips `?reset=success` right back off the URL,
 	// and left in place it would reappear on a plain refresh.
@@ -32,37 +86,6 @@ export default function Login() {
 		}
 	}, []);
 
-	// Redirect when already logged in is handled by auth layout loader (server-side).
-	// We avoid client-side useSession() + navigate() to prevent redirect loops.
-
-	async function handleSubmit(e: React.SyntheticEvent) {
-		e.preventDefault();
-		setError(null);
-		setIsLoading(true);
-
-		const { data, error: signInError } = await authClient.signIn.email({
-			email,
-			password,
-			callbackURL: "/dashboard",
-		});
-
-		if (signInError) {
-			setIsLoading(false);
-			setError(signInError.message ?? "Failed to sign in");
-			return;
-		}
-
-		if (data) {
-			// Full page redirect so the next request sends the session cookie; avoids loop.
-			window.location.replace("/dashboard");
-			return;
-		}
-
-		// Neither data nor signInError: shouldn't happen, but don't strand the
-		// button in a permanent spinner if it does.
-		setIsLoading(false);
-	}
-
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
 			{resetSuccess && (
@@ -77,12 +100,12 @@ export default function Login() {
 						Sign in to your Receipts Scanner account
 					</p>
 
-					<form onSubmit={handleSubmit} className="space-y-4">
-						{error && (
+					<Form method="post" className="space-y-4">
+						{actionData?.error && (
 							<Banner
 								tone="danger"
 								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={error}
+								title={actionData.error}
 								className="w-fit max-w-full"
 							/>
 						)}
@@ -96,11 +119,10 @@ export default function Login() {
 							</label>
 							<input
 								id="email"
+								name="email"
 								type="email"
 								placeholder="you@example.com"
 								className="input input-bordered w-full"
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
 								required
 								autoComplete="email"
 							/>
@@ -115,10 +137,9 @@ export default function Login() {
 							</label>
 							<input
 								id="password"
+								name="password"
 								type="password"
 								className="input input-bordered w-full"
-								value={password}
-								onChange={(e) => setPassword(e.target.value)}
 								required
 								autoComplete="current-password"
 							/>
@@ -136,9 +157,9 @@ export default function Login() {
 							<button
 								type="submit"
 								className="btn btn-primary w-full"
-								disabled={isLoading}
+								disabled={isSubmitting}
 							>
-								{isLoading ? (
+								{isSubmitting ? (
 									<span className="loading loading-spinner loading-sm" />
 								) : (
 									"Sign in"
@@ -148,7 +169,7 @@ export default function Login() {
 								Don&apos;t have an account? Sign up
 							</Link>
 						</div>
-					</form>
+					</Form>
 				</div>
 			</div>
 		</div>

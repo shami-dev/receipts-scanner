@@ -6,6 +6,22 @@ import { sendResetEmail } from "./email.server";
 
 export const auth = betterAuth({
 	basePath: "/api/auth",
+	// Sign in, sign up, sign out and both password-reset steps run through route
+	// actions calling `auth.api.*`, and nothing calls these endpoints over HTTP
+	// any more. Sign in, sign up and the reset request are where the attempt
+	// limits in `auth-rate-limit.server.ts` live (setting the new password is
+	// gated by the emailed token instead); left open under `/api/auth/*`, the
+	// same endpoints would be a way around those limits, so the HTTP router
+	// answers 404 for all of them. This only affects the router — `auth.api.*`
+	// calls are unaffected — and `/reset-password/:token`, the link in the
+	// reset email, is a different path and stays open.
+	disabledPaths: [
+		"/sign-in/email",
+		"/sign-up/email",
+		"/sign-out",
+		"/request-password-reset",
+		"/reset-password",
+	],
 	database: drizzleAdapter(db, { provider: "sqlite" }),
 	emailAndPassword: {
 		enabled: true,

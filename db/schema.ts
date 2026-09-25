@@ -698,6 +698,38 @@ export const dailyUsageRelations = relations(dailyUsage, ({ one }) => ({
 	}),
 }));
 
+/* =========================
+   Auth Rate Limit
+========================= */
+
+/**
+ * Short-window attempt counters for the signed-out auth forms (sign in, sign
+ * up, forgot password), keyed by client IP and by email address.
+ *
+ * Those forms run better-auth through `auth.api.*` from route actions, which
+ * skips better-auth's own limiter — it only runs in its HTTP router, and keeps
+ * its buckets in process memory, which caps nothing when consecutive requests
+ * land on different lambdas. Same reason {@link dailyUsage} is a table.
+ *
+ * There is no `userId` here on purpose: the whole point is counting attempts
+ * before anyone is signed in, and most keys (a mistyped or guessed email, an
+ * IP) belong to no user at all. `key` is a SHA-256 of the bucket name, so no
+ * raw IP or email is stored. Rows whose window has passed are swept as new
+ * attempts are counted.
+ */
+export const authRateLimit = sqliteTable(
+	"auth_rate_limit",
+	{
+		key: text("key").primaryKey(),
+
+		/** When the current window opened, in epoch milliseconds. */
+		windowStart: integer("window_start").notNull(),
+
+		count: integer("count").notNull().default(0),
+	},
+	(table) => [index("auth_rate_limit_window_start_idx").on(table.windowStart)],
+);
+
 /**
  * "The last batch" the user submitted on `/upload`, so its results survive a
  * page reload instead of living only in the action's ephemeral response.
