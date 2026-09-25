@@ -8,7 +8,6 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
-	lt,
 	lte,
 	or,
 	sql,
@@ -179,54 +178,28 @@ export type ReceiptListRow = {
 
 export type ReceiptListPage = {
 	rows: ReceiptListRow[];
-	/** Opaque — pass back as `cursor` for the next page. `null` past the last one. */
-	nextCursor: string | null;
+	/** Whether a further page exists past the ones returned. */
+	hasMore: boolean;
 };
 
 const RECEIPTS_PAGE_SIZE = 30;
 
-function encodeReceiptCursor(date: Date, id: string): string {
-	return `${date.getTime()}:${id}`;
-}
-
-function decodeReceiptCursor(
-	cursor: string,
-): { date: Date; id: string } | null {
-	const [rawTime, id] = cursor.split(":");
-	const time = Number(rawTime);
-	if (!id || Number.isNaN(time)) return null;
-	return { date: new Date(time), id };
-}
-
 /**
- * A page of a user's saved receipts, newest first — the `/receipts` list.
+ * The first `pages` pages of a user's saved receipts, newest first — the
+ * `/receipts` list, whose "Load more" link asks for one page more each time
+ * (`?pages=N`) rather than carrying a cursor, so the URL alone says what is on
+ * screen and a refresh or a shared link renders the same rows.
  *
  * Ordered by `(transactionDate, id)` both descending, so same-day receipts
- * still have a stable order to paginate over; the cursor is that pair from the
- * last row of the previous page, not an offset, so a receipt saved or deleted
- * between two page loads can't shift the rest of the list. Served by
+ * keep a stable order across reloads. Served by
  * `receipts_user_id_transaction_date_idx`.
  */
 export async function listReceiptsForUser(
 	userId: string,
-	filter: ReceiptListFilter & { cursor?: string; limit?: number } = {},
+	filter: ReceiptListFilter & { pages?: number; pageSize?: number } = {},
 ): Promise<ReceiptListPage> {
-	const limit = filter.limit ?? RECEIPTS_PAGE_SIZE;
+	const limit = (filter.pages ?? 1) * (filter.pageSize ?? RECEIPTS_PAGE_SIZE);
 	const conditions = receiptListConditions(userId, filter);
-
-	if (filter.cursor) {
-		const decoded = decodeReceiptCursor(filter.cursor);
-		if (decoded) {
-			const cursorCondition = or(
-				lt(receipts.transactionDate, decoded.date),
-				and(
-					eq(receipts.transactionDate, decoded.date),
-					lt(receipts.id, decoded.id),
-				),
-			);
-			if (cursorCondition) conditions.push(cursorCondition);
-		}
-	}
 
 	const rows = await db
 		.select({
@@ -250,9 +223,6 @@ export async function listReceiptsForUser(
 
 	const hasMore = rows.length > limit;
 	const page = hasMore ? rows.slice(0, limit) : rows;
-	const last = page.at(-1);
-	const nextCursor =
-		hasMore && last ? encodeReceiptCursor(last.transactionDate, last.id) : null;
 
 	const matchesByReceipt = await matchedLinesByReceipt(
 		page.map((row) => row.id),
@@ -265,7 +235,7 @@ export async function listReceiptsForUser(
 			itemCount: Number(row.itemCount),
 			matchedLines: matchesByReceipt?.get(row.id) ?? undefined,
 		})),
-		nextCursor,
+		hasMore,
 	};
 }
 
