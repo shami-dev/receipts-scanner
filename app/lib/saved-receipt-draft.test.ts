@@ -35,6 +35,13 @@ const saved: ReceiptDetail = {
 			unitPriceCents: 89,
 			totalPriceCents: 178,
 			pantryRelevant: true,
+			grossPriceCents: 198,
+			discountCents: 20,
+			taxClass: "A",
+			taxRatePercent: 6,
+			originalUnitPriceCents: null,
+			loyaltyDiscountCents: null,
+			discountPercent: null,
 		},
 		{
 			id: "i2",
@@ -46,20 +53,40 @@ const saved: ReceiptDetail = {
 			unitPriceCents: 399,
 			totalPriceCents: 566,
 			pantryRelevant: true,
+			grossPriceCents: null,
+			discountCents: null,
+			taxClass: null,
+			taxRatePercent: null,
+			originalUnitPriceCents: null,
+			loyaltyDiscountCents: null,
+			discountPercent: null,
 		},
 	],
 };
 
 describe("savedReceiptToExtraction", () => {
-	it("maps the stored net pair back with no discount, and infers the unit", () => {
+	it("hands back the stored breakdown, and infers the unit", () => {
 		const { receipt } = savedReceiptToExtraction(saved);
 		expect(receipt.items[0]).toMatchObject({
 			unit: "pieces",
-			grossPriceCents: 178,
-			discountCents: 0,
+			grossPriceCents: 198,
+			discountCents: 20,
 			totalPriceCents: 178,
+			taxClass: "A",
+			taxRatePercent: 6,
 		});
 		expect(receipt.items[1].unit).toBe("kg");
+	});
+
+	it("falls back to no discount and unknown tax for a line saved before the breakdown columns existed", () => {
+		const { receipt } = savedReceiptToExtraction(saved);
+		expect(receipt.items[1]).toMatchObject({
+			grossPriceCents: 566,
+			discountCents: 0,
+			totalPriceCents: 566,
+			taxClass: "?",
+			taxRatePercent: 0,
+		});
 	});
 
 	it("falls back to OTHER for a category outside the vocabulary", () => {

@@ -11,9 +11,12 @@ import type { ReceiptDetail } from "~/lib/receipts.server";
  * A saved receipt in the extraction's shape, so the edit form can run through
  * `createReceiptDraft` and reuse every review component and cue unchanged.
  *
- * `receipt_items` keeps only the net money pair and none of the printed
- * detail, so what the stored row cannot say is filled in the way a
- * hand-typed line is (`createEmptyItem` in `receipt-draft.ts`):
+ * `receipt_items` carries the printed breakdown behind its net total
+ * (`grossPriceCents`, `discountCents`, `taxClass`, `taxRatePercent` and the
+ * promotion fields), so a normal saved row hands that straight back. Only a
+ * row written before those columns existed has none, and what it cannot say
+ * is filled in the way a hand-typed line is (`createEmptyItem` in
+ * `receipt-draft.ts`):
  *
  * - **No discount.** The stored total is already net, so gross = total and
  *   `toNetLine` hands the same pair straight back on save.
@@ -43,11 +46,14 @@ export function savedReceiptToExtraction(
 				quantity: item.quantity,
 				unit: Number.isInteger(item.quantity) ? "pieces" : "kg",
 				unitPriceCents: item.unitPriceCents,
-				grossPriceCents: item.totalPriceCents,
-				discountCents: 0,
+				grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
+				discountCents: item.discountCents ?? 0,
 				totalPriceCents: item.totalPriceCents,
-				taxClass: "?",
-				taxRatePercent: 0,
+				taxClass: item.taxClass ?? "?",
+				taxRatePercent: item.taxRatePercent ?? 0,
+				originalUnitPriceCents: item.originalUnitPriceCents ?? undefined,
+				loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
+				discountPercent: item.discountPercent ?? undefined,
 				pantryRelevant: item.pantryRelevant,
 			})),
 		},
