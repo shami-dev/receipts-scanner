@@ -3,7 +3,8 @@ import {
 	data,
 	Form,
 	redirect,
-	useNavigate,
+	useBeforeUnload,
+	useBlocker,
 	useNavigation,
 	useSubmit,
 } from "react-router";
@@ -17,6 +18,7 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
+import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
@@ -394,7 +396,6 @@ function ReviewReceiptForm({
 	const [discardOnMobile, setDiscardOnMobile] = useState(false);
 	const discardFormId = useId();
 	const navigation = useNavigation();
-	const navigate = useNavigate();
 	const submit = useSubmit();
 	const formRef = useRef<HTMLFormElement>(null);
 	// Set by "Save and next" just before it submits the form, read (and reset)
@@ -402,6 +403,23 @@ function ReviewReceiptForm({
 	const saveAndNext = useRef(false);
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
+	const isDirty = !draftMatchesExtraction(draft, extracted);
+	// Guards "Review later" / Back / Forward, not the save's or discard's own
+	// POST-then-redirect (`isSaving` covers those navigations too, so it must
+	// stay excluded here or a successful submit's own redirect would block on
+	// itself).
+	const blocker = useBlocker(
+		({ currentLocation, nextLocation }) =>
+			isDirty &&
+			!isSaving &&
+			currentLocation.pathname + currentLocation.search !==
+				nextLocation.pathname + nextLocation.search,
+	);
+	// The only guard possible for a tab close or reload — the browser's own
+	// prompt, not `UnsavedChangesDialog` (no client-side navigation to block).
+	useBeforeUnload((e) => {
+		if (isDirty) e.preventDefault();
+	});
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
 		actionData && "error" in actionData ? actionData.error : null;
@@ -562,24 +580,6 @@ function ReviewReceiptForm({
 		setDiscardOpen(true);
 	}
 
-	/**
-	 * "Review later": leave without saving or discarding — the scan stays in the
-	 * To review list, re-opening unchanged from its stored extraction. Edits made
-	 * in this sitting are dropped, so confirm first when the draft has diverged.
-	 */
-	function handleReviewLater() {
-		const edited = !draftMatchesExtraction(draft, extracted);
-		if (
-			edited &&
-			!window.confirm(
-				"Leave this receipt for later? Your unsaved changes will be lost.",
-			)
-		) {
-			return;
-		}
-		navigate("/to-review");
-	}
-
 	return (
 		<main className="container mx-auto max-w-6xl">
 			<form
@@ -712,7 +712,7 @@ function ReviewReceiptForm({
 							saveLabel="Save"
 							isSaving={isSaving}
 							onDiscard={handleDiscard}
-							onLater={handleReviewLater}
+							laterHref="/to-review"
 							onSaveAndNext={hasNext ? handleSaveAndNext : undefined}
 							savingNext={savingNext}
 						/>
@@ -737,6 +737,11 @@ function ReviewReceiptForm({
 				onCancel={() => setDiscardOpen(false)}
 				formId={discardFormId}
 				isSaving={isSaving}
+			/>
+			<UnsavedChangesDialog
+				open={blocker.state === "blocked"}
+				onStay={() => blocker.reset?.()}
+				onLeave={() => blocker.proceed?.()}
 			/>
 		</main>
 	);

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 
 interface ReviewSaveBarProps {
 	/** Optional status line — "Saving…", or an edit's change count. Omit when there is nothing to say. */
@@ -13,9 +14,20 @@ interface ReviewSaveBarProps {
 	/** Holds Save back without the busy state, e.g. an edit with nothing changed yet. */
 	saveDisabled?: boolean;
 	isSaving: boolean;
-	onDiscard: () => void;
-	/** Leave without saving or discarding — the scan stays in To review. Omit for no button. */
+	/**
+	 * The left button opens a confirmation (review's Discard). Give either this
+	 * or `discardHref` — a plain navigation (edit's Cancel) — never both.
+	 */
+	onDiscard?: () => void;
+	/** The left button is a plain navigation instead of a confirmation. */
+	discardHref?: string;
+	/**
+	 * Leave without saving or discarding — the scan stays in To review. Give
+	 * either this, `laterHref`, or neither (no button).
+	 */
 	onLater?: () => void;
+	/** "Review later" is a plain navigation rather than a callback. */
+	laterHref?: string;
 	laterLabel?: string;
 	/**
 	 * Save, then open the next receipt waiting in To review. Omit when none is
@@ -48,7 +60,9 @@ export function ReviewSaveBar({
 	saveDisabled = false,
 	isSaving,
 	onDiscard,
+	discardHref,
 	onLater,
+	laterHref,
 	laterLabel = "Review later",
 	onSaveAndNext,
 	savingNext = false,
@@ -56,7 +70,7 @@ export function ReviewSaveBar({
 	// Four buttons don't fit one phone-width row. Under `sm` they become a 2×2
 	// grid of equal cells instead of wrapping unevenly: the exits on top, the
 	// saves on the bottom row nearest the thumb, Save in the corner.
-	const grid = onLater != null && onSaveAndNext != null;
+	const grid = (onLater != null || laterHref != null) && onSaveAndNext != null;
 	const cell = grid ? "max-sm:w-full" : "";
 	return (
 		// Flush to the bottom edge (no gap under it for content to show through),
@@ -74,23 +88,49 @@ export function ReviewSaveBar({
 					)}
 				</div>
 			)}
-			<button
-				type="button"
-				className={`btn btn-ghost btn-sm text-error ${grid ? "max-sm:w-full sm:mr-auto" : "mr-auto"}`}
-				onClick={onDiscard}
-				disabled={isSaving}
-			>
-				{discardLabel}
-			</button>
-			{onLater && (
+			{discardHref ? (
+				<Link
+					to={discardHref}
+					className={`btn btn-ghost btn-sm text-error ${grid ? "max-sm:w-full sm:mr-auto" : "mr-auto"} ${isSaving ? "btn-disabled" : ""}`}
+					aria-disabled={isSaving}
+					onClick={(e) => {
+						if (isSaving) e.preventDefault();
+					}}
+				>
+					{discardLabel}
+				</Link>
+			) : (
 				<button
 					type="button"
-					className={`btn btn-ghost btn-sm ${cell}`}
-					onClick={onLater}
+					className={`btn btn-ghost btn-sm text-error ${grid ? "max-sm:w-full sm:mr-auto" : "mr-auto"}`}
+					onClick={onDiscard}
 					disabled={isSaving}
 				>
-					{laterLabel}
+					{discardLabel}
 				</button>
+			)}
+			{laterHref ? (
+				<Link
+					to={laterHref}
+					className={`btn btn-ghost btn-sm ${cell} ${isSaving ? "btn-disabled" : ""}`}
+					aria-disabled={isSaving}
+					onClick={(e) => {
+						if (isSaving) e.preventDefault();
+					}}
+				>
+					{laterLabel}
+				</Link>
+			) : (
+				onLater && (
+					<button
+						type="button"
+						className={`btn btn-ghost btn-sm ${cell}`}
+						onClick={onLater}
+						disabled={isSaving}
+					>
+						{laterLabel}
+					</button>
+				)
 			)}
 			{onSaveAndNext && (
 				// A plain button, not a second submit: the form's implicit

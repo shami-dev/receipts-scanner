@@ -1,5 +1,10 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useNavigation, useSubmit } from "react-router";
+import {
+	useBeforeUnload,
+	useBlocker,
+	useNavigation,
+	useSubmit,
+} from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
@@ -7,6 +12,7 @@ import { ReviewItemRow } from "~/components/review/review-item-row";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
+import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
@@ -66,9 +72,26 @@ export function ReceiptEditForm({
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
 	const navigation = useNavigation();
-	const navigate = useNavigate();
 	const submit = useSubmit();
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
+	const isDirty = changes.length > 0;
+	// Guards Link clicks and Back/Forward, not the save's own POST-then-redirect
+	// (`isSaving` covers that navigation too, so it must stay excluded here or
+	// the redirect right after a successful save would get blocked on itself).
+	// Compared as pathname + search, not pathname alone — Cancel's `viewHref`
+	// only drops the `?edit` query, leaving the pathname unchanged.
+	const blocker = useBlocker(
+		({ currentLocation, nextLocation }) =>
+			isDirty &&
+			!isSaving &&
+			currentLocation.pathname + currentLocation.search !==
+				nextLocation.pathname + nextLocation.search,
+	);
+	// The only guard possible for a tab close or reload — the browser's own
+	// prompt, not `UnsavedChangesDialog` (no client-side navigation to block).
+	useBeforeUnload((e) => {
+		if (isDirty) e.preventDefault();
+	});
 	const errorMessage =
 		clientError ??
 		(!isSaving && serverError != null && !serverErrorDismissed
@@ -130,116 +153,124 @@ export function ReceiptEditForm({
 			: `${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
 
 	return (
-		<form onSubmit={handleSubmit} className="mt-2 flex flex-col gap-6">
-			<Panel tone="warning">
-				<p className="px-5 py-3 text-sm">
-					Editing a saved receipt: your changes update the dashboard when you
-					save.
-				</p>
-			</Panel>
+		<>
+			<form onSubmit={handleSubmit} className="mt-2 flex flex-col gap-6">
+				<Panel tone="warning">
+					<p className="px-5 py-3 text-sm">
+						Editing a saved receipt: your changes update the dashboard when you
+						save.
+					</p>
+				</Panel>
 
-			{errorMessage && (
-				<Toast
-					tone="error"
-					onDismiss={() => {
-						setClientError(null);
-						setServerErrorDismissed(true);
-					}}
-				>
-					{errorMessage}
-				</Toast>
-			)}
-
-			<NonFoodReceiptRollup
-				flaggedCount={flaggedItemCount}
-				itemCount={draft.items.length}
-			/>
-
-			<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-				<div className="lg:sticky lg:top-4">
-					<ReviewPreview
-						previewUrl={previewUrl}
-						filename={filename ?? "receipt"}
-					/>
-				</div>
-
-				<div className="flex min-w-0 flex-col gap-6">
-					<ReviewDetailsPanel
-						store={draft.store}
-						transactionDate={draft.transactionDate}
-						currency={draft.currency}
-						totalPaidInput={draft.totalPaidInput}
-						totalsStatus={totals}
-						totalPaidWarning={totals.kind === "gap"}
-						dateCue={
-							showDateCue ? (
-								<DatePlausibilityCue
-									transactionDate={draft.transactionDate}
-									yearCheck={yearCheck}
-									onLeaveAsIs={() =>
-										setDismissedImplausibleDate(draft.transactionDate)
-									}
-								/>
-							) : undefined
-						}
-						onStoreChange={actions.setStoreField}
-						onTransactionDateChange={actions.setTransactionDate}
-						onTotalPaidChange={actions.setTotalPaidInput}
-						onTotalPaidBlur={actions.commitTotalPaidInput}
-					/>
-
-					<Panel
-						title={`Items · ${draft.items.length}`}
-						divided
-						footer={
-							<ReviewTotalsFooter
-								linesTotalCents={reconciliation.linesTotalCents}
-								totalPaidCents={draft.totalPaidCents}
-								excludedCents={draft.excludedCents}
-								currency={draft.currency}
-								status={totals}
-								onReviewedChange={(reviewed) =>
-									setDismissedGapKey(reviewed ? gapKey : null)
-								}
-								onAddItem={actions.addItem}
-							/>
-						}
+				{errorMessage && (
+					<Toast
+						tone="error"
+						onDismiss={() => {
+							setClientError(null);
+							setServerErrorDismissed(true);
+						}}
 					>
-						{draft.items.map((entry, index) => (
-							<ReviewItemRow
-								key={entry.id}
-								entry={entry}
-								index={index}
-								canRemove={draft.items.length > 1}
-								knownSubcategories={knownSubcategories}
-								knownProductTypes={knownProductTypes}
-								onFieldChange={actions.setItemField}
-								onQuantityChange={actions.setItemQuantityInput}
-								onQuantityBlur={actions.commitItemQuantityInput}
-								onPriceChange={actions.setItemPriceInput}
-								onPriceBlur={actions.commitItemPriceInput}
-								onRemove={actions.removeItem}
-							/>
-						))}
-					</Panel>
+						{errorMessage}
+					</Toast>
+				)}
 
-					<ReviewSaveBar
-						headline={headline}
-						detail={
-							isSaving
-								? "Writing your changes."
-								: changeCount === 0
-									? "Change any field above, then save."
-									: changes.join(" · ")
-						}
-						saveLabel="Save changes"
-						discardLabel="Cancel"
-						saveDisabled={changeCount === 0}
-						isSaving={isSaving}
-						onDiscard={() => navigate(viewHref)}
-					/>
+				<NonFoodReceiptRollup
+					flaggedCount={flaggedItemCount}
+					itemCount={draft.items.length}
+				/>
+
+				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+					<div className="lg:sticky lg:top-4">
+						<ReviewPreview
+							previewUrl={previewUrl}
+							filename={filename ?? "receipt"}
+						/>
+					</div>
+
+					<div className="flex min-w-0 flex-col gap-6">
+						<ReviewDetailsPanel
+							store={draft.store}
+							transactionDate={draft.transactionDate}
+							currency={draft.currency}
+							totalPaidInput={draft.totalPaidInput}
+							totalsStatus={totals}
+							totalPaidWarning={totals.kind === "gap"}
+							dateCue={
+								showDateCue ? (
+									<DatePlausibilityCue
+										transactionDate={draft.transactionDate}
+										yearCheck={yearCheck}
+										onLeaveAsIs={() =>
+											setDismissedImplausibleDate(draft.transactionDate)
+										}
+									/>
+								) : undefined
+							}
+							onStoreChange={actions.setStoreField}
+							onTransactionDateChange={actions.setTransactionDate}
+							onTotalPaidChange={actions.setTotalPaidInput}
+							onTotalPaidBlur={actions.commitTotalPaidInput}
+						/>
+
+						<Panel
+							title={`Items · ${draft.items.length}`}
+							divided
+							footer={
+								<ReviewTotalsFooter
+									linesTotalCents={reconciliation.linesTotalCents}
+									totalPaidCents={draft.totalPaidCents}
+									excludedCents={draft.excludedCents}
+									currency={draft.currency}
+									status={totals}
+									onReviewedChange={(reviewed) =>
+										setDismissedGapKey(reviewed ? gapKey : null)
+									}
+									onAddItem={actions.addItem}
+								/>
+							}
+						>
+							{draft.items.map((entry, index) => (
+								<ReviewItemRow
+									key={entry.id}
+									entry={entry}
+									index={index}
+									canRemove={draft.items.length > 1}
+									knownSubcategories={knownSubcategories}
+									knownProductTypes={knownProductTypes}
+									onFieldChange={actions.setItemField}
+									onQuantityChange={actions.setItemQuantityInput}
+									onQuantityBlur={actions.commitItemQuantityInput}
+									onPriceChange={actions.setItemPriceInput}
+									onPriceBlur={actions.commitItemPriceInput}
+									onRemove={actions.removeItem}
+								/>
+							))}
+						</Panel>
+
+						<ReviewSaveBar
+							headline={headline}
+							detail={
+								isSaving
+									? "Writing your changes."
+									: changeCount === 0
+										? "Change any field above, then save."
+										: changes.join(" · ")
+							}
+							saveLabel="Save changes"
+							discardLabel="Cancel"
+							saveDisabled={changeCount === 0}
+							isSaving={isSaving}
+							discardHref={viewHref}
+						/>
+					</div>
 				</div>
-			</div>
-		</form>
+			</form>
+
+			<UnsavedChangesDialog
+				open={blocker.state === "blocked"}
+				onStay={() => blocker.reset?.()}
+				onLeave={() => blocker.proceed?.()}
+			/>
+		</>
 	);
 }
