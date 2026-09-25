@@ -5,6 +5,7 @@ import {
 	receiptThumbnailUrl,
 	signReceiptUpload,
 } from "~/lib/cloudinary.server";
+import { describeError } from "~/lib/describe-error";
 import { DETECTABLE_FILE_TYPES } from "~/lib/file-type";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import { classifyReceiptFile } from "~/lib/receipt-ingest.server";
@@ -107,9 +108,11 @@ export async function action({ request }: Route.ActionArgs) {
 			);
 		}
 
-		// "new" and "orphan" both proceed. An orphan is a blob left behind by a
-		// browser that uploaded and then went away; the signed ticket carries
-		// `overwrite: true`, so the file is simply written again.
+		// "new", "orphan" and "unverified" all proceed. An orphan is a blob left
+		// behind by a browser that uploaded and then went away; the signed
+		// ticket carries `overwrite: true`, so the file is simply written again —
+		// which is also why a Cloudinary check that could not answer is no
+		// reason to refuse the upload.
 		return json(
 			{
 				publicId,
@@ -118,7 +121,8 @@ export async function action({ request }: Route.ActionArgs) {
 			},
 			200,
 		);
-	} catch {
+	} catch (err) {
+		console.error(`Could not check ${publicId}: ${describeError(err)}`);
 		return json({ error: "Could not check receipt." }, 500);
 	}
 }

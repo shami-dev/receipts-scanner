@@ -10,6 +10,7 @@ import {
 	storeReceiptPreview,
 	uploadReceiptBuffer,
 } from "~/lib/cloudinary.server";
+import { describeError } from "~/lib/describe-error";
 import {
 	type DetectableFileType,
 	detectFileType,
@@ -76,7 +77,14 @@ export type ReceiptFileVerdict =
 			};
 	  }
 	/** Stored, with a review still open on it. */
-	| { kind: "pending"; token: string; filename: string };
+	| { kind: "pending"; token: string; filename: string }
+	/**
+	 * No row references it, and Cloudinary's Admin API could not say whether
+	 * a blob is stored (an outage, a rate limit, a credentials problem). Only
+	 * `new` and `orphan` are left, and callers treat those two alike, so this
+	 * proceeds rather than failing every upload on a check that decides nothing.
+	 */
+	| { kind: "unverified" };
 
 export async function classifyReceiptFile(
 	userId: string,
@@ -103,9 +111,16 @@ export async function classifyReceiptFile(
 		};
 	}
 
-	return (await receiptFileExists(publicId))
-		? { kind: "orphan" }
-		: { kind: "new" };
+	try {
+		return (await receiptFileExists(publicId))
+			? { kind: "orphan" }
+			: { kind: "new" };
+	} catch (err) {
+		console.warn(
+			`Cloudinary existence check failed for ${publicId}: ${describeError(err)}`,
+		);
+		return { kind: "unverified" };
+	}
 }
 
 /**
@@ -277,7 +292,8 @@ export async function ingestReceiptFile({
 	let verdict: ReceiptFileVerdict;
 	try {
 		verdict = await classifyReceiptFile(userId, publicId);
-	} catch {
+	} catch (err) {
+		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
 		return failed("Could not read the uploaded file.", 502);
 	}
 
@@ -451,7 +467,8 @@ export async function ingestReceiptBytes({
 	let verdict: ReceiptFileVerdict;
 	try {
 		verdict = await classifyReceiptFile(userId, publicId);
-	} catch {
+	} catch (err) {
+		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
 		return failed("Could not read the uploaded file.", 502);
 	}
 
@@ -466,7 +483,8 @@ export async function ingestReceiptBytes({
 
 	try {
 		await uploadReceiptBuffer(publicId, bytes, fileType);
-	} catch {
+	} catch (err) {
+		console.error(`Could not store ${publicId}: ${describeError(err)}`);
 		return failed("Could not store your receipt. Please try again.", 502);
 	}
 
