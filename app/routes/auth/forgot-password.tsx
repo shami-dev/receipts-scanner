@@ -1,42 +1,50 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { authClient } from "~/lib/auth-client";
+import { APIError } from "better-auth/api";
+import {
+	data,
+	Form,
+	Link,
+	redirect,
+	useNavigation,
+	useSearchParams,
+} from "react-router";
+import { XCircleIcon } from "~/components/icons";
+import { Banner } from "~/components/ui/banner";
+import { auth } from "~/lib/auth.server";
 
-export default function ForgotPassword() {
-	const navigate = useNavigate();
-	const [email, setEmail] = useState("");
-	const [isLoading, setIsLoading] = useState(false);
-	const [submitted, setSubmitted] = useState(false);
+import type { Route } from "./+types/forgot-password";
 
-	const { data: session, isPending } = authClient.useSession();
+export async function action({ request }: Route.ActionArgs) {
+	const formData = await request.formData();
+	const email = formData.get("email");
 
-	if (isPending) {
-		return (
-			<div className="flex min-h-screen items-center justify-center">
-				<span className="loading loading-spinner loading-lg" />
-			</div>
-		);
+	if (typeof email !== "string" || !email) {
+		return data({ error: "Email is required" }, { status: 400 });
 	}
 
-	if (session) {
-		navigate("/dashboard", { replace: true });
-		return null;
-	}
-
-	async function handleSubmit(e: React.SyntheticEvent) {
-		e.preventDefault();
-		setIsLoading(true);
-
-		await authClient.requestPasswordReset({
-			email,
-			redirectTo: "/reset-password",
+	try {
+		await auth.api.requestPasswordReset({
+			body: { email, redirectTo: "/reset-password" },
+			headers: request.headers,
 		});
-
-		setIsLoading(false);
-		setSubmitted(true);
+	} catch (error) {
+		if (error instanceof APIError) {
+			return data(
+				{ error: error.body?.message ?? "Failed to send reset link" },
+				{ status: 400 },
+			);
+		}
+		throw error;
 	}
 
-	if (submitted) {
+	return redirect("/forgot-password?submitted=1");
+}
+
+export default function ForgotPassword({ actionData }: Route.ComponentProps) {
+	const [searchParams] = useSearchParams();
+	const navigation = useNavigation();
+	const isSubmitting = navigation.state === "submitting";
+
+	if (searchParams.get("submitted") === "1") {
 		return (
 			<div className="flex min-h-screen items-center justify-center p-4">
 				<div className="card w-full max-w-md bg-base-100 shadow-xl">
@@ -67,7 +75,16 @@ export default function ForgotPassword() {
 						password.
 					</p>
 
-					<form onSubmit={handleSubmit} className="space-y-4">
+					<Form method="post" className="space-y-4">
+						{actionData?.error && (
+							<Banner
+								tone="danger"
+								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+								title={actionData.error}
+								className="w-fit max-w-full"
+							/>
+						)}
+
 						<div className="flex flex-col gap-2">
 							<label
 								className="font-medium text-sm text-base-content"
@@ -77,11 +94,10 @@ export default function ForgotPassword() {
 							</label>
 							<input
 								id="email"
+								name="email"
 								type="email"
 								placeholder="you@example.com"
 								className="input input-bordered w-full"
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
 								required
 								autoComplete="email"
 							/>
@@ -91,9 +107,9 @@ export default function ForgotPassword() {
 							<button
 								type="submit"
 								className="btn btn-primary w-full"
-								disabled={isLoading}
+								disabled={isSubmitting}
 							>
-								{isLoading ? (
+								{isSubmitting ? (
 									<span className="loading loading-spinner loading-sm" />
 								) : (
 									"Send reset link"
@@ -103,7 +119,7 @@ export default function ForgotPassword() {
 								Back to Sign in
 							</Link>
 						</div>
-					</form>
+					</Form>
 				</div>
 			</div>
 		</div>
