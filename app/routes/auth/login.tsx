@@ -12,6 +12,10 @@ import { readFlash } from "~/lib/flash.server";
 
 import type { Route } from "./+types/login";
 
+export function meta() {
+	return [{ title: "Sign in · Receipts Scanner" }];
+}
+
 /** The one flash that lands here: a password reset's success. */
 export async function loader({ request }: Route.LoaderArgs) {
 	const { toast, headers } = await readFlash(request);

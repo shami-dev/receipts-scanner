@@ -51,6 +51,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 					) : (
 						<Link
 							to={receiptsHrefForStore(row.name, period)}
+							prefetch="intent"
 							className="text-link focus-ring rounded-field"
 						>
 							{row.name}

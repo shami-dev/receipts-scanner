@@ -46,6 +46,7 @@ export function NavLinks({
 					<NavLink
 						key={asListItems ? undefined : to}
 						to={to}
+						prefetch="intent"
 						// Which side the active link is on, so a hover underline can
 						// draw toward it (see the desktop `inactiveClassName`).
 						data-active-side={

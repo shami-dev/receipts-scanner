@@ -314,6 +314,7 @@ function ItemList({
 							</span>
 							<Link
 								to={receiptsHrefForProductType(item.id, period)}
+								prefetch="intent"
 								className="focus-ring text-link shrink-0 rounded-field text-base-content/70"
 							>
 								View receipt

@@ -10,6 +10,10 @@ import {
 
 import type { Route } from "./+types/register";
 
+export function meta() {
+	return [{ title: "Create account · Receipts Scanner" }];
+}
+
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData();
 	const name = formData.get("name");

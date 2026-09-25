@@ -158,6 +158,10 @@ function reviewPath(token: string): string {
 	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
 
+export function meta() {
+	return [{ title: "Review · Receipts Scanner" }];
+}
+
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 

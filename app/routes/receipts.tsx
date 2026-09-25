@@ -81,6 +81,10 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 	};
 }
 
+export function meta() {
+	return [{ title: "Receipts · Receipts Scanner" }];
+}
+
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const url = new URL(request.url);
@@ -334,6 +338,7 @@ function ReceiptRowItem({ row }: { row: ReceiptRow }) {
 		<li>
 			<Link
 				to={`/receipts/${row.id}`}
+				prefetch="intent"
 				className="focus-ring flex items-center gap-3 px-5 py-3 hover:bg-base-200/40"
 			>
 				<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />

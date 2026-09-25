@@ -11,6 +11,10 @@ import {
 import type { Route } from "./+types/root";
 import { parseTheme } from "./lib/cookies.server";
 
+export function meta(_: Route.MetaArgs) {
+	return [{ title: "Receipts Scanner" }];
+}
+
 // Self-hosted IBM Plex — latin + latin-ext, only the weights the tokens use.
 import "@fontsource/ibm-plex-sans/latin-400.css";
 import "@fontsource/ibm-plex-sans/latin-500.css";

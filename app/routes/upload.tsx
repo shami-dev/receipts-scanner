@@ -88,6 +88,10 @@ function actionResult(
 	return data(body, { status });
 }
 
+export function meta() {
+	return [{ title: "Upload · Receipts Scanner" }];
+}
+
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 

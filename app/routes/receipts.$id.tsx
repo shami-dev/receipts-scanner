@@ -30,6 +30,16 @@ import type { Route } from "./+types/receipts.$id";
 const ERROR_MESSAGE =
 	"Something went wrong. Nothing was changed. Please try again.";
 
+export function meta({ loaderData }: Route.MetaArgs) {
+	return [
+		{
+			title: loaderData
+				? `${loaderData.storeName} · Receipts Scanner`
+				: "Receipt · Receipts Scanner",
+		},
+	];
+}
+
 export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const editing = new URL(request.url).searchParams.has("edit");
