@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
+import { ModalDialog } from "~/components/ui/modal-dialog";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 
 interface DeleteReceiptDialogProps {
@@ -24,7 +25,7 @@ interface DeleteReceiptDialogProps {
  * draft — this guards a receipt that already counts toward the dashboard, so
  * there's no "keep it for later" option and no acknowledgement checkbox: the
  * one thing worth saying twice is that it's irreversible, which the body text
- * already does.
+ * already does. Built on the shared `ModalDialog` shell.
  */
 export function DeleteReceiptDialog({
 	open,
@@ -37,64 +38,26 @@ export function DeleteReceiptDialog({
 	formId,
 	isDeleting,
 }: DeleteReceiptDialogProps) {
-	const ref = useRef<HTMLDialogElement>(null);
 	const cancelButtonRef = useRef<HTMLButtonElement>(null);
 	const headingId = useId();
 	const descriptionId = useId();
-
-	function dismiss() {
-		if (isDeleting) return;
-		onCancel();
-	}
-
-	useEffect(() => {
-		if (!open) return;
-		const dialog = ref.current;
-		if (!dialog) return;
-		dialog.showModal();
-		cancelButtonRef.current?.focus();
-		return () => dialog.close();
-	}, [open]);
-
 	const summary = `${storeName} · ${formatReceiptDate(transactionDate)}`;
 
 	return (
-		<dialog
-			ref={ref}
-			className="modal"
-			aria-labelledby={headingId}
-			aria-describedby={descriptionId}
-			onCancel={(e) => {
-				e.preventDefault();
-				dismiss();
-			}}
-		>
-			<div className="modal-box max-w-md p-0">
-				<div className="flex flex-col gap-4 px-6 pt-6 pb-5">
-					<h2 id={headingId} className="text-lg font-semibold tracking-tight">
-						Delete this receipt?
-					</h2>
-
-					<div className="rounded-box border border-base-content/20 bg-wash px-4 py-3">
-						<p className="text-sm font-medium">{summary}</p>
-						<p className="mt-1 text-xs text-base-content/70">
-							{formatCurrency(totalPaidCents, currency)} · {itemCount}{" "}
-							{itemCount === 1 ? "item" : "items"}
-						</p>
-					</div>
-
-					<p id={descriptionId} className="text-sm text-base-content/80">
-						It leaves your dashboard totals, and the photo is deleted too. This
-						can't be undone.
-					</p>
-				</div>
-
-				<div className="flex items-center justify-end gap-2 border-t border-hairline bg-base-200/60 px-6 py-4">
+		<ModalDialog
+			open={open}
+			headingId={headingId}
+			descriptionId={descriptionId}
+			onCancel={onCancel}
+			busy={isDeleting}
+			initialFocusRef={cancelButtonRef}
+			footer={
+				<>
 					<button
 						ref={cancelButtonRef}
 						type="button"
 						className="btn btn-outline btn-sm"
-						onClick={dismiss}
+						onClick={onCancel}
 						disabled={isDeleting}
 					>
 						Cancel
@@ -110,15 +73,25 @@ export function DeleteReceiptDialog({
 						)}
 						Delete receipt
 					</button>
-				</div>
+				</>
+			}
+		>
+			<h2 id={headingId} className="text-lg font-semibold tracking-tight">
+				Delete this receipt?
+			</h2>
+
+			<div className="rounded-box border border-base-content/20 bg-wash px-4 py-3">
+				<p className="text-sm font-medium">{summary}</p>
+				<p className="mt-1 text-xs text-base-content/70">
+					{formatCurrency(totalPaidCents, currency)} · {itemCount}{" "}
+					{itemCount === 1 ? "item" : "items"}
+				</p>
 			</div>
-			<button
-				type="button"
-				className="modal-backdrop cursor-pointer"
-				aria-label="Close"
-				tabIndex={-1}
-				onClick={dismiss}
-			/>
-		</dialog>
+
+			<p id={descriptionId} className="text-sm text-base-content/80">
+				It leaves your dashboard totals, and the photo is deleted too. This
+				can't be undone.
+			</p>
+		</ModalDialog>
 	);
 }
