@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	buildPriceHistory,
 	type PriceHistoryPurchase,
+	rankPriceHistoryBySpend,
 } from "~/lib/price-history";
 
 function purchase(
@@ -318,5 +319,104 @@ describe("buildPriceHistory", () => {
 			}),
 		]);
 		expect(result[0].stores[0].changePercent).toBeNull();
+	});
+
+	it("gives each point the range of the purchases behind its mean", () => {
+		const result = buildPriceHistory([
+			purchase({ transactionDate: d("2026-06-01"), grossPriceCents: 119 }),
+			purchase({ transactionDate: d("2026-06-10"), grossPriceCents: 125 }),
+			purchase({ transactionDate: d("2026-07-01"), grossPriceCents: 122 }),
+		]);
+		expect(result[0].stores[0].points[0]).toMatchObject({
+			unitPriceCents: 122,
+			minUnitPriceCents: 119,
+			maxUnitPriceCents: 125,
+		});
+		expect(result[0].stores[0].points[1]).toMatchObject({
+			minUnitPriceCents: 122,
+			maxUnitPriceCents: 122,
+		});
+	});
+
+	it("keeps the card price separate from the plotted in-store price", () => {
+		const result = buildPriceHistory([
+			purchase({
+				transactionDate: d("2026-06-01"),
+				grossPriceCents: 95,
+				discountCents: 16,
+				loyaltyDiscountCents: 16,
+			}),
+			purchase({ transactionDate: d("2026-07-01"), grossPriceCents: 95 }),
+		]);
+		const [june, july] = result[0].stores[0].points;
+		expect(june).toMatchObject({
+			unitPriceCents: 95,
+			offerOnly: false,
+			cardUnitPriceCents: 79,
+		});
+		expect(july.cardUnitPriceCents).toBeNull();
+	});
+
+	it("totals purchases and what was actually paid, card discounts off", () => {
+		const result = buildPriceHistory([
+			purchase({
+				transactionDate: d("2026-06-01"),
+				grossPriceCents: 100,
+				discountCents: 20,
+				loyaltyDiscountCents: 10,
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				storeName: "MERCADONA",
+				grossPriceCents: 150,
+			}),
+		]);
+		expect(result[0]).toMatchObject({ purchaseCount: 2, spentCents: 230 });
+	});
+});
+
+describe("rankPriceHistoryBySpend", () => {
+	it("puts the most spent first, then by name", () => {
+		const ranked = rankPriceHistoryBySpend(
+			buildPriceHistory([
+				purchase({
+					transactionDate: d("2026-06-01"),
+					productId: "a",
+					productName: "PEPINO",
+				}),
+				purchase({
+					transactionDate: d("2026-07-01"),
+					productId: "a",
+					productName: "PEPINO",
+				}),
+				purchase({
+					transactionDate: d("2026-06-01"),
+					productId: "b",
+					productName: "BANANA",
+				}),
+				purchase({
+					transactionDate: d("2026-07-01"),
+					productId: "b",
+					productName: "BANANA",
+				}),
+				purchase({
+					transactionDate: d("2026-07-01"),
+					productId: "c",
+					productName: "AGUACATE",
+					grossPriceCents: 400,
+				}),
+				purchase({
+					transactionDate: d("2026-08-01"),
+					productId: "c",
+					productName: "AGUACATE",
+					grossPriceCents: 400,
+				}),
+			]),
+		);
+		expect(ranked.map((h) => h.productName)).toEqual([
+			"AGUACATE",
+			"BANANA",
+			"PEPINO",
+		]);
 	});
 });

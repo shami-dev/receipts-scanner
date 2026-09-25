@@ -1,7 +1,7 @@
 /**
  * Monthly per-store price points for one product — the "Price history" data
- * layer ([[price-history-plan]] in memory; nothing else reads this module
- * yet, `/prices` and the dashboard panel are later PRs).
+ * layer behind `/prices` (`price-history-cards.ts` turns it into the page's
+ * cards).
  *
  * Pure and separately tested, the way `category-breakdown.ts` and
  * `store-chain.ts` are: the userId-scoped query
@@ -52,6 +52,15 @@ export interface PriceHistoryPoint {
 	unitPriceCents: number;
 	/** Purchases the mean was struck over — the no-offer ones this month, or every purchase when the month had only offers. */
 	purchaseCount: number;
+	/** The cheapest and dearest of those same purchases — equal with one purchase, or several at one price. */
+	minUnitPriceCents: number;
+	maxUnitPriceCents: number;
+	/**
+	 * What those same purchases cost per unit once the loyalty-card discount
+	 * is taken off too — the price the user actually paid, as opposed to the
+	 * in-store price plotted. `null` when none of them had a card discount.
+	 */
+	cardUnitPriceCents: number | null;
 	/**
 	 * True when every purchase this month was a general offer, `false` the
 	 * moment at least one no-offer purchase exists. A hollow point: drawn but
@@ -82,6 +91,10 @@ export interface ProductPriceHistory {
 	unit: PriceHistoryUnit;
 	/** Ranked by total spend at that store on this product, largest first — the first entry is the chart's headline line. */
 	stores: StorePriceHistory[];
+	/** Every purchase behind this history, offers included. */
+	purchaseCount: number;
+	/** What those purchases actually cost — every discount off, the loyalty-card one too. */
+	spentCents: number;
 }
 
 /** The general (non-loyalty) discount taken off a line — what an in-store, non-card price still reflects. */
@@ -103,6 +116,11 @@ function isOffer(p: PriceHistoryPurchase): boolean {
  */
 function unitPriceCentsOf(p: PriceHistoryPurchase): number {
 	return Math.round((p.grossPriceCents - openDiscountCents(p)) / p.quantity);
+}
+
+/** The same, with the loyalty-card discount also taken off — what the user paid. */
+function cardUnitPriceCentsOf(p: PriceHistoryPurchase): number {
+	return Math.round((p.grossPriceCents - p.discountCents) / p.quantity);
 }
 
 function mean(values: number[]): number {
@@ -138,10 +156,16 @@ function buildStoreHistory(
 		.map(([monthKey, monthPurchases]): PriceHistoryPoint => {
 			const noOffer = monthPurchases.filter((p) => !isOffer(p));
 			const priced = noOffer.length > 0 ? noOffer : monthPurchases;
+			const unitPrices = priced.map(unitPriceCentsOf);
 			return {
 				monthKey,
-				unitPriceCents: mean(priced.map(unitPriceCentsOf)),
+				unitPriceCents: mean(unitPrices),
 				purchaseCount: priced.length,
+				minUnitPriceCents: Math.min(...unitPrices),
+				maxUnitPriceCents: Math.max(...unitPrices),
+				cardUnitPriceCents: priced.some((p) => p.loyaltyDiscountCents > 0)
+					? mean(priced.map(cardUnitPriceCentsOf))
+					: null,
 				offerOnly: noOffer.length === 0,
 			};
 		})
@@ -184,8 +208,7 @@ function totalSpentCents(purchases: PriceHistoryPurchase[]): number {
  * needs purchases in at least two distinct calendar months — anywhere, not
  * necessarily the same store — to appear at all; a single month is a price,
  * not yet a history. Products are returned in the order their purchases
- * first appear; a caller ranking `/prices` cards by spend does that itself,
- * the way `rankSubcategoryItems` ranks a different list.
+ * first appear; `rankPriceHistoryBySpend` puts them in `/prices`'s order.
  */
 export function buildPriceHistory(
 	purchases: PriceHistoryPurchase[],
@@ -227,8 +250,27 @@ export function buildPriceHistory(
 			productName: productPurchases[0].productName,
 			unit: productPurchases[0].unit,
 			stores,
+			purchaseCount: productPurchases.length,
+			spentCents: productPurchases.reduce(
+				(sum, p) => sum + p.grossPriceCents - p.discountCents,
+				0,
+			),
 		});
 	}
 
 	return result;
+}
+
+/**
+ * `/prices`'s card order: most spent first, so the products that matter most
+ * to the budget lead. Ties fall back to the name, so the order is stable
+ * between loads.
+ */
+export function rankPriceHistoryBySpend(
+	histories: ProductPriceHistory[],
+): ProductPriceHistory[] {
+	return [...histories].sort(
+		(a, b) =>
+			b.spentCents - a.spentCents || a.productName.localeCompare(b.productName),
+	);
 }
