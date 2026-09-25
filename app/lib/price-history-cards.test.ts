@@ -410,13 +410,26 @@ describe("buildPricePanel", () => {
 		expect(card?.segments[0].dotted).toBe(true);
 	});
 
+	it("draws a small move as a small move, not a full swing", () => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store("MERCADONA", [point("2026-04", 100), point("2026-05", 101)], 1),
+			]),
+		]);
+		const [from, to] = panel?.cards[0].points ?? [];
+		expect(to.yFraction - from.yFraction).toBeGreaterThan(0);
+		expect(to.yFraction - from.yFraction).toBeLessThan(0.05);
+	});
+
 	it("puts a flat line mid-plot and labels the axis's two ends", () => {
 		const panel = buildPricePanel([
 			product("banana", [
 				store("LIDL", [point("2026-04", 100), point("2026-09", 100)], 0),
 			]),
 		]);
-		expect(panel?.cards[0].points.every((p) => p.yFraction === 0.5)).toBe(true);
+		for (const p of panel?.cards[0].points ?? []) {
+			expect(p.yFraction).toBeCloseTo(0.5);
+		}
 		expect(panel).toMatchObject({
 			monthCount: 6,
 			firstMonthLabel: "Apr",

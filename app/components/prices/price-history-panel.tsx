@@ -11,7 +11,14 @@ import { Marker } from "./price-history-chart";
 
 /** One row: three cards from `lg`, stacked below it. */
 const GRID = "grid grid-cols-1 gap-3 p-4 lg:grid-cols-3";
-const CARD = "flex gap-4 rounded-box border border-hairline p-4";
+/** Without its `display` — see `STACKED_CAP`. */
+const CARD = "gap-4 rounded-box border border-hairline p-4";
+/**
+ * Cards shown while they stack, below `lg`: six in one column is a long
+ * block to scroll past, and "See all" is right above them. From `lg` the
+ * sixth card completes a second row of three.
+ */
+const STACKED_CAP = 3;
 /** A fixed width, so the figures beside it keep theirs — narrower where a card is. */
 const SPARKLINE_WIDTH = "w-28 shrink-0 self-center sm:w-40 lg:w-28 xl:w-40";
 
@@ -112,12 +119,15 @@ function Summary({ card }: { card: PricePanelCard }) {
 function PriceCard({
 	card,
 	panel,
+	desktopOnly,
 }: {
 	card: PricePanelCard;
 	panel: PricePanel;
+	/** Past `STACKED_CAP`: hidden until the cards sit in rows. */
+	desktopOnly: boolean;
 }) {
 	return (
-		<li className={CARD}>
+		<li className={`${desktopOnly ? "hidden lg:flex" : "flex"} ${CARD}`}>
 			<div className="min-w-0 flex-1">
 				<h3 className="truncate font-medium text-sm">{card.title}</h3>
 				<p className="mt-1 flex items-baseline gap-1">
@@ -151,7 +161,7 @@ function PricePanelSkeleton() {
 		<PanelCard title="Price history" className="lg:col-span-2">
 			<ul aria-busy="true" aria-label="Loading price history" className={GRID}>
 				{[0, 1, 2].map((i) => (
-					<li key={i} className={CARD}>
+					<li key={i} className={`flex ${CARD}`}>
 						<div className="flex-1 space-y-2">
 							<div className="skeleton h-3 w-16" />
 							<div className="skeleton h-6 w-20" />
@@ -174,11 +184,12 @@ export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
 	return (
 		<PanelCard title="Price history" meta={SEE_ALL} className="lg:col-span-2">
 			<ul className={GRID}>
-				{panel.cards.map((card) => (
+				{panel.cards.map((card, index) => (
 					<PriceCard
 						key={`${card.productId}:${card.unitLabel}`}
 						card={card}
 						panel={panel}
+						desktopOnly={index >= STACKED_CAP}
 					/>
 				))}
 			</ul>

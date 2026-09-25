@@ -446,18 +446,35 @@ export interface PricePanel {
 	cards: PricePanelCard[];
 }
 
-/** A sparkline's headline store, fit between 10% and 90% of its plot — mid-plot when flat. */
+/**
+ * The least a sparkline's scale spans: ±10% around the average price. Without
+ * a floor every line stretches to fill its plot, and a 1% move draws the same
+ * full swing as a 50% one.
+ */
+const SPARKLINE_MIN_SPREAD = 0.1;
+
+/**
+ * A sparkline's headline store, between 10% and 90% of its plot — on its own
+ * prices' range, widened to at least `SPARKLINE_MIN_SPREAD` around their
+ * average, so a small move draws as a small move and a flat line sits mid-plot.
+ */
 function sparklinePoints(
 	store: StorePriceHistory,
 	monthIndexOf: Map<string, number>,
 ): PriceChartPoint[] {
 	const prices = store.points.map((p) => p.unitPriceCents);
-	const lo = prices.reduce((min, p) => Math.min(min, p));
-	const hi = prices.reduce((max, p) => Math.max(max, p));
+	const average = prices.reduce((sum, p) => sum + p, 0) / prices.length;
+	const lo = Math.min(
+		prices.reduce((min, p) => Math.min(min, p)),
+		average * (1 - SPARKLINE_MIN_SPREAD),
+	);
+	const hi = Math.max(
+		prices.reduce((max, p) => Math.max(max, p)),
+		average * (1 + SPARKLINE_MIN_SPREAD),
+	);
 	return store.points.map((p) => ({
 		monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
-		yFraction:
-			hi === lo ? 0.5 : 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
+		yFraction: 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
 		offerOnly: p.offerOnly,
 	}));
 }
