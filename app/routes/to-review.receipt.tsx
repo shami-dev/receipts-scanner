@@ -21,6 +21,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
+import { userContext } from "~/lib/context";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
@@ -41,7 +42,6 @@ import {
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
-import { requireUser } from "~/lib/require-user.server";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -125,8 +125,8 @@ function reviewPath(token: string): string {
 	return `/to-review/receipt?token=${encodeURIComponent(token)}`;
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 
 	const url = new URL(request.url);
 	const token = url.searchParams.get("token");
@@ -184,8 +184,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 	};
 }
 
-export async function action({ request }: Route.ActionArgs) {
-	const user = await requireUser(request);
+export async function action({ request, context }: Route.ActionArgs) {
+	const user = context.get(userContext);
 
 	if (request.method !== "POST") {
 		return actionError(405);

@@ -8,6 +8,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast } from "~/components/ui/toast";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { receiptThumbnailUrl } from "~/lib/cloudinary.server";
+import { userContext } from "~/lib/context";
 import {
 	getAllTimeRange,
 	monthKeyOf,
@@ -27,7 +28,6 @@ import {
 	type ReceiptMonthSubtotal,
 	storeIdsForUser,
 } from "~/lib/receipts.server";
-import { requireUser } from "~/lib/require-user.server";
 import { chainOf } from "~/lib/store-chain";
 import { normalizeStoreName } from "~/lib/store-name";
 
@@ -68,8 +68,8 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 	};
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 	const url = new URL(request.url);
 
 	// No receipts on record at all: nothing to search or filter, so the route

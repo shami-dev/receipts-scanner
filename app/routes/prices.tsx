@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { PriceHistoryCard } from "~/components/prices/price-history-card";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
+import { userContext } from "~/lib/context";
 import { describeCount } from "~/lib/format";
 import {
 	buildPriceHistory,
@@ -9,12 +10,11 @@ import {
 } from "~/lib/price-history";
 import { buildPricesPage } from "~/lib/price-history-cards";
 import { getPriceHistoryPurchasesForUser } from "~/lib/receipts.server";
-import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/prices";
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 	const { purchases, omittedForNoPrintedWeight } =
 		await getPriceHistoryPurchasesForUser(user.id);
 	const omitted = [...omittedForNoPrintedWeight.values()].reduce(

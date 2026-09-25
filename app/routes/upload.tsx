@@ -27,6 +27,7 @@ import {
 	readReceiptFile,
 	uploadToCloudinary,
 } from "~/lib/cloudinary-upload.client";
+import { userContext } from "~/lib/context";
 import {
 	type DETECTABLE_FILE_TYPES,
 	NOT_SUPPORTED_MESSAGE,
@@ -54,7 +55,6 @@ import {
 	type UploadedFileRef,
 	UploadedFileRefSchema,
 } from "~/lib/receipt-upload";
-import { requireUser } from "~/lib/require-user.server";
 import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
@@ -88,8 +88,8 @@ function actionResult(
 	return data(body, { status });
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 
 	// Independent reads, run concurrently rather than two round trips in a row.
 	const [snapshot, lastBatchRow] = await Promise.all([
@@ -121,8 +121,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 	return { quota, failedBatch };
 }
 
-export async function action({ request }: Route.ActionArgs) {
-	const user = await requireUser(request);
+export async function action({ request, context }: Route.ActionArgs) {
+	const user = context.get(userContext);
 
 	const formData = await request.formData();
 
@@ -738,10 +738,13 @@ export default function Upload({
 	 * frame where it read false again used to reset the page to empty, and left
 	 * a window for a double-click to fire the action twice.
 	 *
-	 * That the `navigation` update is applied synchronously here relies on the
-	 * route tree having no middleware / `getContext` — either adds an `await`
-	 * before the "submitting" state is committed (`startNavigation` in React
-	 * Router's `router.js`), which would reopen that one-frame gap.
+	 * That the `navigation` update is applied synchronously here relies on
+	 * there being no `<HydratedRouter getContext>` (the app has no
+	 * `entry.client.tsx`): in React Router's `router.js` `startNavigation`,
+	 * awaiting it is the only thing before the "submitting" state is committed,
+	 * and it would reopen that one-frame gap. Route middleware (the app
+	 * layout's auth check) is safe — server and client middleware both run
+	 * later, inside `callDataStrategy`.
 	 *
 	 * `intent` marks this as the scan submission so `scanning` can tell it from
 	 * any other POST to this route.

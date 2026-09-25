@@ -35,10 +35,11 @@ export const auth = betterAuth({
 	session: {
 		expiresIn: 60 * 60 * 12,
 		disableSessionRefresh: true,
-		// Every navigation calls `requireUser` at least twice (the app layout,
-		// then the page route) and each call is a DB round trip to a remote
-		// Turso database without this — a signed cookie of the session lets
-		// both reads (and the next several requests) skip it entirely.
+		// Every request to an app page looks the session up once (the app
+		// layout's `requireUserMiddleware`), and a client navigation that
+		// submits then revalidates is two requests — each a DB round trip to a
+		// remote Turso database without this. A signed cookie of the session
+		// lets those reads (and the next several requests) skip it entirely.
 		//
 		// This is only safe because nothing today revokes a session out from
 		// under its owner except the user's own sign-out, which clears this
