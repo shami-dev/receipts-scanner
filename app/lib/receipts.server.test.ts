@@ -1493,7 +1493,7 @@ describe("listReceiptsForUser", () => {
 
 		await expect(
 			receiptsServer.listReceiptsForUser("someone-else"),
-		).resolves.toEqual({ rows: [], nextCursor: null });
+		).resolves.toEqual({ rows: [], hasMore: false });
 	});
 
 	it("orders newest first and reports the item count and thumbnail fields", async () => {
@@ -1516,7 +1516,7 @@ describe("listReceiptsForUser", () => {
 		);
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID);
-		expect(page.nextCursor).toBeNull();
+		expect(page.hasMore).toBe(false);
 		expect(page.rows.map((r) => r.storeName)).toEqual(["LIDL", "CONTINENTE"]);
 		expect(page.rows[1].itemCount).toBe(2);
 		expect(page.rows[0]).toMatchObject({
@@ -1525,7 +1525,7 @@ describe("listReceiptsForUser", () => {
 		});
 	});
 
-	it("paginates by cursor without skipping or repeating a same-day receipt", async () => {
+	it("returns the first N pages whole, in a stable same-day order", async () => {
 		await confirm(
 			receipt("A", [line({ rawName: "Item 1" })], undefined, "2026-08-01"),
 			receipt("B", [line({ rawName: "Item 2" })], undefined, "2026-08-02"),
@@ -1533,20 +1533,24 @@ describe("listReceiptsForUser", () => {
 			receipt("D", [line({ rawName: "Item 4" })], undefined, "2026-08-03"),
 		);
 
-		const first = await receiptsServer.listReceiptsForUser(USER_ID, {
-			limit: 2,
+		const one = await receiptsServer.listReceiptsForUser(USER_ID, {
+			pageSize: 2,
 		});
-		expect(first.rows).toHaveLength(2);
-		expect(first.nextCursor).not.toBeNull();
+		expect(one.rows).toHaveLength(2);
+		expect(one.hasMore).toBe(true);
 
-		const second = await receiptsServer.listReceiptsForUser(USER_ID, {
-			limit: 2,
-			cursor: first.nextCursor ?? undefined,
+		const two = await receiptsServer.listReceiptsForUser(USER_ID, {
+			pageSize: 2,
+			pages: 2,
 		});
-		expect(second.nextCursor).toBeNull();
-
-		const seenIds = [...first.rows, ...second.rows].map((r) => r.id);
-		expect(new Set(seenIds).size).toBe(4);
+		expect(two.rows).toHaveLength(4);
+		expect(two.hasMore).toBe(false);
+		// Page one is a prefix of pages one-and-two — "Load more" only appends.
+		expect(two.rows.slice(0, 2).map((r) => r.id)).toEqual(
+			one.rows.map((r) => r.id),
+		);
+		expect(two.rows[0].storeName).toBe("D");
+		expect(two.rows[3].storeName).toBe("A");
 	});
 
 	it("filters to a set of resolved storeIds, and an empty set matches nothing", async () => {
@@ -1566,7 +1570,7 @@ describe("listReceiptsForUser", () => {
 
 		await expect(
 			receiptsServer.listReceiptsForUser(USER_ID, { storeIds: [] }),
-		).resolves.toEqual({ rows: [], nextCursor: null });
+		).resolves.toEqual({ rows: [], hasMore: false });
 	});
 
 	it("filters by productTypeId to only the receipts holding a matching line, and attaches the matched lines", async () => {

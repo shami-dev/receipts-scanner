@@ -55,3 +55,44 @@ export function receiptsHrefForRange(from: Date, to: Date): string {
 	});
 	return `/receipts?${params}`;
 }
+
+/**
+ * Ceiling on `?pages=` — "Load more" re-reads every page up to N, so a
+ * hand-edited `?pages=100000` must not turn into one enormous query (or an
+ * `IN (…)` list past SQLite's bound-parameter limit for the matched lines).
+ * 100 pages is 3,000 receipts in one period — far past anyone scrolling.
+ */
+export const MAX_RECEIPT_PAGES = 100;
+
+/** `?pages=` → how many list pages `/receipts` shows; anything missing, malformed or out of range reads as the nearest valid count. */
+export function parsePagesParam(raw: string | null): number {
+	const pages = Number.parseInt(raw ?? "", 10);
+	if (Number.isNaN(pages) || pages < 1) return 1;
+	return Math.min(pages, MAX_RECEIPT_PAGES);
+}
+
+/**
+ * `/receipts`'s current query with `patch` applied — `null` drops a param —
+ * for the page's own links and forms (filter-chip `×`, "Load more", the
+ * search box's other fields). Owns the rules every such change follows:
+ *
+ * - Any change except to `pages` itself starts the list back on page one,
+ *   so a new filter never opens scrolled N pages deep into its results.
+ * - Moving `range` off "custom" drops the custom `from`/`to` with it.
+ */
+export function withParams(
+	searchParams: URLSearchParams,
+	patch: Record<string, string | null>,
+): URLSearchParams {
+	const next = new URLSearchParams(searchParams);
+	if (!("pages" in patch)) next.delete("pages");
+	if (patch.range != null && patch.range !== "custom") {
+		next.delete("from");
+		next.delete("to");
+	}
+	for (const [key, value] of Object.entries(patch)) {
+		if (value === null) next.delete(key);
+		else next.set(key, value);
+	}
+	return next;
+}

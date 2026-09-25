@@ -1,5 +1,12 @@
-import { useEffect, useState } from "react";
-import { data, Link, useFetcher, useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import {
+	data,
+	Form,
+	Link,
+	useNavigation,
+	useSearchParams,
+	useSubmit,
+} from "react-router";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
@@ -29,6 +36,11 @@ import {
 	type ReceiptMonthSubtotal,
 	storeIdsForUser,
 } from "~/lib/receipts.server";
+import {
+	MAX_RECEIPT_PAGES,
+	parsePagesParam,
+	withParams,
+} from "~/lib/receipts-link";
 import { chainOf } from "~/lib/store-chain";
 import { normalizeStoreName } from "~/lib/store-name";
 
@@ -91,7 +103,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const toParam = url.searchParams.get("to") ?? "";
 	const chain = url.searchParams.get("chain") ?? "";
 	const storeQuery = url.searchParams.get("store") ?? "";
-	const cursor = url.searchParams.get("cursor") || undefined;
+	const pages = parsePagesParam(url.searchParams.get("pages"));
 
 	// A stale or hand-edited id resolves to no name; that is read as "ignore
 	// this filter" rather than a 404 — see `getProductTypeName`'s doc comment.
@@ -137,12 +149,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		productTypeId,
 	};
 
-	// The month subtotals cover the whole filtered set, independent of the page
+	// The month subtotals cover the whole filtered set, independent of the pages
 	// below — a header must read right even before "Load more" has pulled that
 	// month's later receipts in, and the two together give the page total for
 	// free instead of a third query.
-	const [page, monthSubtotals, productTypeMatch] = await Promise.all([
-		listReceiptsForUser(user.id, { ...filter, cursor }),
+	const [list, monthSubtotals, productTypeMatch] = await Promise.all([
+		listReceiptsForUser(user.id, { ...filter, pages }),
 		getReceiptMonthSubtotalsForUser(user.id, filter),
 		productTypeId
 			? getProductTypeMatchTotals(user.id, { ...filter, productTypeId })
@@ -158,8 +170,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		{
 			ready: true as const,
 			toast,
-			rows: page.rows.map(toReceiptRow),
-			nextCursor: page.nextCursor,
+			rows: list.rows.map(toReceiptRow),
+			pages,
+			// At the ceiling, a further "Load more" would only clamp back to it.
+			hasMore: list.hasMore && pages < MAX_RECEIPT_PAGES,
 			monthSubtotals,
 			totalCents,
 			receiptCount,
@@ -189,26 +203,100 @@ function monthLabelFromKey(monthKey: string): string {
 	});
 }
 
-/** A removable filter, arrived at from a dashboard link — "Store: Continente ×". */
-function FilterChip({
-	label,
-	onRemove,
-}: {
-	label: string;
-	onRemove: () => void;
-}) {
+/** A removable filter, arrived at from a dashboard link — "Store: Continente ×". The `×` is a link to the same list without `param`. */
+function FilterChip({ label, param }: { label: string; param: string }) {
+	const [searchParams] = useSearchParams();
 	return (
 		<span className="inline-flex items-center gap-1 rounded-field bg-track py-1 pr-1 pl-2 text-base-content/80 text-sm">
 			{label}
-			<button
-				type="button"
-				onClick={onRemove}
+			<Link
+				to={`/receipts?${withParams(searchParams, { [param]: null })}`}
+				replace
 				aria-label={`Remove filter: ${label}`}
-				className="focus-ring cursor-pointer rounded-field p-0.5 hover:bg-base-content/10"
+				className="focus-ring rounded-field p-0.5 hover:bg-base-content/10"
 			>
 				<XIcon aria-hidden="true" className="h-3 w-3" />
-			</button>
+			</Link>
 		</span>
+	);
+}
+
+/**
+ * The store search: a GET form carrying the rest of the query as hidden
+ * fields, submitted 300ms after typing stops (or on Enter). The input is
+ * uncontrolled — the URL owns its value — and is remounted through `key` only
+ * when `?store=` changes by something other than this form's own submit
+ * (Back/forward, a nav link to bare `/receipts`). Remounting on its own submit
+ * would drop focus mid-typing.
+ */
+function StoreSearch({ storeQuery }: { storeQuery: string }) {
+	const [searchParams] = useSearchParams();
+	const submit = useSubmit();
+	const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
+	// Adjusted during render rather than in an effect: `seen` is the last
+	// `?store=` this render knew, `submitted` the one this form last sent.
+	const [seen, setSeen] = useState(storeQuery);
+	const [submitted, setSubmitted] = useState<string | null>(null);
+	const [inputKey, setInputKey] = useState(0);
+	if (storeQuery !== seen) {
+		setSeen(storeQuery);
+		if (storeQuery !== submitted) setInputKey((key) => key + 1);
+	}
+	// Cleared whenever it matches, not only when `?store=` changes: a submit of
+	// the value already in the URL changes nothing, and a `submitted` left set
+	// by it would later mistake a Back to that value for this form's own echo.
+	if (submitted !== null && storeQuery === submitted) setSubmitted(null);
+
+	useEffect(() => () => clearTimeout(debounce.current), []);
+
+	function submitStore(form: HTMLFormElement) {
+		clearTimeout(debounce.current);
+		const value = new FormData(form).get("store");
+		setSubmitted(typeof value === "string" ? value : "");
+	}
+
+	return (
+		<Form
+			method="get"
+			action="/receipts"
+			replace
+			role="search"
+			className="flex flex-1"
+			onSubmit={(event) => submitStore(event.currentTarget)}
+		>
+			{[...withParams(searchParams, { store: null })].map(([name, value]) => (
+				<input
+					key={`${name}=${value}`}
+					type="hidden"
+					name={name}
+					value={value}
+				/>
+			))}
+			<label className="input input-bordered input-sm flex flex-1 items-center gap-2">
+				<MagnifyingGlassIcon
+					className="h-4 w-4 text-base-content/50"
+					aria-hidden="true"
+				/>
+				<input
+					key={inputKey}
+					type="search"
+					name="store"
+					className="grow"
+					placeholder="Search by store…"
+					aria-label="Search by store"
+					defaultValue={storeQuery}
+					onChange={(event) => {
+						const form = event.currentTarget.form;
+						if (!form) return;
+						clearTimeout(debounce.current);
+						debounce.current = setTimeout(() => {
+							submitStore(form);
+							submit(form, { replace: true });
+						}, 300);
+					}}
+				/>
+			</label>
+		</Form>
 	);
 }
 
@@ -285,7 +373,11 @@ function groupRowsByMonth(
 
 function ReceiptsReady({ data }: { data: ReadyData }) {
 	const [searchParams, setSearchParams] = useSearchParams();
+	const navigation = useNavigation();
 	const {
+		rows,
+		pages,
+		hasMore,
 		rangeParam,
 		rangeButtonLabel,
 		customFrom,
@@ -295,99 +387,27 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		monthSubtotals,
 		totalCents,
 		receiptCount,
-		productTypeId,
 		productTypeName,
 		lineCount,
 	} = data;
 
-	const filterKey = `${rangeParam}-${customFrom}-${customTo}-${chain}-${storeQuery}-${productTypeId}`;
-	const [rows, setRows] = useState(data.rows);
-	const [nextCursor, setNextCursor] = useState(data.nextCursor);
-	const [storeInput, setStoreInput] = useState(storeQuery);
-	const fetcher = useFetcher<Route.ComponentProps["loaderData"]>();
-
-	// A real filter change (range, custom dates or store) reloads the route and
-	// replaces the list from page one; a "Load more" fetch does not touch these,
-	// since it goes through `fetcher` instead.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on filterKey, not data identity — see above
-	useEffect(() => {
-		setRows(data.rows);
-		setNextCursor(data.nextCursor);
-		// Resyncs the search box too — not just on typing, but on a browser
-		// back/forward that lands on a different `?store=` than what's in the box.
-		setStoreInput(storeQuery);
-	}, [filterKey]);
-
-	useEffect(() => {
-		// `ready` can only be false here if every receipt vanished between this
-		// page's load and the "Load more" click — nothing to append in that case.
-		if (fetcher.state === "idle" && fetcher.data?.ready) {
-			const loaded = fetcher.data;
-			setRows((prev) => [...prev, ...loaded.rows]);
-			setNextCursor(loaded.nextCursor);
-		}
-	}, [fetcher.data, fetcher.state]);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only re-runs the debounce timer when the typed value changes
-	useEffect(() => {
-		if (storeInput === storeQuery) return;
-		const id = setTimeout(() => {
-			setSearchParams(
-				(prev) => {
-					const next = new URLSearchParams(prev);
-					if (storeInput) next.set("store", storeInput);
-					else next.delete("store");
-					next.delete("cursor");
-					return next;
-				},
-				{ replace: true },
-			);
-		}, 300);
-		return () => clearTimeout(id);
-	}, [storeInput]);
-
 	function setRange(range: string) {
-		const next = new URLSearchParams(searchParams);
-		next.set("range", range);
-		next.delete("from");
-		next.delete("to");
-		next.delete("cursor");
-		setSearchParams(next, { replace: true });
+		setSearchParams(withParams(searchParams, { range }), { replace: true });
 	}
 
 	function applyCustomRange(from: string, to: string) {
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.set("range", "custom");
-				next.set("from", from);
-				next.set("to", to);
-				next.delete("cursor");
-				return next;
-			},
-			{ replace: true },
-		);
+		setSearchParams(withParams(searchParams, { range: "custom", from, to }), {
+			replace: true,
+		});
 	}
 
-	function loadMore() {
-		if (!nextCursor) return;
-		const next = new URLSearchParams(searchParams);
-		next.set("cursor", nextCursor);
-		fetcher.load(`/receipts?${next.toString()}`);
-	}
-
-	/** Drops one filter a dashboard link set — the chip's `×`. */
-	function removeFilter(param: string) {
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.delete(param);
-				next.delete("cursor");
-				return next;
-			},
-			{ replace: true },
-		);
-	}
+	// "Load more" asks for one page more — the loader re-reads pages 1..N+1, so
+	// what's on screen always matches the URL (refresh, Back, a shared link).
+	const loadMoreSearch = `?${withParams(searchParams, { pages: String(pages + 1) })}`;
+	const loadingMore =
+		navigation.state === "loading" &&
+		navigation.location.pathname === "/receipts" &&
+		navigation.location.search === loadMoreSearch;
 
 	const subtotalByMonth = new Map<string, ReceiptMonthSubtotal>(
 		monthSubtotals.map((m) => [m.monthKey, m]),
@@ -404,16 +424,11 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 					>
 						← Back to dashboard
 					</Link>
-					{chain && (
-						<FilterChip
-							label={`Store: ${chain}`}
-							onRemove={() => removeFilter("chain")}
-						/>
-					)}
+					{chain && <FilterChip label={`Store: ${chain}`} param="chain" />}
 					{productTypeName && (
 						<FilterChip
 							label={`Product type: ${productTypeName}`}
-							onRemove={() => removeFilter("productType")}
+							param="productType"
 						/>
 					)}
 				</div>
@@ -437,19 +452,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 			</header>
 
 			<div className="mb-4 flex flex-wrap gap-2">
-				<label className="input input-bordered input-sm flex flex-1 items-center gap-2">
-					<MagnifyingGlassIcon
-						className="h-4 w-4 text-base-content/50"
-						aria-hidden="true"
-					/>
-					<input
-						type="search"
-						className="grow"
-						placeholder="Search by store…"
-						value={storeInput}
-						onChange={(e) => setStoreInput(e.target.value)}
-					/>
-				</label>
+				<StoreSearch storeQuery={storeQuery} />
 				<DateRangePicker
 					activeId={rangeParam}
 					buttonLabel={rangeButtonLabel}
@@ -483,16 +486,16 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 							</div>
 						);
 					})}
-					{nextCursor && (
+					{hasMore && (
 						<div className="border-hairline border-t px-5 py-4">
-							<button
-								type="button"
+							<Link
+								to={`/receipts${loadMoreSearch}`}
+								preventScrollReset
+								replace
 								className="btn btn-block btn-ghost btn-sm"
-								onClick={loadMore}
-								disabled={fetcher.state !== "idle"}
 							>
-								{fetcher.state !== "idle" ? "Loading…" : "Load more"}
-							</button>
+								{loadingMore ? "Loading…" : "Load more"}
+							</Link>
 						</div>
 					)}
 				</div>
