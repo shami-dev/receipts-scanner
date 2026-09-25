@@ -1,6 +1,18 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 
-interface ReviewSaveBarProps {
+/** The left button — either a confirmation (review's Discard) or a plain navigation (edit's Cancel), never both. */
+type DiscardSlot =
+	| { onDiscard: () => void; discardHref?: never }
+	| { onDiscard?: never; discardHref: string };
+
+/** "Review later" — a callback, a plain navigation, or omitted (no button). */
+type LaterSlot =
+	| { onLater: () => void; laterHref?: never }
+	| { onLater?: never; laterHref: string }
+	| { onLater?: never; laterHref?: never };
+
+interface ReviewSaveBarBaseProps {
 	/** Optional status line — "Saving…", or an edit's change count. Omit when there is nothing to say. */
 	headline?: ReactNode;
 	detail?: ReactNode;
@@ -8,14 +20,11 @@ interface ReviewSaveBarProps {
 	saveLabel: string;
 	/** Shorter label for a phone-width bar so all three buttons fit on one line. */
 	saveLabelShort?: string;
-	/** The left button — "Discard" at review, "Cancel" when editing a saved receipt. */
+	/** The left button's label — "Discard" at review, "Cancel" when editing a saved receipt. */
 	discardLabel?: string;
 	/** Holds Save back without the busy state, e.g. an edit with nothing changed yet. */
 	saveDisabled?: boolean;
 	isSaving: boolean;
-	onDiscard: () => void;
-	/** Leave without saving or discarding — the scan stays in To review. Omit for no button. */
-	onLater?: () => void;
 	laterLabel?: string;
 	/**
 	 * Save, then open the next receipt waiting in To review. Omit when none is
@@ -24,6 +33,53 @@ interface ReviewSaveBarProps {
 	onSaveAndNext?: () => void;
 	/** The save in flight is Save and next's, so its button carries the spinner. */
 	savingNext?: boolean;
+}
+
+type ReviewSaveBarProps = ReviewSaveBarBaseProps & DiscardSlot & LaterSlot;
+
+interface ExitActionProps {
+	label: string;
+	isSaving: boolean;
+	className: string;
+	onClick?: () => void;
+	/** A plain navigation instead of a callback — renders a `<Link>`, disabled via `aria-disabled` and a `preventDefault` guard rather than the `disabled` attribute anchors don't support. */
+	href?: string;
+}
+
+function ExitAction({
+	label,
+	isSaving,
+	className,
+	onClick,
+	href,
+}: ExitActionProps) {
+	if (href) {
+		return (
+			<Link
+				to={href}
+				className={`${className} ${isSaving ? "btn-disabled" : ""}`}
+				aria-disabled={isSaving}
+				onClick={(e) => {
+					if (isSaving) e.preventDefault();
+				}}
+			>
+				{label}
+			</Link>
+		);
+	}
+	return (
+		// `cursor-pointer` is redundant with the `btn` class every caller passes
+		// today, but explicit here since `className` is a caller-supplied prop
+		// the cursor-pointer-clickables guard can't read the text of.
+		<button
+			type="button"
+			className={`cursor-pointer ${className}`}
+			onClick={onClick}
+			disabled={isSaving}
+		>
+			{label}
+		</button>
+	);
 }
 
 /**
@@ -48,7 +104,9 @@ export function ReviewSaveBar({
 	saveDisabled = false,
 	isSaving,
 	onDiscard,
+	discardHref,
 	onLater,
+	laterHref,
 	laterLabel = "Review later",
 	onSaveAndNext,
 	savingNext = false,
@@ -56,7 +114,7 @@ export function ReviewSaveBar({
 	// Four buttons don't fit one phone-width row. Under `sm` they become a 2×2
 	// grid of equal cells instead of wrapping unevenly: the exits on top, the
 	// saves on the bottom row nearest the thumb, Save in the corner.
-	const grid = onLater != null && onSaveAndNext != null;
+	const grid = (onLater != null || laterHref != null) && onSaveAndNext != null;
 	const cell = grid ? "max-sm:w-full" : "";
 	return (
 		// Flush to the bottom edge (no gap under it for content to show through),
@@ -74,23 +132,21 @@ export function ReviewSaveBar({
 					)}
 				</div>
 			)}
-			<button
-				type="button"
+			<ExitAction
+				label={discardLabel}
+				isSaving={isSaving}
 				className={`btn btn-ghost btn-sm text-error ${grid ? "max-sm:w-full sm:mr-auto" : "mr-auto"}`}
 				onClick={onDiscard}
-				disabled={isSaving}
-			>
-				{discardLabel}
-			</button>
-			{onLater && (
-				<button
-					type="button"
+				href={discardHref}
+			/>
+			{(onLater || laterHref) && (
+				<ExitAction
+					label={laterLabel}
+					isSaving={isSaving}
 					className={`btn btn-ghost btn-sm ${cell}`}
 					onClick={onLater}
-					disabled={isSaving}
-				>
-					{laterLabel}
-				</button>
+					href={laterHref}
+				/>
 			)}
 			{onSaveAndNext && (
 				// A plain button, not a second submit: the form's implicit
