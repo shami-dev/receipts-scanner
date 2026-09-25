@@ -24,7 +24,7 @@ import {
 	deletePendingReceipt,
 	discardPendingReceipt,
 	getPendingReceipt,
-	listPendingReceipts,
+	listPendingReceiptIds,
 } from "~/lib/pending-receipt.server";
 import {
 	draftMatchesExtraction,
@@ -122,19 +122,16 @@ function missingReview() {
  * review list, in the order `/to-review` lists them, and only once the To review
  * list is empty the dashboard. A plain Save goes to `afterSave` instead.
  *
- * `queueBefore` is the queue as it was *before* the finished review left it —
- * its position is what "next" is relative to, and a row that is already gone
- * has none.
+ * `queueBefore` is the queue's ids as they were *before* the finished review
+ * left it — its position is what "next" is relative to, and a row that is
+ * already gone has none.
  */
 function nextReview(
-	queueBefore: readonly { id: string }[],
+	queueBefore: readonly string[],
 	finishedToken: string,
 	outcome: ReviewOutcome,
 ) {
-	const next = nextInQueue(
-		queueBefore.map((entry) => entry.id),
-		finishedToken,
-	);
+	const next = nextInQueue(queueBefore, finishedToken);
 	if (next) {
 		return redirectWithToast(reviewPath(next), OUTCOME_TOAST[outcome].next);
 	}
@@ -146,8 +143,8 @@ function nextReview(
  * one. Back to the To review list while others are waiting there — the user
  * picks what, if anything, comes next — and to the dashboard once it's empty.
  */
-function afterSave(queueBefore: readonly { id: string }[], savedToken: string) {
-	const othersWaiting = queueBefore.some((entry) => entry.id !== savedToken);
+function afterSave(queueBefore: readonly string[], savedToken: string) {
+	const othersWaiting = queueBefore.some((id) => id !== savedToken);
 	return redirectWithToast(
 		othersWaiting ? "/to-review" : "/dashboard",
 		OUTCOME_TOAST.saved.elsewhere,
@@ -177,14 +174,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	}
 
 	// Whether another receipt is waiting after this one — "Save and next" only
-	// shows when there is. Shares the layout loader's read of the same queue
-	// (its nav count).
-	const queue = await listPendingReceipts(user.id, { request });
-	const hasNext =
-		nextInQueue(
-			queue.map((entry) => entry.id),
-			token,
-		) !== null;
+	// shows when there is. Only the ids are needed, not every row's `extracted`
+	// JSON.
+	const queue = await listPendingReceiptIds(user.id);
+	const hasNext = nextInQueue(queue, token) !== null;
 
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
@@ -254,7 +247,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// nothing else references it, and leaving it would reserve that file's
 	// content hash as a false duplicate for the rest of the TTL.
 	if (intent === "discard") {
-		const queue = await listPendingReceipts(user.id);
+		const queue = await listPendingReceiptIds(user.id);
 		await discardPendingReceipt(token, user.id);
 		// On mobile, hopping to the next queued receipt just re-triggers the same
 		// awkward small-screen review the user is trying to get out of — send
@@ -343,7 +336,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// Ends the review only: the stored PDF stays, and is what makes a later
 	// upload of the same file a duplicate. The queue is read first, while this
 	// review still has a place in it to be "next" after.
-	const queue = await listPendingReceipts(userId);
+	const queue = await listPendingReceiptIds(userId);
 	await deletePendingReceipt(token, userId);
 
 	return formData.get("next") === "1"

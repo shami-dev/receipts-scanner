@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { db, schema } from "../../db";
@@ -150,17 +150,6 @@ async function fetchPendingReceipts(
 }
 
 /**
- * Per-navigation cache for {@link listPendingReceipts} — the app layout's nav
- * badge and a page under it (e.g. `/to-review`) both read this user's queue on
- * the same request, and without this it was two round trips to the same
- * rows. Same shape as `peekDailyQuota`'s cache in `rate-limit.server.ts`.
- */
-const pendingReceiptsCache = new WeakMap<
-	Request,
-	Map<string, Promise<PendingReceiptEntry[]>>
->();
-
-/**
  * Every review this user still has open, oldest first.
  *
  * Five files upload as five independent rows, and until now nothing could
@@ -171,36 +160,39 @@ const pendingReceiptsCache = new WeakMap<
  * finished whenever the user comes back to it.
  *
  * Ordered by `createdAt` so the queue matches the order the files were
- * selected in.
- * Pass `request` to share one fetch with every other caller reading this
- * user's queue on the same navigation.
+ * selected in. `/to-review` is the only caller that needs the full rows —
+ * the nav badge and the review page's "next" logic only need ids, see
+ * {@link countPendingReceipts} and {@link listPendingReceiptIds}.
  */
 export async function listPendingReceipts(
 	userId: string,
-	{ request }: { request?: Request } = {},
 ): Promise<PendingReceiptEntry[]> {
-	if (!request) return fetchPendingReceipts(userId);
-
-	let forRequest = pendingReceiptsCache.get(request);
-	if (!forRequest) {
-		forRequest = new Map();
-		pendingReceiptsCache.set(request, forRequest);
-	}
-	let promise = forRequest.get(userId);
-	if (!promise) {
-		promise = fetchPendingReceipts(userId);
-		forRequest.set(userId, promise);
-	}
-	return promise;
+	return fetchPendingReceipts(userId);
 }
 
-/** How many reviews are waiting — the nav badge's count, cached the same way. */
-export async function countPendingReceipts(
-	userId: string,
-	options: { request?: Request } = {},
-): Promise<number> {
-	const entries = await listPendingReceipts(userId, options);
-	return entries.length;
+/**
+ * This queue's ids only, in the same order as {@link listPendingReceipts} —
+ * for callers that only need to place a token in the queue (the review page's
+ * "next" and "is there a next" logic) and would otherwise pull every row's
+ * `extracted` JSON just to read `id`.
+ */
+export async function listPendingReceiptIds(userId: string): Promise<string[]> {
+	const rows = await db
+		.select({ id: pendingReceipts.id })
+		.from(pendingReceipts)
+		.where(eq(pendingReceipts.userId, userId))
+		.orderBy(asc(pendingReceipts.createdAt), asc(pendingReceipts.id));
+	return rows.map((row) => row.id);
+}
+
+/** How many reviews are waiting — the nav badge's count. A real `count(*)`,
+ * not a fetch of every row's `extracted` JSON just to read `.length`. */
+export async function countPendingReceipts(userId: string): Promise<number> {
+	const [row] = await db
+		.select({ value: count() })
+		.from(pendingReceipts)
+		.where(eq(pendingReceipts.userId, userId));
+	return row?.value ?? 0;
 }
 
 /**
