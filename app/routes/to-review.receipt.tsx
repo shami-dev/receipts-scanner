@@ -281,7 +281,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// here too because the action trusts nothing from the payload. Money must
 	// be integer cents and quantities finite (both feed `toNetLine`'s
 	// arithmetic), and each line's category must be a taxonomy id, or
-	// `findOrCreateCategory` (`receipts.server.ts`) would mint a global
+	// `lineTaxonomy` (`receipts.server.ts`) would mint a global
 	// category row from whatever string was posted.
 	if (!isWritableReceiptEdit(edited)) {
 		return actionError(400);

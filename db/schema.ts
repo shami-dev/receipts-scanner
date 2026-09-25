@@ -134,11 +134,20 @@ export const verification = sqliteTable("verification", {
    Store
 ========================= */
 
-export const stores = sqliteTable("stores", {
-	id: text("id").primaryKey(),
-	name: text("name").notNull(),
-	address: text("address"),
-});
+export const stores = sqliteTable(
+	"stores",
+	{
+		id: text("id").primaryKey(),
+		name: text("name").notNull(),
+		address: text("address"),
+	},
+	(table) => [
+		// Every save looks its shop up by address first (`resolveStore` in
+		// `receipts.server.ts`), then folds the names in JS; without this that
+		// read scanned the whole global table.
+		index("stores_address_idx").on(table.address),
+	],
+);
 
 export const storesRelations = relations(stores, ({ many }) => ({
 	receipts: many(receipts),
@@ -217,7 +226,7 @@ export const products = sqliteTable(
 			.references(() => productTypes.id),
 	},
 	(table) => [
-		// Ordered to match `findOrCreateProduct`'s `raw_name = ? AND
+		// Ordered to match `productIdFor`'s `raw_name = ? AND
 		// product_type_id = ?`, so the whole predicate is answered from the
 		// index; nothing indexed this table before, so each lookup during a
 		// confirm scanned it end to end. Leading with `raw_name` also serves a

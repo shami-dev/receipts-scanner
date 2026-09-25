@@ -141,7 +141,7 @@ describe("subcategoryIdFor", () => {
 		);
 	});
 
-	it("matches the id findOrCreateSubcategory derives at write time", () => {
+	it("matches the id lineTaxonomy derives at write time", () => {
 		expect(subcategoryIdFor("DAIRY", "Milk")).toBe("DAIRY:milk");
 	});
 

@@ -324,7 +324,7 @@ describe("known product type names", () => {
 	});
 
 	it("collapses two spellings of one product type into one entry", async () => {
-		// Same collapse `findOrCreateProductType` performs at write time — the
+		// Same collapse `lineTaxonomy` performs at write time — the
 		// listing must reflect the one row that survives, not both spellings.
 		await confirm(
 			receipt("Loja A", [
@@ -513,6 +513,76 @@ describe("product resolution", () => {
 
 		expect(await db.select().from(schema.products)).toHaveLength(2);
 		expect(await db.select().from(schema.productAliases)).toHaveLength(0);
+	});
+
+	it("resolves a repeated name within one receipt onto its first line, writing none of the second's classification", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "BANANA KG",
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
+					productType: "Banana",
+				}),
+				line({
+					rawName: "Banana",
+					category: "OTHER",
+					subcategory: "Misc",
+					productType: "Unknown",
+				}),
+			]),
+		);
+
+		const products = await db.select().from(schema.products);
+		expect(products).toHaveLength(1);
+		const items = await db.select().from(schema.receiptItems);
+		expect(items.map((item) => item.productId)).toEqual([
+			products[0].id,
+			products[0].id,
+		]);
+		expect(await db.select().from(schema.productTypes)).toHaveLength(1);
+		expect(await db.select().from(schema.categories)).toHaveLength(1);
+	});
+
+	it("lands on an alias a concurrent save wrote after the lookup, leaving no orphaned product", async () => {
+		// The alias read and the write batch are a round trip apart. Another
+		// save teaching the same name in that gap must win, exactly as if the
+		// alias had been there all along.
+		await confirm(receipt("Loja A", [line({ rawName: "KIWI GOLD" })]));
+		const [winner] = await db.select().from(schema.products);
+		await db.delete(schema.productAliases);
+
+		const batch = db.batch.bind(db);
+		const spy = vi
+			.spyOn(db, "batch")
+			.mockImplementationOnce(async (queries) => {
+				await db.insert(schema.productAliases).values({
+					id: "alias-concurrent",
+					normalizedName: "KIWI GOLD",
+					storeId: null,
+					productId: winner.id,
+				});
+				return batch(queries);
+			});
+		try {
+			await confirm(
+				receipt("Loja A", [
+					line({
+						rawName: "Kiwi Gold",
+						category: "OTHER",
+						subcategory: "Misc",
+						productType: "Unknown",
+					}),
+				]),
+			);
+		} finally {
+			spy.mockRestore();
+		}
+
+		expect(await db.select().from(schema.products)).toEqual([winner]);
+		expect(await db.select().from(schema.productAliases)).toHaveLength(1);
+		const items = await db.select().from(schema.receiptItems);
+		expect(items.map((item) => item.productId)).toEqual([winner.id, winner.id]);
 	});
 
 	it("stays correct when the same receipt is confirmed twice", async () => {
@@ -1019,7 +1089,7 @@ describe("flagging a receipt that looks already saved", () => {
 
 	it("matches despite a difference in store-name casing", async () => {
 		// Simulates a row written before store names were canonicalised to
-		// uppercase at write time (`findOrCreateStore`'s `canonicalStoreName`) —
+		// uppercase at write time (`resolveStore`'s `canonicalStoreName`) —
 		// `normalizeStoreName`'s case fold is what still catches it here.
 		await saveOne();
 		await db
@@ -1104,6 +1174,65 @@ describe("flagging a receipt that looks already saved", () => {
 });
 
 describe("persisting an extracted receipt", () => {
+	/** Counts the requests `run` sends to the database — each one a network round trip against Turso. */
+	async function countRequests(run: () => Promise<unknown>) {
+		const execute = vi.spyOn(db.$client, "execute");
+		const batch = vi.spyOn(db.$client, "batch");
+		try {
+			await run();
+			return {
+				reads: execute.mock.calls.length,
+				batches: batch.mock.calls.length,
+			};
+		} finally {
+			execute.mockRestore();
+			batch.mockRestore();
+		}
+	}
+
+	it("costs the same round trips however many lines a receipt has", async () => {
+		const lines = (prefix: string, count: number) =>
+			Array.from({ length: count }, (_, index) =>
+				line({
+					rawName: `${prefix} ${index}`,
+					productType: `${prefix} ${index}`,
+				}),
+			);
+
+		// One read for the store, one for the lines' aliases, then one batch —
+		// for a single line and for twenty-five, new names or known ones.
+		const expected = { reads: 2, batches: 1 };
+		expect(
+			await countRequests(() => confirm(receipt("Loja A", lines("PERA", 1)))),
+		).toEqual(expected);
+		expect(
+			await countRequests(() => confirm(receipt("Loja A", lines("MACA", 25)))),
+		).toEqual(expected);
+		expect(
+			await countRequests(() => confirm(receipt("Loja A", lines("MACA", 25)))),
+		).toEqual(expected);
+
+		expect(await db.select().from(schema.products)).toHaveLength(26);
+		expect(await db.select().from(schema.receiptItems)).toHaveLength(51);
+	});
+
+	it("keeps the printed order of a receipt's lines", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "UVA" }),
+				line({ rawName: "---" }),
+				line({ rawName: "AMEIXA" }),
+			]),
+		);
+		const [row] = await db.select().from(schema.receipts);
+		const detail = await receiptsServer.getReceiptForUser(USER_ID, row.id);
+		expect(detail?.items.map((item) => item.rawName)).toEqual([
+			"UVA",
+			"---",
+			"AMEIXA",
+		]);
+	});
+
 	it("reuses one store row across a difference in name casing", async () => {
 		await confirm(
 			receipt("MERCADONA", [line({ rawName: "Banana", totalPriceCents: 150 })]),
@@ -1995,6 +2124,37 @@ describe("updateReceiptForUser", () => {
 		).resolves.toBe(false);
 
 		expect(await saved()).toEqual(before);
+	});
+
+	it("writes nothing when the receipt is deleted between the ownership check and the write", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		const before = await saved();
+
+		const batch = db.batch.bind(db);
+		const spy = vi
+			.spyOn(db, "batch")
+			.mockImplementationOnce(async (queries) => {
+				await receiptsServer.deleteReceiptForUser(USER_ID, before.id);
+				return batch(queries);
+			});
+		try {
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					before.id,
+					receipt("Aldi", [line({ rawName: "Pão" })]),
+				),
+			).rejects.toThrow();
+		} finally {
+			spy.mockRestore();
+		}
+
+		expect(await db.select().from(schema.receipts)).toHaveLength(0);
+		expect(await db.select().from(schema.receiptItems)).toHaveLength(0);
+		// The batch rolled back whole, the new store with it.
+		expect(
+			(await db.select().from(schema.stores)).map((store) => store.name),
+		).toEqual(["LIDL"]);
 	});
 
 	it("refuses an out-of-range year before writing anything", async () => {

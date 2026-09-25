@@ -7,7 +7,7 @@ const REMOTE_FLAG = "--remote";
 
 /**
  * One-time backfill: uppercases every `stores.name`, matching the casing
- * `findOrCreateStore`/`createReceiptDraft` now apply to every new store on
+ * `resolveStore`/`createReceiptDraft` now apply to every new store on
  * write. Existing rows were written before that, in whatever case the model
  * or a manual correction happened to use — two rows for one chain that
  * differ only by case (e.g. `Lidl` / `LIDL`) fold into the same text after
@@ -17,7 +17,7 @@ const REMOTE_FLAG = "--remote";
  *
  * Does not merge `stores` rows — two rows can keep the same `name` text with
  * different `id`s, and every query that cares about identity already goes
- * through `findOrCreateStore`'s case-insensitive match, not the raw column.
+ * through `resolveStore`'s case-insensitive match, not the raw column.
  */
 async function uppercaseStoreNames() {
 	const { url, isRemote } = resolveDbConfig();

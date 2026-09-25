@@ -9,7 +9,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
-	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
@@ -116,7 +116,7 @@ export interface ReceiptListFilter {
  * whole `stores` table: a user's distinct stores are a small set, so folding
  * `predicate` over that set in JS is cheap and lets the caller use
  * `chainOf`/`normalizeStoreName` — neither of which SQLite can compute — same
- * as `findOrCreateStore` and `findPossibleDuplicateReceipt` already do.
+ * as `resolveStore` and `findPossibleDuplicateReceipt` already do.
  */
 export async function storeIdsForUser(
 	userId: string,
@@ -581,7 +581,7 @@ export async function getMonthlySpendForUserInRange(
  * load-bearing, so this keeps a receipt in the aggregate even if that ever
  * stops being true rather than letting it vanish silently. Grouped by
  * `stores.name`, not `stores.id`: two rows for one chain that differ only by
- * address (`findOrCreateStore` dedupes on the pair) fold here already.
+ * address (`resolveStore` dedupes on the pair) fold here already.
  */
 export async function getSpendingByStoreForUserInRange(
 	userId: string,
@@ -928,14 +928,57 @@ export async function getPriceHistoryPurchasesForUser(
 	return { purchases, omittedForNoPrintedWeight };
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];
 
-async function findOrCreateStore(
-	tx: Tx,
+/**
+ * One statement of a save's write batch — see `writeAtomically`.
+ */
+type WriteStatement = Parameters<typeof db.batch>[0][number];
+
+/**
+ * Runs a save's statements as one libSQL batch: a single round trip, applied
+ * atomically — all of it lands or none of it does.
+ *
+ * `db` is a remote Turso connection in production, where every awaited query
+ * is its own network round trip. A save used to walk each line's taxonomy one
+ * `await` at a time inside an interactive transaction — two round trips for a
+ * line whose alias was already known, seven to nine for a new one — so a
+ * 30-line receipt made tens to hundreds of sequential trips while holding the
+ * database's write lock. Every id a save writes is known before it writes
+ * (derived from names, or generated here), and whatever does depend on the
+ * database's current state is resolved by a subquery inside the batch itself,
+ * so nothing needs a result back mid-write.
+ *
+ * Every caller's batch opens with a write statement. Drizzle sends batches in
+ * libSQL's default "deferred" mode, where that first write is what starts the
+ * write transaction — waiting on a concurrent writer, as an immediate one
+ * would, with no earlier read snapshot that could go stale and fail an
+ * upgrade. From there the lock is held to the end, so the batch's subqueries
+ * read a state no concurrent save can change under them — the race the old
+ * per-line `onConflictDoNothing` + re-lookup handled cannot happen inside one.
+ * Keep a write first when adding a caller.
+ */
+async function writeAtomically(statements: WriteStatement[]): Promise<void> {
+	const [first, ...rest] = statements;
+	if (first === undefined) return;
+	await db.batch([first, ...rest]);
+}
+
+/** A column list for a raw `insert … select`, named from the schema. */
+function columnList(...columns: { name: string }[]): SQL {
+	return sql.join(
+		columns.map((column) => sql.identifier(column.name)),
+		sql`, `,
+	);
+}
+
+/**
+ * The store row a receipt's shop resolves to: an existing row's id, or a fresh
+ * id with the row to write for it in the save's batch.
+ */
+async function resolveStore(
 	store: ExtractedReceipt["store"],
-): Promise<string> {
+): Promise<{ id: string; insert: typeof stores.$inferInsert | null }> {
 	const name = canonicalStoreName(store.name);
 	const { address } = store;
 
@@ -955,11 +998,11 @@ async function findOrCreateStore(
 	// already has two rows that normalise equal — only possible from data
 	// written before this check existed — which spelling wins is down to SQLite's
 	// row order; a one-off merge is the fix for those, not this lookup. There is
-	// still no unique constraint on the name, so two concurrent transactions can
-	// both miss and both insert; harmless at single-user volume and no worse than
-	// before, just a slightly wider SELECT→INSERT window.
+	// still no unique constraint on the name, so two concurrent saves can both
+	// miss here and both insert, one round trip apart; harmless at single-user
+	// volume, and a one-off merge fixes it the same way.
 	const key = normalizeStoreName(name);
-	const candidates = await tx
+	const candidates = await db
 		.select()
 		.from(stores)
 		.where(
@@ -970,192 +1013,43 @@ async function findOrCreateStore(
 		: undefined;
 
 	if (existing) {
-		return existing.id;
+		return { id: existing.id, insert: null };
 	}
 
-	const [inserted] = await tx
-		.insert(stores)
-		.values({
-			id: randomUUID(),
-			name,
-			address,
-		})
-		.returning();
-
-	return inserted.id;
+	const id = randomUUID();
+	return { id, insert: { id, name, address } };
 }
 
-async function findOrCreateCategory(
-	tx: Tx,
-	categoryId: string,
-): Promise<string> {
-	const existing = await tx
-		.select()
-		.from(categories)
-		.where(eq(categories.id, categoryId))
-		.limit(1);
-
-	if (existing.length > 0) return existing[0].id;
-
-	const [inserted] = await tx
-		.insert(categories)
-		.values({
-			id: categoryId,
-			name: categoryId,
-		})
-		.returning();
-
-	return inserted.id;
-}
+/** The category, subcategory and product-type rows a line's own classification names. */
+type LineTaxonomy = {
+	category: typeof categories.$inferInsert;
+	subcategory: typeof subcategories.$inferInsert;
+	productType: typeof productTypes.$inferInsert;
+};
 
 /**
- * The subcategory row for a name, created on first sighting.
+ * The taxonomy rows a line's classification names — every id derived from the
+ * names alone, so a save knows them without reading anything.
  *
- * Looked up **by id**, which `subcategoryKey` derives from the name, rather
- * than by the name itself. The two are not interchangeable: a lookup by
- * display name missed a stored `Produce` when the model returned `produce`,
- * and then tried to insert the id that stored row already held — a primary-key
- * violation surfacing as a 500 at save time. Keying the read the same way the
- * write is keyed makes the collision a *hit* instead, which is the whole of
- * "`produce` and `Produce` can no longer coexist".
+ * Subcategories and product types are keyed **by id**, which `subcategoryKey`
+ * derives from the name, never looked up by the name itself. The two are not
+ * interchangeable: a lookup by display name missed a stored `Produce` when the
+ * model returned `produce`, and then tried to insert the id that stored row
+ * already held — a primary-key violation surfacing as a 500 at save time
+ * (`"Milk"` against a stored `"milk"` was the same 500 one level down). Keyed
+ * the same way the write is, the collision is a hit instead — which is the
+ * whole of "`produce` and `Produce` can no longer coexist".
  *
  * The first spelling to arrive supplies the stored display name; later ones
- * resolve onto it. `canonicalizeSubcategory` runs before this, so a name in
- * the canonical vocabulary has already been rewritten to the vocabulary's own
- * spelling and cannot be the arbitrary one.
+ * resolve onto it (`taxonomyInserts` never overwrites a row).
+ * `canonicalizeSubcategory` runs first, so a name in the canonical vocabulary
+ * has already been rewritten to the vocabulary's own spelling and cannot be the
+ * arbitrary one. Product types have no canonical vocabulary of their own: they
+ * are the level the model is meant to invent at ("Whole Milk", "White Bread").
+ * Keying them still collapses the spellings that carry no identity.
  */
-async function findOrCreateSubcategory(
-	tx: Tx,
-	categoryId: string,
-	name: string,
-): Promise<string> {
-	const id = `${categoryId}:${subcategoryKey(name)}`;
-
-	const existing = await tx
-		.select()
-		.from(subcategories)
-		.where(eq(subcategories.id, id))
-		.limit(1);
-
-	if (existing.length > 0) return existing[0].id;
-
-	const [inserted] = await tx
-		.insert(subcategories)
-		.values({
-			id,
-			name,
-			categoryId,
-		})
-		.returning();
-
-	return inserted.id;
-}
-
-/**
- * The product-type row for a name, created on first sighting. Keyed by id for
- * exactly the reason `findOrCreateSubcategory` is — `"Milk"` against a stored
- * `"milk"` was the same 500 — and with the same first-spelling-wins rule for
- * the stored display name.
- *
- * Product types have no canonical vocabulary of their own: they are the level
- * the model is meant to invent at ("Whole Milk", "White Bread"). Keying them
- * still collapses the spellings that carry no identity.
- */
-async function findOrCreateProductType(
-	tx: Tx,
-	subcategoryId: string,
-	name: string,
-): Promise<string> {
-	const id = `${subcategoryId}:${subcategoryKey(name)}`;
-
-	const existing = await tx
-		.select()
-		.from(productTypes)
-		.where(eq(productTypes.id, id))
-		.limit(1);
-
-	if (existing.length > 0) return existing[0].id;
-
-	const [inserted] = await tx
-		.insert(productTypes)
-		.values({
-			id,
-			name,
-			subcategoryId,
-		})
-		.returning();
-
-	return inserted.id;
-}
-
-async function findOrCreateProduct(
-	tx: Tx,
-	productTypeId: string,
-	rawName: string,
-): Promise<{ id: string; created: boolean }> {
-	const existing = await tx
-		.select()
-		.from(products)
-		.where(
-			and(
-				eq(products.rawName, rawName),
-				eq(products.productTypeId, productTypeId),
-			),
-		)
-		.limit(1);
-
-	if (existing.length > 0) return { id: existing[0].id, created: false };
-
-	const [inserted] = await tx
-		.insert(products)
-		.values({
-			id: randomUUID(),
-			rawName,
-			productTypeId,
-		})
-		.returning();
-
-	return { id: inserted.id, created: true };
-}
-
-/**
- * Layer 1: the alias already learned for this normalised name, if any.
- *
- * The store-scoped row wins over the global one — see the table's own comment
- * for why both exist.
- */
-async function findAliasedProduct(
-	tx: Tx,
-	normalizedName: string,
-	storeId: string,
-): Promise<string | null> {
-	const matches = await tx
-		.select({
-			productId: productAliases.productId,
-			storeId: productAliases.storeId,
-		})
-		.from(productAliases)
-		.where(
-			and(
-				eq(productAliases.normalizedName, normalizedName),
-				or(eq(productAliases.storeId, storeId), isNull(productAliases.storeId)),
-			),
-		);
-
-	const scoped = matches.find((row) => row.storeId !== null);
-	return (scoped ?? matches[0])?.productId ?? null;
-}
-
-/**
- * The product a line's own name and classification name, walking the taxonomy
- * and creating whatever level is missing. Only find-or-creates: an existing
- * row at any level is reused as-is, never updated.
- */
-async function findOrCreateClassifiedProduct(
-	tx: Tx,
-	item: ReceiptLine,
-): Promise<{ id: string; created: boolean }> {
-	const categoryId = await findOrCreateCategory(tx, item.category);
+function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
+	const categoryId = item.category;
 
 	// The write boundary is where canonicalisation has to happen, not merely
 	// where it usually already has. Pass 2 canonicalises its own output and the
@@ -1167,80 +1061,111 @@ async function findOrCreateClassifiedProduct(
 		item.category,
 		item.subcategory,
 	) ?? { name: FALLBACK_SUBCATEGORY, canonical: true };
-	const subcategoryId = await findOrCreateSubcategory(
-		tx,
-		categoryId,
-		subcategory.name,
-	);
-	const productTypeId = await findOrCreateProductType(
-		tx,
-		subcategoryId,
-		item.productType,
-	);
-	return findOrCreateProduct(tx, productTypeId, item.rawName);
+	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory.name)}`;
+
+	return {
+		category: { id: categoryId, name: categoryId },
+		subcategory: { id: subcategoryId, name: subcategory.name, categoryId },
+		productType: {
+			id: `${subcategoryId}:${subcategoryKey(item.productType)}`,
+			name: item.productType,
+			subcategoryId,
+		},
+	};
+}
+
+/** `rows` with each id kept once, at its first occurrence. */
+function firstById<T extends { id: string }>(rows: T[]): T[] {
+	const byId = new Map<string, T>();
+	for (const row of rows) {
+		if (!byId.has(row.id)) byId.set(row.id, row);
+	}
+	return [...byId.values()];
 }
 
 /**
- * The product a receipt line names, resolving through the alias table and
- * teaching it the answer when it does not already know.
- *
- * Layer 0 (`normalizeProductName`) collapses the spellings of a name that
- * cannot carry identity; layer 1 looks the result up. **On a hit, the line's
- * freshly extracted classification is deliberately discarded** — the alias's
- * product, and therefore its product type, wins. That is the point of the
- * table: without it, the same string classified `Fruits` today and `Produce`
- * tomorrow becomes two products and every insight double-counts it. The
- * taxonomy find-or-creates are skipped entirely on a hit rather than being run
- * and thrown away, so a hit writes nothing but the receipt item.
- *
- * On a miss the taxonomy is walked as before and the resolution is written
- * back, globally — so the *next* sighting of that spelling, at any store, is a
- * single indexed lookup.
+ * Creates whichever of the lines' taxonomy rows are missing, parents first.
+ * Find-or-create only: an existing row at any level is left exactly as it is,
+ * display name included.
  */
-async function resolveProduct(
-	tx: Tx,
-	item: ReceiptLine,
+function taxonomyInserts(lines: LineTaxonomy[]): WriteStatement[] {
+	const statements: WriteStatement[] = [];
+	const categoryRows = firstById(lines.map((line) => line.category));
+	if (categoryRows.length > 0) {
+		statements.push(
+			db.insert(categories).values(categoryRows).onConflictDoNothing(),
+		);
+	}
+	const subcategoryRows = firstById(lines.map((line) => line.subcategory));
+	if (subcategoryRows.length > 0) {
+		statements.push(
+			db.insert(subcategories).values(subcategoryRows).onConflictDoNothing(),
+		);
+	}
+	const productTypeRows = firstById(lines.map((line) => line.productType));
+	if (productTypeRows.length > 0) {
+		statements.push(
+			db.insert(productTypes).values(productTypeRows).onConflictDoNothing(),
+		);
+	}
+	return statements;
+}
+
+/** The product row for a printed name under a product type, as a subquery — null until one exists. */
+function productIdFor(productTypeId: string, rawName: string): SQL {
+	return sql`(select ${products.id} from ${products} where ${products.rawName} = ${rawName} and ${products.productTypeId} = ${productTypeId} limit 1)`;
+}
+
+/**
+ * Layer 1, as a subquery: the product the alias already learned for this
+ * normalised name names, or null. The store-scoped row wins over the global
+ * one (`store_id is null` sorts it last) — see the table's own comment for why
+ * both exist.
+ */
+function aliasedProductIdFor(normalizedName: string, storeId: string): SQL {
+	return sql`(select ${productAliases.productId} from ${productAliases} where ${productAliases.normalizedName} = ${normalizedName} and (${productAliases.storeId} = ${storeId} or ${productAliases.storeId} is null) order by ${productAliases.storeId} is null limit 1)`;
+}
+
+/**
+ * Creates the product row for a printed name under a product type, unless it
+ * already exists — or, given `unlessAliased`, unless that alias now names a
+ * product, in which case the line resolves there and a fresh row would be left
+ * with no items and no alias reaching it.
+ */
+function insertProductIfMissing(
+	productTypeId: string,
+	rawName: string,
+	unlessAliased?: SQL,
+): WriteStatement {
+	return db.run(sql`insert into ${products} (${columnList(
+		products.id,
+		products.rawName,
+		products.productTypeId,
+	)})
+		select ${randomUUID()}, ${rawName}, ${productTypeId}
+		where ${productIdFor(productTypeId, rawName)} is null${
+			unlessAliased ? sql` and ${unlessAliased} is null` : sql``
+		}`);
+}
+
+/**
+ * Teaches the alias table a resolution, globally — so the next sighting of the
+ * spelling, at any store, is a single indexed lookup. Skipped when an alias
+ * already answers for it here.
+ */
+function insertAliasIfMissing(
+	normalizedName: string,
 	storeId: string,
-): Promise<string> {
-	// An empty key would collapse every unnameable line onto one product, so
-	// those lines skip the cascade and fall back to the pre-alias behaviour.
-	const normalizedName = normalizeProductName(item.rawName);
-
-	if (normalizedName !== "") {
-		const aliased = await findAliasedProduct(tx, normalizedName, storeId);
-		if (aliased !== null) return aliased;
-	}
-
-	const product = await findOrCreateClassifiedProduct(tx, item);
-
-	if (normalizedName === "") return product.id;
-
-	// `onConflictDoNothing` rather than a plain insert: two confirms racing on
-	// the same new name both miss the lookup above, and the loser must resolve
-	// to whatever the winner wrote instead of failing the whole receipt.
-	const [alias] = await tx
-		.insert(productAliases)
-		.values({
-			id: randomUUID(),
-			normalizedName,
-			storeId: null,
-			productId: product.id,
-		})
-		.onConflictDoNothing()
-		.returning();
-
-	if (alias !== undefined) return product.id;
-
-	const winner = await findAliasedProduct(tx, normalizedName, storeId);
-	if (winner === null || winner === product.id) return product.id;
-
-	// The line now points at the winner's product, so a row this call created
-	// a moment ago would be left with no items and no alias reaching it.
-	if (product.created) {
-		await tx.delete(products).where(eq(products.id, product.id));
-	}
-
-	return winner;
+	productId: SQL,
+): WriteStatement {
+	return db.run(sql`insert into ${productAliases} (${columnList(
+		productAliases.id,
+		productAliases.normalizedName,
+		productAliases.storeId,
+		productAliases.productId,
+	)})
+		select ${randomUUID()}, ${normalizedName}, null, ${productId}
+		where ${aliasedProductIdFor(normalizedName, storeId)} is null`);
 }
 
 /**
@@ -1296,7 +1221,7 @@ export async function listSubcategoryNamesByCategory(): Promise<
  * `receipt-taxonomy.ts`).
  *
  * Feeds the review screen's product-type suggestions. Product types have no
- * canonical vocabulary (see `findOrCreateProductType`'s doc comment) — this
+ * canonical vocabulary (see `lineTaxonomy`'s doc comment) — this
  * only offers reuse of spellings already invented for a subcategory, so
  * "Whole Milk" typed once doesn't drift into "whole milk" next time.
  *
@@ -1514,20 +1439,19 @@ function persistableTransactionDate(raw: string): Date {
 	return transactionDate;
 }
 
-/** Writes one `receipt_items` row for a line already resolved to a product. */
-async function insertReceiptItem(
-	tx: Tx,
-	receiptId: string,
-	productId: string,
+/** Writes one `receipt_items` row for a line whose product (and, on an edit, receipt) a subquery resolves. */
+function insertReceiptItem(
+	receiptId: string | SQL,
+	productId: SQL,
 	item: ReceiptLine,
-): Promise<void> {
+): WriteStatement {
 	// `quantity`/`unitPriceCents`/`totalPriceCents` stay net — nothing that
 	// reads them (the dashboard, `toNetLine`'s own callers) expects a discount
 	// folded in. The printed decomposition behind that net figure is written
 	// alongside it instead of being discarded.
 	const net = toNetLine(item);
 
-	await tx.insert(receiptItems).values({
+	return db.insert(receiptItems).values({
 		id: randomUUID(),
 		receiptId,
 		productId,
@@ -1549,51 +1473,153 @@ async function insertReceiptItem(
 	});
 }
 
+/**
+ * Saves each extracted receipt with its lines, one atomic batch per receipt.
+ * Two round trips a receipt however many lines it has: the store candidates
+ * and the lines' known aliases, read together, then the batch
+ * (`writeAtomically`).
+ *
+ * Each line resolves to a product through the alias table, teaching it the
+ * answer when it does not already know. Layer 0 (`normalizeProductName`)
+ * collapses the spellings of a name that cannot carry identity; layer 1 looks
+ * the result up. **On a hit, the line's freshly extracted classification is
+ * deliberately discarded** — the alias's product, and therefore its product
+ * type, wins. That is the point of the table: without it, the same string
+ * classified `Fruits` today and `Produce` tomorrow becomes two products and
+ * every insight double-counts it. A hit writes nothing but the receipt item.
+ *
+ * On a miss the taxonomy is created as needed and the resolution is written
+ * back, globally, so the *next* sighting of that spelling — at any store, or
+ * further down this same receipt — is a hit. An empty key would collapse every
+ * unnameable line onto one product, so those lines skip the alias table and
+ * resolve by their printed name and classification alone.
+ */
 export async function persistExtractedReceipts(
 	extracted: { data: ExtractedReceipt; source: ReceiptSource }[],
 	userId: string,
 ): Promise<void> {
 	for (const { data: receiptData, source } of extracted) {
-		await db.transaction(async (tx) => {
-			const storeId = await findOrCreateStore(tx, receiptData.store);
-			const transactionDate = persistableTransactionDate(
-				receiptData.receipt.transactionDate,
-			);
+		const transactionDate = persistableTransactionDate(
+			receiptData.receipt.transactionDate,
+		);
+		const lines = receiptData.receipt.items.map((item) => ({
+			item,
+			normalizedName: normalizeProductName(item.rawName),
+		}));
+		const names = [
+			...new Set(
+				lines.map((line) => line.normalizedName).filter((name) => name !== ""),
+			),
+		];
 
-			const [receiptRow] = await tx
-				.insert(receipts)
-				.values({
-					id: randomUUID(),
-					userId,
-					storeId,
-					transactionDate,
-					totalPaidCents: receiptData.receipt.totalPaidCents,
-					currency: receiptData.receipt.currency,
-					sourcePublicId: source.publicId,
-					sourceFilename: source.filename,
-					sourceContentType: source.contentType,
-				})
-				.returning();
+		// Every alias for these names at any store — which one applies depends
+		// on the store, and the store lookup runs alongside this one.
+		const [store, aliasRows] = await Promise.all([
+			resolveStore(receiptData.store),
+			names.length > 0
+				? db
+						.select({
+							normalizedName: productAliases.normalizedName,
+							storeId: productAliases.storeId,
+						})
+						.from(productAliases)
+						.where(inArray(productAliases.normalizedName, names))
+				: [],
+		]);
 
-			for (const item of receiptData.receipt.items) {
-				const productId = await resolveProduct(tx, item, storeId);
-				await insertReceiptItem(tx, receiptRow.id, productId, item);
+		// The names that already resolve here. Only decides whether a line needs
+		// its taxonomy written at all — which product it lands on is the batch's
+		// own `aliasedProductIdFor`, read under the write lock.
+		const known = new Set(
+			aliasRows
+				.filter((row) => row.storeId === null || row.storeId === store.id)
+				.map((row) => row.normalizedName),
+		);
+
+		const receiptId = randomUUID();
+		const taxonomies: LineTaxonomy[] = [];
+		const lineWrites: WriteStatement[] = [];
+		for (const { item, normalizedName } of lines) {
+			const aliased =
+				normalizedName === ""
+					? null
+					: aliasedProductIdFor(normalizedName, store.id);
+
+			if (aliased && known.has(normalizedName)) {
+				lineWrites.push(insertReceiptItem(receiptId, aliased, item));
+				continue;
 			}
-		});
+
+			const taxonomy = lineTaxonomy(item);
+			taxonomies.push(taxonomy);
+			const productTypeId = taxonomy.productType.id;
+
+			if (!aliased) {
+				lineWrites.push(
+					insertProductIfMissing(productTypeId, item.rawName),
+					insertReceiptItem(
+						receiptId,
+						productIdFor(productTypeId, item.rawName),
+						item,
+					),
+				);
+				continue;
+			}
+
+			// Each statement skips itself if an alias answered after all — one
+			// written by a concurrent save between the read above and this batch
+			// — so the line lands on that alias's product, same as a hit.
+			lineWrites.push(
+				insertProductIfMissing(productTypeId, item.rawName, aliased),
+				insertAliasIfMissing(
+					normalizedName,
+					store.id,
+					productIdFor(productTypeId, item.rawName),
+				),
+				insertReceiptItem(receiptId, aliased, item),
+			);
+			known.add(normalizedName);
+		}
+
+		await writeAtomically([
+			...(store.insert ? [db.insert(stores).values(store.insert)] : []),
+			...taxonomyInserts(taxonomies),
+			db.insert(receipts).values({
+				id: receiptId,
+				userId,
+				storeId: store.id,
+				transactionDate,
+				totalPaidCents: receiptData.receipt.totalPaidCents,
+				currency: receiptData.receipt.currency,
+				sourcePublicId: source.publicId,
+				sourceFilename: source.filename,
+				sourceContentType: source.contentType,
+			}),
+			...lineWrites,
+		]);
 	}
 }
 
 /**
- * The product a line *as the user left it* names — the edit path's resolver.
+ * Overwrites a saved receipt with an edited copy, in one userId-scoped atomic
+ * batch: store, date and total on the `receipts` row, and every line replaced.
+ * Currency and the source-file columns are left as they were — the edit form
+ * cannot change either. Two round trips however many lines: the ownership
+ * check and the store lookup together, then the batch (`writeAtomically`).
  *
- * Walks the taxonomy with the line's own category, subcategory, product type
- * and printed name (`findOrCreateClassifiedProduct`), and deliberately never
- * consults or writes `product_aliases`:
+ * Lines are replaced rather than diffed: `receipt_items` has no identity the
+ * form could carry (a line's id never leaves the server), and a delete +
+ * re-insert inside one batch is indistinguishable from a diff to every
+ * reader. Products a line stops pointing at are left behind; they are global
+ * rows, not this user's to delete.
+ *
+ * Each line resolves to the product its classification *as the user left it*
+ * names, and the edit deliberately never consults or writes `product_aliases`:
  *
  * - **Not read,** because an alias hit discards the line's classification
- *   (see `resolveProduct`). On a first save that is the point; on an edit it
- *   would silently undo the very category fix the user just made, re-pointing
- *   the line at the product the alias already names.
+ *   (see `persistExtractedReceipts`). On a first save that is the point; on an
+ *   edit it would silently undo the very category fix the user just made,
+ *   re-pointing the line at the product the alias already names.
  * - **Not written,** because an alias is global — it decides every future scan
  *   of that spelling, for every user. Whether a post-save fix should teach it
  *   is an open decision, so an edit leaves it alone.
@@ -1603,29 +1629,10 @@ export async function persistExtractedReceipts(
  * alias would have picked. Accepted for now — the form can't tell the server
  * which lines are new, and the fix belongs with the alias decision.
  *
- * All four taxonomy tables are global, so nothing here updates a row. An untouched line lands back on the product it already
- * pointed at — `getReceiptForUser` reads the name and classification off that
- * very product, and every id here is derived from exactly those.
- */
-async function resolveEditedProduct(
-	tx: Tx,
-	item: ReceiptLine,
-): Promise<string> {
-	const product = await findOrCreateClassifiedProduct(tx, item);
-	return product.id;
-}
-
-/**
- * Overwrites a saved receipt with an edited copy, in one userId-scoped
- * transaction: store, date and total on the `receipts` row, and every line
- * replaced. Currency and the source-file columns are left as they were — the
- * edit form cannot change either.
- *
- * Lines are replaced rather than diffed: `receipt_items` has no identity the
- * form could carry (a line's id never leaves the server), and a delete +
- * re-insert inside the transaction is indistinguishable from a diff to every
- * reader. Products a line stops pointing at are left behind; they are global
- * rows, not this user's to delete.
+ * All four taxonomy tables are global, so nothing here updates a row. An
+ * untouched line lands back on the product it already pointed at —
+ * `getReceiptForUser` reads the name and classification off that very
+ * product, and every id here is derived from exactly those.
  *
  * Returns whether a matching receipt existed, so the route can 404 a missing
  * or someone-else's id. Throws on an unpersistable date, before anything is
@@ -1636,37 +1643,59 @@ export async function updateReceiptForUser(
 	id: string,
 	edited: ExtractedReceipt,
 ): Promise<boolean> {
-	return db.transaction(async (tx) => {
-		const [row] = await tx
+	const [[row], store] = await Promise.all([
+		db
 			.select({ id: receipts.id })
 			.from(receipts)
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
-			.limit(1);
-		if (!row) return false;
+			.limit(1),
+		resolveStore(edited.store),
+	]);
+	if (!row) return false;
 
-		const transactionDate = persistableTransactionDate(
-			edited.receipt.transactionDate,
+	const transactionDate = persistableTransactionDate(
+		edited.receipt.transactionDate,
+	);
+
+	// The receipt's id only if it is still this user's, re-checked inside the
+	// batch: the check above is a round trip earlier, and `receipt_items` has no
+	// user column of its own, so this is what keeps the batch's item writes
+	// scoped by `userId`. A receipt deleted in between resolves to null here,
+	// which the items' `NOT NULL` turns into a failed — rolled back — batch.
+	// That takes at least one line, which `isWritableReceiptEdit` requires of
+	// every edit before it gets here.
+	const ownedReceiptId = sql`(select ${receipts.id} from ${receipts} where ${receipts.id} = ${id} and ${receipts.userId} = ${userId})`;
+
+	const taxonomies: LineTaxonomy[] = [];
+	const lineWrites: WriteStatement[] = [];
+	for (const item of edited.receipt.items) {
+		const taxonomy = lineTaxonomy(item);
+		taxonomies.push(taxonomy);
+		const productTypeId = taxonomy.productType.id;
+		lineWrites.push(
+			insertProductIfMissing(productTypeId, item.rawName),
+			insertReceiptItem(
+				ownedReceiptId,
+				productIdFor(productTypeId, item.rawName),
+				item,
+			),
 		);
-		const storeId = await findOrCreateStore(tx, edited.store);
+	}
 
-		await tx
+	await writeAtomically([
+		...(store.insert ? [db.insert(stores).values(store.insert)] : []),
+		...taxonomyInserts(taxonomies),
+		db
 			.update(receipts)
 			.set({
-				storeId,
+				storeId: store.id,
 				transactionDate,
 				totalPaidCents: edited.receipt.totalPaidCents,
 			})
-			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)));
+			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
+		db.delete(receiptItems).where(eq(receiptItems.receiptId, ownedReceiptId)),
+		...lineWrites,
+	]);
 
-		// Scoped by receipt alone, like `deleteReceiptForUser`'s: `receipt_items`
-		// has no user column, and the ownership check above — in this same
-		// transaction — is what makes `id` this user's. Keep the two together.
-		await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
-		for (const item of edited.receipt.items) {
-			const productId = await resolveEditedProduct(tx, item);
-			await insertReceiptItem(tx, id, productId, item);
-		}
-
-		return true;
-	});
+	return true;
 }
