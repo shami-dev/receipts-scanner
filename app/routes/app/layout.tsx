@@ -1,5 +1,9 @@
 import { useId, useRef } from "react";
-import { NavLink, Outlet } from "react-router";
+import {
+	NavLink,
+	Outlet,
+	type ShouldRevalidateFunctionArgs,
+} from "react-router";
 import {
 	ChartBarIcon,
 	ChartLineIcon,
@@ -28,9 +32,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// exhausted limit surfaced only as a generic error on `/upload`. The
 		// chip makes it visible from anywhere in the app.
 		peekDailyQuota(user.id, "receipt_upload", { request }),
-		// The To review list nav count — shared with `/to-review`'s own loader on the same
-		// request via `listPendingReceipts`'s per-navigation cache.
-		countPendingReceipts(user.id, { request }),
+		// The To review list nav count — a `count(*)`, not a fetch of `/to-review`'s
+		// full rows (each carries the extraction's `extracted` JSON).
+		countPendingReceipts(user.id),
 		// A failed email is also something waiting on the user, so it counts
 		// toward the same badge rather than being invisible until `/to-review`.
 		countFailedInboundEmails(user.id, { request }),
@@ -40,6 +44,30 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		quota: { remaining: quota.remaining, limit: quota.limit },
 		pendingCount: pendingCount + failedEmailCount,
 	};
+}
+
+// Search-param-only navs on these two pathnames never change what this loader
+// reads (quota, pending count, failed-email count) — dashboard's range picker,
+// /receipts' debounced search and Load more all just change the URL. Scoped to
+// these two rather than "same pathname, different search" in general: a
+// review's "Save and next" 302-redirects to `/to-review/receipt?token=B`,
+// which arrives with no `formMethod` and would otherwise look identical to a
+// harmless search-only nav, leaving the nav badge stale after a save/discard.
+const SEARCH_ONLY_PATHNAMES = new Set(["/dashboard", "/receipts"]);
+
+export function shouldRevalidate({
+	currentUrl,
+	nextUrl,
+	defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs) {
+	if (
+		currentUrl.pathname === nextUrl.pathname &&
+		SEARCH_ONLY_PATHNAMES.has(nextUrl.pathname) &&
+		currentUrl.search !== nextUrl.search
+	) {
+		return false;
+	}
+	return defaultShouldRevalidate;
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {

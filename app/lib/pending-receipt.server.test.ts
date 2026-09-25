@@ -373,4 +373,28 @@ describe("listPendingReceipts", () => {
 			[],
 		);
 	});
+
+	it("listPendingReceiptIds matches the same order as ids only", async () => {
+		const base = Date.now();
+		const second = await seed(USER_ID, "b.jpg", new Date(base + 1000));
+		const first = await seed(USER_ID, "a.jpg", new Date(base));
+		await seed(OTHER_USER_ID, "theirs.jpg", new Date(base));
+
+		await expect(
+			pendingReceipts.listPendingReceiptIds(USER_ID),
+		).resolves.toEqual([first, second]);
+	});
+
+	it("countPendingReceipts counts only this user's open reviews", async () => {
+		await seed(USER_ID, "a.jpg", new Date());
+		await seed(USER_ID, "b.jpg", new Date());
+		await seed(OTHER_USER_ID, "theirs.jpg", new Date());
+
+		await expect(pendingReceipts.countPendingReceipts(USER_ID)).resolves.toBe(
+			2,
+		);
+		await expect(pendingReceipts.countPendingReceipts("nobody")).resolves.toBe(
+			0,
+		);
+	});
 });

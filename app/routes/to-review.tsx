@@ -70,7 +70,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// "Receipt saved" from a review's plain Save that came back here, or a
 	// warning from a review link that led nowhere.
 	const [entries, failedEmails, flash] = await Promise.all([
-		listPendingReceipts(user.id, { request }),
+		listPendingReceipts(user.id),
 		listFailedInboundEmails(user.id, { request }),
 		readFlash(request),
 	]);
