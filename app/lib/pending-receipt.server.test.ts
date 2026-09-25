@@ -257,6 +257,36 @@ describe("pending receipts", () => {
 		).resolves.toBeDefined();
 	});
 
+	it("discards several reviews and their files at once, skipping another user's", async () => {
+		const upload = (userId: string, name: string) =>
+			pendingReceipts.setPendingReceipt({
+				userId,
+				filename: name,
+				cloudinaryPublicId: `receipts/${userId}/${name}`,
+				contentType: "image/jpeg",
+				extracted,
+			});
+		const first = await upload(USER_ID, "a.jpg");
+		const second = await upload(USER_ID, "b.jpg");
+		const kept = await upload(USER_ID, "c.jpg");
+		const notMine = await upload(OTHER_USER_ID, "d.jpg");
+
+		await pendingReceipts.discardPendingReceipts(
+			[first, second, notMine, "already-gone"],
+			USER_ID,
+		);
+
+		expect(deleteReceiptFile.mock.calls.map(([id]) => id).sort()).toEqual([
+			"receipts/user-1/a.jpg",
+			"receipts/user-1/b.jpg",
+		]);
+		const left = await pendingReceipts.listPendingReceipts(USER_ID);
+		expect(left.map((entry) => entry.id)).toEqual([kept]);
+		await expect(
+			pendingReceipts.getPendingReceipt(notMine, OTHER_USER_ID),
+		).resolves.toBeDefined();
+	});
+
 	it("leaves another user's review alone when deleting by token", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,

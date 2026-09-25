@@ -10,6 +10,7 @@ import { EnvelopeIcon } from "~/components/icons";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { AddressCard } from "~/components/to-review/address-card";
+import { BulkDiscardDialog } from "~/components/to-review/bulk-discard-dialog";
 import { ReplaceAddressDialog } from "~/components/to-review/replace-address-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
@@ -30,10 +31,12 @@ import {
 } from "~/lib/inbound-address.server";
 import {
 	dismissInboundEmail,
+	dismissInboundEmails,
 	listFailedInboundEmails,
 } from "~/lib/inbound-email.server";
 import {
 	discardPendingReceipt,
+	discardPendingReceipts,
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
 import { requireUser } from "~/lib/require-user.server";
@@ -52,6 +55,17 @@ function actionError(status: number) {
 		{ error: "Something went wrong. Nothing was changed. Please try again." },
 		{ status },
 	);
+}
+
+/**
+ * Every value of a repeated field, or null when any is missing or not text.
+ * Capped well above a real queue so one post can't name an unbounded list.
+ */
+function readIds(formData: FormData, name: string): string[] | null {
+	const values = formData.getAll(name);
+	if (values.length === 0 || values.length > 500) return null;
+	const ids = values.filter((value) => typeof value === "string");
+	return ids.length === values.length ? ids : null;
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -110,6 +124,20 @@ export async function action({ request }: Route.ActionArgs) {
 		const emailId = formData.get("emailId");
 		if (typeof emailId !== "string") return actionError(400);
 		await dismissInboundEmail(emailId, user.id);
+		return { ok: true };
+	}
+
+	if (intent === "dismissAllEmails") {
+		const emailIds = readIds(formData, "emailId");
+		if (!emailIds) return actionError(400);
+		await dismissInboundEmails(emailIds, user.id);
+		return { ok: true };
+	}
+
+	if (intent === "discardSelected") {
+		const tokens = readIds(formData, "token");
+		if (!tokens) return actionError(400);
+		await discardPendingReceipts(tokens, user.id);
 		return { ok: true };
 	}
 
@@ -189,9 +217,12 @@ function ToReviewRowItem({
 	row,
 	onDiscard,
 	primary,
+	selection,
 }: {
 	row: ToReviewRow;
 	onDiscard: (token: string) => void;
+	/** Present when the list offers bulk select (two or more rows). */
+	selection?: { checked: boolean; onChange: (checked: boolean) => void };
 	/**
 	 * A lone row's Review is the page's main action; with two or more, "Review
 	 * all" in the header is, and each row's Review steps back to outline.
@@ -210,20 +241,34 @@ function ToReviewRowItem({
 	]
 		.map((part) => part.replaceAll(" ", "\u00a0"))
 		.join(" · ");
+	const title = `${row.store} · ${formatCurrency(row.totalCents, row.currency)}`;
 
 	return (
 		<FileRow
 			align="center"
 			mono={false}
 			thumb={
-				<FileThumb
-					size="xl"
-					lazy
-					thumbnailUrl={row.previewUrl}
-					label={row.fileLabel}
-				/>
+				// Grouped so the box sits as close to its thumb as "Select all"'s
+				// box does to its label, not a full row gap away.
+				<div className="flex shrink-0 items-center gap-3">
+					{selection && (
+						<input
+							type="checkbox"
+							className="checkbox checkbox-sm"
+							aria-label={`Select ${title}`}
+							checked={selection.checked}
+							onChange={(e) => selection.onChange(e.target.checked)}
+						/>
+					)}
+					<FileThumb
+						size="xl"
+						lazy
+						thumbnailUrl={row.previewUrl}
+						label={row.fileLabel}
+					/>
+				</div>
 			}
-			title={`${row.store} · ${formatCurrency(row.totalCents, row.currency)}`}
+			title={title}
 			badges={
 				row.totalsMismatch ? (
 					<Badge tone="warning">Totals don&apos;t match</Badge>
@@ -264,6 +309,60 @@ function ToReviewRowItem({
 	);
 }
 
+/**
+ * The bar above a queue of two or more: select all on the left (aligned with
+ * the rows' own checkboxes), "Discard selected" on the right. The button stays
+ * put, disabled, with nothing selected, so the bar doesn't jump as the first
+ * box is ticked.
+ */
+function SelectionBar({
+	total,
+	selected,
+	onSelectAll,
+	onDiscardSelected,
+}: {
+	total: number;
+	selected: number;
+	onSelectAll: (checked: boolean) => void;
+	onDiscardSelected: () => void;
+}) {
+	const selectAllRef = useRef<HTMLInputElement>(null);
+	const some = selected > 0 && selected < total;
+	useEffect(() => {
+		if (selectAllRef.current) selectAllRef.current.indeterminate = some;
+	}, [some]);
+
+	return (
+		<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-hairline border-b px-5 py-2">
+			<label className="flex cursor-pointer items-center gap-3 text-sm">
+				<input
+					ref={selectAllRef}
+					type="checkbox"
+					className="checkbox checkbox-sm"
+					checked={selected === total}
+					onChange={(e) => onSelectAll(e.target.checked)}
+				/>
+				Select all
+			</label>
+			<div className="flex items-center gap-3">
+				<output className="text-base-content/70 text-xs">
+					{selected > 0 ? `${selected} selected` : ""}
+				</output>
+				<button
+					type="button"
+					// `text-error` would beat daisyUI's disabled tint, so it only
+					// goes on once there's something to discard.
+					className={`btn btn-ghost btn-sm ${selected > 0 ? "text-error" : ""}`}
+					onClick={onDiscardSelected}
+					disabled={selected === 0}
+				>
+					Discard selected
+				</button>
+			</div>
+		</div>
+	);
+}
+
 function FailedEmailRowItem({
 	row,
 	onDismiss,
@@ -300,7 +399,15 @@ export default function ToReview({
 	const [discardError, setDiscardError] = useState(false);
 	const [replaceOpen, setReplaceOpen] = useState(false);
 	const [replaceError, setReplaceError] = useState(false);
-	const [dismissError, setDismissError] = useState(false);
+	const [dismissError, setDismissError] = useState<"one" | "all" | null>(null);
+	const [selectedTokens, setSelectedTokens] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	// A snapshot taken when the dialog opens: the reload after a discard drops
+	// these rows before the dialog closes, and it shouldn't re-render empty.
+	const [bulkDiscardRows, setBulkDiscardRows] = useState<ToReviewRow[] | null>(
+		null,
+	);
 	const [searchParams, setSearchParams] = useSearchParams();
 	// `?missing=1` — a review link led nowhere (`/to-review/receipt` redirects here
 	// when its token is missing or gone). `?saved=1` — a review's plain Save,
@@ -333,6 +440,8 @@ export default function ToReview({
 		navigation.state !== "idle" ? navigation.formData?.get("intent") : null;
 	const isDiscarding = submittedIntent === "discard";
 	const isReplacing = submittedIntent === "replaceAddress";
+	const isBulkDiscarding = submittedIntent === "discardSelected";
+	const isDismissingAll = submittedIntent === "dismissAllEmails";
 	const dismissingEmailId =
 		submittedIntent === "dismissEmail"
 			? String(navigation.formData?.get("emailId") ?? "")
@@ -372,16 +481,33 @@ export default function ToReview({
 		setReplaceOpen(false);
 	}, [isReplacing, actionData]);
 
-	const wasDismissing = useRef(false);
+	const wasBulkDiscarding = useRef(false);
 	useEffect(() => {
-		if (dismissingEmailId !== null) {
-			wasDismissing.current = true;
+		if (isBulkDiscarding) {
+			wasBulkDiscarding.current = true;
 			return;
 		}
-		if (!wasDismissing.current) return;
-		wasDismissing.current = false;
-		if (actionData && "error" in actionData) setDismissError(true);
-	}, [dismissingEmailId, actionData]);
+		if (!wasBulkDiscarding.current) return;
+		wasBulkDiscarding.current = false;
+		if (actionData && "error" in actionData) {
+			setDiscardError(true);
+			return;
+		}
+		setBulkDiscardRows(null);
+		setSelectedTokens(new Set());
+	}, [isBulkDiscarding, actionData]);
+
+	const wasDismissing = useRef<"one" | "all" | null>(null);
+	useEffect(() => {
+		if (dismissingEmailId !== null || isDismissingAll) {
+			wasDismissing.current = isDismissingAll ? "all" : "one";
+			return;
+		}
+		const which = wasDismissing.current;
+		if (!which) return;
+		wasDismissing.current = null;
+		if (actionData && "error" in actionData) setDismissError(which);
+	}, [dismissingEmailId, isDismissingAll, actionData]);
 
 	function handleConfirmDiscard() {
 		if (!discardToken) return;
@@ -403,10 +529,49 @@ export default function ToReview({
 	}
 
 	function handleDismissEmail(emailId: string) {
-		setDismissError(false);
+		setDismissError(null);
 		const fd = new FormData();
 		fd.set("intent", "dismissEmail");
 		fd.set("emailId", emailId);
+		submit(fd, { method: "post" });
+	}
+
+	function handleDismissAllEmails() {
+		setDismissError(null);
+		const fd = new FormData();
+		fd.set("intent", "dismissAllEmails");
+		for (const row of failedEmails) fd.append("emailId", row.id);
+		submit(fd, { method: "post" });
+	}
+
+	// Kept in the list's order, and only rows still here — a token discarded
+	// on its own, or by another tab, drops out of the selection with its row.
+	const selectedRows = rows.filter((row) => selectedTokens.has(row.token));
+	const bulkSelect = rows.length > 1;
+
+	function toggleSelected(token: string, checked: boolean) {
+		setSelectedTokens((prev) => {
+			const next = new Set(prev);
+			if (checked) next.add(token);
+			else next.delete(token);
+			return next;
+		});
+	}
+
+	function openDiscardSelected() {
+		setDiscardError(false);
+		// One receipt gets the usual dialog, with its photo and item count.
+		if (selectedRows.length === 1) {
+			setDiscardToken(selectedRows[0].token);
+			return;
+		}
+		setBulkDiscardRows(selectedRows);
+	}
+
+	function handleConfirmBulkDiscard() {
+		const fd = new FormData();
+		fd.set("intent", "discardSelected");
+		for (const row of bulkDiscardRows ?? []) fd.append("token", row.token);
 		submit(fd, { method: "post" });
 	}
 
@@ -441,8 +606,10 @@ export default function ToReview({
 				</Toast>
 			)}
 			{dismissError && (
-				<Toast tone="error" onDismiss={() => setDismissError(false)}>
-					Couldn&apos;t dismiss that email. Please try again.
+				<Toast tone="error" onDismiss={() => setDismissError(null)}>
+					{dismissError === "all"
+						? "Couldn't dismiss those emails. Please try again."
+						: "Couldn't dismiss that email. Please try again."}
 				</Toast>
 			)}
 
@@ -472,13 +639,32 @@ export default function ToReview({
 			>
 				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
 					{failedEmails.length > 0 && (
-						<Panel tone="error" title="Needs attention" divided>
+						<Panel
+							tone="error"
+							title="Needs attention"
+							meta={
+								failedEmails.length > 1 && (
+									<button
+										type="button"
+										className="btn btn-ghost btn-xs"
+										onClick={handleDismissAllEmails}
+										disabled={isDismissingAll}
+									>
+										{isDismissingAll && (
+											<span className="loading loading-spinner loading-xs" />
+										)}
+										Dismiss all
+									</button>
+								)
+							}
+							divided
+						>
 							{failedEmails.map((row) => (
 								<FailedEmailRowItem
 									key={row.id}
 									row={row}
 									onDismiss={handleDismissEmail}
-									isDismissing={dismissingEmailId === row.id}
+									isDismissing={isDismissingAll || dismissingEmailId === row.id}
 								/>
 							))}
 						</Panel>
@@ -490,15 +676,38 @@ export default function ToReview({
 							onReplaceAddress={() => setReplaceOpen(true)}
 						/>
 					) : (
-						<Panel divided>
-							{rows.map((row) => (
-								<ToReviewRowItem
-									key={row.token}
-									row={row}
-									onDiscard={openDiscard}
-									primary={rows.length === 1}
+						<Panel>
+							{bulkSelect && (
+								<SelectionBar
+									total={rows.length}
+									selected={selectedRows.length}
+									onSelectAll={(checked) =>
+										setSelectedTokens(
+											new Set(checked ? rows.map((row) => row.token) : []),
+										)
+									}
+									onDiscardSelected={openDiscardSelected}
 								/>
-							))}
+							)}
+							<ul className="divide-y divide-hairline-soft">
+								{rows.map((row) => (
+									<ToReviewRowItem
+										key={row.token}
+										row={row}
+										onDiscard={openDiscard}
+										primary={rows.length === 1}
+										selection={
+											bulkSelect
+												? {
+														checked: selectedTokens.has(row.token),
+														onChange: (checked) =>
+															toggleSelected(row.token, checked),
+													}
+												: undefined
+										}
+									/>
+								))}
+							</ul>
 						</Panel>
 					)}
 				</div>
@@ -530,6 +739,14 @@ export default function ToReview({
 					isSaving={isDiscarding}
 				/>
 			)}
+
+			<BulkDiscardDialog
+				open={bulkDiscardRows !== null}
+				receipts={bulkDiscardRows ?? []}
+				onCancel={() => setBulkDiscardRows(null)}
+				onConfirm={handleConfirmBulkDiscard}
+				isSaving={isBulkDiscarding}
+			/>
 
 			{address && (
 				<ReplaceAddressDialog

@@ -580,10 +580,25 @@ export async function dismissInboundEmail(
 	emailId: string,
 	userId: string,
 ): Promise<void> {
+	await dismissInboundEmails([emailId], userId);
+}
+
+/**
+ * "Dismiss all" — by the ids the page listed, not every undismissed row, so an
+ * email that failed after the page loaded isn't hidden before it's been seen.
+ */
+export async function dismissInboundEmails(
+	emailIds: readonly string[],
+	userId: string,
+): Promise<void> {
+	if (emailIds.length === 0) return;
 	await db
 		.update(inboundEmails)
 		.set({ dismissedAt: new Date() })
 		.where(
-			and(eq(inboundEmails.id, emailId), eq(inboundEmails.userId, userId)),
+			and(
+				inArray(inboundEmails.id, [...emailIds]),
+				eq(inboundEmails.userId, userId),
+			),
 		);
 }
