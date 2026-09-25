@@ -10,7 +10,11 @@ interface DeleteReceiptDialogProps {
 	currency: string;
 	itemCount: number;
 	onCancel: () => void;
-	onConfirm: () => void;
+	/**
+	 * The `id` of the caller's `<Form>` / `<fetcher.Form>` that does the work —
+	 * the confirm button submits it, so the dialog knows nothing about routes.
+	 */
+	formId: string;
 	/** A delete is in flight; freeze the controls. */
 	isDeleting: boolean;
 }
@@ -30,7 +34,7 @@ export function DeleteReceiptDialog({
 	currency,
 	itemCount,
 	onCancel,
-	onConfirm,
+	formId,
 	isDeleting,
 }: DeleteReceiptDialogProps) {
 	const ref = useRef<HTMLDialogElement>(null);
@@ -96,9 +100,9 @@ export function DeleteReceiptDialog({
 						Cancel
 					</button>
 					<button
-						type="button"
+						type="submit"
+						form={formId}
 						className="btn btn-error btn-sm"
-						onClick={onConfirm}
 						disabled={isDeleting}
 					>
 						{isDeleting && (

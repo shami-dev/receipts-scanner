@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
 	data,
+	Form,
 	redirect,
 	useNavigate,
 	useNavigation,
@@ -390,6 +391,8 @@ function ReviewReceiptForm({
 	const { draft, actions } = useReceiptDraft(extracted);
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [discardOpen, setDiscardOpen] = useState(false);
+	const [discardOnMobile, setDiscardOnMobile] = useState(false);
+	const discardFormId = useId();
 	const navigation = useNavigation();
 	const navigate = useNavigate();
 	const submit = useSubmit();
@@ -532,12 +535,6 @@ function ReviewReceiptForm({
 		formRef.current?.requestSubmit();
 	}
 
-	/**
-	 * Discarding throws away an extraction that has already been paid for and
-	 * a file that cannot be recovered, and it is one click away from Save — so
-	 * it opens a confirmation dialog first. The draft is never sent: there is
-	 * nothing to persist.
-	 */
 	/** "Keep reviewing" on a discard warning: the scan is fine, so bring the photo into view. */
 	function scrollToPhoto() {
 		document
@@ -550,7 +547,18 @@ function ReviewReceiptForm({
 		scrollToPhoto();
 	}
 
+	/**
+	 * Discarding throws away an extraction that has already been paid for and
+	 * a file that cannot be recovered, and it is one click away from Save — so
+	 * it opens a confirmation dialog first. The draft is never sent: there is
+	 * nothing to persist.
+	 */
 	function handleDiscard() {
+		// The action can't see viewport size — tell it whether this is the
+		// small-screen layout (same `sm` breakpoint the rest of the app hides
+		// desktop-only UI at) so it can send a mobile discard to the To review
+		// list instead of the next queued receipt.
+		setDiscardOnMobile(!window.matchMedia("(min-width: 640px)").matches);
 		setDiscardOpen(true);
 	}
 
@@ -570,20 +578,6 @@ function ReviewReceiptForm({
 			return;
 		}
 		navigate("/to-review");
-	}
-
-	function handleConfirmDiscard() {
-		const fd = new FormData();
-		fd.set("token", token);
-		fd.set("intent", "discard");
-		// The action can't see viewport size — tell it whether this is the
-		// small-screen layout (same `sm` breakpoint the rest of the app hides
-		// desktop-only UI at) so it can send a mobile discard to the To review list list
-		// instead of the next queued receipt.
-		if (!window.matchMedia("(min-width: 640px)").matches) {
-			fd.set("mobile", "1");
-		}
-		submit(fd, { method: "post" });
 	}
 
 	return (
@@ -726,6 +720,12 @@ function ReviewReceiptForm({
 				</div>
 			</form>
 
+			{/* Outside the review `<form>` above — forms can't nest. */}
+			<Form id={discardFormId} method="post" hidden>
+				<input type="hidden" name="intent" value="discard" />
+				<input type="hidden" name="token" value={token} />
+				{discardOnMobile && <input type="hidden" name="mobile" value="1" />}
+			</Form>
 			<DiscardDialog
 				open={discardOpen}
 				storeName={draft.store.name}
@@ -735,7 +735,7 @@ function ReviewReceiptForm({
 				itemCount={draft.items.length}
 				previewUrl={previewUrl}
 				onCancel={() => setDiscardOpen(false)}
-				onConfirm={handleConfirmDiscard}
+				formId={discardFormId}
 				isSaving={isSaving}
 			/>
 		</main>

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
@@ -361,6 +361,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 export default function DevFlowB() {
 	const [active, setActive] = useState<StateId>("review");
+	const discardFormId = useId();
 	const groceryDraft = useReceiptDraft(GROCERY_FIXTURE);
 	const nonFoodDraft = useReceiptDraft(NON_FOOD_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
@@ -572,6 +573,15 @@ export default function DevFlowB() {
 					</div>
 				</Frame>
 
+				{/* The gallery submits nowhere: confirming just closes it. */}
+				<form
+					id={discardFormId}
+					hidden
+					onSubmit={(e) => {
+						e.preventDefault();
+						setActive("review");
+					}}
+				/>
 				<DiscardDialog
 					open={active === "discard"}
 					storeName={groceryDraft.draft.store.name}
@@ -581,7 +591,7 @@ export default function DevFlowB() {
 					itemCount={groceryDraft.draft.items.length}
 					previewUrl={null}
 					onCancel={() => setActive("review")}
-					onConfirm={() => setActive("review")}
+					formId={discardFormId}
 					isSaving={false}
 				/>
 
