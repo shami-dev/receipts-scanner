@@ -598,6 +598,38 @@ describe("classifying a stored file", () => {
 		).resolves.toEqual({ kind: "new" });
 	});
 
+	it("calls it unverified, not a failure, when Cloudinary cannot answer", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		cloudinary.receiptFileExists.mockRejectedValueOnce({
+			request_options: { auth: "key:secret" },
+			error: { message: "Invalid Signature", http_code: 401 },
+		});
+
+		await expect(
+			ingest.classifyReceiptFile(USER_ID, `receipts/${USER_ID}/unknown`),
+		).resolves.toEqual({ kind: "unverified" });
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining("HTTP 401: Invalid Signature"),
+		);
+		expect(String(warn.mock.calls[0]?.[0])).not.toContain("secret");
+
+		warn.mockRestore();
+	});
+
+	it("still ingests an uploaded file when Cloudinary's check cannot answer", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		cloudinary.receiptFileExists.mockRejectedValueOnce(
+			new Error("Rate Limited"),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			ok: true,
+		});
+
+		warn.mockRestore();
+	});
+
 	it("names the saved receipt a duplicate's bytes already produced", async () => {
 		const { publicId } = await upload(JPEG, "jpeg");
 		await receiptsServer.persistExtractedReceipts(
