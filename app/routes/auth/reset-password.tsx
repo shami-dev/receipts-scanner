@@ -1,34 +1,70 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { APIError } from "better-auth/api";
+import {
+	data,
+	Form,
+	Link,
+	redirect,
+	useNavigation,
+	useSearchParams,
+} from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { authClient } from "~/lib/auth-client";
+import { auth } from "~/lib/auth.server";
 
-export default function ResetPassword() {
-	const navigate = useNavigate();
-	const [searchParams] = useSearchParams();
-	const token = searchParams.get("token");
-	const errorParam = searchParams.get("error");
+import type { Route } from "./+types/reset-password";
 
-	const [newPassword, setNewPassword] = useState("");
-	const [confirmPassword, setConfirmPassword] = useState("");
-	const [error, setError] = useState<string | null>(null);
-	const [isLoading, setIsLoading] = useState(false);
+export async function action({ request }: Route.ActionArgs) {
+	const formData = await request.formData();
+	const newPassword = formData.get("newPassword");
+	const confirmPassword = formData.get("confirmPassword");
+	const token = formData.get("token");
 
-	const { data: session, isPending } = authClient.useSession();
+	if (typeof newPassword !== "string" || typeof confirmPassword !== "string") {
+		return data({ error: "Missing password" }, { status: 400 });
+	}
 
-	if (isPending) {
-		return (
-			<div className="flex min-h-screen items-center justify-center">
-				<span className="loading loading-spinner loading-lg" />
-			</div>
+	if (newPassword !== confirmPassword) {
+		return data({ error: "Passwords do not match" }, { status: 400 });
+	}
+
+	if (newPassword.length < 8) {
+		return data(
+			{ error: "Password must be at least 8 characters" },
+			{ status: 400 },
 		);
 	}
 
-	if (session) {
-		navigate("/dashboard", { replace: true });
-		return null;
+	if (typeof token !== "string" || !token) {
+		return data(
+			{ error: "Missing reset token. Use the link from your email." },
+			{ status: 400 },
+		);
 	}
+
+	try {
+		await auth.api.resetPassword({
+			body: { newPassword, token },
+			headers: request.headers,
+		});
+	} catch (error) {
+		if (error instanceof APIError) {
+			return data(
+				{ error: error.body?.message ?? "Failed to reset password" },
+				{ status: 400 },
+			);
+		}
+		throw error;
+	}
+
+	return redirect("/login?reset=success");
+}
+
+export default function ResetPassword({ actionData }: Route.ComponentProps) {
+	const [searchParams] = useSearchParams();
+	const token = searchParams.get("token");
+	const errorParam = searchParams.get("error");
+	const navigation = useNavigation();
+	const isSubmitting = navigation.state === "submitting";
 
 	if (errorParam === "INVALID_TOKEN") {
 		return (
@@ -57,42 +93,6 @@ export default function ResetPassword() {
 		);
 	}
 
-	async function handleSubmit(e: React.SyntheticEvent) {
-		e.preventDefault();
-		setError(null);
-
-		if (newPassword !== confirmPassword) {
-			setError("Passwords do not match");
-			return;
-		}
-
-		if (newPassword.length < 8) {
-			setError("Password must be at least 8 characters");
-			return;
-		}
-
-		if (!token) {
-			setError("Missing reset token. Use the link from your email.");
-			return;
-		}
-
-		setIsLoading(true);
-
-		const { error: resetError } = await authClient.resetPassword({
-			newPassword,
-			token,
-		});
-
-		setIsLoading(false);
-
-		if (resetError) {
-			setError(resetError.message ?? "Failed to reset password");
-			return;
-		}
-
-		navigate("/login?reset=success", { replace: true });
-	}
-
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
 			<div className="card w-full max-w-md bg-base-100 shadow-xl">
@@ -100,12 +100,14 @@ export default function ResetPassword() {
 					<h1 className="card-title text-2xl">Set new password</h1>
 					<p className="text-base-content/70">Enter your new password below.</p>
 
-					<form onSubmit={handleSubmit} className="space-y-4">
-						{error && (
+					<Form method="post" className="space-y-4">
+						<input type="hidden" name="token" value={token ?? ""} />
+
+						{actionData?.error && (
 							<Banner
 								tone="danger"
 								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={error}
+								title={actionData.error}
 								className="w-fit max-w-full"
 							/>
 						)}
@@ -119,11 +121,10 @@ export default function ResetPassword() {
 							</label>
 							<input
 								id="newPassword"
+								name="newPassword"
 								type="password"
 								placeholder="Min. 8 characters"
 								className="input input-bordered w-full"
-								value={newPassword}
-								onChange={(e) => setNewPassword(e.target.value)}
 								required
 								minLength={8}
 								autoComplete="new-password"
@@ -139,11 +140,10 @@ export default function ResetPassword() {
 							</label>
 							<input
 								id="confirmPassword"
+								name="confirmPassword"
 								type="password"
 								placeholder="Confirm your password"
 								className="input input-bordered w-full"
-								value={confirmPassword}
-								onChange={(e) => setConfirmPassword(e.target.value)}
 								required
 								minLength={8}
 								autoComplete="new-password"
@@ -154,9 +154,9 @@ export default function ResetPassword() {
 							<button
 								type="submit"
 								className="btn btn-primary w-full"
-								disabled={isLoading}
+								disabled={isSubmitting}
 							>
-								{isLoading ? (
+								{isSubmitting ? (
 									<span className="loading loading-spinner loading-sm" />
 								) : (
 									"Reset password"
@@ -166,7 +166,7 @@ export default function ResetPassword() {
 								Back to Sign in
 							</Link>
 						</div>
-					</form>
+					</Form>
 				</div>
 			</div>
 		</div>
