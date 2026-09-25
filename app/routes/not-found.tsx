@@ -1,5 +1,9 @@
 import { Link } from "react-router";
 
+export function meta() {
+	return [{ title: "Page not found · Receipts Scanner" }];
+}
+
 export default function NotFound() {
 	return (
 		<main className="min-h-screen flex flex-col items-center justify-center px-4 text-center">

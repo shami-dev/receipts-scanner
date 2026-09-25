@@ -89,6 +89,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					<div className="col-start-1 flex items-center gap-4 justify-self-start sm:gap-8">
 						<NavLink
 							to="/dashboard"
+							prefetch="intent"
 							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
 						>
 							Receipts Scanner

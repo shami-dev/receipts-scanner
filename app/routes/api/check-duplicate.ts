@@ -1,4 +1,3 @@
-import type { ActionFunctionArgs } from "react-router";
 import { z } from "zod";
 import { auth } from "~/lib/auth.server";
 import {
@@ -10,6 +9,7 @@ import { DETECTABLE_FILE_TYPES } from "~/lib/file-type";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import { classifyReceiptFile } from "~/lib/receipt-ingest.server";
 import type { PreflightResponse } from "~/lib/receipt-upload";
+import type { Route } from "./+types/check-duplicate";
 
 /**
  * The pre-flight the browser runs before it uploads anything.
@@ -40,7 +40,7 @@ const RequestSchema = z.object({
 	fileType: z.enum(DETECTABLE_FILE_TYPES),
 });
 
-export async function action({ request }: ActionFunctionArgs) {
+export async function action({ request }: Route.ActionArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
 		return json({ error: "Unauthorized" }, 401);

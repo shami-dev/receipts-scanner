@@ -275,6 +275,10 @@ export function headers({ loaderHeaders }: Route.HeadersArgs) {
 	return loaderHeaders;
 }
 
+export function meta() {
+	return [{ title: "Dashboard · Receipts Scanner" }];
+}
+
 /**
  * The caption beside the header's total — what that figure was computed from.
  * This is all that survives of the three stat tiles: "Total spent" is the

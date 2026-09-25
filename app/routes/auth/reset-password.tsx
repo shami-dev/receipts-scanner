@@ -7,6 +7,10 @@ import { redirectWithToast } from "~/lib/flash.server";
 
 import type { Route } from "./+types/reset-password";
 
+export function meta() {
+	return [{ title: "Reset password · Receipts Scanner" }];
+}
+
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData();
 	const newPassword = formData.get("newPassword");

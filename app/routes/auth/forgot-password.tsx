@@ -17,6 +17,10 @@ import {
 
 import type { Route } from "./+types/forgot-password";
 
+export function meta() {
+	return [{ title: "Forgot password · Receipts Scanner" }];
+}
+
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData();
 	const email = formData.get("email");
