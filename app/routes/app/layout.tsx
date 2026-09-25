@@ -10,15 +10,18 @@ import {
 } from "~/components/icons";
 import { type NavLinkEntry, NavLinks } from "~/components/nav-links";
 import { UserMenu } from "~/components/user-menu";
+import { requireUserMiddleware } from "~/lib/auth-middleware.server";
+import { userContext } from "~/lib/context";
 import { countFailedInboundEmails } from "~/lib/inbound-email.server";
 import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
-import { requireUser } from "~/lib/require-user.server";
 
 import type { Route } from "./+types/layout";
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export const middleware: Route.MiddlewareFunction[] = [requireUserMiddleware];
+
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 	// Independent reads, run concurrently.
 	const [quota, pendingCount, failedEmailCount] = await Promise.all([
 		// The scan allowance is computed on every upload but was never shown; an

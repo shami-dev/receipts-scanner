@@ -13,6 +13,7 @@ import { ReceiptView } from "~/components/receipts/receipt-view";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Toast } from "~/components/ui/toast";
 import { receiptPreviewUrl } from "~/lib/cloudinary.server";
+import { userContext } from "~/lib/context";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -24,7 +25,6 @@ import {
 	listSubcategoryNamesByCategory,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
-import { requireUser } from "~/lib/require-user.server";
 import {
 	checkTransactionYear,
 	transactionYearMessage,
@@ -36,8 +36,8 @@ import type { Route } from "./+types/receipts.$id";
 const ERROR_MESSAGE =
 	"Something went wrong. Nothing was changed. Please try again.";
 
-export async function loader({ request, params }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, params, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 	const editing = new URL(request.url).searchParams.has("edit");
 
 	// The edit form's suggestion lists are only worth fetching when it's open.
@@ -74,8 +74,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 	};
 }
 
-export async function action({ request, params }: Route.ActionArgs) {
-	const user = await requireUser(request);
+export async function action({ request, params, context }: Route.ActionArgs) {
+	const user = context.get(userContext);
 
 	if (request.method !== "POST") {
 		return data({ error: ERROR_MESSAGE }, { status: 405 });

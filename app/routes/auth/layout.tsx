@@ -1,13 +1,14 @@
-import { Outlet, redirect } from "react-router";
-import { auth } from "~/lib/auth.server";
+import { Outlet } from "react-router";
+import { guestOnlyMiddleware } from "~/lib/auth-middleware.server";
 
 import type { Route } from "./+types/layout";
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (session) {
-		return redirect("/dashboard");
-	}
+export const middleware: Route.MiddlewareFunction[] = [guestOnlyMiddleware];
+
+// Server middleware only runs on a client-side navigation that makes a `.data`
+// request, and none of the auth pages has a loader of its own — without this
+// one, following a link to `/login` while signed in would skip the redirect.
+export async function loader() {
 	return null;
 }
 

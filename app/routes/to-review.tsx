@@ -17,6 +17,7 @@ import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
+import { userContext } from "~/lib/context";
 import { readInboundEmailEnv } from "~/lib/env.server";
 import {
 	describeCount,
@@ -39,7 +40,6 @@ import {
 	discardPendingReceipts,
 	listPendingReceipts,
 } from "~/lib/pending-receipt.server";
-import { requireUser } from "~/lib/require-user.server";
 import {
 	type FailedEmailRow,
 	mapInboundEmailToFailedRow,
@@ -68,8 +68,8 @@ function readIds(formData: FormData, name: string): string[] | null {
 	return ids.length === values.length ? ids : null;
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 	const emailConfig = readInboundEmailEnv();
 	const [entries, failedEmails] = await Promise.all([
 		listPendingReceipts(user.id, { request }),
@@ -108,8 +108,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
 	];
 }
 
-export async function action({ request }: Route.ActionArgs) {
-	const user = await requireUser(request);
+export async function action({ request, context }: Route.ActionArgs) {
+	const user = context.get(userContext);
 	if (request.method !== "POST") return actionError(405);
 
 	const formData = await request.formData();

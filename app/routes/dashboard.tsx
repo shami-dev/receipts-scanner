@@ -22,6 +22,7 @@ import {
 	buildCategoryBreakdown,
 	type CategoryBreakdown,
 } from "~/lib/category-breakdown";
+import { userContext } from "~/lib/context";
 import {
 	dashboardRangeCookie,
 	parseDashboardRange,
@@ -48,7 +49,6 @@ import {
 	getTotalsForUserInRange,
 } from "~/lib/receipts.server";
 import type { DashboardPeriod } from "~/lib/receipts-link";
-import { requireUser } from "~/lib/require-user.server";
 import {
 	buildChainBreakdown,
 	buildStoreTableRows,
@@ -89,8 +89,8 @@ function loadByStore(storeRows: StoreSpendInput[]): ByStore {
 	};
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-	const user = await requireUser(request);
+export async function loader({ request, context }: Route.LoaderArgs) {
+	const user = context.get(userContext);
 
 	const url = new URL(request.url);
 	// An explicit `?range=` wins; without one, fall back to the period the user
