@@ -23,6 +23,12 @@ issue:
 - Every DB query is scoped by `userId`.
 - Route types come from generated `./+types/*` — never cast with `as unknown`.
 
+User-facing copy (JSX text, labels, errors, toasts, email) must follow `docs/voice-and-tone.md`.
+Flag as a Warning: title case, "scan" used as a noun for the receipt, a button whose verb or noun
+differs from the dialog it opens, a vendor name or status code in an error, missing contractions,
+and a full stop on a button, badge or heading. `app/lib/copy-lexicon.test.ts` catches the banned
+words; growing an existing `baseline` entry (instead of fixing the copy) is Critical.
+
 General review checklist:
 
 - Code is clear and readable
