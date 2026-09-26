@@ -49,6 +49,32 @@ export function evictLoaderCache(matches: (url: URL) => boolean): void {
 }
 
 /**
+ * Whether a navigation to `nextUrl` will be answered from this cache — for
+ * the parent routes' `shouldRevalidate`. React Router's framework mode reloads
+ * every parent loader on every navigation, so without this a cache hit still
+ * waits on a server request for the root and app layout data.
+ *
+ * Never after a submission (`formMethod` set): that revalidation is the one
+ * that must see the change. Never when the URL isn't changing either — that
+ * is a `useRevalidator().revalidate()` or a click on the current page, both
+ * asking for fresh data. An action's redirect carries no `formMethod`, but the
+ * action emptied the cache first (see `generation`), so it can't hit.
+ */
+export function servedFromLoaderCache(
+	{
+		currentUrl,
+		nextUrl,
+		formMethod,
+	}: { currentUrl: URL; nextUrl: URL; formMethod?: string },
+	now: number = Date.now(),
+): boolean {
+	if (formMethod !== undefined) return false;
+	if (keyOf(currentUrl) === keyOf(nextUrl)) return false;
+	const hit = entries.get(keyOf(nextUrl));
+	return hit !== undefined && now - hit.storedAt < TTL_MS;
+}
+
+/**
  * The cached data for `request`'s URL if it is fresh, otherwise `load()`'s —
  * which is then stored for next time.
  *
