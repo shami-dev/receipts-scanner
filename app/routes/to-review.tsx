@@ -69,21 +69,21 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const emailConfig = readInboundEmailEnv();
 	// "Receipt saved" from a review's plain Save that came back here, or a
 	// warning from a review link that led nowhere.
-	const [entries, failedEmails, flash] = await Promise.all([
+	//
+	// Created on this first view of the card, not at signup — most users may
+	// never forward a receipt. `emailConfig` gates it: a deployment with no
+	// receiving domain shows no card at all. None of these four depends on
+	// another, so they all run concurrently.
+	const [entries, failedEmails, flash, inboundAddress] = await Promise.all([
 		listPendingReceipts(user.id),
 		listFailedInboundEmails(user.id, { request }),
 		readFlash(request),
+		emailConfig ? getOrCreateInboundAddress(user.id) : null,
 	]);
-
-	// Created on this first view of the card, not at signup — most users may
-	// never forward a receipt. `emailConfig` gates it: a deployment with no
-	// receiving domain shows no card at all.
-	const address = emailConfig
-		? inboundAddressString(
-				await getOrCreateInboundAddress(user.id),
-				emailConfig.INBOUND_EMAIL_DOMAIN,
-			)
-		: null;
+	const address =
+		emailConfig && inboundAddress
+			? inboundAddressString(inboundAddress, emailConfig.INBOUND_EMAIL_DOMAIN)
+			: null;
 
 	return data(
 		{

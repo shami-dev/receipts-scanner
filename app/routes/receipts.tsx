@@ -89,13 +89,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const url = new URL(request.url);
 	// "Receipt deleted", from the detail page's delete — which can land on the
-	// empty state below when it removed the last one.
-	const { toast, headers } = await readFlash(request);
-
+	// empty state below when it removed the last one. Independent of the
+	// no-receipts check below, so both run concurrently.
+	const [{ toast, headers }, firstReceiptDate] = await Promise.all([
+		readFlash(request),
+		getFirstReceiptDateForUser(user.id),
+	]);
 	// No receipts on record at all: nothing to search or filter, so the route
 	// short-circuits to the same empty state the dashboard shows for the same
 	// reason (see `DashboardEmptyState`'s doc comment).
-	const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
 	if (firstReceiptDate === null) {
 		return data({ ready: false as const, toast }, { headers });
 	}
@@ -112,9 +114,29 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// A stale or hand-edited id resolves to no name; that is read as "ignore
 	// this filter" rather than a 404 — see `getProductTypeName`'s doc comment.
 	const productTypeIdParam = url.searchParams.get("productType") || undefined;
-	const productTypeName = productTypeIdParam
-		? await getProductTypeName(productTypeIdParam)
-		: null;
+
+	// `?chain=` (a "By store" dashboard link) and `?store=` (this page's own
+	// search box) can both be set at once, so a search typed after arriving
+	// from a chain link narrows within it rather than replacing it. Resolved
+	// once, over this user's own stores — `chainOf`/`normalizeStoreName` are JS
+	// functions SQLite cannot run.
+	const normalizedStoreQuery = normalizeStoreName(storeQuery.trim());
+
+	// Neither depends on the other, so they run concurrently.
+	const [productTypeName, storeIds] = await Promise.all([
+		productTypeIdParam ? getProductTypeName(productTypeIdParam) : null,
+		chain || normalizedStoreQuery
+			? storeIdsForUser(user.id, (name) => {
+					if (chain && chainOf(name) !== chain) return false;
+					if (
+						normalizedStoreQuery &&
+						!normalizeStoreName(name).includes(normalizedStoreQuery)
+					)
+						return false;
+					return true;
+				})
+			: undefined,
+	]);
 	const productTypeId =
 		productTypeName !== null ? productTypeIdParam : undefined;
 
@@ -126,25 +148,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	} = rangeParam === "all-time"
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
-
-	// `?chain=` (a "By store" dashboard link) and `?store=` (this page's own
-	// search box) can both be set at once, so a search typed after arriving
-	// from a chain link narrows within it rather than replacing it. Resolved
-	// once, over this user's own stores — `chainOf`/`normalizeStoreName` are JS
-	// functions SQLite cannot run.
-	const normalizedStoreQuery = normalizeStoreName(storeQuery.trim());
-	const storeIds =
-		chain || normalizedStoreQuery
-			? await storeIdsForUser(user.id, (name) => {
-					if (chain && chainOf(name) !== chain) return false;
-					if (
-						normalizedStoreQuery &&
-						!normalizeStoreName(name).includes(normalizedStoreQuery)
-					)
-						return false;
-					return true;
-				})
-			: undefined;
 
 	const filter = {
 		from,

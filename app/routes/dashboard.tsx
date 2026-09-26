@@ -114,8 +114,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// "Receipt saved" / "Receipt discarded" from a review that emptied the To
 	// review list — which can land on the empty state below, when discarding
 	// the only review there ever was.
-	const { toast, headers } = await readFlash(request);
-	const firstReceiptDate = await getFirstReceiptDateForUser(user.id);
+	const [{ toast, headers }, firstReceiptDate] = await Promise.all([
+		readFlash(request),
+		getFirstReceiptDateForUser(user.id),
+	]);
 	if (firstReceiptDate === null) {
 		return data({ ready: false as const, toast }, { headers });
 	}
