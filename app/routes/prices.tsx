@@ -4,6 +4,7 @@ import { PriceHistoryCard } from "~/components/prices/price-history-card";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { userContext } from "~/lib/context";
 import { describeCount } from "~/lib/format";
+import { withLoaderCache } from "~/lib/loader-cache";
 import {
 	buildPriceHistory,
 	rankPriceHistoryBySpend,
@@ -26,6 +27,20 @@ export async function loader({ context }: Route.LoaderArgs) {
 		omitted,
 	);
 }
+
+/**
+ * Going back to the list shows the copy loaded moments ago rather than asking
+ * the server again; see `withLoaderCache`.
+ */
+export async function clientLoader({
+	request,
+	serverLoader,
+}: Route.ClientLoaderArgs) {
+	return withLoaderCache(request, serverLoader);
+}
+// Also on hydration, so the page the visit started on is cached too.
+// `serverLoader()` returns the server-rendered data there without a request.
+clientLoader.hydrate = true as const;
 
 export function meta() {
 	return [{ title: "Price history · Receipts Scanner" }];

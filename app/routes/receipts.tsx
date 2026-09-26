@@ -25,6 +25,7 @@ import {
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
+import { withLoaderCache } from "~/lib/loader-cache";
 import {
 	getFirstReceiptDateForUser,
 	getProductTypeMatchTotals,
@@ -80,6 +81,24 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 		matchedLines: row.matchedLines,
 	};
 }
+
+/**
+ * Going back to the list — from a receipt, or after a search — shows the copy
+ * loaded moments ago rather than asking the server again; see
+ * `withLoaderCache`. The toast is dropped from the stored copy so it only
+ * shows the first time.
+ */
+export async function clientLoader({
+	request,
+	serverLoader,
+}: Route.ClientLoaderArgs) {
+	return withLoaderCache(request, serverLoader, {
+		forget: (page) => ({ ...page, toast: null }),
+	});
+}
+// Also on hydration, so the page the visit started on is cached too.
+// `serverLoader()` returns the server-rendered data there without a request.
+clientLoader.hydrate = true as const;
 
 export function meta() {
 	return [{ title: "Receipts · Receipts Scanner" }];
