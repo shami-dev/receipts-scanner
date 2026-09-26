@@ -173,12 +173,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		return missingReview();
 	}
 
-	// Whether another receipt is waiting after this one — "Save and next" only
-	// shows when there is. Only the ids are needed, not every row's `extracted`
-	// JSON.
-	const queue = await listPendingReceiptIds(user.id);
-	const hasNext = nextInQueue(queue, token) !== null;
-
+	// None of these depends on another, so they all run concurrently.
+	//
+	// The queue (only ids, not every row's `extracted` JSON) says whether
+	// another receipt is waiting after this one — "Save and next" only shows
+	// when there is.
+	//
 	// The subcategory select offers the canonical vocabulary plus everything
 	// already stored, so a name accepted once is offered thereafter. Global
 	// taxonomy table, no user scoping — see the query's own comment. The
@@ -190,16 +190,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	//
 	// The flash is the toast for the review that just ended, when this one is
 	// the "next" it advanced to.
-	const [knownSubcategories, knownProductTypes, possibleDuplicate, flash] =
-		await Promise.all([
-			listSubcategoryNamesByCategory(),
-			listProductTypeNamesBySubcategory(),
-			findPossibleDuplicateReceipt(
-				user.id,
-				duplicateCriteria(pending.extracted),
-			),
-			readFlash(request),
-		]);
+	const [
+		queue,
+		knownSubcategories,
+		knownProductTypes,
+		possibleDuplicate,
+		flash,
+	] = await Promise.all([
+		listPendingReceiptIds(user.id),
+		listSubcategoryNamesByCategory(),
+		listProductTypeNamesBySubcategory(),
+		findPossibleDuplicateReceipt(user.id, duplicateCriteria(pending.extracted)),
+		readFlash(request),
+	]);
+	const hasNext = nextInQueue(queue, token) !== null;
 
 	return data(
 		{
