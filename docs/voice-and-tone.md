@@ -273,23 +273,20 @@ fully on.
 The test can't judge sentence case, noun choice ("receipt" vs "scan"), full stops or tone.
 The `code-reviewer` agent checks new copy against this guide for those.
 
-## Open questions
+## Decisions
 
-1. **"Please"**
-   - **Found:** 30 uses, nearly all in "Please try again." The approved style rules didn't
-     mention it.
-   - **Recommendation:** ban it, as above. It's the main thing that makes the errors read
-     like a form letter, and every existing use is mechanical to drop.
-   - **Need from you:** confirm or override. Overriding means deleting the `please` rule.
-2. **Page names in running text**
-   - **Found:** "Back to Sign in", "Back to To review", "Back to upload" and "← Back to
-     dashboard" all appear.
-   - **Recommendation:** lowercase noun page names in running text, but keep **Upload** and
-     **To review** capitalised, since lowercase they read as verbs. Auth links say "Back to
-     sign in". Drop the "←" glyph, because the words already say "back".
-   - **Need from you:** confirm. The sweeps apply it.
-3. **"Uncategorized"**
-   - **Found:** this US spelling is a stored taxonomy name, and it's baselined in the
-     `us-spelling` rule.
-   - **Recommendation:** leave it until the gated taxonomy rename. That rename needs a new
-     prompt version and a bench re-run, so the copy sweeps shouldn't touch it.
+These were open when the guide was drafted and were settled on 2026-09-26.
+
+1. **"Please" is banned.** It appeared 30 times, nearly always as "Please try again.", and
+   it's the main thing that made errors read like a form letter. The `please` rule enforces
+   it.
+2. **Page names in running text.**
+   - Noun page names go lowercase ("Back to receipts").
+   - **Upload** and **To review** stay capitalised, because lowercase they read as verbs.
+   - Auth links say "Back to sign in".
+   - No "←" glyph, because the words already say "back".
+
+   This replaces "Back to Sign in", "Back to upload" and "← Back to dashboard".
+3. **"Uncategorized" stays for now.** It's a stored taxonomy name, so it changes with the
+   gated taxonomy rename (a new prompt version plus a bench re-run), not in a copy sweep.
+   Until then it's baselined in `us-spelling`.
