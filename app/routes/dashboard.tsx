@@ -30,6 +30,7 @@ import {
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { readFlash } from "~/lib/flash.server";
 import { formatDateRangeCompact } from "~/lib/format";
+import { evictLoaderCache, withLoaderCache } from "~/lib/loader-cache";
 import {
 	buildPeriodComparison,
 	resolveComparisonPlan,
@@ -271,6 +272,37 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	);
 	return data({ ...payload, toast }, { headers });
 }
+
+/**
+ * Going back to the dashboard shows the copy loaded moments ago rather than
+ * asking the server again; see `withLoaderCache`. The toast is dropped from
+ * the stored copy so it only shows the first time.
+ *
+ * A bare `/dashboard` (the nav link) has no `?range=` and shows whatever
+ * period the range cookie remembers, so its stored copy is dropped whenever a
+ * period is picked — otherwise the nav link would reopen the old period.
+ * A cache hit doesn't reach the loader, so it doesn't re-send that cookie: the
+ * remembered period is the last one loaded, which is the one picked unless
+ * the user went back to an earlier one within the minute.
+ */
+export async function clientLoader({
+	request,
+	serverLoader,
+}: Route.ClientLoaderArgs) {
+	const url = new URL(request.url);
+	if (url.searchParams.has("range")) {
+		evictLoaderCache(
+			(cached) =>
+				cached.pathname === url.pathname && !cached.searchParams.has("range"),
+		);
+	}
+	return withLoaderCache(request, serverLoader, {
+		forget: (page) => ({ ...page, toast: null }),
+	});
+}
+// Also on hydration, so the page the visit started on is cached too.
+// `serverLoader()` returns the server-rendered data there without a request.
+clientLoader.hydrate = true as const;
 
 /** Forward the loader's `Set-Cookie` on the document response too. */
 export function headers({ loaderHeaders }: Route.HeadersArgs) {

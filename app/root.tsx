@@ -10,6 +10,7 @@ import {
 
 import type { Route } from "./+types/root";
 import { parseTheme } from "./lib/cookies.server";
+import { clearLoaderCache } from "./lib/loader-cache";
 
 export function meta(_: Route.MetaArgs) {
 	return [{ title: "Receipts Scanner" }];
@@ -29,6 +30,18 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 // Loaded before app.css so the `.rdp-root` token overrides there win on source order.
 import "react-day-picker/style.css";
 import "./app.css";
+
+/**
+ * Every action may change what a cached page shows, so the client loader cache
+ * is emptied before any of them runs — a form post, a fetcher, sign-out.
+ * Sign-in and sign-out are posts too, which is what keeps one account's cached
+ * pages from ever showing to the next: keep any new auth flow a non-GET action.
+ */
+export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
+	({ request }) => {
+		if (request.method !== "GET") clearLoaderCache();
+	},
+];
 
 export async function loader({ request }: Route.LoaderArgs) {
 	// An explicit theme choice (the nav toggle) rides in a cookie; while it is
