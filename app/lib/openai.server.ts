@@ -175,6 +175,7 @@ export function buildClassificationPrompt(
 		.map((name, i) => `${i + 1}. ${name}`)
 		.join("\n");
 
+	// copy-lexicon-ignore: model-facing prompt, not UI copy
 	return `You are a grocery receipt classification assistant. This app tracks food and drink only. Classify the receipt below, and each of its product names, into the store taxonomy. Return a single JSON object with this exact structure (no markdown, no code fence):
 
 {

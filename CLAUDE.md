@@ -14,6 +14,10 @@
   `` `px-4${tint}` ``, and give the interpolated value no leading space. Tailwind's scanner reads
   `px-4${` as one token and emits no CSS for it — silently, since lint, types and build all pass.
   `app/lib/tailwind-class-interpolation.test.ts` fails on it.
+- Copy follows `docs/voice-and-tone.md` (plain, calm, precise; Sign in not Log in, store not shop,
+  item not line, "Couldn't …" errors with no vendor names). `app/lib/copy-lexicon.test.ts` enforces
+  the word list with a per-file baseline that only ratchets down — a new hit fails, and so does
+  a fixed file whose baseline entry wasn't shrunk.
 - Money is always integer cents — never floats — end to end.
 - Server-only code lives in `*.server.ts` files.
 - Every DB query is scoped by `userId`.
