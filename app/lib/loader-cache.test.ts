@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	clearLoaderCache,
 	evictLoaderCache,
+	servedFromLoaderCache,
 	withLoaderCache,
 } from "~/lib/loader-cache";
 
@@ -103,5 +104,50 @@ describe("evictLoaderCache", () => {
 		expect(load).toHaveBeenCalledTimes(2);
 		await withLoaderCache(request("/dashboard"), load);
 		expect(load).toHaveBeenCalledTimes(3);
+	});
+});
+
+describe("servedFromLoaderCache", () => {
+	const currentUrl = new URL("http://localhost/receipts/abc");
+	const nextUrl = new URL("http://localhost/receipts?range=all");
+	const load = async (): Promise<Page> => ({ rows: 1, toast: null });
+
+	it("is true for a navigation to a fresh entry", async () => {
+		await withLoaderCache(request("/receipts?range=all"), load, {
+			now: () => 0,
+		});
+		expect(servedFromLoaderCache({ currentUrl, nextUrl }, 59_999)).toBe(true);
+	});
+
+	it("is false for an uncached, expired or different URL", async () => {
+		expect(servedFromLoaderCache({ currentUrl, nextUrl }, 0)).toBe(false);
+		await withLoaderCache(request("/receipts?range=all"), load, {
+			now: () => 0,
+		});
+		expect(servedFromLoaderCache({ currentUrl, nextUrl }, 60_000)).toBe(false);
+		expect(
+			servedFromLoaderCache(
+				{ currentUrl, nextUrl: new URL("http://localhost/receipts") },
+				0,
+			),
+		).toBe(false);
+	});
+
+	it("is false for a submission's revalidation", async () => {
+		await withLoaderCache(request("/receipts?range=all"), load, {
+			now: () => 0,
+		});
+		expect(
+			servedFromLoaderCache({ currentUrl, nextUrl, formMethod: "POST" }, 0),
+		).toBe(false);
+	});
+
+	it("is false when the URL isn't changing (a revalidate() call)", async () => {
+		await withLoaderCache(request("/receipts?range=all"), load, {
+			now: () => 0,
+		});
+		expect(servedFromLoaderCache({ currentUrl: nextUrl, nextUrl }, 0)).toBe(
+			false,
+		);
 	});
 });

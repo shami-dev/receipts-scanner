@@ -17,6 +17,7 @@ import { UserMenu } from "~/components/user-menu";
 import { requireUserMiddleware } from "~/lib/auth-middleware.server";
 import { userContext } from "~/lib/context";
 import { countFailedInboundEmails } from "~/lib/inbound-email.server";
+import { servedFromLoaderCache } from "~/lib/loader-cache";
 import { countPendingReceipts } from "~/lib/pending-receipt.server";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 
@@ -58,8 +59,17 @@ const SEARCH_ONLY_PATHNAMES = new Set(["/dashboard", "/receipts"]);
 export function shouldRevalidate({
 	currentUrl,
 	nextUrl,
+	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
+	// Going back to a page the client loader cache still holds: the page shows
+	// with no server request at all, as long as this loader doesn't make one.
+	// The nav badge and quota chip keep the values from the last load — every
+	// action in this tab still reloads them; a receipt that arrives by email
+	// shows on the next navigation the cache doesn't answer.
+	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) {
+		return false;
+	}
 	if (
 		currentUrl.pathname === nextUrl.pathname &&
 		SEARCH_ONLY_PATHNAMES.has(nextUrl.pathname) &&

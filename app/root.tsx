@@ -5,12 +5,13 @@ import {
 	Outlet,
 	Scripts,
 	ScrollRestoration,
+	type ShouldRevalidateFunctionArgs,
 	useRouteLoaderData,
 } from "react-router";
 
 import type { Route } from "./+types/root";
 import { parseTheme } from "./lib/cookies.server";
-import { clearLoaderCache } from "./lib/loader-cache";
+import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
 
 export function meta(_: Route.MetaArgs) {
 	return [{ title: "Receipts Scanner" }];
@@ -42,6 +43,22 @@ export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
 		if (request.method !== "GET") clearLoaderCache();
 	},
 ];
+
+/**
+ * Skipped when the page comes from the client loader cache, like the app
+ * layout's — otherwise this one loader alone would still cost a server request
+ * on every cached back navigation. The theme only changes through an action,
+ * which always revalidates.
+ */
+export function shouldRevalidate({
+	currentUrl,
+	nextUrl,
+	formMethod,
+	defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs) {
+	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) return false;
+	return defaultShouldRevalidate;
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
 	// An explicit theme choice (the nav toggle) rides in a cookie; while it is
