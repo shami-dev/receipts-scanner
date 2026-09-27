@@ -80,7 +80,7 @@ async function withReadableSchemaError<T>(
 				`extraction schema failure for "${filename}":`,
 				error.issues,
 			);
-			throw new Error(`Couldn't read "${filename}". Try again.`);
+			throw new Error("Couldn't read this receipt. Try again.");
 		}
 		throw error;
 	}
@@ -477,7 +477,7 @@ async function extractOneReceipt(
 	if (refusal) {
 		console.error(`Model refused to read "${filename}": ${refusal.refusal}`);
 		throw new Error(
-			`Couldn't read "${filename}". Try again, or try a clearer photo.`,
+			"Couldn't read this receipt. Try again, or try a clearer photo.",
 		);
 	}
 
@@ -492,7 +492,7 @@ async function extractOneReceipt(
 				? `Extraction incomplete for "${filename}" (${reason})`
 				: `Extraction returned no content for "${filename}"`,
 		);
-		throw new Error(`Couldn't read "${filename}". Try again.`);
+		throw new Error("Couldn't read this receipt. Try again.");
 	}
 
 	// Re-validates against the canonical schema, which is what the bench

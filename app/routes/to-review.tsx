@@ -48,7 +48,7 @@ import type { Route } from "./+types/to-review";
 /** One non-redirect action outcome: something went wrong, nothing was changed. */
 function actionError(status: number) {
 	return data(
-		{ error: "Something went wrong. Nothing was changed. Try again." },
+		{ error: "That didn't go through. Nothing was changed. Try again." },
 		{ status },
 	);
 }
