@@ -200,13 +200,13 @@ describe("authRateLimitMessage", () => {
 				{ allowed: false, retryAt: minutesAfter(12) },
 				minutesAfter(0.5),
 			),
-		).toBe("Too many attempts. Please try again in about 12 minutes.");
+		).toBe("Too many attempts. Try again in about 12 minutes.");
 		expect(
 			limiter.authRateLimitMessage(
 				{ allowed: false, retryAt: minutesAfter(1) },
 				minutesAfter(0.2),
 			),
-		).toBe("Too many attempts. Please try again in a minute.");
+		).toBe("Too many attempts. Try again in a minute.");
 	});
 });
 
@@ -218,7 +218,7 @@ describe("authRateLimitedResponse", () => {
 		);
 		expect(response.init?.status).toBe(429);
 		expect(response.data).toEqual({
-			error: "Too many attempts. Please try again in about 2 minutes.",
+			error: "Too many attempts. Try again in about 2 minutes.",
 		});
 	});
 });

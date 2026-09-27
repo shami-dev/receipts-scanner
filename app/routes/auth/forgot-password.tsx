@@ -26,7 +26,7 @@ export async function action({ request }: Route.ActionArgs) {
 	const email = formData.get("email");
 
 	if (typeof email !== "string" || !email) {
-		return data({ error: "Email is required" }, { status: 400 });
+		return data({ error: "Enter your email" }, { status: 400 });
 	}
 
 	const attempt = await consumeAuthAttempt(request, "password_reset", email);
@@ -42,7 +42,7 @@ export async function action({ request }: Route.ActionArgs) {
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(
-				{ error: error.body?.message ?? "Failed to send reset link" },
+				{ error: error.body?.message ?? "Couldn't send the reset link" },
 				{ status: 400 },
 			);
 		}
@@ -69,7 +69,7 @@ export default function ForgotPassword({ actionData }: Route.ComponentProps) {
 						</p>
 						<div className="card-actions mt-6 flex flex-col gap-2">
 							<Link to="/login" className="btn btn-primary w-full text-center">
-								Back to Sign in
+								Back to sign in
 							</Link>
 						</div>
 					</div>
@@ -129,7 +129,7 @@ export default function ForgotPassword({ actionData }: Route.ComponentProps) {
 								)}
 							</button>
 							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to Sign in
+								Back to sign in
 							</Link>
 						</div>
 					</Form>

@@ -740,7 +740,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load your receipts to review"
+			title="Couldn't load your receipts to review"
 			description="Your reviews are safe — only this page failed to load. Try again in a moment."
 			to="/to-review"
 			label="Reload"

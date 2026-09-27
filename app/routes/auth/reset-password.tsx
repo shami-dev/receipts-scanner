@@ -22,7 +22,7 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 
 	if (newPassword !== confirmPassword) {
-		return data({ error: "Passwords do not match" }, { status: 400 });
+		return data({ error: "Passwords don't match" }, { status: 400 });
 	}
 
 	if (newPassword.length < 8) {
@@ -34,7 +34,7 @@ export async function action({ request }: Route.ActionArgs) {
 
 	if (typeof token !== "string" || !token) {
 		return data(
-			{ error: "Missing reset token. Use the link from your email." },
+			{ error: "Missing reset link. Use the one from your email." },
 			{ status: 400 },
 		);
 	}
@@ -47,7 +47,7 @@ export async function action({ request }: Route.ActionArgs) {
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(
-				{ error: error.body?.message ?? "Failed to reset password" },
+				{ error: error.body?.message ?? "Couldn't reset your password" },
 				{ status: 400 },
 			);
 		}
@@ -56,7 +56,7 @@ export async function action({ request }: Route.ActionArgs) {
 
 	return redirectWithToast("/login", {
 		tone: "success",
-		message: "Your password has been reset. Sign in with your new password.",
+		message: "Password reset. Sign in with your new password.",
 	});
 }
 
@@ -85,7 +85,7 @@ export default function ResetPassword({ actionData }: Route.ComponentProps) {
 								Request new reset link
 							</Link>
 							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to Sign in
+								Back to sign in
 							</Link>
 						</div>
 					</div>
@@ -164,7 +164,7 @@ export default function ResetPassword({ actionData }: Route.ComponentProps) {
 								)}
 							</button>
 							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to Sign in
+								Back to sign in
 							</Link>
 						</div>
 					</Form>

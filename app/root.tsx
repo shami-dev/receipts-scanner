@@ -79,7 +79,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 	const theme = useRouteLoaderData<typeof loader>("root")?.theme ?? null;
 	return (
 		<html
-			lang="en"
+			lang="en-GB"
 			data-theme={theme ?? undefined}
 			style={
 				theme
@@ -107,15 +107,16 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-	let message = "Oops!";
-	let details = "An unexpected error occurred.";
+	let message = "Error";
+	let details =
+		"Your receipts are safe — only this page failed to load. Try again in a moment.";
 	let stack: string | undefined;
 
 	if (isRouteErrorResponse(error)) {
-		message = error.status === 404 ? "404" : "Error";
+		message = error.status === 404 ? "Page not found" : "Error";
 		details =
 			error.status === 404
-				? "The requested page could not be found."
+				? "Check the address, or go back to your dashboard."
 				: error.statusText || details;
 	} else if (import.meta.env.DEV && error && error instanceof Error) {
 		details = error.message;

@@ -29,7 +29,7 @@ export async function action({ request }: Route.ActionArgs) {
 		!password
 	) {
 		return data(
-			{ error: "Name, email and password are required" },
+			{ error: "Enter your name, email and password" },
 			{ status: 400 },
 		);
 	}
@@ -52,7 +52,7 @@ export async function action({ request }: Route.ActionArgs) {
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(
-				{ error: error.body?.message ?? "Failed to sign up" },
+				{ error: error.body?.message ?? "Couldn't create your account" },
 				{ status: error.statusCode },
 			);
 		}
@@ -72,7 +72,9 @@ export default function Register({ actionData }: Route.ComponentProps) {
 			<div className="card w-full max-w-md bg-base-100 shadow-xl">
 				<div className="card-body">
 					<h1 className="card-title text-2xl">Create account</h1>
-					<p className="text-base-content/70">Sign up for Receipts Scanner</p>
+					<p className="text-base-content/70">
+						Create your Receipts Scanner account
+					</p>
 
 					<Form method="post" className="space-y-4">
 						{actionData?.error && (
@@ -152,7 +154,7 @@ export default function Register({ actionData }: Route.ComponentProps) {
 								)}
 							</button>
 							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Already have an account? Log in
+								Already have an account? Sign in
 							</Link>
 						</div>
 					</Form>

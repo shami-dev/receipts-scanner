@@ -115,7 +115,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load your price history"
+			title="Couldn't load your price history"
 			description="Your receipts are safe — only this page failed to load. Try again in a moment."
 			to="/prices"
 			label="Reload"

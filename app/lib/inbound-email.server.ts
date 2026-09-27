@@ -179,7 +179,7 @@ export function resendAttachmentSource(apiKey: string): AttachmentSource {
 			);
 			if (error || !data) {
 				throw new Error(
-					`Could not list the email's attachments: ${error?.message ?? "no data"}`,
+					`Couldn't list the email's attachments: ${error?.message ?? "no data"}`,
 				);
 			}
 			return data.data.map((attachment) => ({
@@ -195,9 +195,7 @@ export function resendAttachmentSource(apiKey: string): AttachmentSource {
 				signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
 			});
 			if (!response.ok) {
-				throw new Error(
-					`Could not download the attachment (${response.status}).`,
-				);
+				throw new Error("Couldn't download the attachment.");
 			}
 			// The declared size was already checked before this call; this is
 			// the same cap on what the server actually says it is sending, so a
@@ -344,7 +342,7 @@ async function prepare(
 				message:
 					err instanceof Error
 						? err.message
-						: "Could not download the attachment.",
+						: "Couldn't download the attachment.",
 			},
 		};
 	}

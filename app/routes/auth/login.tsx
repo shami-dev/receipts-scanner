@@ -33,7 +33,7 @@ export async function action({ request }: Route.ActionArgs) {
 		typeof password !== "string" ||
 		!password
 	) {
-		return data({ error: "Email and password are required" }, { status: 400 });
+		return data({ error: "Enter your email and password" }, { status: 400 });
 	}
 
 	const attempt = await consumeAuthAttempt(request, "sign_in", email);
@@ -53,7 +53,11 @@ export async function action({ request }: Route.ActionArgs) {
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(
-				{ error: error.body?.message ?? "Failed to sign in" },
+				{
+					error:
+						error.body?.message ??
+						"Couldn't sign you in. Check your email and password.",
+				},
 				{ status: error.statusCode },
 			);
 		}
@@ -147,7 +151,7 @@ export default function Login({
 								)}
 							</button>
 							<Link to="/register" className="btn btn-ghost w-full text-center">
-								Don&apos;t have an account? Sign up
+								Don&apos;t have an account? Create account
 							</Link>
 						</div>
 					</Form>
