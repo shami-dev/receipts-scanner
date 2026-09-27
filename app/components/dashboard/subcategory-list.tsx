@@ -270,14 +270,12 @@ function ItemList({
 	onRetry: () => void;
 }) {
 	if (expansion.status === "loading") {
-		return (
-			<p className="text-base-content/70 text-sm">Loading what's in here…</p>
-		);
+		return <p className="text-base-content/70 text-sm">Loading products…</p>;
 	}
 	if (expansion.status === "error") {
 		return (
 			<p className="text-error text-sm">
-				Could not load these items.{" "}
+				Couldn't load these products.{" "}
 				<button type="button" onClick={onRetry} className="text-link">
 					Try again
 				</button>
@@ -287,7 +285,7 @@ function ItemList({
 	if (expansion.items.length === 0) {
 		return (
 			<p className="text-base-content/70 text-sm">
-				No individual products on record for this subcategory.
+				No products on record for this subcategory.
 			</p>
 		);
 	}

@@ -5,6 +5,7 @@ import {
 	EqualsIcon,
 	InfoIcon,
 } from "~/components/icons";
+import { describeCount } from "~/lib/format";
 import type { PeriodComparison } from "~/lib/period-comparison";
 
 /**
@@ -105,8 +106,8 @@ export function PeriodComparisonChart({
 										}}
 									/>
 									<span className="sr-only">
-										{bar.datesText}: {bar.valueText} across {bar.receiptCount}{" "}
-										{bar.receiptCount === 1 ? "receipt" : "receipts"}
+										{bar.datesText}: {bar.valueText} across{" "}
+										{describeCount(bar.receiptCount, "receipt")}
 										{bar.inProgress ? ", still in progress" : ""}
 									</span>
 								</li>

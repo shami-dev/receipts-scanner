@@ -51,7 +51,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		);
 	} catch (error) {
 		console.error("subcategory items query failed", error);
-		return data({ error: "Could not load items" }, { status: 500 });
+		return data({ error: "Couldn't load these products" }, { status: 500 });
 	}
 
 	const response: SubcategoryItemsResponse = {

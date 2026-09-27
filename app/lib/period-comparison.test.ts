@@ -150,23 +150,23 @@ describe("buildPeriodComparison", () => {
 
 	it("labels this month's bars with exact dates and says it is in progress", () => {
 		const c = build(thisMonthPlan, totals(5_627, 3), totals(1_104, 1));
-		expect(c?.bars.map((b) => b.label)).toEqual(["1-18 Aug", "Sept to date"]);
-		expect(c?.bars.map((b) => b.wideLabel)).toEqual(["1-18 Aug", "1-18 Sept"]);
+		expect(c?.bars.map((b) => b.label)).toEqual(["1–18 Aug", "Sept to date"]);
+		expect(c?.bars.map((b) => b.wideLabel)).toEqual(["1–18 Aug", "1–18 Sept"]);
 		expect(c?.bars[1]).toMatchObject({
-			datesText: "1-18 Sept 2026",
+			datesText: "1–18 Sept 2026",
 			inProgress: true,
 			heightFraction: 5_627 / 6_000,
 		});
 		expect(c?.strip).toMatchObject({
 			kind: "above",
 			sentence: `September is in progress · ${formatCurrency(4_523)} above the same dates last month.`,
-			detail: "Compared with 1-18 Aug 2026",
+			detail: "Compared with 1–18 Aug 2026",
 			compactSentence: "September is in progress.",
 		});
 		expect(c?.headline).toEqual({
 			kind: "above",
 			sentence: `${formatCurrency(4_523)} above the same dates in August`,
-			detail: "Compared with 1-18 Aug 2026",
+			detail: "Compared with 1–18 Aug 2026",
 		});
 	});
 
@@ -226,8 +226,8 @@ describe("buildPeriodComparison", () => {
 			totals(21_000),
 		);
 		expect(c?.bars.map((b) => b.label)).toEqual([
-			"21 Jul - 19 Aug",
-			"20 Aug - 18 Sept",
+			"21 Jul – 19 Aug",
+			"20 Aug – 18 Sept",
 		]);
 		expect(c?.strip.sentence).toContain("above the previous 30 days.");
 	});
@@ -239,7 +239,7 @@ describe("buildPeriodComparison", () => {
 			totals(260_500),
 		);
 		expect(c?.strip.sentence).toMatch(/^This year is in progress · /);
-		expect(c?.strip.detail).toBe("Compared with 1 Jan - 18 Sept 2025");
+		expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
 	});
 
 	it("quotes a monthly average only over three completed months", () => {
@@ -253,7 +253,7 @@ describe("buildPeriodComparison", () => {
 		expect(
 			build(sixMonths, totals(151_800), totals(135_400), rows(4, 9))?.strip
 				.note,
-		).toBe(`Average ${formatCurrency(30_000)}/month across Apr - Aug.`);
+		).toBe(`Average ${formatCurrency(30_000)}/month across Apr – Aug.`);
 		// Last 3 months holds the current month, so it can never quote one.
 		const threeMonths = plan("3months", {
 			from: new Date(2026, 6, 1),
@@ -298,9 +298,9 @@ describe("buildPeriodComparison", () => {
 				now,
 			})?.strip.note;
 		// First receipt on 1 May: May–Aug, four full months.
-		expect(note(new Date(2026, 4, 1))).toContain("across May - Aug");
+		expect(note(new Date(2026, 4, 1))).toContain("across May – Aug");
 		// First receipt on 12 May: May was only part-recorded, so Jun–Aug.
-		expect(note(new Date(2026, 4, 12))).toContain("across Jun - Aug");
+		expect(note(new Date(2026, 4, 12))).toContain("across Jun – Aug");
 	});
 
 	it("says nothing about an average before three months have closed", () => {

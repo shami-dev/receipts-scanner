@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ExpandToggle } from "~/components/dashboard/expand-toggle";
 import { MetricBar } from "~/components/dashboard/metric-bar";
-import { formatCurrency, formatShareLabel } from "~/lib/format";
+import { describeCount, formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
 import { receiptsHrefForStore } from "~/lib/receipts-link";
 import type { StoreTableRow } from "~/lib/store-chain";
 
-/** Stores shown before the "View all stores" toggle. */
+/** Stores shown before the "Show all" toggle. */
 const STORE_CAP = 3;
 
 interface StoreListProps {
@@ -20,14 +20,14 @@ interface StoreListProps {
 /**
  * "Where you shopped" — the period's stores ranked by spend. Each row is a
  * rank, the store name, one line of figures (`€39.00 · 1 visit · 69%`) and a
- * full-width bar under both, with a "View all stores" footer that expands past the top three.
+ * full-width bar under both, with a "Show all" footer that expands past the top three.
  *
  * Rows are full-bleed and hairline-divided like By category and Top
  * subcategories, so they share `px-4`/`py-3`. Bars are max-relative: the
  * widest store fills the track, and the share printed on the row carries the
  * proportion of the total.
  *
- * The grouped tail (`Independent / other`) folds several shops under a label
+ * The grouped tail (`Independent / other`) folds several stores under a label
  * that names none of them, so it is unranked, dimmed, muted-bar, and links
  * nowhere.
  */
@@ -109,7 +109,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 				<ExpandToggle
 					expanded={showAll}
 					onToggle={() => setShowAll((v) => !v)}
-					collapsedLabel="View all stores"
+					collapsedLabel={`Show all ${rows.length} stores`}
 				/>
 			)}
 		</div>
@@ -117,7 +117,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 }
 
 function describeVisits(row: StoreTableRow): string {
-	return `${row.receiptCount} ${row.receiptCount === 1 ? "visit" : "visits"}`;
+	return describeCount(row.receiptCount, "visit");
 }
 
 /** Integer cents, rounded once here — the only place a division happens. */

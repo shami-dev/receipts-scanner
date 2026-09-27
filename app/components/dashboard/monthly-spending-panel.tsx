@@ -25,7 +25,7 @@ export function MonthlySpendingPanel({
 			{comparison ? (
 				<PeriodComparisonChart comparison={comparison} />
 			) : (
-				<PanelEmpty>No receipts were saved in this period.</PanelEmpty>
+				<PanelEmpty>No receipts in this period.</PanelEmpty>
 			)}
 		</PanelCard>
 	);

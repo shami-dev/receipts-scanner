@@ -1,5 +1,9 @@
 import { endOfDay, startOfDay } from "~/lib/date-range";
-import { formatCurrency, formatWholeCurrency } from "~/lib/format";
+import {
+	describeCount,
+	formatCurrency,
+	formatWholeCurrency,
+} from "~/lib/format";
 
 export interface MonthlySpendRow {
 	/** `YYYY-MM`, local time — see `monthKeyOf` in `~/lib/date-range`. */
@@ -246,11 +250,11 @@ function planFor(rangeId: string, selected: Span, now: Date): ComparisonPlan {
 
 export interface ComparisonBar {
 	id: "comparison" | "selected";
-	/** Under the bar on a phone — "1-18 Aug", "Sept to date". */
+	/** Under the bar on a phone — "1–18 Aug", "Sept to date". */
 	label: string;
-	/** Under the bar from `@md` — the exact dates: "1-18 Sept". */
+	/** Under the bar from `@md` — the exact dates: "1–18 Sept". */
 	wideLabel: string;
-	/** The exact dates, for a screen reader — "1-17 Sept 2026". */
+	/** The exact dates, for a screen reader — "1–17 Sept 2026". */
 	datesText: string;
 	/** Exact figure, with cents — printed above the bar; two columns leave room for it. */
 	valueText: string;
@@ -304,11 +308,11 @@ interface Totals {
 
 /**
  * The dashboard's own range punctuation — `formatDateRangeCompact`'s: a bare
- * hyphen inside a month ("1-18 Aug"), a spaced one between two ("1 Jul - 18 Sept").
+ * en dash inside a month ("1–18 Aug"), a spaced one between two ("1 Jul – 18 Sept").
  */
-const between = (from: string, to: string) => `${from} - ${to}`;
+const between = (from: string, to: string) => `${from} – ${to}`;
 
-/** "1-18 Aug", "1 Jul - 18 Sept", "18 Sept 2025 - 17 Sept 2026"; whole months as "Jun - Aug". */
+/** "1–18 Aug", "1 Jul – 18 Sept", "18 Sept 2025 – 17 Sept 2026"; whole months as "Jun – Aug". */
 function barSpan(span: Span): string {
 	const { from, to } = span;
 	const sameYear = from.getFullYear() === to.getFullYear();
@@ -332,7 +336,7 @@ function dayRange({ from, to }: Span, years: boolean): string {
 		const days =
 			from.getDate() === to.getDate()
 				? day(to)
-				: `${from.getDate()}-${day(to)}`;
+				: `${from.getDate()}–${day(to)}`;
 		return years ? `${days} ${to.getFullYear()}` : days;
 	}
 	return years
@@ -340,7 +344,7 @@ function dayRange({ from, to }: Span, years: boolean): string {
 		: between(day(from), day(to));
 }
 
-/** "1-18 Aug 2026", "12 Apr - 30 Jun 2026", "18 Sept 2025 - 17 Sept 2026"; a whole month by name. */
+/** "1–18 Aug 2026", "12 Apr – 30 Jun 2026", "18 Sept 2025 – 17 Sept 2026"; a whole month by name. */
 function datesText(span: Span): string {
 	const { from, to } = span;
 	if (
@@ -355,7 +359,7 @@ function datesText(span: Span): string {
 	return `${text} ${to.getFullYear()}`;
 }
 
-/** "Average €42/month across Jun - Aug" over the months that have closed, or `null` until three have. */
+/** "Average €42/month across Jun – Aug" over the months that have closed, or `null` until three have. */
 function monthlyAverageNote(
 	span: Span,
 	rows: MonthlySpendRow[],
@@ -545,9 +549,7 @@ export function buildPeriodComparison({
 	if (comparison === null || comparisonTotals === null) {
 		const summary =
 			plan.rangeId === "all-time"
-				? `${formatCurrency(selectedCents)} across ${selectedTotals.receiptCount} ${
-						selectedTotals.receiptCount === 1 ? "receipt" : "receipts"
-					}`
+				? `${formatCurrency(selectedCents)} across ${describeCount(selectedTotals.receiptCount, "receipt")}`
 				: plan.mode === "none"
 					? "No equivalent dates to compare with"
 					: "No comparable period yet";

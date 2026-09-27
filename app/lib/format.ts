@@ -112,7 +112,7 @@ export function formatReceiptDate(
 }
 
 /**
- * "1-17 Sept 2026" — a compact reading of a date range for the dashboard
+ * "1–17 Sept 2026" — a compact reading of a date range for the dashboard
  * header. Collapses the shared month/year once both ends fall in it; widens
  * to include the month and/or year on whichever end needs it.
  */
@@ -127,7 +127,7 @@ export function formatDateRangeCompact(from: Date, to: Date): string {
 			month: "short",
 			year: "numeric",
 		});
-		return `${day}-${monthYear}`;
+		return `${day}–${monthYear}`;
 	}
 
 	const fromStr = formatDate(from, "en-GB", {
@@ -140,7 +140,7 @@ export function formatDateRangeCompact(from: Date, to: Date): string {
 		month: "short",
 		year: "numeric",
 	});
-	return `${fromStr} - ${toStr}`;
+	return `${fromStr} – ${toStr}`;
 }
 
 function parseIsoDateOnly(iso: string): Date | null {

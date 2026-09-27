@@ -211,7 +211,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			storeQuery,
 			productTypeId: productTypeId ?? null,
 			productTypeName,
-			lineCount: productTypeMatch?.lineCount ?? 0,
+			itemCount: productTypeMatch?.lineCount ?? 0,
 		},
 		{ headers },
 	);
@@ -415,7 +415,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		totalCents,
 		receiptCount,
 		productTypeName,
-		lineCount,
+		itemCount,
 	} = data;
 
 	function presetHref(range: string) {
@@ -449,7 +449,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 						to="/dashboard"
 						className="focus-ring text-link text-base-content/70 text-sm"
 					>
-						← Back to dashboard
+						Back to dashboard
 					</Link>
 					{chain && <FilterChip label={`Store: ${chain}`} param="chain" />}
 					{productTypeName && (
@@ -466,7 +466,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				<p className="text-base-content/70 text-sm">
 					{productTypeName ? (
 						<>
-							{describeCount(lineCount, "line")} on{" "}
+							{describeCount(itemCount, "item")} on{" "}
 							{describeCount(receiptCount, "receipt")}
 						</>
 					) : (
@@ -528,7 +528,9 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				</div>
 			) : (
 				<p className="rounded-box border border-hairline px-5 py-10 text-center text-base-content/70">
-					No receipts match this search.
+					{storeQuery || chain || productTypeName
+						? "No receipts match these filters."
+						: "No receipts in this period."}
 				</p>
 			)}
 		</div>

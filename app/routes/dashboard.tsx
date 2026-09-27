@@ -29,7 +29,7 @@ import {
 } from "~/lib/cookies.server";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { readFlash } from "~/lib/flash.server";
-import { formatDateRangeCompact } from "~/lib/format";
+import { describeCount, formatDateRangeCompact } from "~/lib/format";
 import { evictLoaderCache, withLoaderCache } from "~/lib/loader-cache";
 import {
 	buildPeriodComparison,
@@ -325,9 +325,11 @@ function describeBasis(
 	receiptCount: number,
 	itemCount: number,
 ): string {
-	const receipts = `${receiptCount} ${receiptCount === 1 ? "receipt" : "receipts"}`;
-	const items = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
-	return `${formatDateRangeCompact(from, to)} · ${receipts} · ${items}`;
+	return [
+		formatDateRangeCompact(from, to),
+		describeCount(receiptCount, "receipt"),
+		describeCount(itemCount, "item"),
+	].join(" · ");
 }
 
 /**
@@ -417,7 +419,7 @@ function SubcategoryPanel({
 				<PanelEmpty>
 					{breakdown.hasData
 						? "Nothing in this category in this period."
-						: "No categorised lines in this period to rank."}
+						: "No categorised items in this period."}
 				</PanelEmpty>
 			)}
 		</PanelCard>
@@ -467,7 +469,7 @@ function CategoryPanels({
 					</div>
 				) : (
 					<PanelEmpty insetX="px-3 sm:px-4">
-						No spend in this period to break down.
+						No spending in this period to break down.
 					</PanelEmpty>
 				)}
 			</PanelCard>

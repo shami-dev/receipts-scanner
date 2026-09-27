@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from "react-router";
 import type { Icon } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
+import { describeCount } from "~/lib/format";
 
 export interface NavLinkEntry {
 	to: string;
@@ -8,7 +9,7 @@ export interface NavLinkEntry {
 	icon: Icon;
 	/** The one filled call-to-action; styled by `primaryClassName`. */
 	primary?: boolean;
-	/** A count shown as a neutral pill after the label, e.g. items pending review. */
+	/** A count shown as a neutral pill after the label — receipts waiting in To review. */
 	count?: number;
 }
 
@@ -58,7 +59,9 @@ export function NavLinks({
 						}
 						onClick={onNavigate}
 						aria-label={
-							count && count > 0 ? `${label}, ${count} pending` : undefined
+							count && count > 0
+								? `${label}, ${describeCount(count, "receipt")}`
+								: undefined
 						}
 						className={({ isActive }) =>
 							primary && primaryClassName
