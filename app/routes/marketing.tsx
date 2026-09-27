@@ -45,20 +45,9 @@ function Container({ children }: { children: ReactNode }) {
 	);
 }
 
-function SectionIntro({
-	eyebrow,
-	title,
-	lead,
-}: {
-	eyebrow?: string;
-	title: string;
-	lead: string;
-}) {
+function SectionIntro({ title, lead }: { title: string; lead: string }) {
 	return (
 		<div className="mb-8 flex max-w-160 flex-col gap-3 sm:mb-12 sm:gap-4">
-			{eyebrow && (
-				<p className="font-mono text-base-content/70 text-xs">{eyebrow}</p>
-			)}
 			<h2 className="text-balance font-semibold text-2xl tracking-[-0.01em] sm:text-3xl">
 				{title}
 			</h2>
@@ -127,27 +116,25 @@ function Hero({ dailyScans }: { dailyScans: number }) {
 							See what your groceries cost, and what to change
 						</h1>
 						<p className="text-pretty text-base text-base-content/80 sm:text-lg">
-							Receipts Scanner reads every item on your receipts. You check what
-							it read, then see where your money goes, what’s gone up and where
-							it’s cheaper.
+							It reads every item on your grocery receipts, so you see your
+							spending down to the product.
 						</p>
 						<div className="mt-2 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
 							<Link
 								to="/register"
-								className="btn btn-primary h-12 px-5 text-base"
+								className="btn btn-primary h-12 px-5 text-sm"
 							>
 								Create account
 							</Link>
 							<a
 								href="#add-receipts"
-								className="btn btn-outline h-12 border-base-content/60 px-5 text-base"
+								className="btn btn-outline h-12 border-base-content/60 px-5 text-sm"
 							>
 								Ways to add receipts
 							</a>
 						</div>
 						<p className="text-pretty text-base-content/70 text-sm">
-							It’s free, with up to {dailyScans} scans a day. Add receipts as
-							photos, PDFs or forwarded emails.
+							It’s free, with up to {dailyScans} scans a day.
 						</p>
 					</div>
 					<HeroScheme />
@@ -200,7 +187,7 @@ function AddReceipts() {
 								<IconTile icon={icon} />
 								<span
 									aria-hidden="true"
-									className="font-mono text-base-content/70 text-sm"
+									className="text-base-content/70 text-sm tabular-nums"
 								>
 									{i + 1}
 								</span>
@@ -253,7 +240,6 @@ function UnderTheHood() {
 		<section id="under-the-hood" className="py-16 sm:py-24">
 			<Container>
 				<SectionIntro
-					eyebrow="Under the hood"
 					title="How it’s built"
 					lead="A side project, built with the care of a real product. Here’s what makes it work."
 				/>
@@ -263,8 +249,10 @@ function UnderTheHood() {
 							key={title}
 							className="flex flex-col gap-2 border-hairline border-t pt-4"
 						>
-							<h3 className="font-semibold text-base">{title}</h3>
-							<p className="text-pretty text-base-content/80 text-sm">{body}</p>
+							<h3 className="font-semibold text-lg">{title}</h3>
+							<p className="text-pretty text-base text-base-content/80">
+								{body}
+							</p>
 						</li>
 					))}
 				</ul>
@@ -272,7 +260,7 @@ function UnderTheHood() {
 					{UNDER_THE_HOOD.stack.map((name) => (
 						<li
 							key={name}
-							className="inline-flex h-6 items-center rounded-md bg-track px-2 font-mono text-base-content/80 text-xs"
+							className="inline-flex h-6 items-center rounded-md bg-track px-2 text-base-content/80 text-sm"
 						>
 							{name}
 						</li>
@@ -298,19 +286,9 @@ function Footer() {
 	return (
 		<footer className="border-hairline border-t">
 			<Container>
-				<div className="flex flex-col gap-3 py-6 text-sm sm:flex-row sm:items-center sm:justify-between">
-					<span className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-3">
-						<span className="font-semibold">Receipts Scanner</span>
-						<span className="text-base-content/70">
-							Built by Shamil Khaibullov
-						</span>
-					</span>
-					<span className="flex gap-6 text-base-content/70">
-						<a href={REPO_URL} className="focus-ring text-link">
-							Source on GitHub
-						</a>
-					</span>
-				</div>
+				<p className="py-6 text-center text-base-content/70 text-sm">
+					Built by Shamil Khaibullov
+				</p>
 			</Container>
 		</footer>
 	);

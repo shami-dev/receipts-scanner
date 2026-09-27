@@ -7,9 +7,9 @@ import { formatCurrency, formatShareLabel } from "~/lib/format";
  * The marketing hero's picture: 1. Scan your receipt → 2. Review and save it
  * → 3. See your data, drawn from `docs/design/marketing.dc.html`. At rest it
  * is the finished picture. Hovering it plays the story once, in `app.css`
- * (the `scheme-*` classes): a light laps each card's border in turn and runs
- * along the connectors between them, the review badge flips Check → Checked,
- * and the first answer's bars grow. Leaving puts it back at rest without
+ * (the `scheme-*` classes): each card's border lights up whole, then a light
+ * runs along the connector to the next card, which lights up in turn. The
+ * review badge flips Check → Checked and the first answer's bars grow. Leaving puts it back at rest without
  * replaying, and `prefers-reduced-motion` never animates.
  *
  * From `lg` it is the mockup's fixed 776 × 512 diagram, connectors and all.
@@ -29,40 +29,12 @@ const STEPS = [
 	"3. See your data",
 ] as const;
 
-/**
- * The light's lap of a card's border, clockwise from its top-left corner (an
- * SVG `rect` path starts there and runs right). The resting dash offset parks
- * the dash just before the path's start, so nothing shows until it runs.
- */
-function BorderTrace({ radius, step }: { radius: number; step: 1 | 2 | 3 }) {
-	return (
-		<svg
-			aria-hidden="true"
-			className="pointer-events-none absolute -inset-px h-[calc(100%+2px)] w-[calc(100%+2px)] overflow-visible"
-		>
-			<rect
-				x={0.5}
-				y={0.5}
-				rx={radius}
-				pathLength={100}
-				fill="none"
-				strokeWidth={2}
-				strokeLinecap="round"
-				strokeDasharray="10 200"
-				strokeDashoffset={10}
-				// SVG 2 lets CSS size a `rect`: the border box less the 1px stroke inset.
-				className={`scheme-light h-[calc(100%-1px)] w-[calc(100%-1px)] stroke-primary ${TRACE_CLASS[step]}`}
-			/>
-		</svg>
-	);
-}
-
-const TRACE_CLASS = {
-	1: "scheme-trace-1",
-	2: "scheme-trace-2",
-	3: "scheme-trace-3",
+/** Each step's card lights up whole when the light reaches it. */
+const FLASH = {
+	1: "scheme-flash-1",
+	2: "scheme-flash-2",
+	3: "scheme-flash-3",
 };
-
 const RECEIPT_ITEMS: [name: string, price: string][] = [
 	["LEITE MG 1L", "4,20"],
 	["OVOS M 12UN", "2,89"],
@@ -76,7 +48,7 @@ const CHECKED_ITEM = "SALMAO FILETE";
 function ReceiptFigure({ className }: { className: string }) {
 	return (
 		<figure
-			className={`relative m-0 rounded-md border border-hairline bg-base-100 p-3 font-mono text-xs leading-5 shadow-sm ${className}`}
+			className={`m-0 rounded-md border border-hairline bg-base-100 p-3 font-mono text-xs leading-5 shadow-sm ${FLASH[1]} ${className}`}
 		>
 			<p className="text-center font-semibold">LIDL</p>
 			<p className="mb-2 text-center text-base-content/70">12 SET 2026</p>
@@ -96,7 +68,6 @@ function ReceiptFigure({ className }: { className: string }) {
 				<span>TOTAL</span>
 				<span>54,30</span>
 			</p>
-			<BorderTrace radius={4} step={1} />
 		</figure>
 	);
 }
@@ -104,10 +75,10 @@ function ReceiptFigure({ className }: { className: string }) {
 /** One item at review: what was printed, what we read it as, and the badge that flips once it's checked. */
 function CheckCard({ className }: { className: string }) {
 	const badge =
-		"col-start-1 row-start-1 inline-flex h-6 items-center gap-1 justify-self-end rounded-md px-2 font-medium text-xs";
+		"col-start-1 row-start-1 inline-flex h-6 items-center gap-1 justify-self-end rounded-md px-2 font-medium text-sm";
 	return (
 		<div
-			className={`relative flex flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 shadow-sm ${className}`}
+			className={`flex flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 shadow-sm ${FLASH[2]} ${className}`}
 		>
 			<p className="flex justify-between font-mono text-base-content/70 text-xs leading-5">
 				<span>SALMAO FILETE</span>
@@ -128,19 +99,17 @@ function CheckCard({ className }: { className: string }) {
 					</span>
 				</span>
 			</div>
-			<span className="inline-flex h-6 items-center self-start rounded-md bg-track px-2 text-base-content/80 text-xs">
+			<span className="inline-flex h-6 items-center self-start rounded-md bg-track px-2 text-base-content/80 text-sm">
 				Fresh Seafood
 			</span>
 			<p className="flex items-center gap-2 border-hairline border-t pt-2 text-base-content/80 text-xs leading-5">
 				<CheckIcon aria-hidden className="h-4 w-4 text-success" />
 				Adds up to {formatCurrency(5_430)}
 			</p>
-			<BorderTrace radius={8} step={2} />
 		</div>
 	);
 }
 
-/** `className` must position the card (`absolute` or `relative`) — its border trace is placed against it. */
 function AnswerCard({
 	question,
 	answer,
@@ -154,16 +123,15 @@ function AnswerCard({
 }) {
 	return (
 		<article
-			className={`flex h-38 flex-col gap-1 rounded-box border border-hairline bg-base-100 px-4 py-3 shadow-sm ${className}`}
+			className={`flex h-38 flex-col gap-1 rounded-box border border-hairline bg-base-100 px-4 py-3 shadow-sm ${FLASH[3]} ${className}`}
 		>
 			<h3 className="font-medium text-base-content/70 text-xs leading-5">
 				{question}
 			</h3>
 			<p className="font-semibold text-base leading-6">{answer}</p>
-			<ul className="mt-auto flex flex-col gap-1 text-xs leading-5">
+			<ul className="mt-auto flex flex-col gap-1 text-sm leading-5">
 				{children}
 			</ul>
-			<BorderTrace radius={8} step={3} />
 		</article>
 	);
 }
@@ -293,14 +261,14 @@ const ARIA_LABEL =
 /** The connectors' geometry, in the 776 × 512 diagram's own units. */
 const CONNECTORS = [
 	{ d: "M168 272 H216", flow: "scheme-flow-1" },
-	{ d: "M424 272 C452 272 444 108 472 108", flow: "scheme-flow-2" },
-	{ d: "M424 272 H472", flow: "scheme-flow-2" },
-	{ d: "M424 272 C452 272 444 436 472 436", flow: "scheme-flow-2" },
+	{ d: "M440 272 C458 272 454 108 472 108", flow: "scheme-flow-2" },
+	{ d: "M440 272 H472", flow: "scheme-flow-2" },
+	{ d: "M440 272 C458 272 454 436 472 436", flow: "scheme-flow-2" },
 ];
 const JOINTS: [x: number, y: number][] = [
 	[168, 272],
 	[216, 272],
-	[424, 272],
+	[440, 272],
 	[472, 108],
 	[472, 272],
 	[472, 436],
@@ -361,7 +329,7 @@ function DiagramScheme() {
 			</div>
 			<div className="absolute top-68 left-54 -translate-y-1/2">
 				<p className={`absolute bottom-full mb-2 ${LABEL}`}>{STEPS[1]}</p>
-				<CheckCard className="w-52" />
+				<CheckCard className="w-56" />
 			</div>
 			<p className={`absolute top-1 left-118 ${LABEL}`}>{STEPS[2]}</p>
 			<AnswerCards
@@ -419,7 +387,7 @@ function TimelineScheme() {
 				<p className={LABEL}>{STEPS[2]}</p>
 				<div className="flex flex-col gap-3">
 					<AnswerCards
-						className={() => "relative w-full"}
+						className={() => "w-full"}
 						place={(card, n) => <Branch key={n}>{card}</Branch>}
 					/>
 				</div>
