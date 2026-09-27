@@ -190,7 +190,7 @@ export default function ReceiptDetail({
 						to={viewHref}
 						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
 					>
-						Back to receipt
+						Back to {storeName}
 					</Link>
 					<h1 className="mt-2 font-semibold text-2xl tracking-tight">
 						Edit receipt

@@ -3,7 +3,7 @@ import { ModalDialog } from "~/components/ui/modal-dialog";
 
 interface UnsavedChangesDialogProps {
 	open: boolean;
-	/** Stay on the page — Escape, backdrop, or the Stay button. */
+	/** Stay on the page — Escape, backdrop, or the Keep editing button. */
 	onStay: () => void;
 	/** Leave anyway, discarding the in-progress edits. */
 	onLeave: () => void;
