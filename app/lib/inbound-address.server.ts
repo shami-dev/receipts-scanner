@@ -60,7 +60,7 @@ export async function getOrCreateInboundAddress(
 		});
 		if (nowExisting) return nowExisting.token;
 	}
-	throw new Error("Could not create a receipts address after 5 attempts.");
+	throw new Error("Couldn't create a receipts address after 5 attempts.");
 }
 
 /**
@@ -78,6 +78,6 @@ export async function rotateInboundAddress(userId: string): Promise<string> {
 			set: { token },
 		})
 		.returning({ token: inboundAddresses.token });
-	if (!row) throw new Error("Could not replace the receipts address.");
+	if (!row) throw new Error("Couldn't replace the receipts address.");
 	return row.token;
 }

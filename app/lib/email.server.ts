@@ -20,7 +20,7 @@ export async function sendResetEmail({
 		await resend.emails.send({
 			from: FROM_EMAIL,
 			to: [to],
-			subject: "Reset your password - Receipts Scanner",
+			subject: "Reset your password · Receipts Scanner",
 			text: `Click the link to reset your password: ${url}`,
 			html: `<p>Click the link to reset your password: <a href="${url}">${url}</a></p>`,
 		});

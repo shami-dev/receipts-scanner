@@ -556,7 +556,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load your receipts"
+			title="Couldn't load your receipts"
 			description="Your receipts are safe — only this page failed to load. Try again in a moment."
 			to="/receipts"
 			label="Reload receipts"

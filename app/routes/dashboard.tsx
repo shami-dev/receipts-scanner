@@ -624,7 +624,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load your spending"
+			title="Couldn't load your spending"
 			description="Your receipts are safe — only this page failed to load. Try again in a moment."
 			to="/dashboard"
 			label="Reload dashboard"

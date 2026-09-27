@@ -726,7 +726,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load this review"
+			title="Couldn't load this review"
 			description="Nothing was saved. Try opening it again from To review."
 			to="/to-review"
 			label="Back to To review"

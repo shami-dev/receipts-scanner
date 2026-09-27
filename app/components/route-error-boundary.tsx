@@ -36,7 +36,7 @@ export function RouteErrorBoundary({
 	let stack: string | undefined;
 
 	if (isRouteErrorResponse(error)) {
-		heading = error.status === 404 ? "Not found" : title;
+		heading = error.status === 404 ? "Page not found" : title;
 		detail = error.statusText || description;
 	} else if (import.meta.env.DEV && error instanceof Error) {
 		detail = error.message;

@@ -158,6 +158,6 @@ describe("mapInboundEmailToFailedRow", () => {
 		const row = mapInboundEmailToFailedRow(
 			failedEmail({ failure: "transient" }),
 		);
-		expect(row.message).toContain("something went wrong");
+		expect(row.message).toContain("reading it stopped partway");
 	});
 });

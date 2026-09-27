@@ -250,7 +250,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Could not load this receipt"
+			title="Couldn't load this receipt"
 			description="It may have been deleted, or belong to a different account."
 			to="/receipts"
 			label="Back to receipts"

@@ -70,11 +70,11 @@ function failureReason(failure: FailedInboundEmail["failure"]): string {
 		case "no-attachment":
 			return "no receipt attachment found";
 		case "quota":
-			return "today's scan limit was reached — forward it again tomorrow";
+			return "today's scan limit was reached, forward it again tomorrow";
 		case "attachments-failed":
 			return "the attachment couldn't be scanned";
 		case "transient":
-			return "something went wrong while processing this email";
+			return "reading it stopped partway, try forwarding it again";
 	}
 }
 

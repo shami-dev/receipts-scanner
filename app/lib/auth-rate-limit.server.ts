@@ -159,7 +159,7 @@ export function authRateLimitMessage(
 		(result.retryAt.getTime() - now.getTime()) / 60_000,
 	);
 	const when = minutes <= 1 ? "in a minute" : `in about ${minutes} minutes`;
-	return `Too many attempts. Please try again ${when}.`;
+	return `Too many attempts. Try again ${when}.`;
 }
 
 /** The action response for a refused attempt: the form's `{ error }`, as a 429. */
