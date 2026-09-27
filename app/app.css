@@ -694,3 +694,110 @@ input[type="number"]::-webkit-outer-spin-button {
 .rdp-root .rdp-month_caption {
 	font-weight: 500;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Marketing hero scheme — scan → review and save → see your data.            */
+/*                                                                            */
+/* At rest the scheme is its finished picture. Hovering it plays the story    */
+/* once, ~4s: the receipt's whole border lights up, the light runs along the  */
+/* connector, the review card lights up as its badge flips Check → Checked,  */
+/* the light fans out and the three answer cards light up together as the    */
+/* first one's bars grow. The animations exist only under `:hover`, so        */
+/* leaving puts it straight back at rest — nothing replays on the way out,    */
+/* and nothing runs on load. The resting look lives in the markup (each        */
+/* light's dash offset parks it off its path, the outgoing badge is           */
+/* `opacity-0`), so with `prefers-reduced-motion` — where none of this is     */
+/* defined — it's the same. A flash has no fill mode: before its turn and     */
+/* after it the card keeps its own hairline border and shadow. Each light     */
+/* ends 10 units past its path's end (pathLength 100), so its round cap       */
+/* doesn't leave a dot on the end point.                                      */
+/* -------------------------------------------------------------------------- */
+@keyframes scheme-flow {
+	from {
+		stroke-dashoffset: 18;
+	}
+	to {
+		stroke-dashoffset: -110;
+	}
+}
+@keyframes scheme-flash {
+	0%,
+	55% {
+		border-color: var(--color-primary);
+		box-shadow:
+			0 0 0 3px color-mix(in oklab, var(--color-primary) 18%, transparent),
+			0 0 12px color-mix(in oklab, var(--color-primary) 30%, transparent);
+	}
+	100% {
+		border-color: var(--color-hairline);
+		box-shadow: var(--shadow-sm);
+	}
+}
+@keyframes scheme-drop {
+	from {
+		top: -40px;
+	}
+	to {
+		top: 100%;
+	}
+}
+@keyframes scheme-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.8);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+@keyframes scheme-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+@keyframes scheme-grow {
+	from {
+		transform: scaleX(0);
+	}
+	to {
+		transform: scaleX(1);
+	}
+}
+.scheme .scheme-light {
+	filter: drop-shadow(0 0 3px var(--color-primary));
+}
+@media (prefers-reduced-motion: no-preference) {
+	.scheme:hover .scheme-flash-1 {
+		animation: scheme-flash 1.2s ease-out 0s;
+	}
+	.scheme:hover .scheme-flow-1 {
+		animation: scheme-flow 0.8s linear 0.7s both;
+	}
+	.scheme:hover .scheme-flash-2 {
+		animation: scheme-flash 1.2s ease-out 1.5s;
+	}
+	.scheme:hover .scheme-out {
+		animation: scheme-out 0.3s cubic-bezier(0.4, 0, 0.2, 1) 1.8s both;
+	}
+	.scheme:hover .scheme-pop {
+		animation: scheme-pop 0.3s cubic-bezier(0.4, 0, 0.2, 1) 1.85s both;
+	}
+	.scheme:hover .scheme-flow-2 {
+		animation: scheme-flow 0.8s linear 2.2s both;
+	}
+	.scheme:hover .scheme-flash-3 {
+		animation: scheme-flash 1.2s ease-out 3s;
+	}
+	.scheme:hover .scheme-grow {
+		transform-origin: left center;
+		animation: scheme-grow 0.8s cubic-bezier(0.4, 0, 0.2, 1) 3s both;
+	}
+	/* The phone timeline has no connectors; one light runs the trunk instead. */
+	.scheme:hover .scheme-drop {
+		animation: scheme-drop 4.2s linear 0s both;
+	}
+}

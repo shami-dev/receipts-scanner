@@ -45,7 +45,6 @@ const RULES: Rule[] = [
 		baseline: {
 			"routes/auth/login.tsx": 1,
 			"routes/auth/register.tsx": 3,
-			"routes/marketing.tsx": 2,
 		},
 	},
 	{
@@ -145,7 +144,6 @@ const RULES: Rule[] = [
 			"lib/env.server.ts": 1,
 			"lib/openai.server.ts": 1,
 			"lib/receipt-ingest.server.ts": 1,
-			"routes/marketing.tsx": 1,
 			"routes/upload.tsx": 1,
 		},
 	},
@@ -181,7 +179,6 @@ const RULES: Rule[] = [
 		pattern: /\b[\p{L}-]+, [\p{L}-]+(?: [\p{L}-]+)?, (?:and|or)\b/gu,
 		baseline: {
 			"lib/file-type.ts": 1,
-			"routes/marketing.tsx": 1,
 			"routes/upload.tsx": 1,
 		},
 	},
