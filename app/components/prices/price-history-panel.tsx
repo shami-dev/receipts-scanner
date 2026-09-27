@@ -158,8 +158,8 @@ const SEE_ALL = (
 /** The mockup's loading state: the frame and three card outlines, no "View all prices" yet. */
 function PricePanelSkeleton() {
 	return (
-		<PanelCard title="Price history" className="lg:col-span-2">
-			<ul aria-busy="true" aria-label="Loading price history" className={GRID}>
+		<PanelCard title="Prices" className="lg:col-span-2">
+			<ul aria-busy="true" aria-label="Loading prices" className={GRID}>
 				{[0, 1, 2].map((i) => (
 					<li key={i} className={`flex ${CARD}`}>
 						<div className="flex-1 space-y-2">
@@ -176,13 +176,13 @@ function PricePanelSkeleton() {
 }
 
 /**
- * "Price history" on the dashboard: the highest-spend products with a price
+ * "Prices" on the dashboard: the highest-spend products with a price
  * history, compact, with "View all prices" to `/prices`. Not drawn at all when no
  * product qualifies.
  */
 export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
 	return (
-		<PanelCard title="Price history" meta={SEE_ALL} className="lg:col-span-2">
+		<PanelCard title="Prices" meta={SEE_ALL} className="lg:col-span-2">
 			<ul className={GRID}>
 				{panel.cards.map((card, index) => (
 					<PriceCard
