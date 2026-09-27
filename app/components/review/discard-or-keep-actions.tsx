@@ -1,7 +1,7 @@
 interface DiscardOrKeepActionsProps {
-	/** Throw this scan away — the page's existing discard flow. */
+	/** Throw this receipt away — the page's existing discard flow. */
 	onDiscard: () => void;
-	/** The scan is fine: dismiss the cue and carry on reviewing. */
+	/** The receipt is fine: dismiss the cue and carry on reviewing. */
 	onKeepReviewing: () => void;
 	/** A save (or a discard) is already in flight; freeze both actions. */
 	disabled?: boolean;
@@ -27,7 +27,7 @@ export function DiscardOrKeepActions({
 				onClick={onDiscard}
 				disabled={disabled}
 			>
-				Discard this scan
+				Discard receipt
 			</button>
 			<button
 				type="button"

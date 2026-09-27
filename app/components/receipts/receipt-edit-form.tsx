@@ -12,6 +12,7 @@ import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
+import { describeCount } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	createReceiptDraft,
@@ -130,7 +131,7 @@ export function ReceiptEditForm({
 		? "Saving…"
 		: changeCount === 0
 			? "No changes yet"
-			: `${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
+			: describeCount(changeCount, "change");
 
 	return (
 		<>

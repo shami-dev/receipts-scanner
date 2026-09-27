@@ -72,7 +72,7 @@ export function DiscardDialog({
 						onClick={onCancel}
 						disabled={isSaving}
 					>
-						Cancel
+						Keep reviewing
 					</button>
 					<button
 						type="submit"
@@ -83,7 +83,7 @@ export function DiscardDialog({
 						{isSaving && (
 							<span className="loading loading-spinner loading-xs" />
 						)}
-						Discard
+						Discard receipt
 					</button>
 				</>
 			}
@@ -96,7 +96,7 @@ export function DiscardDialog({
 					id={descriptionId}
 					className="mt-2 text-pretty text-sm text-base-content/80"
 				>
-					This removes the extracted items and the stored photo for good.
+					Its items and photo are removed for good.
 				</p>
 			</div>
 

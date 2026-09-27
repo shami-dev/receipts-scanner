@@ -28,7 +28,7 @@ import { savedReceiptToExtraction } from "~/lib/saved-receipt-draft";
 import type { Route } from "./+types/receipts.$id";
 
 const ERROR_MESSAGE =
-	"Something went wrong. Nothing was changed. Please try again.";
+	"Couldn't save your changes. The receipt is as it was. Try again.";
 
 export function meta({ loaderData }: Route.MetaArgs) {
 	return [
@@ -101,8 +101,9 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		if (!deleted) {
 			throw new Response("Not Found", { status: 404 });
 		}
+		// A consequence, not a win — the quiet tone, like a discard.
 		return redirectWithToast("/receipts", {
-			tone: "success",
+			tone: "neutral",
 			message: "Receipt deleted",
 		});
 	}
@@ -189,7 +190,7 @@ export default function ReceiptDetail({
 						to={viewHref}
 						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
 					>
-						← {storeName}
+						Back to {storeName}
 					</Link>
 					<h1 className="mt-2 font-semibold text-2xl tracking-tight">
 						Edit receipt
@@ -212,7 +213,7 @@ export default function ReceiptDetail({
 						to="/receipts"
 						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
 					>
-						← Receipts
+						Back to receipts
 					</Link>
 					<ReceiptView
 						extracted={extracted}

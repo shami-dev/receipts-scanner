@@ -43,20 +43,20 @@ export function DatePlausibilityCue({
 	yearCheck,
 	onLeaveAsIs,
 }: DatePlausibilityCueProps) {
-	// Reformat the ISO calendar digits straight to `dd.mm.yyyy` — no parse, no
+	// Reformat the ISO calendar digits straight to `dd/mm/yyyy` — no parse, no
 	// timezone, no `Intl` (which drops the leading zeros on a year below 1000,
-	// printing "27.08.309" for the very misread this cue exists to surface,
+	// printing "27/08/309" for the very misread this cue exists to surface,
 	// one character off from the zero-padded "0309" the native
 	// `<input type="date">` shows right above it). `transactionDateCalendarDay`
 	// stays as the validity guard.
 	//
 	// All-numeric, not a spelled-out month: this cue exists to be checked
 	// against the Date field sitting right above it — a written-out month name
-	// here ("19. March 2609") reads as a different fact instead of the same one
+	// here ("19 March 2609") reads as a different fact instead of the same one
 	// restated for confirmation.
 	const calendarDay = transactionDateCalendarDay(transactionDate);
 	const when = calendarDay
-		? toDateInputValue(transactionDate).split("-").reverse().join(".")
+		? toDateInputValue(transactionDate).split("-").reverse().join("/")
 		: transactionDate;
 
 	if (!yearCheck.inRange) {
@@ -68,7 +68,7 @@ export function DatePlausibilityCue({
 				detail={
 					<>
 						We read the transaction date as {when}, which isn&apos;t a year a
-						receipt can carry. Correct it to between {yearCheck.minYear} and{" "}
+						receipt can carry. Enter a date between {yearCheck.minYear} and{" "}
 						{yearCheck.maxYear} to save this receipt.
 					</>
 				}

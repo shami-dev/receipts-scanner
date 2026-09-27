@@ -365,7 +365,7 @@ export function ReviewItemRow({
 	const totalField = (
 		<label className="flex flex-col gap-2">
 			<span className="text-sm font-medium text-base-content/70">
-				Line total
+				Item total
 			</span>
 			<input
 				id={`item-${index}-totalPrice`}
@@ -395,7 +395,7 @@ export function ReviewItemRow({
 		<div
 			className={`flex items-center justify-end gap-2 text-sm ${removePlacement}`}
 		>
-			<span className="text-base-content/70">Remove it?</span>
+			<span className="text-base-content/70">Remove this item?</span>
 			<button
 				type="button"
 				aria-label="Confirm removal"
@@ -577,7 +577,7 @@ export function ReviewItemRow({
 						>
 							{!categoryChosen && (
 								<option value="" disabled>
-									Select a category
+									Choose a category
 								</option>
 							)}
 							{CATEGORY_IDS.map((categoryId) => (

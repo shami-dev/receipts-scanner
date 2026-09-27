@@ -77,7 +77,7 @@ function formatChangeDate(iso: string): string {
 }
 
 function lineLabel(entry: ReceiptItemDraft): string {
-	return entry.item.rawName.trim() || "unnamed line";
+	return entry.item.rawName.trim() || "unnamed item";
 }
 
 /** Every way one line differs from how it was saved, each as one short phrase. */
@@ -108,7 +108,9 @@ function describeLineChanges(
 		changes.push(`${name}: ${was.productType} → ${now.productType}`);
 	}
 	if ((was.quantity ?? 1) !== (now.quantity ?? 1)) {
-		changes.push(`${name}: qty ${was.quantity ?? 1} → ${now.quantity ?? 1}`);
+		changes.push(
+			`${name}: quantity ${was.quantity ?? 1} → ${now.quantity ?? 1}`,
+		);
 	}
 	if (was.totalPriceCents !== now.totalPriceCents) {
 		changes.push(

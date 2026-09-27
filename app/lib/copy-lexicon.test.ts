@@ -65,9 +65,7 @@ const RULES: Rule[] = [
 		id: "please",
 		fix: 'drop "Please" — the instruction is enough ("Try again.")',
 		pattern: /\b[Pp]lease\b/g,
-		baseline: {
-			"routes/receipts.$id.tsx": 1,
-		},
+		baseline: {},
 	},
 	{
 		id: "exclamation",
@@ -89,11 +87,7 @@ const RULES: Rule[] = [
 		fix: '"item", not "line", for a row on a receipt',
 		pattern: /(?:^|\s)[Ll]ines?(?=[\s.,:;]|$)/g,
 		baseline: {
-			"components/receipts/receipt-view.tsx": 2,
-			"components/review/non-food-cue.tsx": 3,
-			"components/review/review-item-row.tsx": 1,
 			"lib/reconciliation.ts": 2,
-			"lib/saved-receipt-draft.ts": 1,
 			"routes/dashboard.tsx": 1,
 			"routes/receipts.tsx": 1,
 		},

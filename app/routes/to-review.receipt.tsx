@@ -51,7 +51,7 @@ import type { Route } from "./+types/to-review.receipt";
 
 const ERROR_MESSAGE = "That didn't go through. Nothing was saved. Try again.";
 
-/** One non-redirect action outcome: something went wrong, nothing was saved. */
+/** One non-redirect action outcome: the request failed, nothing was written. */
 function actionError(status: number) {
 	return data({ error: ERROR_MESSAGE }, { status });
 }
@@ -102,7 +102,7 @@ const OUTCOME_TOAST: Record<
 		},
 		elsewhere: {
 			tone: "neutral",
-			message: "Receipt discarded. The photo and the extracted items are gone.",
+			message: "Receipt discarded. Its items and photo are gone.",
 		},
 	},
 };
@@ -112,7 +112,7 @@ function missingReview() {
 	return redirectWithToast("/to-review", {
 		tone: "warning",
 		message:
-			"We couldn't find that review — it may have been saved or discarded.",
+			"Couldn't find that receipt — it may already be saved or discarded.",
 	});
 }
 
@@ -254,7 +254,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		await discardPendingReceipt(token, user.id);
 		// On mobile, hopping to the next queued receipt just re-triggers the same
 		// awkward small-screen review the user is trying to get out of — send
-		// them back to the To review list list instead. Desktop keeps advancing the queue.
+		// them back to the To review list instead. Desktop keeps advancing the queue.
 		if (formData.get("mobile") === "1") {
 			return redirect("/to-review");
 		}

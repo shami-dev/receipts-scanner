@@ -146,7 +146,7 @@ describe("describeDraftChanges", () => {
 		draft = addItem(draft);
 		expect(describeDraftChanges(original, draft)).toEqual([
 			`Leite: ${eur(178)} → ${eur(199)}`,
-			"Added unnamed line",
+			"Added unnamed item",
 		]);
 	});
 });

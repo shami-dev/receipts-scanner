@@ -108,13 +108,13 @@ export function ReceiptView({
 						<Banner
 							tone="success"
 							icon={<CheckIcon aria-hidden className="h-5 w-5" />}
-							title="Lines add up to the total"
+							title="Items add up to the total"
 						/>
 					) : (
 						<Banner
 							tone="warning"
 							icon={<WarningIcon aria-hidden className="h-5 w-5" />}
-							title={`Lines add up to ${formatCurrency(reconciliation.linesTotalCents, receipt.currency)} — ${gap} ${reconciliation.gapCents > 0 ? "short of" : "over"} the total paid.`}
+							title={`Items add up to ${formatCurrency(reconciliation.linesTotalCents, receipt.currency)} — ${gap} ${reconciliation.gapCents > 0 ? "short of" : "over"} the total paid.`}
 							actions={
 								<Link to={editHref} className="text-link focus-ring text-sm">
 									Edit to fix

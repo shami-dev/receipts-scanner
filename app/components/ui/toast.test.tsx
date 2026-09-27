@@ -74,15 +74,13 @@ describe("Toast", () => {
 	it("announces the message from a live region and names its close button", () => {
 		const html = markup(
 			<Toast onDismiss={() => undefined}>
-				Receipt discarded. The photo and the extracted items are gone.
+				Receipt discarded. Its items and photo are gone.
 			</Toast>,
 		);
 
 		// `<output>` is the implicit `role="status"` / `aria-live="polite"`.
 		expect(html).toContain("<output");
-		expect(html).toContain(
-			"Receipt discarded. The photo and the extracted items are gone.",
-		);
+		expect(html).toContain("Receipt discarded. Its items and photo are gone.");
 		expect(html).toContain('aria-label="Dismiss"');
 	});
 
