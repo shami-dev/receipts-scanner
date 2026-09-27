@@ -541,7 +541,7 @@ function ZoomablePreview({
 							crossOrigin="anonymous"
 							src={previewUrl}
 							loading="eager"
-							alt={`Scan of ${filename}`}
+							alt={`Receipt ${filename}`}
 							onLoad={handleLoad}
 							onError={() => setStatus("error")}
 							className={

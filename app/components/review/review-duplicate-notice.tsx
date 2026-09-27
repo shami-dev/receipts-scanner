@@ -51,7 +51,7 @@ export function ReviewDuplicateNotice({
 			tone="warning"
 			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="You may have already saved this receipt"
-			detail={`${store} · ${when} · ${formatCurrency(totalPaidCents, currency)} is already in your library.`}
+			detail={`${store} · ${when} · ${formatCurrency(totalPaidCents, currency)} is already in your receipts.`}
 			actions={
 				<DiscardOrKeepActions
 					onDiscard={onDiscard}

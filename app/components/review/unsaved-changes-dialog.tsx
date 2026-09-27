@@ -42,7 +42,7 @@ export function UnsavedChangesDialog({
 						className="btn btn-outline btn-sm"
 						onClick={onStay}
 					>
-						Stay
+						Keep editing
 					</button>
 					<button
 						type="button"

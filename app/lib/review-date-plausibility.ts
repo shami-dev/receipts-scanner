@@ -145,5 +145,5 @@ export function checkTransactionYear(
 
 /** What both the form and the action say when the year is out of range. */
 export function transactionYearMessage(check: TransactionYearCheck): string {
-	return `Enter a transaction date between ${check.minYear} and ${check.maxYear}.`;
+	return `Enter a transaction date between ${check.minYear} and ${check.maxYear}`;
 }

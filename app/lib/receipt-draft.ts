@@ -620,21 +620,21 @@ export function missingManualFields(
 
 /** Returns the first problem with the draft, or `null` if it is submittable. */
 export function validateDraft(draft: ReceiptDraft): string | null {
-	if (!draft.store.name.trim()) return "Store name is required.";
-	if (draft.items.length === 0) return "At least one item is required.";
+	if (!draft.store.name.trim()) return "Enter a store name";
+	if (draft.items.length === 0) return "Add at least 1 item";
 	const unfinished = draft.items.findIndex(
 		(entry) => missingManualFields(entry).length > 0,
 	);
 	if (unfinished !== -1) {
-		return `Finish item ${unfinished + 1} or remove it.`;
+		return `Finish item ${unfinished + 1} or remove it`;
 	}
-	if (draft.totalPaidCents < 0) return "Total paid must be non-negative.";
+	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still
 	// saves — that stays advisory (`review-date-plausibility.ts`) — but one
 	// that won't parse can't be stored at all.
 	if (Number.isNaN(new Date(draft.transactionDate).getTime())) {
-		return "Enter a valid transaction date.";
+		return "Enter a transaction date";
 	}
 	return null;
 }

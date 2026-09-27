@@ -27,7 +27,7 @@ export function DiscardOrKeepActions({
 				onClick={onDiscard}
 				disabled={disabled}
 			>
-				Discard this scan
+				Discard receipt
 			</button>
 			<button
 				type="button"

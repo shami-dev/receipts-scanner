@@ -43,10 +43,10 @@ export function NonFoodReceiptRollup({
 			tone="warning"
 			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title={`${flaggedCount} of ${itemCount} ${
-				itemCount === 1 ? "line looks" : "lines look"
+				itemCount === 1 ? "item looks" : "items look"
 			} non-food`}
 			detail="Remove them, or keep them in the total but out of your food insights."
-			ariaLabel="Non-food lines"
+			ariaLabel="Non-food items"
 		/>
 	);
 }
@@ -72,7 +72,7 @@ export function NonFoodReceiptCue({
 			tone="warning"
 			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
 			title="No food or drink on this receipt"
-			detail="This app tracks food and drink only."
+			detail="The app tracks food and drink only."
 			ariaLabel="No food on this receipt"
 			actions={
 				<DiscardOrKeepActions

@@ -464,13 +464,13 @@ describe("validateDraft", () => {
 			"name",
 			"  ",
 		);
-		expect(validateDraft(draft)).toBe("Store name is required.");
+		expect(validateDraft(draft)).toBe("Enter a store name");
 	});
 
 	it("rejects a receipt with no items", () => {
 		let draft = createReceiptDraft(makeExtracted());
 		draft = removeItem(removeItem(draft, 0), 1);
-		expect(validateDraft(draft)).toBe("At least one item is required.");
+		expect(validateDraft(draft)).toBe("Add at least 1 item");
 	});
 
 	it("rejects a transaction date that will not parse", () => {
@@ -478,19 +478,19 @@ describe("validateDraft", () => {
 			createReceiptDraft(makeExtracted()),
 			"0309-26-09T19:08:39",
 		);
-		expect(validateDraft(draft)).toBe("Enter a valid transaction date.");
+		expect(validateDraft(draft)).toBe("Enter a transaction date");
 	});
 
 	it("refuses a hand-added row until it has a name, a price, a category and a subcategory", () => {
 		let draft = addItem(createReceiptDraft(makeExtracted()));
-		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it");
 
 		draft = updateItemField(draft, 2, "rawName", "Bananas");
 		draft = updateItemPriceInput(draft, 2, "total", "1.20");
-		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it");
 
 		draft = updateItemField(draft, 2, "category", "PRODUCE");
-		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it");
 
 		draft = updateItemField(draft, 2, "subcategory", "Fruit");
 		expect(validateDraft(draft)).toBeNull();
@@ -505,7 +505,7 @@ describe("validateDraft", () => {
 		expect(validateDraft(draft)).toBeNull();
 
 		draft = commitItemQuantity(updateItemQuantityInput(draft, 2, ""), 2);
-		expect(validateDraft(draft)).toBe("Finish item 3 or remove it.");
+		expect(validateDraft(draft)).toBe("Finish item 3 or remove it");
 	});
 
 	it("still accepts an implausible but real date", () => {

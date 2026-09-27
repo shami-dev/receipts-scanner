@@ -93,7 +93,7 @@ export function BulkDiscardDialog({
 					id={descriptionId}
 					className="mt-2 text-pretty text-sm text-base-content/80"
 				>
-					This removes their extracted items and stored photos for good.
+					Their items and photos are removed for good.
 				</p>
 			</div>
 

@@ -166,6 +166,6 @@ describe("checkTransactionYear", () => {
 	it("names the range it will accept", () => {
 		expect(
 			transactionYearMessage(checkTransactionYear("0309-03-26", NOW)),
-		).toBe("Enter a transaction date between 2000 and 2026.");
+		).toBe("Enter a transaction date between 2000 and 2026");
 	});
 });
