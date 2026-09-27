@@ -225,6 +225,9 @@ export function dailyLimitMessage(
 	kind: UsageKind,
 	now: Date = new Date(),
 ): string {
-	const noun = kind === "receipt_upload" ? "receipts" : "receipt checks";
-	return `You have reached today's limit of ${result.limit} ${noun}. Please try again ${timeUntil(result.resetAt, now)}.`;
+	const limitLine =
+		kind === "receipt_upload"
+			? `You've used all ${result.limit} scans for today.`
+			: `You've reached today's limit for checking receipts.`;
+	return `${limitLine} Try again ${timeUntil(result.resetAt, now)}.`;
 }

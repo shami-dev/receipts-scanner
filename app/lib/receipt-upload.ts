@@ -43,12 +43,11 @@ export const MAX_BATCH_FILES = 5;
 export const TOO_MANY_FILES_MESSAGE = `You can upload up to ${MAX_BATCH_FILES} receipts at a time.`;
 
 /** Shown when a file exceeds {@link MAX_FILE_SIZE_BYTES}. */
-export const FILE_TOO_LARGE_MESSAGE =
-	"File is too large. Please keep it under 10 MB.";
+export const FILE_TOO_LARGE_MESSAGE = "File is too large. Keep it under 10 MB.";
 
 /** Shown when the file has already been scanned into a saved receipt. */
 export const DUPLICATE_MESSAGE =
-	"This receipt was already uploaded. Please upload a different file.";
+	"This receipt was already uploaded. Choose a different file.";
 
 // A hint for the file picker and the client-side check only — the server
 // decides on the file's bytes via `detectFileType`. Includes both HEIC MIME

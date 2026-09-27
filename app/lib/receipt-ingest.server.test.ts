@@ -20,6 +20,7 @@ import {
 	NON_RECEIPT_MESSAGE,
 	NonPurchaseError,
 } from "~/lib/receipt-purchase-check";
+import { FILE_TOO_LARGE_MESSAGE } from "~/lib/receipt-upload";
 
 /**
  * Ingestion is where the app stops trusting the browser.
@@ -894,7 +895,7 @@ describe("the size cap on the fetched copy", () => {
 	it("deletes the oversized blob and reports 400, not 502", async () => {
 		const { publicId, hash, fileType } = await upload(JPEG, "jpeg");
 		cloudinary.fetchReceiptOriginal.mockRejectedValueOnce(
-			new Error("File is too large. Please keep it under 10 MB."),
+			new Error(FILE_TOO_LARGE_MESSAGE),
 		);
 
 		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({

@@ -50,14 +50,8 @@ const RULES: Rule[] = [
 		pattern: /\b(?:Failed to|Could not|Unable to|Cannot)\b/g,
 		baseline: {
 			"components/dashboard/subcategory-list.tsx": 1,
-			"lib/cloudinary-upload.client.ts": 1,
-			"lib/cloudinary.server.ts": 1,
-			"lib/openai.server.ts": 1,
-			"lib/receipt-ingest.server.ts": 6,
 			"lib/receipts.server.ts": 2,
-			"routes/api/check-duplicate.ts": 3,
 			"routes/resources.subcategory-items.tsx": 1,
-			"routes/upload.tsx": 2,
 		},
 	},
 	{
@@ -65,28 +59,14 @@ const RULES: Rule[] = [
 		fix: "say what happened to the receipt, not which service did it",
 		pattern:
 			/\b(?:OpenAI|Cloudinary|Turso|Resend|Vercel|GPT)\b|\bimage host\b/g,
-		baseline: {
-			"lib/cloudinary-upload.client.ts": 1,
-			"lib/cloudinary.server.ts": 1,
-			"lib/openai.server.ts": 4,
-			"routes/upload.tsx": 1,
-		},
+		baseline: {},
 	},
 	{
 		id: "please",
 		fix: 'drop "Please" — the instruction is enough ("Try again.")',
 		pattern: /\b[Pp]lease\b/g,
 		baseline: {
-			"lib/cloudinary-upload.client.ts": 1,
-			"lib/file-type.ts": 2,
-			"lib/openai.server.ts": 4,
-			"lib/rate-limit.server.ts": 1,
-			"lib/receipt-ingest.server.ts": 6,
-			"lib/receipt-upload.ts": 2,
 			"routes/receipts.$id.tsx": 1,
-			"routes/to-review.receipt.tsx": 1,
-			"routes/to-review.tsx": 4,
-			"routes/upload.tsx": 7,
 		},
 	},
 	{
@@ -124,19 +104,13 @@ const RULES: Rule[] = [
 		pattern: /\b(?:[Ee]xtraction|[Ss]chema|[Bb]lobs?|[Qq]uota|[Cc]redits?)\b/g,
 		baseline: {
 			"lib/env.server.ts": 1,
-			"lib/openai.server.ts": 1,
-			"lib/receipt-ingest.server.ts": 1,
-			"routes/upload.tsx": 1,
 		},
 	},
 	{
 		id: "device-neutral",
 		fix: 'keep it device-neutral ("choose files"), not "your computer"',
 		pattern: /\b(?:your|the) computer\b/g,
-		baseline: {
-			"components/upload/dropzone.tsx": 1,
-			"routes/upload.tsx": 1,
-		},
+		baseline: {},
 	},
 	{
 		id: "ascii-ellipsis",
@@ -158,10 +132,7 @@ const RULES: Rule[] = [
 		id: "oxford-comma",
 		fix: 'no comma before the last "and"/"or" in a list (UK style)',
 		pattern: /\b[\p{L}-]+, [\p{L}-]+(?: [\p{L}-]+)?, (?:and|or)\b/gu,
-		baseline: {
-			"lib/file-type.ts": 1,
-			"routes/upload.tsx": 1,
-		},
+		baseline: {},
 	},
 	{
 		id: "us-spelling",

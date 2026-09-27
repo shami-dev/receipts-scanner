@@ -48,7 +48,7 @@ import type { Route } from "./+types/to-review";
 /** One non-redirect action outcome: something went wrong, nothing was changed. */
 function actionError(status: number) {
 	return data(
-		{ error: "Something went wrong. Nothing was changed. Please try again." },
+		{ error: "Something went wrong. Nothing was changed. Try again." },
 		{ status },
 	);
 }
@@ -410,7 +410,7 @@ function FailedEmailRowItem({
 			</fetcher.Form>
 			{settledError(fetcher) && (
 				<p role="alert" className="basis-full text-error text-sm">
-					Couldn&apos;t dismiss that email. Please try again.
+					Couldn&apos;t dismiss that email. Try again.
 				</p>
 			)}
 		</li>
@@ -443,7 +443,7 @@ function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
 			</dismissAll.Form>
 			{error && (
 				<Toast tone="error" onDismiss={() => setErrorDismissed(true)}>
-					Couldn&apos;t dismiss those emails. Please try again.
+					Couldn&apos;t dismiss those emails. Try again.
 				</Toast>
 			)}
 			<Panel
@@ -569,8 +569,7 @@ function ReplaceAddressConfirm({
 				formId={formId}
 				isReplacing={fetcher.state !== "idle"}
 				error={
-					settledError(fetcher) &&
-					"Couldn't replace your address. Please try again."
+					settledError(fetcher) && "Couldn't replace your address. Try again."
 				}
 			/>
 		</>
