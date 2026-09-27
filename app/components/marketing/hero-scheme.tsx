@@ -4,10 +4,13 @@ import { CATEGORY_COLOR_VAR } from "~/lib/category-visuals";
 import { formatCurrency, formatShareLabel } from "~/lib/format";
 
 /**
- * The marketing hero's picture: 1 · Your receipt → 2 · You check it → 3 · You
- * see, drawn from `docs/design/marketing.dc.html`. It needs no clicks; the
- * load animation and its hover replay live in `app.css` (the `scheme-*`
- * classes), and `prefers-reduced-motion` gets the finished picture.
+ * The marketing hero's picture: 1. Scan your receipt → 2. Review and save it
+ * → 3. See your data, drawn from `docs/design/marketing.dc.html`. At rest it
+ * is the finished picture. Hovering it plays the story once, in `app.css`
+ * (the `scheme-*` classes): a light laps each card's border in turn and runs
+ * along the connectors between them, the review badge flips Check → Checked,
+ * and the first answer's bars grow. Leaving puts it back at rest without
+ * replaying, and `prefers-reduced-motion` never animates.
  *
  * From `lg` it is the mockup's fixed 776 × 512 diagram, connectors and all.
  * Below that it is a timeline down a left trunk, where the same cards stack
@@ -17,7 +20,48 @@ import { formatCurrency, formatShareLabel } from "~/lib/format";
  * sentence), since the cards are an illustration of the app, not data.
  */
 
-const LABEL = "font-mono text-base-content/70 text-xs leading-5";
+const LABEL =
+	"whitespace-nowrap font-medium text-base-content/80 text-sm leading-5";
+
+const STEPS = [
+	"1. Scan your receipt",
+	"2. Review and save it",
+	"3. See your data",
+] as const;
+
+/**
+ * The light's lap of a card's border, clockwise from its top-left corner (an
+ * SVG `rect` path starts there and runs right). The resting dash offset parks
+ * the dash just before the path's start, so nothing shows until it runs.
+ */
+function BorderTrace({ radius, step }: { radius: number; step: 1 | 2 | 3 }) {
+	return (
+		<svg
+			aria-hidden="true"
+			className="pointer-events-none absolute -inset-px h-[calc(100%+2px)] w-[calc(100%+2px)] overflow-visible"
+		>
+			<rect
+				x={0.5}
+				y={0.5}
+				rx={radius}
+				pathLength={100}
+				fill="none"
+				strokeWidth={2}
+				strokeLinecap="round"
+				strokeDasharray="10 200"
+				strokeDashoffset={10}
+				// SVG 2 lets CSS size a `rect`: the border box less the 1px stroke inset.
+				className={`scheme-light h-[calc(100%-1px)] w-[calc(100%-1px)] stroke-primary ${TRACE_CLASS[step]}`}
+			/>
+		</svg>
+	);
+}
+
+const TRACE_CLASS = {
+	1: "scheme-trace-1",
+	2: "scheme-trace-2",
+	3: "scheme-trace-3",
+};
 
 const RECEIPT_ITEMS: [name: string, price: string][] = [
 	["LEITE MG 1L", "4,20"],
@@ -32,7 +76,7 @@ const CHECKED_ITEM = "SALMAO FILETE";
 function ReceiptFigure({ className }: { className: string }) {
 	return (
 		<figure
-			className={`m-0 rounded-md border border-hairline bg-base-100 p-3 font-mono text-xs leading-5 shadow-sm ${className}`}
+			className={`relative m-0 rounded-md border border-hairline bg-base-100 p-3 font-mono text-xs leading-5 shadow-sm ${className}`}
 		>
 			<p className="text-center font-semibold">LIDL</p>
 			<p className="mb-2 text-center text-base-content/70">12 SET 2026</p>
@@ -52,6 +96,7 @@ function ReceiptFigure({ className }: { className: string }) {
 				<span>TOTAL</span>
 				<span>54,30</span>
 			</p>
+			<BorderTrace radius={4} step={1} />
 		</figure>
 	);
 }
@@ -62,7 +107,7 @@ function CheckCard({ className }: { className: string }) {
 		"col-start-1 row-start-1 inline-flex h-6 items-center gap-1 justify-self-end rounded-md px-2 font-medium text-xs";
 	return (
 		<div
-			className={`flex flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 shadow-sm ${className}`}
+			className={`relative flex flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 shadow-sm ${className}`}
 		>
 			<p className="flex justify-between font-mono text-base-content/70 text-xs leading-5">
 				<span>SALMAO FILETE</span>
@@ -71,7 +116,9 @@ function CheckCard({ className }: { className: string }) {
 			<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
 				<span className="font-medium text-sm leading-6">Salmon fillets</span>
 				<span className="grid">
-					<span className={`scheme-out bg-warning/12 text-warning ${badge}`}>
+					<span
+						className={`scheme-out bg-warning/12 opacity-0 text-warning ${badge}`}
+					>
 						<WarningIcon aria-hidden className="h-3 w-3" />
 						Check
 					</span>
@@ -88,31 +135,26 @@ function CheckCard({ className }: { className: string }) {
 				<CheckIcon aria-hidden className="h-4 w-4 text-success" />
 				Adds up to {formatCurrency(5_430)}
 			</p>
+			<BorderTrace radius={8} step={2} />
 		</div>
 	);
 }
 
+/** `className` must position the card (`absolute` or `relative`) — its border trace is placed against it. */
 function AnswerCard({
 	question,
 	answer,
-	arrive,
 	className,
 	children,
 }: {
 	question: string;
 	answer: string;
-	arrive: 1 | 2 | 3;
 	className: string;
 	children: ReactNode;
 }) {
-	const arriveClass = {
-		1: "scheme-arrive-1",
-		2: "scheme-arrive-2",
-		3: "scheme-arrive-3",
-	}[arrive];
 	return (
 		<article
-			className={`flex h-38 flex-col gap-1 rounded-box border border-hairline bg-base-100 px-4 py-3 shadow-sm ${arriveClass} ${className}`}
+			className={`flex h-38 flex-col gap-1 rounded-box border border-hairline bg-base-100 px-4 py-3 shadow-sm ${className}`}
 		>
 			<h3 className="font-medium text-base-content/70 text-xs leading-5">
 				{question}
@@ -121,6 +163,7 @@ function AnswerCard({
 			<ul className="mt-auto flex flex-col gap-1 text-xs leading-5">
 				{children}
 			</ul>
+			<BorderTrace radius={8} step={3} />
 		</article>
 	);
 }
@@ -166,7 +209,6 @@ function AnswerCards({
 				<AnswerCard
 					question="Where does it go?"
 					answer={`${topName} takes ${formatShareLabel(topShare)}`}
-					arrive={1}
 					className={className(1)}
 				>
 					{CATEGORY_SHARES.map(([id, name, percent]) => (
@@ -196,7 +238,6 @@ function AnswerCards({
 				<AnswerCard
 					question="What’s gone up?"
 					answer={`${PRICE_RISES[0][0]} is up ${PRICE_RISES[0][2]}%`}
-					arrive={2}
 					className={className(2)}
 				>
 					{PRICE_RISES.map(([name, since, percent]) => (
@@ -219,7 +260,6 @@ function AnswerCards({
 				<AnswerCard
 					question="Where is it cheaper?"
 					answer={`Olive oil is ${formatCurrency(STORE_PRICES[1][1] - cheapestCents)} less at ${cheapest}`}
-					arrive={3}
 					className={className(3)}
 				>
 					{STORE_PRICES.map(([store, cents]) => (
@@ -248,7 +288,7 @@ function AnswerCards({
 }
 
 const ARIA_LABEL =
-	"Your receipt, then you check it, then you see where your money goes, what’s gone up and where it’s cheaper";
+	"Scan your receipt, review and save it, then see your data: where your money goes, what’s gone up and where it’s cheaper";
 
 /** The connectors' geometry, in the 776 × 512 diagram's own units. */
 const CONNECTORS = [
@@ -298,6 +338,7 @@ function DiagramScheme() {
 						strokeWidth={3}
 						strokeLinecap="round"
 						strokeDasharray="18 200"
+						strokeDashoffset={18}
 						className={`scheme-light stroke-primary ${flow}`}
 					/>
 				))}
@@ -312,15 +353,17 @@ function DiagramScheme() {
 					/>
 				))}
 			</svg>
-			<p className={`absolute top-0 left-0 ${LABEL}`}>1 · Your receipt</p>
-			<p className={`absolute top-0 left-54 ${LABEL}`}>2 · You check it</p>
-			<p className={`absolute top-0 left-118 ${LABEL}`}>3 · You see</p>
+			{/* Each step's title sits 8px above its card: the first two ride on
+			 * their centred card's wrapper, the third on the top answer (at 32px). */}
 			<div className="absolute top-68 left-0 -translate-y-1/2">
+				<p className={`absolute bottom-full mb-2 ${LABEL}`}>{STEPS[0]}</p>
 				<ReceiptFigure className="w-42" />
 			</div>
 			<div className="absolute top-68 left-54 -translate-y-1/2">
+				<p className={`absolute bottom-full mb-2 ${LABEL}`}>{STEPS[1]}</p>
 				<CheckCard className="w-52" />
 			</div>
+			<p className={`absolute top-1 left-118 ${LABEL}`}>{STEPS[2]}</p>
 			<AnswerCards
 				className={(n) =>
 					`absolute left-118 w-76 ${{ 1: "top-8", 2: "top-49", 3: "top-90" }[n]}`
@@ -358,25 +401,25 @@ function TimelineScheme() {
 				aria-hidden="true"
 				className="absolute top-7 bottom-19 left-1.5 w-[1.5px] overflow-hidden bg-base-content/30"
 			>
-				<span className="scheme-light scheme-drop absolute left-0 h-10 w-[1.5px] bg-linear-to-b from-transparent via-primary to-transparent" />
+				<span className="scheme-light scheme-drop absolute -top-10 left-0 h-10 w-[1.5px] bg-linear-to-b from-transparent via-primary to-transparent" />
 			</span>
 			<div className="flex flex-col gap-2">
-				<p className={LABEL}>1 · Your receipt</p>
+				<p className={LABEL}>{STEPS[0]}</p>
 				<Branch>
 					<ReceiptFigure className="w-full" />
 				</Branch>
 			</div>
 			<div className="flex flex-col gap-2">
-				<p className={LABEL}>2 · You check it</p>
+				<p className={LABEL}>{STEPS[1]}</p>
 				<Branch>
 					<CheckCard className="w-full" />
 				</Branch>
 			</div>
 			<div className="flex flex-col gap-2">
-				<p className={LABEL}>3 · You see</p>
+				<p className={LABEL}>{STEPS[2]}</p>
 				<div className="flex flex-col gap-3">
 					<AnswerCards
-						className={() => "w-full"}
+						className={() => "relative w-full"}
 						place={(card, n) => <Branch key={n}>{card}</Branch>}
 					/>
 				</div>
