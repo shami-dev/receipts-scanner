@@ -53,7 +53,7 @@ export function isPdf(data: Uint8Array): boolean {
 
 /** Shown to the user when a file fails {@link isPdf}. */
 export const NOT_A_PDF_MESSAGE =
-	"That file is not a PDF. Please upload a real PDF receipt.";
+	"That file isn't a PDF. Choose a PDF receipt instead.";
 
 /** The only content type {@link isPdf} accepts. */
 export const PDF_CONTENT_TYPE = "application/pdf";
@@ -106,7 +106,7 @@ export function detectFileType(data: Uint8Array): DetectableFileType | null {
 
 /** Shown when {@link detectFileType} finds none of the accepted formats. */
 export const NOT_SUPPORTED_MESSAGE =
-	"That file isn't a supported format. Please upload a PDF, JPEG, PNG, or HEIC receipt.";
+	"That's not a file we can read. Choose a PDF, JPEG, PNG or HEIC.";
 
 /**
  * The extension a {@link DetectableFileType} is stored under in Cloudinary.

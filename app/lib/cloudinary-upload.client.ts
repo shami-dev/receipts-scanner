@@ -41,7 +41,7 @@ export async function readReceiptFile(
 	return { hash, fileType: detectFileType(new Uint8Array(bytes)) };
 }
 
-const GENERIC_ERROR = "Could not check receipt. Please try again.";
+const GENERIC_ERROR = "Couldn't check this receipt. Try again.";
 
 /**
  * Asks the server what this file is and, when it should be uploaded, where to
@@ -112,7 +112,7 @@ export async function uploadToCloudinary(
 			body?.error?.message ?? "(no message)",
 		);
 		throw new Error(
-			"This file couldn't be uploaded to our image host. Try again, or use a different file.",
+			"Couldn't upload this file. Try again, or choose a different file.",
 		);
 	}
 

@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("uploadToCloudinary", () => {
-	it("logs the image host's own reason and throws a plain-language message", async () => {
+	it("logs the provider's own reason and throws a plain-language message", async () => {
 		const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			new Response(
@@ -39,7 +39,7 @@ describe("uploadToCloudinary", () => {
 		);
 
 		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
-			/couldn't be uploaded to our image host/,
+			/[Cc]ouldn't upload this file/,
 		);
 		expect(err).toHaveBeenCalledWith(
 			expect.stringContaining("403"),
@@ -54,7 +54,7 @@ describe("uploadToCloudinary", () => {
 		);
 
 		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
-			/couldn't be uploaded to our image host/,
+			/[Cc]ouldn't upload this file/,
 		);
 	});
 

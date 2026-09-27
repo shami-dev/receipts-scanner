@@ -52,14 +52,14 @@ export async function action({ request }: Route.ActionArgs) {
 	// regardless of origin, and only the body's declared type is under the
 	// requester's control. `request.json()` alone does not check it.
 	if (!request.headers.get("content-type")?.includes("application/json")) {
-		return json({ error: "Could not check receipt." }, 400);
+		return json({ error: "Couldn't check this receipt. Try again." }, 400);
 	}
 
 	const parsed = RequestSchema.safeParse(
 		await request.json().catch(() => null),
 	);
 	if (!parsed.success) {
-		return json({ error: "Could not check receipt." }, 400);
+		return json({ error: "Couldn't check this receipt. Try again." }, 400);
 	}
 
 	const userId = session.user.id;
@@ -123,6 +123,6 @@ export async function action({ request }: Route.ActionArgs) {
 		);
 	} catch (err) {
 		console.error(`Could not check ${publicId}: ${describeError(err)}`);
-		return json({ error: "Could not check receipt." }, 500);
+		return json({ error: "Couldn't check this receipt. Try again." }, 500);
 	}
 }

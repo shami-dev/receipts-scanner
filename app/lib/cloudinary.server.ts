@@ -259,6 +259,7 @@ function uploadStream(
 					return;
 				}
 				if (!result) {
+					// copy-lexicon-ignore: internal error, never shown to a user — always replaced by a generic message
 					reject(new Error("Cloudinary upload returned no result"));
 					return;
 				}
@@ -474,7 +475,10 @@ export function receiptOriginalUrl(publicId: string): string {
 export async function fetchReceiptOriginal(publicId: string): Promise<Buffer> {
 	const response = await fetch(receiptOriginalUrl(publicId));
 	if (!response.ok) {
-		throw new Error(`Could not read the uploaded file (${response.status}).`);
+		console.error(
+			`Fetching stored receipt ${publicId} failed (${response.status})`,
+		);
+		throw new Error("Couldn't read the uploaded file. Try again.");
 	}
 
 	const declaredLength = Number(response.headers.get("content-length"));
