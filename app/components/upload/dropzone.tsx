@@ -94,7 +94,7 @@ export function Dropzone({
 				 * titled "Upload receipts", and "Drop receipts here" above the
 				 * button said the same thing a second time. */}
 				<p className="text-sm text-base-content/80">
-					Drag receipts in, or pick them from your computer
+					Drag receipts in, or select them below
 				</p>
 				<span className="btn btn-primary btn-sm">Choose files</span>
 				<div className="flex flex-col items-center gap-1">

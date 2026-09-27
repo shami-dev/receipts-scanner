@@ -155,7 +155,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		.filter((entry): entry is string => typeof entry === "string");
 
 	if (entries.length === 0) {
-		return actionResult({ error: "Please upload a receipt file." }, 400);
+		return actionResult({ error: "Choose a receipt to upload." }, 400);
 	}
 
 	// The browser caps the selection too, but its copy of the number is a
@@ -176,7 +176,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 			UploadedFileRefSchema.parse(JSON.parse(entry)),
 		);
 	} catch {
-		return actionResult({ error: "Please upload a receipt file." }, 400);
+		return actionResult({ error: "Choose a receipt to upload." }, 400);
 	}
 
 	// Two copies of the same file in one selection are the same content hash,
@@ -646,7 +646,7 @@ export default function Upload({
 				updateRow(row.key, {
 					...common,
 					status: "error",
-					message: "Could not check receipt. Please try again.",
+					message: "Couldn't check this receipt. Try again.",
 				});
 				return;
 			}
@@ -662,7 +662,7 @@ export default function Upload({
 				message:
 					err instanceof Error
 						? err.message
-						: "Could not check receipt. Please try again.",
+						: "Couldn't check this receipt. Try again.",
 			});
 		}
 	}
@@ -696,7 +696,7 @@ export default function Upload({
 					file.name.toLowerCase().endsWith(ext),
 				);
 			if (!looksSupported) {
-				rejection = "Only PDF, JPEG, PNG, or HEIC files are allowed.";
+				rejection = "Only PDF, JPEG, PNG or HEIC files are allowed.";
 				continue;
 			}
 			if (file.size > MAX_FILE_SIZE_BYTES) {
@@ -797,7 +797,7 @@ export default function Upload({
 		if (rows.length === 0) {
 			setClientError(
 				selected.length === 0
-					? "Please upload a receipt file."
+					? "Choose a receipt to upload."
 					: "None of the selected files are ready to scan.",
 			);
 			return;
@@ -826,7 +826,7 @@ export default function Upload({
 						message:
 							err instanceof Error
 								? err.message
-								: "This file couldn't be uploaded. Please try again.",
+								: "This file couldn't be uploaded. Try again.",
 					};
 				}
 			}),
@@ -951,9 +951,8 @@ export default function Upload({
 			<noscript>
 				<div className="alert alert-soft alert-warning w-fit max-w-full">
 					<span>
-						Uploading a receipt needs JavaScript: your browser sends the file to
-						our image host directly, which is what lets a full-size photo
-						through.
+						Uploading a receipt needs JavaScript: your browser sends the file
+						directly, so a full-size photo can get through.
 					</span>
 				</div>
 			</noscript>
@@ -1045,7 +1044,7 @@ export default function Upload({
 							limit={quota.limit}
 							resetLabel={`resets ${quota.resetLabel}`}
 							resetSub={`That's ${quota.limit} fresh scans at midnight UTC.`}
-							chargedSub="Quota is claimed for a whole batch or not at all."
+							chargedSub="Scans are claimed for a whole batch or not at all."
 						/>
 
 						{selected.length > 0 && (
@@ -1053,7 +1052,7 @@ export default function Upload({
 								<p className="text-xs text-base-content/70">
 									Your {selected.length} selected{" "}
 									{selected.length === 1 ? "file is" : "files are"} still here —
-									nothing left your computer.
+									nothing was uploaded.
 								</p>
 								<ul className="divide-y divide-hairline-soft rounded-box border border-hairline opacity-70">
 									{selected.map((row) => (
@@ -1107,7 +1106,7 @@ export default function Upload({
 									</h2>
 									<p className="mt-1 max-w-2xl text-sm text-base-content/75">
 										All {selected.length} files are already in your library, so
-										there&apos;s nothing left to extract. No scans were used and
+										there&apos;s nothing left to read. No scans were used and
 										your daily limit is untouched.
 									</p>
 								</div>
@@ -1175,7 +1174,7 @@ export default function Upload({
 									}
 									detail={
 										scanning
-											? "This can take up to a minute — hang tight."
+											? "This can take up to a minute."
 											: footerParts.length > 0
 												? footerParts.join(" · ")
 												: "Nothing has been scanned yet."
@@ -1221,7 +1220,7 @@ export default function Upload({
 										(row.startOver ? (
 											<>
 												<span className="text-xs text-base-content/70">
-													Re-extracting — 1 scan.
+													Reading again — 1 scan.
 												</span>
 												<button
 													type="button"
@@ -1273,7 +1272,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 		<RouteErrorBoundary
 			error={error}
 			title="Upload failed"
-			description="Your receipt was not processed and nothing was saved. Please try uploading it again."
+			description="Your receipt wasn't processed and nothing was saved. Try uploading it again."
 			to="/upload"
 			label="Back to upload"
 		/>

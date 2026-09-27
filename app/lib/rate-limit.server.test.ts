@@ -396,7 +396,7 @@ describe("dailyLimitMessage", () => {
 			MONDAY,
 		);
 		expect(message).toBe(
-			"You have reached today's limit of 20 receipts. Please try again in about 15 hours.",
+			"You've used all 20 scans for today. Try again in about 15 hours.",
 		);
 	});
 
@@ -411,7 +411,7 @@ describe("dailyLimitMessage", () => {
 			MONDAY_LATE,
 		);
 		expect(message).toBe(
-			"You have reached today's limit of 60 receipt checks. Please try again in under an hour.",
+			"You've reached today's limit for checking receipts. Try again in under an hour.",
 		);
 	});
 });

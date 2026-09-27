@@ -80,9 +80,7 @@ async function withReadableSchemaError<T>(
 				`extraction schema failure for "${filename}":`,
 				error.issues,
 			);
-			throw new Error(
-				`Could not read "${filename}" — the extraction did not match the expected shape. Please try again.`,
-			);
+			throw new Error("Couldn't read this receipt. Try again.");
 		}
 		throw error;
 	}
@@ -477,21 +475,24 @@ async function extractOneReceipt(
 	const message = response.output.find((item) => item.type === "message");
 	const refusal = message?.content.find((part) => part.type === "refusal");
 	if (refusal) {
+		console.error(`Model refused to read "${filename}": ${refusal.refusal}`);
 		throw new Error(
-			`OpenAI declined to read "${filename}": ${refusal.refusal}`,
+			"Couldn't read this receipt. Try again, or try a clearer photo.",
 		);
 	}
 
 	const parsed = response.output_parsed;
 	if (parsed === null || parsed === undefined) {
 		// A run that hit the token cap reports why; anything else is a genuine
-		// empty answer.
+		// empty answer. Either way the user gets the same plain message — the
+		// reason is only useful in the logs.
 		const reason = response.incomplete_details?.reason;
-		throw new Error(
+		console.error(
 			reason
-				? `OpenAI could not finish reading "${filename}" (${reason}). Please try again.`
-				: `OpenAI returned no content for file "${filename}". Please try again.`,
+				? `Extraction incomplete for "${filename}" (${reason})`
+				: `Extraction returned no content for "${filename}"`,
 		);
+		throw new Error("Couldn't read this receipt. Try again.");
 	}
 
 	// Re-validates against the canonical schema, which is what the bench
@@ -545,9 +546,8 @@ async function classifyReceipt(
 
 	const parsed = response.output_parsed;
 	if (parsed === null || parsed === undefined) {
-		throw new Error(
-			"OpenAI returned no content for item classification. Please try again.",
-		);
+		console.error("Classification returned no content");
+		throw new Error("Couldn't read this receipt. Try again.");
 	}
 
 	return {

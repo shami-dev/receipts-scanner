@@ -48,8 +48,7 @@ export type ReceiptSource =
  * still receive a `Buffer`.
  */
 
-const UNKNOWN_FILE_MESSAGE =
-	"That upload could not be found. Please try again.";
+const UNKNOWN_FILE_MESSAGE = "Couldn't find that file. Try again.";
 
 /**
  * What a Cloudinary blob means, once it is no longer true that the server is
@@ -207,7 +206,7 @@ const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const EXTRACTION_TIMEOUT_MS = 120_000;
 
 const TIMEOUT_MESSAGE =
-	"Reading this receipt took too long. Please try it on its own.";
+	"Reading this receipt took too long. Try it on its own.";
 
 /**
  * Rejects if `work` has not settled within `ms`.
@@ -294,7 +293,7 @@ export async function ingestReceiptFile({
 		verdict = await classifyReceiptFile(userId, publicId);
 	} catch (err) {
 		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
-		return failed("Could not read the uploaded file.", 502);
+		return failed("Couldn't read the uploaded file. Try again.", 502);
 	}
 
 	if (verdict.kind === "saved") {
@@ -322,7 +321,9 @@ export async function ingestReceiptFile({
 		data = await fetchReceiptOriginal(publicId);
 	} catch (err) {
 		const message =
-			err instanceof Error ? err.message : "Could not read the uploaded file.";
+			err instanceof Error
+				? err.message
+				: "Couldn't read the uploaded file. Try again.";
 		// The one failure worth deleting the blob over: a client that ignored
 		// the size cap when it uploaded. Every other fetch failure (a transient
 		// 5xx, a network blip) should leave the file for the next attempt to
@@ -351,7 +352,7 @@ export async function ingestReceiptFile({
 	if (receiptPublicId(data, userId, fileType) !== publicId) {
 		await deleteReceiptFile(publicId).catch(() => undefined);
 		return failed(
-			"That upload does not match the file it was checked against. Please try again.",
+			"That file has changed since it was checked. Try again.",
 			400,
 		);
 	}
@@ -371,7 +372,9 @@ export async function ingestReceiptFile({
 		// but still storage nobody asked for.
 		await deleteReceiptFile(publicId).catch(() => undefined);
 		const message =
-			err instanceof Error ? err.message : "Receipt extraction failed.";
+			err instanceof Error
+				? err.message
+				: "Couldn't read this receipt. Try again.";
 		// Pass 2 read this as a coupon or information slip, not a purchase, and
 		// nothing was paid to say otherwise. The bytes are the problem, so a
 		// retry of the same file lands here again — ask for a different one,
@@ -419,7 +422,7 @@ export async function ingestReceiptFile({
 			};
 		}
 		await deleteReceiptFile(publicId).catch(() => undefined);
-		return failed("Could not store your receipt. Please try again.", 500);
+		return failed("Couldn't store your receipt. Try again.", 500);
 	}
 }
 
@@ -469,7 +472,7 @@ export async function ingestReceiptBytes({
 		verdict = await classifyReceiptFile(userId, publicId);
 	} catch (err) {
 		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
-		return failed("Could not read the uploaded file.", 502);
+		return failed("Couldn't read the uploaded file. Try again.", 502);
 	}
 
 	if (verdict.kind === "saved") {
@@ -485,7 +488,7 @@ export async function ingestReceiptBytes({
 		await uploadReceiptBuffer(publicId, bytes, fileType);
 	} catch (err) {
 		console.error(`Could not store ${publicId}: ${describeError(err)}`);
-		return failed("Could not store your receipt. Please try again.", 502);
+		return failed("Couldn't store your receipt. Try again.", 502);
 	}
 
 	const quota = await consumeDailyQuota(userId, "receipt_upload");
@@ -515,7 +518,7 @@ async function modelReadableCopy(
 
 	const converted = await fetch(receiptJpegUrl(publicId));
 	if (!converted.ok) {
-		throw new Error("Could not convert your photo. Please try again.");
+		throw new Error("Couldn't convert your photo. Try again.");
 	}
 	return {
 		filename,

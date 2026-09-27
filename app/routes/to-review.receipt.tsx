@@ -49,10 +49,9 @@ import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
 import type { Route } from "./+types/to-review.receipt";
 
-const ERROR_MESSAGE =
-	"Couldn't save your receipt. Nothing was lost. Try again.";
+const ERROR_MESSAGE = "That didn't go through. Nothing was saved. Try again.";
 
-/** One non-redirect action outcome: the save failed, nothing was written. */
+/** One non-redirect action outcome: the request failed, nothing was written. */
 function actionError(status: number) {
 	return data({ error: ERROR_MESSAGE }, { status });
 }
