@@ -49,9 +49,7 @@ const RULES: Rule[] = [
 		fix: 'open an error with "Couldn\'t …", then say what to do next',
 		pattern: /\b(?:Failed to|Could not|Unable to|Cannot)\b/g,
 		baseline: {
-			"components/dashboard/subcategory-list.tsx": 1,
 			"lib/receipts.server.ts": 2,
-			"routes/resources.subcategory-items.tsx": 1,
 		},
 	},
 	{
@@ -77,10 +75,7 @@ const RULES: Rule[] = [
 		id: "store-not-shop",
 		fix: '"store", not "shop"',
 		pattern: /\b[Ss]hops?\b/g,
-		baseline: {
-			"components/prices/price-history-card.tsx": 2,
-			"routes/prices.tsx": 1,
-		},
+		baseline: {},
 	},
 	{
 		id: "item-not-line",
@@ -88,8 +83,6 @@ const RULES: Rule[] = [
 		pattern: /(?:^|\s)[Ll]ines?(?=[\s.,:;]|$)/g,
 		baseline: {
 			"lib/reconciliation.ts": 2,
-			"routes/dashboard.tsx": 1,
-			"routes/receipts.tsx": 1,
 		},
 	},
 	{
@@ -117,8 +110,6 @@ const RULES: Rule[] = [
 		fix: 'use an en dash for ranges and an em dash for a break, not " - "',
 		pattern: /\S - \S/g,
 		baseline: {
-			"lib/format.ts": 1,
-			"lib/period-comparison.ts": 1,
 			"lib/reconciliation.ts": 1,
 		},
 	},

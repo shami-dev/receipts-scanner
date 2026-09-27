@@ -1,5 +1,6 @@
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { ArrowDownIcon, ArrowUpIcon, EqualsIcon } from "~/components/icons";
+import { describeCount } from "~/lib/format";
 import type { PriceCard, PriceMonth } from "~/lib/price-history-cards";
 import { Marker, PriceHistoryChart } from "./price-history-chart";
 
@@ -52,9 +53,7 @@ function Legend({ card }: { card: PriceCard }) {
 			)}
 			{card.hiddenStoreCount > 0 && (
 				<li className="text-base-content/70">
-					{card.hiddenStoreCount === 1
-						? "1 more shop not shown"
-						: `${card.hiddenStoreCount} more shops not shown`}
+					{describeCount(card.hiddenStoreCount, "more store")} not shown
 				</li>
 			)}
 		</ul>

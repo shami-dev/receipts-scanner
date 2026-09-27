@@ -15,7 +15,7 @@ const GRID = "grid grid-cols-1 gap-3 p-4 lg:grid-cols-3";
 const CARD = "gap-4 rounded-box border border-hairline p-4";
 /**
  * Cards shown while they stack, below `lg`: six in one column is a long
- * block to scroll past, and "See all" is right above them. From `lg` the
+ * block to scroll past, and "View all prices" is right above them. From `lg` the
  * sixth card completes a second row of three.
  */
 const STACKED_CAP = 3;
@@ -151,11 +151,11 @@ const SEE_ALL = (
 		to="/prices"
 		className="focus-ring link link-hover link-primary text-sm"
 	>
-		See all
+		View all prices
 	</Link>
 );
 
-/** The mockup's loading state: the frame and three card outlines, no "See all" yet. */
+/** The mockup's loading state: the frame and three card outlines, no "View all prices" yet. */
 function PricePanelSkeleton() {
 	return (
 		<PanelCard title="Price history" className="lg:col-span-2">
@@ -177,7 +177,7 @@ function PricePanelSkeleton() {
 
 /**
  * "Price history" on the dashboard: the highest-spend products with a price
- * history, compact, with "See all" to `/prices`. Not drawn at all when no
+ * history, compact, with "View all prices" to `/prices`. Not drawn at all when no
  * product qualifies.
  */
 export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {

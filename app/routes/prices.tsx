@@ -43,11 +43,11 @@ export async function clientLoader({
 clientLoader.hydrate = true as const;
 
 export function meta() {
-	return [{ title: "Price history · Receipts Scanner" }];
+	return [{ title: "Prices · Receipts Scanner" }];
 }
 
 /**
- * "Price history": a card per product bought in two or more months, most
+ * "Prices": a card per product bought in two or more months, most
  * spent first — its latest in-store price, the change at its main store, and
  * a line per store by month. Built from the `/prices` Figma mockups.
  */
@@ -60,9 +60,7 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 			<header className="-mx-3 -mt-4 mb-4 border-hairline border-b px-3 sm:-mx-4 sm:px-4">
 				<div className="mx-auto max-w-7xl py-3">
 					<div className="flex items-baseline justify-between gap-x-4">
-						<h1 className="font-semibold text-xl tracking-tight">
-							Price history
-						</h1>
+						<h1 className="font-semibold text-xl tracking-tight">Prices</h1>
 						{cards.length > 0 && (
 							<p className="shrink-0 text-base-content/70 text-sm">
 								{describeCount(cards.length, "product")}
@@ -70,8 +68,8 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 						)}
 					</div>
 					<p className="mt-1 text-pretty text-base-content/70 text-sm">
-						Prices per kg or per item, as charged in the shop. Loyalty card
-						discounts are not included.
+						Prices per kg or per item, as the store charged them. Loyalty card
+						discounts aren&apos;t included.
 					</p>
 					{omittedNote && (
 						<p className="mt-1 text-pretty text-base-content/70 text-sm">
@@ -115,10 +113,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Couldn't load your price history"
+			title="Couldn't load your prices"
 			description="Your receipts are safe — only this page failed to load. Try again in a moment."
 			to="/prices"
-			label="Reload"
+			label="Reload prices"
 		/>
 	);
 }
