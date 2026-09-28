@@ -10,8 +10,9 @@
  * spelled — and stops there. No stemming, no stopword removal, no fuzzy
  * matching: those are later layers, and a false merge here is expensive
  * because the losing spelling is never written down. `persistExtractedReceipts`
- * writes nothing but the item on an alias hit, so a merged line leaves behind
- * no `products` row and no raw name of its own to split back out later.
+ * writes nothing but the item when a line agrees with its alias, so a merged
+ * line leaves behind no `products` row and no raw name of its own to split
+ * back out later.
  *
  * The output is a lookup key, never a display string. `products.rawName` keeps
  * the receipt's own wording; this only decides which `products` row a line

@@ -9,6 +9,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
+	or,
 	type SQL,
 	sql,
 } from "drizzle-orm";
@@ -21,6 +22,8 @@ import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
 	canonicalizeSubcategory,
+	isNotFood,
+	isValidCategoryId,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
@@ -978,6 +981,30 @@ function columnList(...columns: { name: string }[]): SQL {
 async function resolveStore(
 	store: ExtractedReceipt["store"],
 ): Promise<{ id: string; insert: typeof stores.$inferInsert | null }> {
+	const existing = await findStore(store);
+	if (existing) {
+		return { id: existing.id, insert: null };
+	}
+
+	const id = randomUUID();
+	return {
+		id,
+		insert: {
+			id,
+			name: canonicalStoreName(store.name),
+			address: store.address,
+		},
+	};
+}
+
+/**
+ * The stored row a receipt's shop already has, or undefined — the read half of
+ * `resolveStore`, which also serves the review loader's alias lookup without
+ * creating a store for a review that may yet be discarded.
+ */
+async function findStore(
+	store: ExtractedReceipt["store"],
+): Promise<typeof stores.$inferSelect | undefined> {
 	const name = canonicalStoreName(store.name);
 	const { address } = store;
 
@@ -1007,16 +1034,9 @@ async function resolveStore(
 		.where(
 			address === null ? isNull(stores.address) : eq(stores.address, address),
 		);
-	const existing = key
+	return key
 		? candidates.find((row) => normalizeStoreName(row.name) === key)
 		: undefined;
-
-	if (existing) {
-		return { id: existing.id, insert: null };
-	}
-
-	const id = randomUUID();
-	return { id, insert: { id, name, address } };
 }
 
 /** The category, subcategory and product-type rows a line's own classification names. */
@@ -1117,25 +1137,12 @@ function productIdFor(productTypeId: string, rawName: string): SQL {
 }
 
 /**
- * Layer 1, as a subquery: the product the alias already learned for this
- * normalised name names, or null. The store-scoped row wins over the global
- * one (`store_id is null` sorts it last) — see the table's own comment for why
- * both exist.
- */
-function aliasedProductIdFor(normalizedName: string, storeId: string): SQL {
-	return sql`(select ${productAliases.productId} from ${productAliases} where ${productAliases.normalizedName} = ${normalizedName} and (${productAliases.storeId} = ${storeId} or ${productAliases.storeId} is null) order by ${productAliases.storeId} is null limit 1)`;
-}
-
-/**
  * Creates the product row for a printed name under a product type, unless it
- * already exists — or, given `unlessAliased`, unless that alias now names a
- * product, in which case the line resolves there and a fresh row would be left
- * with no items and no alias reaching it.
+ * already exists.
  */
 function insertProductIfMissing(
 	productTypeId: string,
 	rawName: string,
-	unlessAliased?: SQL,
 ): WriteStatement {
 	return db.run(sql`insert into ${products} (${columnList(
 		products.id,
@@ -1143,29 +1150,212 @@ function insertProductIfMissing(
 		products.productTypeId,
 	)})
 		select ${randomUUID()}, ${rawName}, ${productTypeId}
-		where ${productIdFor(productTypeId, rawName)} is null${
-			unlessAliased ? sql` and ${unlessAliased} is null` : sql``
-		}`);
+		where ${productIdFor(productTypeId, rawName)} is null`);
 }
 
 /**
- * Teaches the alias table a resolution, globally — so the next sighting of the
- * spelling, at any store, is a single indexed lookup. Skipped when an alias
- * already answers for it here.
+ * Teaches the global alias a first sighting, so the next sighting of the
+ * spelling, by anyone at any store, resolves to the same product. A no-op when
+ * a global row already exists — one a concurrent save wrote since this save
+ * read the aliases — which keeps the first answer rather than overwriting it.
  */
-function insertAliasIfMissing(
+function insertGlobalAliasIfMissing(
 	normalizedName: string,
-	storeId: string,
 	productId: SQL,
 ): WriteStatement {
-	return db.run(sql`insert into ${productAliases} (${columnList(
-		productAliases.id,
-		productAliases.normalizedName,
-		productAliases.storeId,
-		productAliases.productId,
-	)})
-		select ${randomUUID()}, ${normalizedName}, null, ${productId}
-		where ${aliasedProductIdFor(normalizedName, storeId)} is null`);
+	return db
+		.insert(productAliases)
+		.values({ id: randomUUID(), normalizedName, productId })
+		.onConflictDoNothing();
+}
+
+/**
+ * Points this account's own alias for a name at a product, replacing any
+ * earlier one — a fix, made on review or on edit, that follows only this
+ * account's later scans.
+ */
+function upsertOwnAlias(
+	userId: string,
+	normalizedName: string,
+	productId: string | SQL,
+): WriteStatement {
+	return db
+		.insert(productAliases)
+		.values({ id: randomUUID(), normalizedName, userId, productId })
+		.onConflictDoUpdate({
+			target: [productAliases.userId, productAliases.normalizedName],
+			targetWhere: sql`user_id is not null`,
+			set: { productId: sql`excluded.product_id` },
+		});
+}
+
+/** One alias that applies to a save, and the classification of the product it names. */
+type LearnedAlias = {
+	normalizedName: string;
+	/** Whose own fix this is, or null for a store-scoped or global row. */
+	userId: string | null;
+	storeId: string | null;
+	productId: string;
+	productTypeId: string;
+	categoryId: string;
+	subcategoryName: string;
+	productTypeName: string;
+};
+
+/**
+ * Every alias for these names that could apply to this account — its own rows
+ * and the shared ones, at any store — with the classification of the product
+ * each names. Which of them applies to a line is `learnedAliasesFor`'s call,
+ * once the store is known.
+ */
+async function readLearnedAliases(
+	userId: string,
+	names: string[],
+): Promise<LearnedAlias[]> {
+	if (names.length === 0) return [];
+	return db
+		.select({
+			normalizedName: productAliases.normalizedName,
+			userId: productAliases.userId,
+			storeId: productAliases.storeId,
+			productId: productAliases.productId,
+			productTypeId: products.productTypeId,
+			categoryId: subcategories.categoryId,
+			subcategoryName: subcategories.name,
+			productTypeName: productTypes.name,
+		})
+		.from(productAliases)
+		.innerJoin(products, eq(productAliases.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
+		.where(
+			and(
+				inArray(productAliases.normalizedName, names),
+				or(isNull(productAliases.userId), eq(productAliases.userId, userId)),
+			),
+		);
+}
+
+/**
+ * The aliases that apply at a store, per name, most specific first: the
+ * account's own fix, then the store's row, then the global one. `rows` is
+ * already limited to this account by `readLearnedAliases`; `storeId` is
+ * undefined for a store nothing has been saved at yet.
+ */
+function learnedAliasesFor(
+	rows: LearnedAlias[],
+	storeId: string | undefined,
+): Map<string, LearnedAlias[]> {
+	const rank = (row: LearnedAlias) =>
+		row.userId !== null ? 0 : row.storeId !== null ? 1 : 2;
+	const byName = new Map<string, LearnedAlias[]>();
+	for (const row of rows) {
+		if (row.storeId !== null && row.storeId !== storeId) continue;
+		const list = byName.get(row.normalizedName) ?? [];
+		list.push(row);
+		byName.set(row.normalizedName, list);
+	}
+	for (const list of byName.values()) {
+		list.sort((a, b) => rank(a) - rank(b));
+	}
+	return byName;
+}
+
+/**
+ * An alias a save can land a line on: the product, as an id already stored or
+ * as a subquery for one this same batch creates, and that product's type.
+ */
+type AliasTarget = {
+	productId: string | SQL;
+	productTypeId: string;
+	own: boolean;
+};
+
+/** A save's applicable aliases, as the targets it resolves lines against. */
+function aliasTargets(
+	learned: Map<string, LearnedAlias[]>,
+): Map<string, AliasTarget[]> {
+	const targets = new Map<string, AliasTarget[]>();
+	for (const [name, rows] of learned) {
+		targets.set(
+			name,
+			rows.map((row) => ({
+				productId: row.productId,
+				productTypeId: row.productTypeId,
+				own: row.userId !== null,
+			})),
+		);
+	}
+	return targets;
+}
+
+/**
+ * The writes that save one line under the classification it arrives with —
+ * which, from review or edit, is the one the user left it with. The alias
+ * table decides *which product row* the line lands on, never *what it is*:
+ *
+ * - **Agrees.** The first alias that applies names a product of the same
+ *   type: the line lands on that product, and nothing else is written. This
+ *   is what collapses `BANANA KG` and `Banana` onto one product, and since the
+ *   review screen opens with the alias's classification already filled in
+ *   (`withLearnedClassifications`), it is the usual case.
+ * - **Your fix.** The line's classification differs from what the first alias
+ *   says. It lands on a product of its own type — a lower-ranked alias's, when
+ *   one agrees, or its own printed name's — and this account's own alias is
+ *   pointed there, so its next scan of the spelling follows the fix. Nobody
+ *   else's scans change.
+ * - **First sighting.** No alias applies: the line lands on its own product and
+ *   teaches the global alias.
+ *
+ * `targets` is updated in place, so a spelling repeated further down the same
+ * receipt resolves against what this line just taught. An empty key would
+ * collapse every unnameable line onto one product, so those lines skip the
+ * alias table and resolve by their printed name and classification alone.
+ */
+function lineWrites(
+	item: ReceiptLine,
+	receiptId: string | SQL,
+	userId: string,
+	targets: Map<string, AliasTarget[]>,
+	taxonomies: LineTaxonomy[],
+): WriteStatement[] {
+	const taxonomy = lineTaxonomy(item);
+	const productTypeId = taxonomy.productType.id;
+	const ownProduct = productIdFor(productTypeId, item.rawName);
+	const normalizedName = normalizeProductName(item.rawName);
+	const known =
+		normalizedName === "" ? [] : (targets.get(normalizedName) ?? []);
+	const [first] = known;
+
+	if (first?.productTypeId === productTypeId) {
+		return [insertReceiptItem(receiptId, first.productId, item)];
+	}
+
+	const agreeing = known.find(
+		(target) => target.productTypeId === productTypeId,
+	);
+	const writes: WriteStatement[] = [];
+	if (!agreeing) {
+		taxonomies.push(taxonomy);
+		writes.push(insertProductIfMissing(productTypeId, item.rawName));
+	}
+	const productId = agreeing?.productId ?? ownProduct;
+
+	if (normalizedName !== "") {
+		if (first === undefined) {
+			writes.push(insertGlobalAliasIfMissing(normalizedName, ownProduct));
+			targets.set(normalizedName, [{ productId, productTypeId, own: false }]);
+		} else {
+			writes.push(upsertOwnAlias(userId, normalizedName, productId));
+			targets.set(normalizedName, [
+				{ productId, productTypeId, own: true },
+				...known.filter((target) => !target.own),
+			]);
+		}
+	}
+
+	writes.push(insertReceiptItem(receiptId, productId, item));
+	return writes;
 }
 
 /**
@@ -1409,7 +1599,7 @@ function persistableTransactionDate(raw: string): Date {
 /** Writes one `receipt_items` row for a line whose product (and, on an edit, receipt) a subquery resolves. */
 function insertReceiptItem(
 	receiptId: string | SQL,
-	productId: SQL,
+	productId: string | SQL,
 	item: ReceiptLine,
 ): WriteStatement {
 	// `quantity`/`unitPriceCents`/`totalPriceCents` stay net — nothing that
@@ -1443,23 +1633,18 @@ function insertReceiptItem(
 /**
  * Saves each extracted receipt with its lines, one atomic batch per receipt.
  * Two round trips a receipt however many lines it has: the store candidates
- * and the lines' known aliases, read together, then the batch
+ * and the lines' learned aliases, read together, then the batch
  * (`writeAtomically`).
  *
- * Each line resolves to a product through the alias table, teaching it the
- * answer when it does not already know. Layer 0 (`normalizeProductName`)
- * collapses the spellings of a name that cannot carry identity; layer 1 looks
- * the result up. **On a hit, the line's freshly extracted classification is
- * deliberately discarded** — the alias's product, and therefore its product
- * type, wins. That is the point of the table: without it, the same string
- * classified `Fruits` today and `Produce` tomorrow becomes two products and
- * every insight double-counts it. A hit writes nothing but the receipt item.
+ * Every line is saved under the classification it arrives with — from review,
+ * the one the user left it with. The alias table only picks which product row
+ * a line lands on, and learns from the save: a first sighting teaches the
+ * global alias, a disagreement writes this account's own (`lineWrites`).
+ * Layer 0 (`normalizeProductName`) is what makes two spellings one name.
  *
- * On a miss the taxonomy is created as needed and the resolution is written
- * back, globally, so the *next* sighting of that spelling — at any store, or
- * further down this same receipt — is a hit. An empty key would collapse every
- * unnameable line onto one product, so those lines skip the alias table and
- * resolve by their printed name and classification alone.
+ * It used to be the other way round: an alias hit discarded the line's
+ * classification, so a category picked on review was silently replaced by
+ * whatever the alias had learned first.
  */
 export async function persistExtractedReceipts(
 	extracted: { data: ExtractedReceipt; source: ReceiptSource }[],
@@ -1469,84 +1654,19 @@ export async function persistExtractedReceipts(
 		const transactionDate = persistableTransactionDate(
 			receiptData.receipt.transactionDate,
 		);
-		const lines = receiptData.receipt.items.map((item) => ({
-			item,
-			normalizedName: normalizeProductName(item.rawName),
-		}));
-		const names = [
-			...new Set(
-				lines.map((line) => line.normalizedName).filter((name) => name !== ""),
-			),
-		];
+		const { items } = receiptData.receipt;
 
-		// Every alias for these names at any store — which one applies depends
-		// on the store, and the store lookup runs alongside this one.
 		const [store, aliasRows] = await Promise.all([
 			resolveStore(receiptData.store),
-			names.length > 0
-				? db
-						.select({
-							normalizedName: productAliases.normalizedName,
-							storeId: productAliases.storeId,
-						})
-						.from(productAliases)
-						.where(inArray(productAliases.normalizedName, names))
-				: [],
+			readLearnedAliases(userId, lineNames(items)),
 		]);
-
-		// The names that already resolve here. Only decides whether a line needs
-		// its taxonomy written at all — which product it lands on is the batch's
-		// own `aliasedProductIdFor`, read under the write lock.
-		const known = new Set(
-			aliasRows
-				.filter((row) => row.storeId === null || row.storeId === store.id)
-				.map((row) => row.normalizedName),
-		);
+		const targets = aliasTargets(learnedAliasesFor(aliasRows, store.id));
 
 		const receiptId = randomUUID();
 		const taxonomies: LineTaxonomy[] = [];
-		const lineWrites: WriteStatement[] = [];
-		for (const { item, normalizedName } of lines) {
-			const aliased =
-				normalizedName === ""
-					? null
-					: aliasedProductIdFor(normalizedName, store.id);
-
-			if (aliased && known.has(normalizedName)) {
-				lineWrites.push(insertReceiptItem(receiptId, aliased, item));
-				continue;
-			}
-
-			const taxonomy = lineTaxonomy(item);
-			taxonomies.push(taxonomy);
-			const productTypeId = taxonomy.productType.id;
-
-			if (!aliased) {
-				lineWrites.push(
-					insertProductIfMissing(productTypeId, item.rawName),
-					insertReceiptItem(
-						receiptId,
-						productIdFor(productTypeId, item.rawName),
-						item,
-					),
-				);
-				continue;
-			}
-
-			// Each statement skips itself if an alias answered after all — one
-			// written by a concurrent save between the read above and this batch
-			// — so the line lands on that alias's product, same as a hit.
-			lineWrites.push(
-				insertProductIfMissing(productTypeId, item.rawName, aliased),
-				insertAliasIfMissing(
-					normalizedName,
-					store.id,
-					productIdFor(productTypeId, item.rawName),
-				),
-				insertReceiptItem(receiptId, aliased, item),
-			);
-			known.add(normalizedName);
-		}
+		const writes = items.flatMap((item) =>
+			lineWrites(item, receiptId, userId, targets, taxonomies),
+		);
 
 		await writeAtomically([
 			...(store.insert ? [db.insert(stores).values(store.insert)] : []),
@@ -1562,9 +1682,76 @@ export async function persistExtractedReceipts(
 				sourceFilename: source.filename,
 				sourceContentType: source.contentType,
 			}),
-			...lineWrites,
+			...writes,
 		]);
 	}
+}
+
+/** The distinct, nameable alias keys of a receipt's lines. */
+function lineNames(items: ReceiptLine[]): string[] {
+	return [
+		...new Set(
+			items
+				.map((item) => normalizeProductName(item.rawName))
+				.filter((name) => name !== ""),
+		),
+	];
+}
+
+/**
+ * An extraction with each line's classification replaced by the one its
+ * learned alias would save it under — this account's own fix first, then the
+ * store's, then the global one — so the review screen opens on exactly what
+ * Save will write, and a category changed there is a deliberate fix
+ * (`lineWrites`). A line with no alias keeps the model's answer.
+ *
+ * The food flag follows the classification the same way it does when the
+ * reviewer picks one (`updateItemField` in `receipt-draft.ts`): `OTHER / Not
+ * Food` is non-food, anything else is food.
+ *
+ * Read-only: a store the receipt names but nothing was saved at yet is not
+ * created, it just has no store-scoped aliases.
+ */
+export async function withLearnedClassifications(
+	extracted: ExtractedReceipt,
+	userId: string,
+): Promise<ExtractedReceipt> {
+	const { items } = extracted.receipt;
+	const [store, aliasRows] = await Promise.all([
+		findStore(extracted.store),
+		readLearnedAliases(userId, lineNames(items)),
+	]);
+	if (aliasRows.length === 0) return extracted;
+	const learned = learnedAliasesFor(aliasRows, store?.id);
+
+	return {
+		...extracted,
+		receipt: {
+			...extracted.receipt,
+			items: items.map((item) => {
+				const [alias] = learned.get(normalizeProductName(item.rawName)) ?? [];
+				if (!alias || !isValidCategoryId(alias.categoryId)) return item;
+				// A stored name off today's list (a row written before the list
+				// was frozen) is left to the model's answer rather than prefilled
+				// into a pair Save would refuse.
+				const subcategory = canonicalizeSubcategory(
+					alias.categoryId,
+					alias.subcategoryName,
+				);
+				if (subcategory === null) return item;
+				const classification = {
+					category: alias.categoryId,
+					subcategory,
+					productType: alias.productTypeName,
+				};
+				return {
+					...item,
+					...classification,
+					pantryRelevant: !isNotFood(classification),
+				};
+			}),
+		},
+	};
 }
 
 /**
@@ -1580,26 +1767,20 @@ export async function persistExtractedReceipts(
  * reader. Products a line stops pointing at are left behind; they are global
  * rows, not this user's to delete.
  *
- * Each line resolves to the product its classification *as the user left it*
- * names, and the edit deliberately never consults or writes `product_aliases`:
+ * Every line is saved under the classification the user left it with. A
+ * line the edit left as it was lands back on the product it already pointed
+ * at, touching no alias — `getReceiptForUser` reads the name and
+ * classification off that very product, and every id here is derived from
+ * exactly those. A changed or added line resolves like a line on review
+ * (`lineWrites`): if its classification disagrees with the alias, that is a
+ * fix, and it writes this account's own alias.
  *
- * - **Not read,** because an alias hit discards the line's classification
- *   (see `persistExtractedReceipts`). On a first save that is the point; on an
- *   edit it would silently undo the very category fix the user just made,
- *   re-pointing the line at the product the alias already names.
- * - **Not written,** because an alias is global — it decides every future scan
- *   of that spelling, for every user. Whether a post-save fix should teach it
- *   is an open decision, so an edit leaves it alone.
+ * Unchanged lines are recognised by (printed name, product type) against the
+ * receipt's current lines rather than trusted from the form, which can't say
+ * which lines it changed. Without that, re-saving an old receipt would replay
+ * its stale classifications as fresh fixes over newer ones.
  *
- * That applies to a line *added* during an edit too, though it has no earlier
- * classification to protect: it can land on a different product row than an
- * alias would have picked. Accepted for now — the form can't tell the server
- * which lines are new, and the fix belongs with the alias decision.
- *
- * All four taxonomy tables are global, so nothing here updates a row. An
- * untouched line lands back on the product it already pointed at —
- * `getReceiptForUser` reads the name and classification off that very
- * product, and every id here is derived from exactly those.
+ * All four taxonomy tables are global, so nothing here updates a row.
  *
  * Returns whether a matching receipt existed, so the route can 404 a missing
  * or someone-else's id. Throws on an unpersistable date, before anything is
@@ -1610,13 +1791,23 @@ export async function updateReceiptForUser(
 	id: string,
 	edited: ExtractedReceipt,
 ): Promise<boolean> {
-	const [[row], store] = await Promise.all([
+	const [[row], store, currentLines, aliasRows] = await Promise.all([
 		db
 			.select({ id: receipts.id })
 			.from(receipts)
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
 			.limit(1),
 		resolveStore(edited.store),
+		db
+			.select({
+				rawName: products.rawName,
+				productTypeId: products.productTypeId,
+			})
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.innerJoin(products, eq(receiptItems.productId, products.id))
+			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
+		readLearnedAliases(userId, lineNames(edited.receipt.items)),
 	]);
 	if (!row) return false;
 
@@ -1633,13 +1824,26 @@ export async function updateReceiptForUser(
 	// every edit before it gets here.
 	const ownedReceiptId = sql`(select ${receipts.id} from ${receipts} where ${receipts.id} = ${id} and ${receipts.userId} = ${userId})`;
 
+	const lineKey = (rawName: string, productTypeId: string) =>
+		JSON.stringify([rawName, productTypeId]);
+	const unchanged = new Set(
+		currentLines.map((line) => lineKey(line.rawName, line.productTypeId)),
+	);
+	const targets = aliasTargets(learnedAliasesFor(aliasRows, store.id));
+
 	const taxonomies: LineTaxonomy[] = [];
-	const lineWrites: WriteStatement[] = [];
+	const writes: WriteStatement[] = [];
 	for (const item of edited.receipt.items) {
 		const taxonomy = lineTaxonomy(item);
-		taxonomies.push(taxonomy);
 		const productTypeId = taxonomy.productType.id;
-		lineWrites.push(
+		if (!unchanged.has(lineKey(item.rawName, productTypeId))) {
+			writes.push(
+				...lineWrites(item, ownedReceiptId, userId, targets, taxonomies),
+			);
+			continue;
+		}
+		taxonomies.push(taxonomy);
+		writes.push(
 			insertProductIfMissing(productTypeId, item.rawName),
 			insertReceiptItem(
 				ownedReceiptId,
@@ -1661,7 +1865,7 @@ export async function updateReceiptForUser(
 			})
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
 		db.delete(receiptItems).where(eq(receiptItems.receiptId, ownedReceiptId)),
-		...lineWrites,
+		...writes,
 	]);
 
 	return true;
