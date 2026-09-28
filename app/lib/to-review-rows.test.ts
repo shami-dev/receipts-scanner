@@ -47,6 +47,7 @@ function entry(
 				items: [ITEM],
 			},
 		},
+		extractionRecord: null,
 		...overrides,
 	};
 }

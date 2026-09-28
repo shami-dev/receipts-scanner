@@ -14,7 +14,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { chainOf } from "~/lib/store-chain";
 import { normalizeStoreName } from "~/lib/store-name";
 
@@ -166,6 +166,7 @@ afterAll(() => {
 
 beforeEach(async () => {
 	await db.delete(schema.receiptItems);
+	await db.delete(schema.receiptExtractions);
 	await db.delete(schema.receipts);
 	await db.delete(schema.productAliases);
 	await db.delete(schema.products);
@@ -2186,6 +2187,94 @@ describe("getReceiptForUser", () => {
 		await expect(
 			receiptsServer.getReceiptForUser(USER_ID, "no-such-id"),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("the extraction record", () => {
+	const record: ExtractionRecord = {
+		extractionModel: "extraction-model-2026-01-01",
+		extractionReasoningEffort: "medium",
+		extractionPromptHash: "c94cac838173",
+		classificationModel: "classification-model-2026-01-01",
+		classificationPromptHash: "0123456789ab",
+		extractionOutput: { store: { name: "LIDL" }, items: [{ name: "LEITE" }] },
+		classificationOutput: {
+			isPurchase: true,
+			items: [{ category: "DAIRY", subcategory: "Milk & Cream" }],
+		},
+	};
+
+	it("is saved with the receipt, the models' answers as they came", async () => {
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: receipt("Lidl", [line({ rawName: "Leite" })]),
+					source,
+					extraction: { record, source: "email" },
+				},
+			],
+			USER_ID,
+		);
+
+		const [saved] = await db.select().from(schema.receipts);
+		const rows = await db.select().from(schema.receiptExtractions);
+		expect(rows).toEqual([
+			{
+				...record,
+				id: expect.any(String),
+				receiptId: saved.id,
+				userId: USER_ID,
+				createdAt: expect.any(Date),
+				source: "email",
+			},
+		]);
+	});
+
+	it("is left out for a review that has none, and the receipt still saves", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+
+		expect(await db.select().from(schema.receipts)).toHaveLength(1);
+		expect(await db.select().from(schema.receiptExtractions)).toEqual([]);
+	});
+
+	it("is not written when the save is refused", async () => {
+		await expect(
+			receiptsServer.persistExtractedReceipts(
+				[
+					{
+						data: receipt("Lidl", [
+							line({ rawName: "Leite", subcategory: "Not a name" }),
+						]),
+						source,
+						extraction: { record, source: "upload" },
+					},
+				],
+				USER_ID,
+			),
+		).rejects.toThrow();
+
+		expect(await db.select().from(schema.receipts)).toEqual([]);
+		expect(await db.select().from(schema.receiptExtractions)).toEqual([]);
+	});
+
+	it("goes when its receipt is deleted, and only then", async () => {
+		await receiptsServer.persistExtractedReceipts(
+			[
+				{
+					data: receipt("Lidl", [line({ rawName: "Leite" })]),
+					source,
+					extraction: { record, source: "upload" },
+				},
+			],
+			USER_ID,
+		);
+		const [row] = await db.select().from(schema.receipts);
+
+		await receiptsServer.deleteReceiptForUser(OTHER_USER_ID, row.id);
+		expect(await db.select().from(schema.receiptExtractions)).toHaveLength(1);
+
+		await receiptsServer.deleteReceiptForUser(USER_ID, row.id);
+		expect(await db.select().from(schema.receiptExtractions)).toEqual([]);
 	});
 });
 

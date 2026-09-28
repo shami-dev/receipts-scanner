@@ -14,6 +14,18 @@
  * file: the bytes cannot drift.
  */
 
+import { createHash } from "node:crypto";
 import extractPromptV1 from "./prompts/extract.v1.md?raw";
 
 export const EXTRACTION_PROMPT = extractPromptV1;
+
+/**
+ * A prompt's fingerprint, in the bench's own form (`hashPrompt` in
+ * `bench/src/manifest.ts`): the first 12 hex characters of its SHA-256.
+ */
+export function hashPrompt(prompt: string): string {
+	return createHash("sha256").update(prompt).digest("hex").slice(0, 12);
+}
+
+/** `c94cac838173` — the `promptHash` every stored bench run records. */
+export const EXTRACTION_PROMPT_HASH = hashPrompt(EXTRACTION_PROMPT);

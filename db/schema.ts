@@ -395,6 +395,7 @@ export const receiptsRelations = relations(receipts, ({ one, many }) => ({
 		references: [stores.id],
 	}),
 	items: many(receiptItems),
+	extractions: many(receiptExtractions),
 }));
 
 /* =========================
@@ -499,6 +500,83 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
 }));
 
 /* =========================
+   Receipt Extraction
+========================= */
+
+/**
+ * How a saved receipt was read: which models and prompts produced it, and what
+ * each pass answered before anyone touched it.
+ *
+ * The saved receipt is what the user left it as after review; this row is what
+ * the models said. Side by side they are the "model vs. corrections" record a
+ * later model is measured against — so the outputs are the passes' own
+ * answers, not the app's post-processed version of them (Pass 2's is from
+ * before `validateClassification`).
+ *
+ * Written in the same batch as the receipt it describes
+ * (`persistExtractedReceipts`), and deleted with it. Several rows per receipt
+ * are allowed — one per extraction, should a receipt ever be re-read — so
+ * nothing here is unique by `receiptId`.
+ *
+ * The prompt hashes are SHA-256 prefixes, the same form as the bench's
+ * `promptHash`; the extraction one is the bench's own (`c94cac838173` for
+ * `extract.v1.md`). Nothing reads this table yet.
+ */
+export const receiptExtractions = sqliteTable(
+	"receipt_extractions",
+	{
+		id: text("id").primaryKey(),
+
+		receiptId: text("receipt_id")
+			.notNull()
+			.references(() => receipts.id, { onDelete: "cascade" }),
+
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id),
+
+		createdAt: integer("created_at", { mode: "timestamp" })
+			.notNull()
+			.default(sql`(unixepoch())`),
+
+		/** Pass 1: the dated model snapshot and its reasoning effort. */
+		extractionModel: text("extraction_model").notNull(),
+		extractionReasoningEffort: text("extraction_reasoning_effort").notNull(),
+		extractionPromptHash: text("extraction_prompt_hash").notNull(),
+
+		/** Pass 2: the dated model snapshot. */
+		classificationModel: text("classification_model").notNull(),
+		classificationPromptHash: text("classification_prompt_hash").notNull(),
+
+		/** Pass 1's answer, in the wire schema (`openaiReceiptSchema`). */
+		extractionOutput: text("extraction_output", { mode: "json" }).notNull(),
+
+		/** Pass 2's answer, as the model gave it. */
+		classificationOutput: text("classification_output", {
+			mode: "json",
+		}).notNull(),
+
+		/** How the file arrived — the pending row's `source`. */
+		source: text("source", { enum: ["upload", "email"] }).notNull(),
+	},
+	(table) => [index("receipt_extractions_receipt_id_idx").on(table.receiptId)],
+);
+
+export const receiptExtractionsRelations = relations(
+	receiptExtractions,
+	({ one }) => ({
+		receipt: one(receipts, {
+			fields: [receiptExtractions.receiptId],
+			references: [receipts.id],
+		}),
+		user: one(user, {
+			fields: [receiptExtractions.userId],
+			references: [user.id],
+		}),
+	}),
+);
+
+/* =========================
    Pending Receipt
 ========================= */
 
@@ -533,6 +611,16 @@ export const pendingReceipts = sqliteTable(
 
 		/** The OpenAI extraction, as returned to the review page. */
 		extracted: text("extracted", { mode: "json" }).notNull(),
+
+		/**
+		 * How `extracted` was produced — models, prompt hashes and each pass's
+		 * own answer (`ExtractionRecord` in `openai.server.ts`). Kept apart
+		 * from `extracted` because that one goes to the browser and comes back
+		 * edited; this one never leaves the server, and becomes the saved
+		 * receipt's `receipt_extractions` row. Null on a row written before it
+		 * existed.
+		 */
+		extractionRecord: text("extraction_record", { mode: "json" }),
 
 		/**
 		 * Delivery URL of a browser-renderable, screen-sized JPEG of the

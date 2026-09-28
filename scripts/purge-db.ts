@@ -3,6 +3,7 @@ import { describeDbUrl, resolveDbConfig } from "../db/config";
 
 const {
 	receiptItems,
+	receiptExtractions,
 	receipts,
 	session,
 	account,
@@ -45,6 +46,8 @@ async function purgeDb() {
 	// Delete in dependency order (children first)
 	await db.delete(receiptItems);
 	console.log("  deleted receipt_items");
+	await db.delete(receiptExtractions);
+	console.log("  deleted receipt_extractions");
 	await db.delete(receipts);
 	console.log("  deleted receipts");
 	await db.delete(session);

@@ -10,7 +10,11 @@ import {
 	mapOpenAiReceipt,
 	openaiReceiptSchema,
 } from "./extraction-openai-schema";
-import { EXTRACTION_PROMPT } from "./extraction-prompt.server";
+import {
+	EXTRACTION_PROMPT,
+	EXTRACTION_PROMPT_HASH,
+	hashPrompt,
+} from "./extraction-prompt.server";
 import {
 	type CanonicalLine,
 	type CanonicalReceipt,
@@ -300,6 +304,17 @@ ${numberedItems}`;
 }
 
 /**
+ * The classification prompt's fingerprint. Unlike Pass 1's, the prompt is
+ * built per receipt — the store and the product names are in it — so what is
+ * hashed is the prompt built around fixed placeholders: every byte of the
+ * rules and the list, and none of any one receipt. Any edit to either gives a
+ * new hash.
+ */
+export const CLASSIFICATION_PROMPT_HASH = hashPrompt(
+	buildClassificationPrompt("{store}", ["{product}"]),
+);
+
+/**
  * The things the structured-output schema cannot guarantee on its own: that
  * there is exactly one classification per product sent (it depends on the
  * input, not the shape), that the subcategory belongs to the category it came
@@ -400,6 +415,33 @@ export type ExtractedReceipt = {
 };
 
 /**
+ * How one receipt was read: the models and prompts behind each pass, and each
+ * pass's own answer. Stored on the pending row and, once the receipt is saved,
+ * as its `receipt_extractions` row — see that table in `db/schema.ts`.
+ *
+ * The outputs are the models' answers as parsed from their structured output,
+ * before this app does anything to them: Pass 1's in the wire schema (not yet
+ * mapped to the canonical one), Pass 2's before `validateClassification`
+ * re-files or blanks anything. That is what makes the record a fair
+ * comparison with what the user saved.
+ */
+export type ExtractionRecord = {
+	extractionModel: string;
+	extractionReasoningEffort: string;
+	extractionPromptHash: string;
+	classificationModel: string;
+	classificationPromptHash: string;
+	extractionOutput: unknown;
+	classificationOutput: unknown;
+};
+
+/** One file's extraction, and the record of how it was made. */
+export type ExtractionResult = {
+	extracted: ExtractedReceipt;
+	record: ExtractionRecord;
+};
+
+/**
  * Multimodal: reads the file itself. `openai-vision:gpt-5.4-mini-2026-03-17` at
  * `medium` effort / `low` verbosity is the accuracy pick of
  * `bench/results/dev-shortlist.md`: 97.7% `lineF1` (mean of 3) against
@@ -452,6 +494,7 @@ async function extractOneReceipt(
 ): Promise<{
 	receipt: CanonicalReceipt;
 	reconciliation: ReconciliationResult;
+	output: unknown;
 }> {
 	const base64 = data.toString("base64");
 
@@ -544,14 +587,14 @@ async function extractOneReceipt(
 		);
 	}
 
-	return { receipt, reconciliation: check };
+	return { receipt, reconciliation: check, output: parsed };
 }
 
 async function classifyReceipt(
 	client: OpenAI,
 	storeName: string,
 	rawNames: string[],
-): Promise<ReceiptClassification> {
+): Promise<{ classification: ReceiptClassification; output: unknown }> {
 	const response = await withReadableSchemaError("item classification", () =>
 		client.responses.parse({
 			model: CLASSIFICATION_MODEL,
@@ -572,8 +615,11 @@ async function classifyReceipt(
 	}
 
 	return {
-		isPurchase: parsed.isPurchase,
-		items: validateClassification(parsed.items, rawNames.length),
+		classification: {
+			isPurchase: parsed.isPurchase,
+			items: validateClassification(parsed.items, rawNames.length),
+		},
+		output: parsed,
 	};
 }
 
@@ -589,27 +635,28 @@ async function classifyReceipt(
  *   is not accepted here — callers convert it to JPEG first, since OpenAI's
  *   vision API doesn't read HEIC.
  * @param _userId - Reserved for future use (e.g. logging); not used by OpenAI
- * @returns Array of validated extraction results, one per file
+ * @returns Array of validated extraction results, one per file, each with
+ *   the record of how it was made
  */
 export async function extractReceiptFromFile(
 	files: { filename: string; data: Buffer; mimeType: string }[],
 	_userId: string,
-): Promise<ExtractedReceipt[]> {
+): Promise<ExtractionResult[]> {
 	const client = getOpenAIClient();
-	const results: ExtractedReceipt[] = [];
+	const results: ExtractionResult[] = [];
 
 	for (const { filename, data, mimeType } of files) {
-		const { receipt: extraction, reconciliation } = await extractOneReceipt(
-			client,
-			filename,
-			data,
-			mimeType,
-		);
-		const classification = await classifyReceipt(
-			client,
-			extraction.store.name,
-			extraction.items.map((item) => item.rawName),
-		);
+		const {
+			receipt: extraction,
+			reconciliation,
+			output: extractionOutput,
+		} = await extractOneReceipt(client, filename, data, mimeType);
+		const { classification, output: classificationOutput } =
+			await classifyReceipt(
+				client,
+				extraction.store.name,
+				extraction.items.map((item) => item.rawName),
+			);
 
 		// A coupon or information slip forced through Pass 1's `.min(1)` items
 		// array, corroborated by nothing having been paid. Refused here the same
@@ -631,7 +678,7 @@ export async function extractReceiptFromFile(
 			...classification.items[i],
 		}));
 
-		results.push({
+		const extracted: ExtractedReceipt = {
 			store: {
 				name: extraction.store.name,
 				address: extraction.store.address,
@@ -651,6 +698,19 @@ export async function extractReceiptFromFile(
 				basketDiscountCents: extraction.basketDiscountCents,
 				items,
 				reconciliation,
+			},
+		};
+
+		results.push({
+			extracted,
+			record: {
+				extractionModel: EXTRACTION_MODEL,
+				extractionReasoningEffort: EXTRACTION_REASONING_EFFORT,
+				extractionPromptHash: EXTRACTION_PROMPT_HASH,
+				classificationModel: CLASSIFICATION_MODEL,
+				classificationPromptHash: CLASSIFICATION_PROMPT_HASH,
+				extractionOutput,
+				classificationOutput,
 			},
 		});
 	}

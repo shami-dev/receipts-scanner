@@ -330,6 +330,12 @@ export async function action({ request, context }: Route.ActionArgs) {
 						filename: pending.filename,
 						contentType: pending.contentType,
 					},
+					// Read from the pending row, never the payload: it is the
+					// models' answer, which the browser has no say in.
+					extraction: pending.extractionRecord && {
+						record: pending.extractionRecord,
+						source: pending.source,
+					},
 				},
 			],
 			userId,

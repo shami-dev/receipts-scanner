@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
@@ -19,6 +19,11 @@ export type PendingReceiptEntry = {
 	 */
 	previewUrl: string | null;
 	extracted: ExtractedReceipt;
+	/**
+	 * How `extracted` was produced, or `null` for a row written before this was
+	 * recorded. Server-only: the review page never sends it to the browser.
+	 */
+	extractionRecord: ExtractionRecord | null;
 	/** How this row came to exist. */
 	source: "upload" | "email";
 	/** The sender's address, for an `"email"`-sourced row. */
@@ -55,6 +60,8 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		// Written by `setPendingReceipt` from a parsed extraction and read back
 		// by the same process family; the column is opaque JSON to the driver.
 		extracted: row.extracted as ExtractedReceipt,
+		// Same: written by `setPendingReceipt` from `extractReceiptFromFile`.
+		extractionRecord: row.extractionRecord as ExtractionRecord | null,
 		source: row.source,
 		sourceFrom: row.sourceFrom,
 		sourceSubject: row.sourceSubject,
@@ -83,6 +90,7 @@ export async function setPendingReceipt(entry: {
 	contentType: string;
 	previewUrl?: string;
 	extracted: ExtractedReceipt;
+	extractionRecord?: ExtractionRecord;
 	source?: "upload" | "email";
 	sourceFrom?: string;
 	sourceSubject?: string;
@@ -97,6 +105,7 @@ export async function setPendingReceipt(entry: {
 		contentType: entry.contentType,
 		previewUrl: entry.previewUrl ?? null,
 		extracted: entry.extracted,
+		extractionRecord: entry.extractionRecord ?? null,
 		source: entry.source ?? "upload",
 		sourceFrom: entry.sourceFrom ?? null,
 		sourceSubject: entry.sourceSubject ?? null,

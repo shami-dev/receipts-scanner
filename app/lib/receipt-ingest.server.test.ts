@@ -15,7 +15,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import {
 	NON_RECEIPT_MESSAGE,
 	NonPurchaseError,
@@ -169,6 +169,16 @@ const extracted: ExtractedReceipt = {
 	},
 };
 
+const record: ExtractionRecord = {
+	extractionModel: "extraction-model",
+	extractionReasoningEffort: "medium",
+	extractionPromptHash: "c94cac838173",
+	classificationModel: "classification-model",
+	classificationPromptHash: "0123456789ab",
+	extractionOutput: { store: { name: "Loja A" } },
+	classificationOutput: { isPurchase: true, items: [] },
+};
+
 type FileType = "pdf" | "jpeg" | "png" | "heic";
 
 /** Puts a file where the browser would have put it, and names that place. */
@@ -228,7 +238,7 @@ afterAll(() => {
 beforeEach(async () => {
 	vi.clearAllMocks();
 	cloudinary.stored.clear();
-	extractReceiptFromFile.mockResolvedValue([extracted]);
+	extractReceiptFromFile.mockResolvedValue([{ extracted, record }]);
 	await db.delete(schema.pendingReceipts);
 	await db.delete(schema.receiptItems);
 	await db.delete(schema.receipts);
@@ -260,6 +270,8 @@ describe("ingesting a file the browser uploaded", () => {
 			contentType: "image/jpeg",
 			previewUrl: PREVIEW_URL,
 			extracted,
+			// Kept beside the extraction for the save to record, not inside it.
+			extractionRecord: record,
 		});
 	});
 
@@ -267,17 +279,20 @@ describe("ingesting a file the browser uploaded", () => {
 		const { hash, fileType } = await upload(JPEG, "jpeg");
 		extractReceiptFromFile.mockResolvedValue([
 			{
-				...extracted,
-				receipt: {
-					...extracted.receipt,
-					reconciliation: {
-						ok: false,
-						failures: [
-							{ oracle: "total", message: "Banana totals don't add up." },
-							{ oracle: "ean", message: "Banana has an invalid EAN." },
-						],
+				extracted: {
+					...extracted,
+					receipt: {
+						...extracted.receipt,
+						reconciliation: {
+							ok: false,
+							failures: [
+								{ oracle: "total", message: "Banana totals don't add up." },
+								{ oracle: "ean", message: "Banana has an invalid EAN." },
+							],
+						},
 					},
 				},
+				record,
 			},
 		]);
 

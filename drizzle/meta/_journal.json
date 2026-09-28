@@ -148,6 +148,13 @@
 			"when": 1790592237901,
 			"tag": "0020_product_alias_user",
 			"breakpoints": true
+		},
+		{
+			"idx": 21,
+			"version": "6",
+			"when": 1790593882997,
+			"tag": "0021_receipt_extractions",
+			"breakpoints": true
 		}
 	]
 }
