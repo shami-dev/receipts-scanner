@@ -357,9 +357,9 @@ export async function ingestReceiptFile({
 		);
 	}
 
-	let extracted: Awaited<ReturnType<typeof extractReceiptFromFile>>;
+	let results: Awaited<ReturnType<typeof extractReceiptFromFile>>;
 	try {
-		extracted = await withTimeout(
+		results = await withTimeout(
 			extractReceiptFromFile(
 				[await modelReadableCopy(data, filename, fileType, publicId)],
 				userId,
@@ -394,7 +394,8 @@ export async function ingestReceiptFile({
 			cloudinaryPublicId: publicId,
 			contentType: MIME_TYPE_BY_TYPE[fileType],
 			previewUrl: await storeReceiptPreview(data, publicId, fileType),
-			extracted: extracted[0],
+			extracted: results[0].extracted,
+			extractionRecord: results[0].record,
 			source: source.kind,
 			...(source.kind === "email"
 				? { sourceFrom: source.from, sourceSubject: source.subject }
@@ -404,7 +405,7 @@ export async function ingestReceiptFile({
 			ok: true,
 			token,
 			needsReviewCount:
-				extracted[0].receipt.reconciliation?.failures.length ?? 0,
+				results[0].extracted.receipt.reconciliation?.failures.length ?? 0,
 		};
 	} catch {
 		// A duplicate-key failure here means another request ingested this

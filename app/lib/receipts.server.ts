@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
 import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
@@ -40,6 +40,7 @@ const {
 	productAliases,
 	receipts,
 	receiptItems,
+	receiptExtractions,
 } = schema;
 
 export async function getTotalsForUserInRange(
@@ -508,6 +509,14 @@ export async function deleteReceiptForUser(
 		if (!row) return null;
 
 		await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
+		await tx
+			.delete(receiptExtractions)
+			.where(
+				and(
+					eq(receiptExtractions.receiptId, id),
+					eq(receiptExtractions.userId, userId),
+				),
+			);
 		await tx.delete(receipts).where(eq(receipts.id, id));
 		return row;
 	});
@@ -1562,6 +1571,15 @@ export type ReceiptSource = {
 };
 
 /**
+ * How a receipt about to be saved was extracted, for its `receipt_extractions`
+ * row: the pending row's record and how its file arrived.
+ */
+export type ReceiptExtraction = {
+	record: ExtractionRecord;
+	source: "upload" | "email";
+};
+
+/**
  * The transaction date a receipt may be written with, or a thrown error. The
  * persistence boundary for both a first save and an edit — neither the review
  * action nor the edit action is trusted to have checked.
@@ -1645,12 +1663,21 @@ function insertReceiptItem(
  * It used to be the other way round: an alias hit discarded the line's
  * classification, so a category picked on review was silently replaced by
  * whatever the alias had learned first.
+ *
+ * A receipt that comes with its `extraction` gets its `receipt_extractions`
+ * row in the same batch, so a saved receipt never lacks the record of how it
+ * was read.
  */
 export async function persistExtractedReceipts(
-	extracted: { data: ExtractedReceipt; source: ReceiptSource }[],
+	extracted: {
+		data: ExtractedReceipt;
+		source: ReceiptSource;
+		/** Omitted for a pending row written before extractions were recorded. */
+		extraction?: ReceiptExtraction | null;
+	}[],
 	userId: string,
 ): Promise<void> {
-	for (const { data: receiptData, source } of extracted) {
+	for (const { data: receiptData, source, extraction } of extracted) {
 		const transactionDate = persistableTransactionDate(
 			receiptData.receipt.transactionDate,
 		);
@@ -1682,9 +1709,34 @@ export async function persistExtractedReceipts(
 				sourceFilename: source.filename,
 				sourceContentType: source.contentType,
 			}),
+			...(extraction
+				? [insertReceiptExtraction(receiptId, userId, extraction)]
+				: []),
 			...writes,
 		]);
 	}
+}
+
+/** The saved receipt's record of how it was extracted — see `receiptExtractions`. */
+function insertReceiptExtraction(
+	receiptId: string,
+	userId: string,
+	{ record, source }: ReceiptExtraction,
+): WriteStatement {
+	return db.insert(receiptExtractions).values({
+		id: randomUUID(),
+		receiptId,
+		userId,
+		createdAt: new Date(),
+		extractionModel: record.extractionModel,
+		extractionReasoningEffort: record.extractionReasoningEffort,
+		extractionPromptHash: record.extractionPromptHash,
+		classificationModel: record.classificationModel,
+		classificationPromptHash: record.classificationPromptHash,
+		extractionOutput: record.extractionOutput,
+		classificationOutput: record.classificationOutput,
+		source,
+	});
 }
 
 /** The distinct, nameable alias keys of a receipt's lines. */

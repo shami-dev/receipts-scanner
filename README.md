@@ -53,6 +53,7 @@ erDiagram
     user ||--o{ receipts : owns
     stores ||--o{ receipts : "sold at"
     receipts ||--o{ receipt_items : contains
+    receipts ||--o{ receipt_extractions : "read by"
     products ||--o{ receipt_items : "appears as"
     product_types ||--o{ products : groups
     subcategories ||--o{ product_types : groups
@@ -65,8 +66,12 @@ shared and grow as receipts are scanned: a raw line like `PAO TRIGO DA AVO` beco
 makes the dashboard's three breakdowns a single query shape at three depths rather than
 three different features.
 
-`receipts` and `receipt_items` are the only user-owned tables, and **every query is scoped
-by `userId`** — see [`app/lib/receipts.server.ts`](app/lib/receipts.server.ts).
+`receipts`, `receipt_items` and `receipt_extractions` hold each user's saved data, and
+**every query is scoped by `userId`** — see [`app/lib/receipts.server.ts`](app/lib/receipts.server.ts).
+
+Each saved receipt also gets a `receipt_extractions` row: the models and prompt hashes
+that read it, and both passes' answers before any review. What was saved, next to what the
+models said, is the record a later model is compared against.
 
 Better Auth owns `user`, `session`, `account` and `verification`
 ([`db/schema.ts`](db/schema.ts)); sessions last 12 hours and do not auto-refresh.

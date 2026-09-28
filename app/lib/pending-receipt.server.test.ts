@@ -13,7 +13,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 
 /**
  * These run against a real (temporary, local) libSQL database rather than a
@@ -98,6 +98,42 @@ beforeEach(async () => {
 });
 
 describe("pending receipts", () => {
+	it("keeps the record of how the extraction was made, and has none without one", async () => {
+		const record: ExtractionRecord = {
+			extractionModel: "extraction-model",
+			extractionReasoningEffort: "medium",
+			extractionPromptHash: "c94cac838173",
+			classificationModel: "classification-model",
+			classificationPromptHash: "0123456789ab",
+			extractionOutput: { store: { name: "REWE" } },
+			classificationOutput: { isPurchase: true, items: [] },
+		};
+		const withRecord = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "a.pdf",
+			cloudinaryPublicId: "receipts/user-1/a.pdf",
+			contentType: "application/pdf",
+			extracted,
+			extractionRecord: record,
+		});
+		const withoutRecord = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "b.pdf",
+			cloudinaryPublicId: "receipts/user-1/b.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+
+		expect(
+			(await pendingReceipts.getPendingReceipt(withRecord, USER_ID))
+				?.extractionRecord,
+		).toEqual(record);
+		expect(
+			(await pendingReceipts.getPendingReceipt(withoutRecord, USER_ID))
+				?.extractionRecord,
+		).toBeNull();
+	});
+
 	it("round-trips an extraction through the database", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
