@@ -66,7 +66,7 @@ const eur = (cents: number) => formatCurrency(cents);
 // ---- seed (integer cents) --------------------------------------------------
 
 const CATEGORIES: [string, number, number][] = [
-	["Produce", 98_620, 3],
+	["Fruit & Vegetables", 98_620, 3],
 	["Dairy", 74_255, 5],
 	["Meat", 69_840, 4],
 	["Pantry", 65_130, 5],
@@ -213,7 +213,7 @@ function comparisonCase(
 			receiptCount: comparison.receipts,
 		},
 		monthlyRows,
-		topSpend: { label: "Produce", cents: 89_170 },
+		topSpend: { label: "Fruit & Vegetables", cents: 89_170 },
 		firstReceiptDate: FIRST_RECEIPT,
 		now: MONTH_NOW,
 	});
@@ -428,15 +428,15 @@ const STORES_ALL_GROUPED = buildStoreTableRows(
 // route's own ranking, tie-break and share arithmetic. `HOUSEHOLD` is off the
 // current vocabulary on purpose: it keeps its stored name and loses its glyph.
 const SUBCATEGORY_SEED: [string, string, string, number][] = [
-	["PRODUCE", "Produce", "Fresh Fruit", 11_240],
+	["PRODUCE", "Fruit & Vegetables", "Fresh Fruit", 11_240],
 	["DAIRY", "Dairy & Eggs", "Cheese", 7_160],
 	["SNACKS", "Snacks", "Chocolate & Sweets", 5_830],
-	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Poultry", 5_490],
-	["MEAT_SEAFOOD", "Meat & Seafood", "Fresh Seafood", 4_820],
+	["MEAT_SEAFOOD", "Meat & Fish", "Fresh Poultry", 5_490],
+	["MEAT_SEAFOOD", "Meat & Fish", "Fresh Fish & Seafood", 4_820],
 	["BAKERY", "Bakery", "Bread & Rolls", 4_110],
 	["BEVERAGES", "Drinks", "Coffee & Tea", 3_380],
-	["PRODUCE", "Produce", "Fresh Vegetables", 3_050],
-	["PANTRY", "Pantry", "Condiments & Sauces", 2_140],
+	["PRODUCE", "Fruit & Vegetables", "Fresh Vegetables", 3_050],
+	["PANTRY", "Pantry", "Sauces, Oils & Vinegar", 2_140],
 	["HOUSEHOLD", "Household", "Cleaning", 1_180],
 ];
 const SUBCATEGORY_SPEND: SubcategorySpendInput[] = SUBCATEGORY_SEED.map(
@@ -838,7 +838,7 @@ export default function DevFlowC() {
 											subcategory="Artisanal Kimchi"
 											categoryId="PANTRY"
 										/>
-										off-vocabulary proposal → category glyph
+										unknown name → category glyph
 									</li>
 									<li className="flex items-center gap-1.5 text-sm text-base-content/80">
 										<SubcategoryImage subcategory="Artisanal Kimchi" />

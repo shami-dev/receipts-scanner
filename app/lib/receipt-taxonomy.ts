@@ -1,21 +1,22 @@
 /**
- * Receipt taxonomy: the closed set of category IDs, the canonical subcategory
- * vocabulary under each, and the key that decides when two spellings of a
- * subcategory are the same one.
+ * Receipt taxonomy: the closed set of category IDs, the fixed subcategory list
+ * under each, and the key that decides when two spellings of a subcategory are
+ * the same one.
  *
- * The vocabulary is *canonical*, not locked. Pass 2 may propose a name outside
- * it — that is the roadmap's entity-resolution layer 3, and a taxonomy that
- * could never grow would quietly file every unanticipated product under
- * "Uncategorized". What it may not do is drift: `chicken` and `Chicken` are one
- * subcategory, and `Chocolate` typed twice must not become two rows that split
- * every total between them.
+ * The list is *closed*. Pass 2 answers from it (its structured output is an
+ * enum of these names), the review screen offers only these names, and the
+ * write boundary refuses anything else. It used to be open — Pass 2 could
+ * propose a name and the review select grew with every name ever saved — but
+ * a household's history is only comparable across months if its buckets hold
+ * still, and subcategory names are part of stored ids, so a name that drifts
+ * splits every total it touches.
  *
- * `subcategoryKey` is what makes that true, and it is deliberately the *same*
- * function that derives a subcategory's primary key in `receipts.server.ts`.
- * Matching against the canonical set and colliding in the database therefore
- * cannot disagree — before, they did: the lookup compared display names while
- * the id was built from a normalised one, so `produce` missed a stored
- * `Produce` and then tried to insert the id that row already held.
+ * Names are plain English a non-native reader knows ("Fruit & Vegetables",
+ * not "Produce"), in British spelling where the two differ.
+ *
+ * `subcategoryKey` is deliberately the *same* function that derives a
+ * subcategory's primary key in `receipts.server.ts`, so resolving a name here
+ * and colliding in the database cannot disagree.
  */
 
 export const CATEGORY_IDS = [
@@ -49,33 +50,38 @@ export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
 	DELI: "Prepared Foods",
 	NUTRITION: "Nutrition",
 	FROZEN: "Frozen",
-	MEAT_SEAFOOD: "Meat & Seafood",
+	MEAT_SEAFOOD: "Meat & Fish",
 	PANTRY: "Pantry",
-	PRODUCE: "Produce",
+	PRODUCE: "Fruit & Vegetables",
 	SNACKS: "Snacks",
 	OTHER: "Other",
 };
 
 /**
- * The canonical subcategory vocabulary, per category. `as const` rather than a
- * plain `readonly string[]` so that `SubcategoryName` below is the literal
- * union — the type `subcategory-emoji.ts` and the tests check their own maps
- * against at compile time, instead of hoping the two stay in step.
+ * The fixed subcategory list, per category. `as const` rather than a plain
+ * `readonly string[]` so that `SubcategoryName` below is the literal union —
+ * the type `subcategory-emoji.ts` and the tests check their own maps against
+ * at compile time, instead of hoping the two stay in step.
  *
- * British English throughout ("Savoury", not "Savory"). State of matter comes
- * first: everything frozen files under `FROZEN`, whatever it is, so there is
- * no "Frozen Fish" here under `MEAT_SEAFOOD`. Canned or jarred fish and
- * seafood is `MEAT_SEAFOOD / Canned Fish & Seafood`; every other canned or
- * jarred item is `PANTRY / Canned & Jarred Goods`. The full set of
+ * State of matter comes first: everything frozen files under `FROZEN`,
+ * whatever it is, so there is no "Frozen Fish" here under `MEAT_SEAFOOD`.
+ * Canned fish and seafood is `MEAT_SEAFOOD / Canned Fish & Seafood`; every
+ * other canned or jarred item is `PANTRY / Cans & Jars`. The full set of
  * overlap rules lives in `openai.server.ts`'s `buildClassificationPrompt`.
+ *
+ * There is no "Uncategorized". Food with no home is `OTHER / Other Food`, a
+ * non-food item is `OTHER / Not Food`, and an item nobody could place reaches
+ * review with no subcategory at all — Save waits for the reviewer to pick one
+ * (`validateDraft` in `receipt-draft.ts`), so "unknown" never reaches the
+ * database.
  */
 export const SUBCATEGORIES_BY_CATEGORY = {
-	BABY: ["Baby Food & Purees", "Infant Formula", "Baby Cereals & Snacks"],
+	BABY: ["Baby Food", "Baby Formula", "Baby Cereals & Snacks"],
 	BAKERY: [
 		"Bread & Rolls",
 		"Cakes & Pastries",
 		"Cookies & Biscuits",
-		"Tortillas & Flatbreads",
+		"Wraps & Flatbreads",
 	],
 	BEVERAGES: [
 		"Alcohol",
@@ -91,15 +97,10 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 		"Plant-Based Dairy",
 		"Eggs",
 		"Milk & Cream",
-		"Refrigerated Dough & Desserts",
+		"Chilled Desserts & Dough",
 		"Yogurt",
 	],
-	DELI: [
-		"Ready Meals",
-		"Salads & Sides",
-		"Rotisserie & Hot Bar",
-		"Deli Meats & Cheeses",
-	],
+	DELI: ["Ready Meals", "Salads & Sides", "Hot Food", "Sliced Meats & Cheeses"],
 	NUTRITION: [
 		"Energy & Protein Bars",
 		"Vitamins & Supplements",
@@ -109,36 +110,36 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 	FROZEN: [
 		"Frozen Breakfast",
 		"Ice Cream & Frozen Desserts",
-		"Frozen Fruit & Veg",
+		"Frozen Fruit & Vegetables",
 		"Frozen Meals & Pizza",
-		"Frozen Meat & Seafood",
+		"Frozen Meat & Fish",
 	],
 	MEAT_SEAFOOD: [
 		"Canned Fish & Seafood",
 		"Fresh Beef, Pork & Lamb",
 		"Fresh Poultry",
-		"Fresh Seafood",
+		"Fresh Fish & Seafood",
 		"Plant-Based Meat",
 		"Cured & Smoked Meat",
 	],
 	PANTRY: [
 		"Baking Supplies",
-		"Canned & Jarred Goods",
+		"Cans & Jars",
 		"Cereal & Oats",
-		"Condiments & Sauces",
+		"Sauces, Oils & Vinegar",
 		"Rice, Pasta & Noodles",
-		"International & Regional Foods",
-		"Boxed Meals",
+		"World Foods",
+		"Instant Meals",
 		"Spices & Herbs",
-		"Soups & Broths",
+		"Soups & Stock",
 		"Spreads & Jams",
 	],
 	PRODUCE: [
 		"Fresh Fruit",
 		"Fresh Herbs",
 		"Fresh Vegetables",
-		"Packaged Salads & Greens",
-		"Prepared Fruit & Vegetables",
+		"Salad Leaves",
+		"Cut Fruit & Vegetables",
 	],
 	SNACKS: [
 		"Chocolate & Sweets",
@@ -147,28 +148,33 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 		"Nuts & Dried Fruit",
 		"Snack & Granola Bars",
 	],
-	OTHER: ["Other Edible", "Not food", "Uncategorized"],
+	OTHER: ["Other Food", "Not Food"],
 } as const satisfies Record<CategoryId, readonly string[]>;
 
 /** Every name in the canonical vocabulary, as a literal union. */
 export type SubcategoryName =
 	(typeof SUBCATEGORIES_BY_CATEGORY)[CategoryId][number];
 
-/**
- * The subcategory a line falls back to when nothing else is known — a blank
- * row the user added, or a classification with no usable name on it. Typed
- * against the vocabulary so it cannot rot into a string the set doesn't hold.
- *
- * Canonical under **every** category, not just the `OTHER` it is listed under.
- * A `DAIRY` line with no usable subcategory is filed `DAIRY:uncategorized`,
- * and that row is a legitimate "not filed yet" — flagging it as a *proposal*
- * would be telling the user the model suggested a new word when nothing
- * suggested anything. Offering it everywhere also gives a reviewer an honest
- * option when none of the names fit, instead of forcing a mis-file.
- */
-export const FALLBACK_SUBCATEGORY: SubcategoryName = "Uncategorized";
+/** Every subcategory name, across all categories — Pass 2's output enum. */
+export const SUBCATEGORY_NAMES: readonly SubcategoryName[] =
+	CATEGORY_IDS.flatMap((id) => SUBCATEGORIES_BY_CATEGORY[id]);
 
-const FALLBACK_KEY = "uncategorized";
+/**
+ * Where a non-food item lives. The pair is the whole meaning of "not food":
+ * `isNotFood` below is what the review screen and Pass 2's validation derive
+ * `pantryRelevant` from, so the flag and the category cannot disagree.
+ */
+export const NOT_FOOD_SUBCATEGORY: SubcategoryName = "Not Food";
+
+export function isNotFood(item: {
+	category: string;
+	subcategory: string;
+}): boolean {
+	return (
+		item.category === "OTHER" &&
+		subcategoryKey(item.subcategory) === subcategoryKey(NOT_FOOD_SUBCATEGORY)
+	);
+}
 
 const CATEGORY_SET = new Set<string>(CATEGORY_IDS);
 
@@ -216,133 +222,47 @@ export function subcategoryKey(value: string): string {
  * write time (`receipts.server.ts`), duplicated here so the review screen can
  * look up a subcategory's own product types before anything is saved.
  *
- * `name` must already be resolved (e.g. `canonicalizeSubcategory(...)?.name`),
- * not raw typed text — that's what the write path keys on.
+ * `name` must already be resolved (`canonicalizeSubcategory`), not raw typed
+ * text — that's what the write path keys on.
  */
 export function subcategoryIdFor(categoryId: CategoryId, name: string): string {
 	return `${categoryId}:${subcategoryKey(name)}`;
 }
 
-/** Canonical names for a category, indexed by key. Built once per category. */
-const CANONICAL_BY_KEY: Map<CategoryId, Map<string, string>> = new Map(
+/** The list's own spelling for a category, indexed by key. Built once. */
+const NAME_BY_KEY: Map<CategoryId, Map<string, SubcategoryName>> = new Map(
 	CATEGORY_IDS.map((categoryId) => [
 		categoryId,
 		new Map(
-			SUBCATEGORIES_BY_CATEGORY[categoryId].map((name) => [
-				subcategoryKey(name),
-				name as string,
-			]),
+			SUBCATEGORIES_BY_CATEGORY[categoryId].map(
+				(name): [string, SubcategoryName] => [subcategoryKey(name), name],
+			),
 		),
 	]),
 );
 
 /**
- * A subcategory name resolved against the canonical vocabulary.
+ * Resolve a subcategory name against a category's fixed list.
  *
- * `canonical: false` is not an error and not a rejection — it is a *proposal*,
- * carried through to the review screen where a human either keeps it or picks
- * a canonical name instead. Coercing it to "Uncategorized" here would throw
- * away the one piece of information that says the vocabulary has a gap.
- */
-export interface CanonicalSubcategory {
-	/** The name to store and display. */
-	name: string;
-	/** Whether `name` came from the canonical set for its category. */
-	canonical: boolean;
-}
-
-/**
- * Resolve a subcategory name against a category's canonical vocabulary.
- *
- * A canonical match returns the vocabulary's own spelling, so `chicken` and
- * `CHICKEN` both come back as `Chicken` and only one of them can ever reach
- * the database. Anything else comes back as the caller's own text — trimmed
- * and space-collapsed, but never re-cased, because inventing a capitalisation
- * is just a second kind of drift.
- *
- * Returns `null` when the value carries no letters or digits at all; there is
- * no name in it to canonicalise, and a caller that has one wants
- * `FALLBACK_SUBCATEGORY`, not `""`.
+ * A match returns the list's own spelling, so `salad leaves` and
+ * `SALAD-LEAVES` both come back as `Salad Leaves` and only one of them can
+ * ever reach the database. Anything else — blank, a name from another
+ * category, a name that is on no list — returns `null`: the list is closed, so
+ * there is nothing to keep, and the caller treats it as "no subcategory yet".
  */
 export function canonicalizeSubcategory(
 	categoryId: CategoryId,
 	value: string,
-): CanonicalSubcategory | null {
-	const key = subcategoryKey(value);
-	if (key === "") return null;
-	if (key === FALLBACK_KEY) {
-		return { name: FALLBACK_SUBCATEGORY, canonical: true };
-	}
-
-	const canonicalName = CANONICAL_BY_KEY.get(categoryId)?.get(key);
-	if (canonicalName !== undefined) {
-		return { name: canonicalName, canonical: true };
-	}
-
-	return { name: value.trim().replace(/\s+/g, " "), canonical: false };
+): SubcategoryName | null {
+	return NAME_BY_KEY.get(categoryId)?.get(subcategoryKey(value)) ?? null;
 }
 
 /**
- * Returns the canonical subcategory names for a category (for prompts and for
- * the review screen's select).
+ * Returns the subcategory names for a category (for the prompt and for the
+ * review screen's select).
  */
 export function getSubcategoriesForCategory(
 	categoryId: CategoryId,
-): readonly string[] {
+): readonly SubcategoryName[] {
 	return SUBCATEGORIES_BY_CATEGORY[categoryId] ?? [];
-}
-
-/**
- * The options a review select offers for a category: the canonical vocabulary,
- * plus any name already stored under that category, plus the value currently
- * on the line.
- *
- * The union is what stops an accepted proposal from being re-flagged as a
- * proposal on every future receipt — once "Sweets" is in the database it is
- * offered like any other name, so the vocabulary genuinely grows instead of
- * the same gap being rediscovered forever. `known` comes from the loader; it
- * is a global table, and one already keyed by category.
- *
- * Ordering is canonical-first, then the learned names alphabetically, so the
- * curated vocabulary stays at the top of the list where it is the easy pick.
- * `current` is included even when it is neither, so a select can always
- * represent its own value — an option that isn't there would silently
- * re-assign the line.
- */
-export function subcategoryOptions(
-	categoryId: CategoryId,
-	known: readonly string[],
-	current: string,
-): { name: string; canonical: boolean }[] {
-	// The fallback closes every list, whatever the category, so a reviewer who
-	// finds nothing that fits has somewhere honest to put the line. `OTHER`
-	// already lists it, hence the dedupe rather than an unconditional append.
-	const canonical = [
-		...getSubcategoriesForCategory(categoryId).filter(
-			(name) => subcategoryKey(name) !== FALLBACK_KEY,
-		),
-		FALLBACK_SUBCATEGORY as string,
-	];
-	const seen = new Set(canonical.map(subcategoryKey));
-
-	const learned: string[] = [];
-	for (const name of known) {
-		const key = subcategoryKey(name);
-		if (key === "" || seen.has(key)) continue;
-		seen.add(key);
-		learned.push(name);
-	}
-	learned.sort((a, b) => a.localeCompare(b));
-
-	const options = [
-		...canonical.map((name) => ({ name: name as string, canonical: true })),
-		...learned.map((name) => ({ name, canonical: false })),
-	];
-
-	const currentKey = subcategoryKey(current);
-	if (currentKey !== "" && !seen.has(currentKey)) {
-		options.push({ name: current, canonical: false });
-	}
-
-	return options;
 }

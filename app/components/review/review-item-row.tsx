@@ -12,7 +12,7 @@ import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
 	type EditableItemField,
 	type ManualItemField,
-	missingManualFields,
+	missingItemFields,
 	type PriceField,
 	type ReceiptItemDraft,
 } from "~/lib/receipt-draft";
@@ -20,10 +20,9 @@ import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	canonicalizeSubcategory,
-	FALLBACK_SUBCATEGORY,
+	getSubcategoriesForCategory,
 	isValidCategoryId,
 	subcategoryIdFor,
-	subcategoryOptions,
 } from "~/lib/receipt-taxonomy";
 import { UNITS } from "~/lib/reconciliation";
 
@@ -34,8 +33,6 @@ interface ReviewItemRowProps {
 	index: number;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
-	/** Subcategory names already stored, keyed by category id. */
-	knownSubcategories: Record<string, string[]>;
 	/** Product type names already stored, keyed by the subcategory's own id
 	 * (`subcategoryIdFor`). */
 	knownProductTypes: Record<string, string[]>;
@@ -129,19 +126,17 @@ function listMissing(missing: ManualItemField[]): string {
  *
  * The row's status is a three-way tone, not a binary flag: `warning` is a
  * real defect (a blank name, an unparseable number) and is the only thing
- * that forces the row open on load; `info` is the model's own call — non-food,
- * or a subcategory outside the vocabulary — worth knowing but not blocking;
- * `success` is a clean or acknowledged line. Acknowledging writes nothing
- * back on its own (session-only — a reload starts every row unjudged again)
- * and looks the same for both reasons: a plain "I reviewed" checkbox, never
- * a radio, since keeping a line is never destructive and there's nothing to
- * confirm. A proposed subcategory gets a "New subcategory" badge
- * beside the item name in the collapsed summary — not buried inside the
- * field it's about — with its checkbox by the field itself; non-food gets a
- * "Not food" badge in that same spot, with its checkbox full width below
- * both field stacks (a call about the whole line, not one field). Ticking
- * either turns its badge green with a check rather than removing it, so the
- * summary keeps its height and the checkbox stays under the pointer. Removing a
+ * that forces the row open on load — a missing subcategory is one, since the
+ * list is closed and Save waits for a pick; `info` is the model's own call
+ * that the item is not food — worth knowing but not blocking; `success` is a
+ * clean or acknowledged line. Acknowledging writes nothing back on its own
+ * (session-only — a reload starts every row unjudged again): a plain "I
+ * reviewed" checkbox, never a radio, since keeping a line is never destructive
+ * and there's nothing to confirm. Non-food gets a "Not food" badge beside the
+ * item name in the collapsed summary, with its checkbox full width below both
+ * field stacks (a call about the whole line, not one field). Ticking it turns
+ * the badge green with a check rather than removing it, so the summary keeps
+ * its height and the checkbox stays under the pointer. Removing a
  * line is a separate, always-available "Remove item" link — level with
  * Subcategory, or on a non-food line across from that checkbox — on every
  * line, food or not, with its own yes/no rather than a second option paired
@@ -153,7 +148,7 @@ function listMissing(missing: ManualItemField[]): string {
  * never stored and unit price is derived from the total, and product type is
  * the model's own label; asking for any of them would be busywork. It stays
  * `warning` until a name, a positive quantity, a price, a category and a
- * subcategory are all filled (`missingManualFields`), and Save refuses it
+ * subcategory are all filled (`missingItemFields`), and Save refuses it
  * until then.
  *
  * The summary button carries a persistent `bg-wash` while its own fields are
@@ -167,7 +162,6 @@ export function ReviewItemRow({
 	entry,
 	index,
 	canRemove,
-	knownSubcategories,
 	knownProductTypes,
 	onFieldChange,
 	onQuantityChange,
@@ -183,31 +177,21 @@ export function ReviewItemRow({
 	// this existed carries nothing here, and "nobody judged" is not "non-food".
 	const isFlagged = item.pantryRelevant === false;
 
-	// Canonicalised only to decide the proposed/warning state and to seed the
-	// suggestion list — the input itself is bound to the raw stored value
-	// below. Canonicalising trims trailing whitespace, and doing that on every
-	// keystroke would erase a just-typed trailing space before the next word
-	// starts.
-	const resolved = canonicalizeSubcategory(item.category, item.subcategory);
-	const isProposed = resolved?.canonical === false;
-
-	const options = subcategoryOptions(
-		item.category,
-		knownSubcategories[item.category] ?? [],
-		item.subcategory,
-	);
+	// The list's own spelling of the current subcategory, or null when none is
+	// chosen yet (or the one held isn't on this category's list) — then the
+	// select shows its placeholder and the row stays open until one is picked.
+	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
+	const subcategoryNames = getSubcategoriesForCategory(item.category);
 
 	// The product-type bucket to suggest from is keyed by the *subcategory's*
 	// own id, derived the same way `lineTaxonomy` derives it at save time —
 	// so what's offered here always matches what Save will actually write to.
-	const subcategoryDbId = subcategoryIdFor(
-		item.category,
-		resolved?.name ?? FALLBACK_SUBCATEGORY,
-	);
-	const productTypeOptions = knownProductTypes[subcategoryDbId] ?? [];
+	const productTypeOptions = subcategory
+		? (knownProductTypes[subcategoryIdFor(item.category, subcategory)] ?? [])
+		: [];
 
 	const manual = entry.manual != null;
-	const missing = missingManualFields(entry);
+	const missing = missingItemFields(entry);
 
 	const invalid =
 		missing.length > 0 ||
@@ -227,8 +211,8 @@ export function ReviewItemRow({
 	// draft records a real choice.
 	const categoryChosen = entry.manual?.categoryChosen ?? true;
 
-	// Neither a non-food line nor a proposed subcategory is a decision that
-	// blocks anything — both are the model's own call, shown for information.
+	// A non-food line isn't a decision that blocks anything — it's the model's
+	// own call, shown for information.
 	// Only an actually invalid field forces the row open on load (and again
 	// whenever the row turns invalid), but it can still be closed — the
 	// summary keeps the warning ring, and Save names the row if it blocks.
@@ -248,13 +232,9 @@ export function ReviewItemRow({
 	// away from an unconfirmed delete, so it swaps to a yes/no in the same
 	// spot rather than acting immediately.
 	const [confirmingRemove, setConfirmingRemove] = useState(false);
-	const needsAttention = (isFlagged || isProposed) && !acknowledged;
-	// The Subcategory field's own badge and checkbox are scoped to a
-	// genuinely field-level problem — a name outside the vocabulary.
-	// Non-food doesn't belong there: the field isn't wrong, the whole line is
-	// what's in question, so its own badge and checkbox live at the row
-	// level instead (col-span-full, below the two field stacks).
-	const subcategoryNeedsAttention = isProposed && !acknowledged;
+	// Non-food is about the whole line, not one field, so its badge and
+	// checkbox live at the row level (col-span-full, below the two stacks).
+	const needsAttention = isFlagged && !acknowledged;
 
 	// Three-way status, not a binary flag: `warning` is a real defect (a blank
 	// name, an unparseable number), `info` is worth knowing but not yet
@@ -271,9 +251,8 @@ export function ReviewItemRow({
 	} as const;
 	// Only `warning` washes the whole row — a blank name or an unparseable
 	// number is a real error wherever it sits. `info` doesn't wash the row:
-	// a proposed subcategory highlights just its own field, and non-food
-	// highlights its own full-width strip below both stacks — never the
-	// whole row, now that either is a settle-or-remove nudge rather than a
+	// non-food highlights its own full-width strip below both stacks — never
+	// the whole row, since it's a settle-or-remove nudge rather than a
 	// receipt-wide problem.
 	const TONE_ROW_TINT = {
 		success: "",
@@ -299,7 +278,7 @@ export function ReviewItemRow({
 	// green with a check rather than removing them. Removing them shrank the
 	// summary above the open fields, so the checkbox just clicked jumped up out
 	// from under the pointer — and the row lost the record of what was looked at.
-	const showBadges = isProposed || isFlagged;
+	const showBadges = isFlagged;
 	const badgeTone = acknowledged ? "success" : "info";
 	const badgeIcon = acknowledged ? (
 		<CheckIcon aria-hidden className="h-3 w-3" />
@@ -498,11 +477,6 @@ export function ReviewItemRow({
 						    that this line isn't food at all. */}
 						{showBadges && (
 							<span className="flex flex-wrap items-center gap-2">
-								{isProposed && (
-									<Badge tone={badgeTone} icon={badgeIcon}>
-										New subcategory
-									</Badge>
-								)}
 								{isFlagged && (
 									<Badge tone={badgeTone} icon={badgeIcon}>
 										Not food
@@ -588,52 +562,34 @@ export function ReviewItemRow({
 						</Select>
 					</label>
 
-					{/* A `<div>`, not a `<label>` — the checkbox below needs its own
-					    `<label>`, and nesting one label inside another is invalid
-					    HTML. The field name keeps its input association through
-					    its own `htmlFor` instead. No background wash here — the
-					    input's own `tone` ring and the checkbox's own colour
-					    already carry the "needs a look" signal, without boxing
-					    the field off from its neighbours. */}
-					<div className="flex flex-col gap-2">
-						{/* The badge now sits by the item name in the collapsed
-						    summary (above) — a reader shouldn't have to expand the
-						    row to learn there's something to look at. This label
-						    stays a plain field name. */}
-						<label
-							htmlFor={`item-${index}-subcategory`}
-							className="text-sm font-medium text-base-content/70"
-						>
+					<label
+						className="flex flex-col gap-2"
+						htmlFor={`item-${index}-subcategory`}
+					>
+						<span className="text-sm font-medium text-base-content/70">
 							Subcategory
-						</label>
-						<Combobox
+						</span>
+						{/* A closed list, so a select rather than free text. Keyed
+						    on the category: a new category may clear the value
+						    (`updateItemField`), and the placeholder must show then. */}
+						<Select
 							id={`item-${index}-subcategory`}
-							value={item.subcategory}
-							options={options.map((option) => option.name)}
-							onChange={(value) => onFieldChange(id, "subcategory", value)}
-							placeholder="Type or pick a subcategory"
-							tone={subcategoryNeedsAttention ? "info" : undefined}
-						/>
-						{/* A real toggle, not a link that swaps to a second link —
-						    checking it settles the row (green), unchecking brings
-						    the review state back. Writes nothing either way: the
-						    subcategory text is already what Save will store.
-						    `checkbox-info` carries the same tone the badge and the
-						    input ring do, so it still reads as part of the same
-						    signal now that there's no box around all three. */}
-						{isProposed && (
-							<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-								<input
-									id={`item-${index}-subcategory-reviewed`}
-									type="checkbox"
-									className="checkbox checkbox-info checkbox-sm"
-									checked={acknowledged}
-									onChange={(e) => setAcknowledged(e.target.checked)}
-								/>
-								I reviewed
-							</label>
-						)}
-					</div>
+							placeholderShown={subcategory === null}
+							value={subcategory ?? ""}
+							onChange={(e) => onFieldChange(id, "subcategory", e.target.value)}
+						>
+							{subcategory === null && (
+								<option value="" disabled>
+									Choose a subcategory
+								</option>
+							)}
+							{subcategoryNames.map((name) => (
+								<option key={name} value={name}>
+									{name}
+								</option>
+							))}
+						</Select>
+					</label>
 				</div>
 
 				<div className="flex flex-col gap-3">

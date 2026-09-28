@@ -44,7 +44,7 @@ describe("buildCategoryBreakdown", () => {
 	it("carries the category's names, glyph id and colour token", () => {
 		const { bars } = buildCategoryBreakdown([row("PRODUCE", 800)], 800);
 		expect(bars[0]).toMatchObject({
-			label: "Produce",
+			label: "Fruit & Vegetables",
 			categoryId: "PRODUCE",
 			colorVar: "--cat-produce",
 			hatched: false,

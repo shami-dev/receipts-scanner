@@ -124,9 +124,7 @@ const RULES: Rule[] = [
 		fix: "en-GB spelling: categorised, itemised, organise, recognise, summarise",
 		pattern:
 			/\b\w*(?:categori|itemi|organi|recogni|summari|customi|prioriti|finali|analy)z\w*/gi,
-		baseline: {
-			"lib/receipt-taxonomy.ts": 2,
-		},
+		baseline: {},
 	},
 ];
 

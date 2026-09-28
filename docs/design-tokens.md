@@ -528,7 +528,7 @@ in-flow `alert`, because a toast is gone in six seconds.
 ## Badges and banners — `Badge`, `Banner`
 
 `Badge` (`app/components/ui/badge.tsx`) is a status word beside other content —
-a file's scan state, a receipt line's "New subcategory" flag, a totals-match
+a file's scan state, a receipt line's "Not food" flag, a totals-match
 verdict. `Banner` (`app/components/ui/banner.tsx`) is the in-flow cue shape —
 icon, title, one detail line, actions — for something the user has to read or
 act on where it happened, rather than in a `Toast`. Both replaced ad-hoc

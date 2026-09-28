@@ -287,6 +287,7 @@ These were open when the guide was drafted and were settled on 2026-09-26.
    - No "←" glyph, because the words already say "back".
 
    This replaces "Back to Sign in", "Back to upload" and "← Back to dashboard".
-3. **"Uncategorized" stays for now.** It's a stored taxonomy name, so it changes with the
-   gated taxonomy rename (a new prompt version plus a bench re-run), not in a copy sweep.
-   Until then it's baselined in `us-spelling`.
+3. **Taxonomy names are plain English.** Subcategories are a closed list that non-native
+   readers must understand at a glance: "Fruit & Vegetables", not "Produce"; "Cans & Jars",
+   not "Canned & Jarred Goods". There is no "Uncategorized" — an item nobody could place
+   waits on review until someone picks a subcategory.

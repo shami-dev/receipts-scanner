@@ -29,8 +29,7 @@ describe("buildClassificationPrompt", () => {
 
 		const broken = cited.filter(
 			({ id, name }) =>
-				!isValidCategoryId(id) ||
-				canonicalizeSubcategory(id, name)?.canonical !== true,
+				!isValidCategoryId(id) || canonicalizeSubcategory(id, name) !== name,
 		);
 		expect(broken).toEqual([]);
 	});
@@ -47,9 +46,9 @@ describe("buildClassificationPrompt", () => {
 		}
 	});
 
-	it("files non-food lines under OTHER / Not food", () => {
+	it("files non-food lines under OTHER / Not Food", () => {
 		expect(prompt).toContain(
-			'Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not food"',
+			'Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not Food"',
 		);
 	});
 

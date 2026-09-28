@@ -19,7 +19,7 @@ import { openmojiUrl, subcategoryEmojiCode } from "~/lib/subcategory-emoji";
  */
 
 interface SubcategoryImageProps {
-	/** The subcategory name — canonical or an off-vocabulary proposal. */
+	/** The subcategory name. One off its category's list gets the category glyph. */
 	subcategory: string | null | undefined;
 	/** Falls back to this category's glyph when the subcategory has none. */
 	categoryId?: CategoryId | null;

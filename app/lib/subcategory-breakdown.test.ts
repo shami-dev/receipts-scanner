@@ -105,7 +105,7 @@ describe("buildSubcategoryBreakdown", () => {
 				input({ categoryId: "DAIRY", subcategoryId: "b", totalCents: 300 }),
 				input({
 					categoryId: "MEAT_SEAFOOD",
-					categoryName: "Meat & Seafood",
+					categoryName: "Meat & Fish",
 					subcategoryId: "c",
 					totalCents: 500,
 				}),
@@ -116,7 +116,7 @@ describe("buildSubcategoryBreakdown", () => {
 		// Dairy's two rows outweigh Meat's one, which a per-row order would miss.
 		expect(categories).toEqual([
 			{ id: "DAIRY", label: "Dairy & Eggs" },
-			{ id: "MEAT_SEAFOOD", label: "Meat & Seafood" },
+			{ id: "MEAT_SEAFOOD", label: "Meat & Fish" },
 		]);
 	});
 });

@@ -25,6 +25,9 @@ import {
 	type CategoryId,
 	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
+	isNotFood,
+	NOT_FOOD_SUBCATEGORY,
+	SUBCATEGORY_NAMES,
 } from "./receipt-taxonomy";
 import { type ReconciliationResult, reconcileReceipt } from "./reconciliation";
 
@@ -101,7 +104,13 @@ async function withReadableSchemaError<T>(
 const ClassifiedItemSchema = z
 	.object({
 		category: z.enum(CATEGORY_IDS),
-		subcategory: z.string().min(1),
+		/**
+		 * One of the fixed names, or `""` when the product name carries no
+		 * usable signal. The list is closed, so the model cannot invent one;
+		 * the pairing with `category` is checked in `validateClassification`,
+		 * since an enum cannot express it.
+		 */
+		subcategory: z.enum(["", ...SUBCATEGORY_NAMES]),
 		productType: z.string().min(1),
 		/**
 		 * Whether this line is food or drink. This app tracks food only, so a
@@ -135,7 +144,16 @@ const ClassificationSchema = z
 	})
 	.strict();
 
-type ClassifiedItem = z.infer<typeof ClassifiedItemSchema>;
+/**
+ * One classified item as the rest of the app sees it. `subcategory` is widened
+ * back to `string`: a draft under review holds whatever the reviewer has
+ * picked so far (`""` included), and it is re-resolved against the list at
+ * the write boundary rather than trusted as typed.
+ */
+type ClassifiedItem = Omit<
+	z.infer<typeof ClassifiedItemSchema>,
+	"subcategory"
+> & { subcategory: string };
 
 /** Pass 2's whole answer: the purchase verdict plus one row per line. */
 export type ReceiptClassification = {
@@ -144,12 +162,9 @@ export type ReceiptClassification = {
 };
 
 /**
- * The vocabulary is given in full, not as the four-item sample it used to be.
- * A model shown "e.g. Milk, Cheese, Yogurt, Butter" invents a name whenever
- * the right one happens to sit outside the sample, and every invention is a
- * subcategory row that splits a total. Shown the whole list, it picks from it,
- * and the proposals that remain are the ones that mean something — a genuine
- * gap rather than an artefact of truncation.
+ * The list is given in full. It is closed — the structured output only admits
+ * these names — so showing all of them is what lets the model pick the right
+ * one rather than the nearest one it was shown.
  *
  * Every rule cites its target as `CATEGORY / "Name"`, quoted exactly as the
  * vocabulary renders it — names contain commas and slashes, so an unquoted one
@@ -181,14 +196,14 @@ export function buildClassificationPrompt(
   "items": [
     {
       "category": "<one of: ${categoryList}>",
-      "subcategory": "<a subcategory name from the vocabulary for that category>",
+      "subcategory": "<a subcategory name from the list for that category, or "" if the name gives no signal>",
       "productType": "<short human-readable product type>",
       "pantryRelevant": <true or false — is this line food or drink>
     }
   ]
 }
 
-Subcategory vocabulary, by category:
+Subcategories, by category:
 ${vocabulary}
 
 Rules:
@@ -197,49 +212,49 @@ Rules:
 - Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
   - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PRODUCE / "Fresh Vegetables", not BEVERAGES / "Juice".
   - Names such as "cream crackers" (SNACKS / "Crackers & Crispbreads"), "cream soda" (BEVERAGES / "Soft Drinks") and "peanut butter" (PANTRY / "Spreads & Jams") are named after a taste or texture; file them by what they are, not by the word.
-  - "Tortilla chips" are SNACKS / "Crisps & Popcorn", not BAKERY / "Tortillas & Flatbreads".
-  - "Coconut milk" depends on the pack: a carton sold as a drink is DAIRY / "Plant-Based Dairy"; a tin for cooking is PANTRY / "Canned & Jarred Goods".
+  - "Tortilla chips" are SNACKS / "Crisps & Popcorn", not BAKERY / "Wraps & Flatbreads".
+  - "Coconut milk" depends on the pack: a carton sold as a drink is DAIRY / "Plant-Based Dairy"; a tin for cooking is PANTRY / "Cans & Jars".
   - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / "Yogurt", "lemon biscuits" are BAKERY / "Cookies & Biscuits".
-- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess at the category even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) fall back to OTHER / "Uncategorized".
-- subcategory must be taken from the vocabulary listed above for the category you chose. Only if no name in that list fits the product may you propose a different one — write it as a short British-English noun phrase in the same style as the list.
-- Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not food" — no other pair, and it overrides every rule that follows, which are all about food. OTHER / "Other Edible" is for food or drink that has no home anywhere in the vocabulary (ice cubes, for example). OTHER / "Uncategorized" stays reserved for a name with no usable signal at all.
+- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) leave subcategory as an empty string "" — a person will choose it.
+- subcategory must be exactly one of the names listed above for the category you chose. The list is closed: never write a name that is not on it, and never use a name listed under a different category.
+- Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not Food" — no other pair, and it overrides every rule that follows, which are all about food. OTHER / "Other Food" is for food or drink that has no home anywhere in the list (ice cubes, for example).
 - Disambiguation rules for the overlaps. Where a rule names a category and subcategory, use exactly that pair.
   State of matter comes first: frozen beats chilled, chilled beats shelf-stable.
   1. Anything frozen goes under FROZEN, whatever it is:
-     - peas, berries, frozen herbs → FROZEN / "Frozen Fruit & Veg"
-     - cod, prawns, chicken, frozen plant-based burgers → FROZEN / "Frozen Meat & Seafood"
+     - peas, berries, frozen herbs → FROZEN / "Frozen Fruit & Vegetables"
+     - cod, prawns, chicken, frozen plant-based burgers → FROZEN / "Frozen Meat & Fish"
      - lasagne, pizza, frozen bread, part-baked rolls sold frozen, puff pastry → FROZEN / "Frozen Meals & Pizza"
      - pancakes, waffles, frozen croissants → FROZEN / "Frozen Breakfast"
      - ice cream, sorbet, frozen cakes → FROZEN / "Ice Cream & Frozen Desserts"
   2. A meal is filed by how it is stored:
      - chilled ready meal, sandwich, wrap, chilled pizza, sushi → DELI / "Ready Meals"
      - frozen → FROZEN / "Frozen Meals & Pizza"
-     - shelf-stable (instant noodle cup, boxed mac & cheese, meal kit, microwave pouch) → PANTRY / "Boxed Meals"
+     - shelf-stable (instant noodle cup, boxed mac & cheese, meal kit, microwave pouch) → PANTRY / "Instant Meals"
   3. Desserts and doughs:
-     - chilled pot desserts (mousse, custard, panna cotta, chilled cheesecake) and chilled dough (cookie dough, pastry sheets, pizza base) → DAIRY / "Refrigerated Dough & Desserts"
+     - chilled pot desserts (mousse, custard, panna cotta, chilled cheesecake) and chilled dough (cookie dough, pastry sheets, pizza base) → DAIRY / "Chilled Desserts & Dough"
      - baked cakes, pies and pastries → BAKERY / "Cakes & Pastries"
      - frozen → rule 1
   Meat, fish and deli:
-  4. Canned or jarred fish or seafood (tuna, sardines, anchovies, mussels in a tin) → MEAT_SEAFOOD / "Canned Fish & Seafood". Soup → PANTRY / "Soups & Broths". Every other canned or jarred item (tomatoes, fruit, sweetcorn, canned meat) → PANTRY / "Canned & Jarred Goods".
+  4. Canned or jarred fish or seafood (tuna, sardines, anchovies, mussels in a tin) → MEAT_SEAFOOD / "Canned Fish & Seafood". Soup → PANTRY / "Soups & Stock". Every other canned or jarred item (tomatoes, fruit, sweetcorn, canned meat) → PANTRY / "Cans & Jars".
   5. Raw versus processed:
      - raw beef, pork, veal or lamb cuts, mince, raw burgers → MEAT_SEAFOOD / "Fresh Beef, Pork & Lamb"
      - raw chicken, turkey, duck → MEAT_SEAFOOD / "Fresh Poultry"
-     - fresh or cooked-chilled fish and shellfish → MEAT_SEAFOOD / "Fresh Seafood"
+     - fresh or cooked-chilled fish and shellfish → MEAT_SEAFOOD / "Fresh Fish & Seafood"
      - bacon, sausages, lardons, whole cured pieces (a whole chorizo, a jamón), smoked salmon, surimi, dried salted cod (bacalhau) — sliced or not, since rule 6 covers meat only → MEAT_SEAFOOD / "Cured & Smoked Meat"
   6. Sliced cold cuts:
-     - ready-to-eat sliced meat (sliced ham, turkey breast, salami, mortadella, sliced chorizo) → DELI / "Deli Meats & Cheeses"
-     - cheese of any kind, sliced or not → DAIRY / "Cheese"; only an assorted meat-and-cheese platter → DELI / "Deli Meats & Cheeses"
-  7. Hot and cooked: rotisserie chicken, hot-counter and roast items → DELI / "Rotisserie & Hot Bar". Raw chicken is never DELI.
+     - ready-to-eat sliced meat (sliced ham, turkey breast, salami, mortadella, sliced chorizo) → DELI / "Sliced Meats & Cheeses"
+     - cheese of any kind, sliced or not → DAIRY / "Cheese"; only an assorted meat-and-cheese platter → DELI / "Sliced Meats & Cheeses"
+  7. Hot and cooked: rotisserie chicken, hot-counter and roast items → DELI / "Hot Food". Raw chicken is never DELI.
   8. Plant protein: tofu, tempeh, seitan, vegan mince, sausages and burgers → MEAT_SEAFOOD / "Plant-Based Meat". Plant milk, yogurt and cheese → DAIRY / "Plant-Based Dairy".
   Produce versus deli:
-  9. Cut versus composed: raw produce that is only washed, cut or mixed (fruit pots, stir-fry mix, spiralised courgette) → PRODUCE / "Prepared Fruit & Vegetables". Once it is cooked, dressed or combined with non-produce ingredients it is DELI: a side or salad → DELI / "Salads & Sides", a meal → rule 2.
+  9. Cut versus composed: raw produce that is only washed, cut or mixed (fruit pots, stir-fry mix, spiralised courgette) → PRODUCE / "Cut Fruit & Vegetables". Once it is cooked, dressed or combined with non-produce ingredients it is DELI: a side or salad → DELI / "Salads & Sides", a meal → rule 2.
   10. Salads:
-     - bagged leaves, spinach, rocket, salad kits of raw leaves → PRODUCE / "Packaged Salads & Greens"
+     - bagged leaves, spinach, rocket, salad kits of raw leaves → PRODUCE / "Salad Leaves"
      - dressed or composed salads (potato, pasta, coleslaw, tabbouleh), hummus and chilled dips, olives from the counter → DELI / "Salads & Sides"
-     - jarred olives → PANTRY / "Canned & Jarred Goods"
+     - jarred olives → PANTRY / "Cans & Jars"
   11. Herbs: fresh → PRODUCE / "Fresh Herbs"; dried → PANTRY / "Spices & Herbs"; frozen → rule 1.
   Beverages:
-  12. Alcohol: beer, wine, cider, spirits, pre-mixed alcoholic cans, cooking wine and cooking sherry → BEVERAGES / "Alcohol". Alcohol-free beer and wine → BEVERAGES / "Soft Drinks". Wine vinegar → PANTRY / "Condiments & Sauces".
+  12. Alcohol: beer, wine, cider, spirits, pre-mixed alcoholic cans, cooking wine and cooking sherry → BEVERAGES / "Alcohol". Alcohol-free beer and wine → BEVERAGES / "Soft Drinks". Wine vinegar → PANTRY / "Sauces, Oils & Vinegar".
   13. Mixers and waters:
      - tonic, soda water, cola, lemonade, diluting squash and cordials, sweetened iced tea → BEVERAGES / "Soft Drinks". Squash sold as a vegetable (butternut, acorn) is PRODUCE / "Fresh Vegetables".
      - still, sparkling or flavoured water, coconut water → BEVERAGES / "Water"
@@ -255,22 +270,22 @@ Rules:
   18. Protein-branded everyday food stays in its own aisle: high-protein yogurt or skyr → DAIRY / "Yogurt"; protein bread → BAKERY / "Bread & Rolls". Protein powders → NUTRITION / "Protein Powders". Vitamins, fish oil, fibre and other supplements → NUTRITION / "Vitamins & Supplements". Energy drinks stay BEVERAGES / "Energy & Sports Drinks", not NUTRITION.
   19. Baby, only when the name says baby, infant or toddler (an unlabelled adult equivalent files normally):
      - baby or toddler cereals, rusks and puffs → BABY / "Baby Cereals & Snacks"
-     - formula at any stage, including growing-up milk → BABY / "Infant Formula", never DAIRY
-     - baby jars and pouches → BABY / "Baby Food & Purees"
+     - formula at any stage, including growing-up milk → BABY / "Baby Formula", never DAIRY
+     - baby jars and pouches → BABY / "Baby Food"
   Bakery versus snacks versus pantry:
   20. Biscuits and crackers: sweet biscuits and cookies, packaged or not (digestives, Maria, Oreo, chocolate biscuits) → BAKERY / "Cookies & Biscuits". Savoury crackers, crispbreads, rice cakes, breadsticks, tostas → SNACKS / "Crackers & Crispbreads".
-  21. Bread: loaves, rolls, baguettes, part-baked rolls kept at room temperature → BAKERY / "Bread & Rolls"; tortillas, wraps, pitta, naan → BAKERY / "Tortillas & Flatbreads"; breadcrumbs → PANTRY / "Baking Supplies".
+  21. Bread: loaves, rolls, baguettes, part-baked rolls kept at room temperature → BAKERY / "Bread & Rolls"; tortillas, wraps, pitta, naan → BAKERY / "Wraps & Flatbreads"; breadcrumbs → PANTRY / "Baking Supplies".
   22. Breakfast: cereal, oats, loose granola, muesli → PANTRY / "Cereal & Oats". Fresh croissants → BAKERY / "Cakes & Pastries". Pancake mix → PANTRY / "Baking Supplies".
   23. Nuts, seeds and dried fruit, whether plain, for baking or for snacking, including chia and flax → SNACKS / "Nuts & Dried Fruit". Nut butters and chocolate spread → PANTRY / "Spreads & Jams".
   24. Chocolate and popcorn: chocolate bars and sweets → SNACKS / "Chocolate & Sweets"; baking chocolate and cocoa → PANTRY / "Baking Supplies"; popcorn, including microwave kernels → SNACKS / "Crisps & Popcorn".
   Inside PANTRY:
-  25. PANTRY / "International & Regional Foods" is a last resort. File by function first: soy sauce and curry paste → PANTRY / "Condiments & Sauces"; rice noodles → PANTRY / "Rice, Pasta & Noodles"; coconut milk → the coconut-milk example above. Use it only for cuisine-specific items with no functional home, such as nori sheets or mochi.
+  25. PANTRY / "World Foods" is a last resort. File by function first: soy sauce and curry paste → PANTRY / "Sauces, Oils & Vinegar"; rice noodles → PANTRY / "Rice, Pasta & Noodles"; coconut milk → the coconut-milk example above. Use it only for cuisine-specific items with no functional home, such as nori sheets or mochi.
   26. Pantry pairs:
-     - dried beans, lentils, chickpeas → PANTRY / "Canned & Jarred Goods"
+     - dried beans, lentils, chickpeas → PANTRY / "Cans & Jars"
      - rice, quinoa, couscous, dried and fresh pasta → PANTRY / "Rice, Pasta & Noodles"
-     - stock cubes, broth, soups → PANTRY / "Soups & Broths"
+     - stock cubes, broth, soups → PANTRY / "Soups & Stock"
      - salt, pepper, spices, dried herbs → PANTRY / "Spices & Herbs"
-     - oil, vinegar, passata, pasta sauce → PANTRY / "Condiments & Sauces"
+     - oil, vinegar, passata, pasta sauce → PANTRY / "Sauces, Oils & Vinegar"
      - sugar, sweeteners, yeast, gelatine → PANTRY / "Baking Supplies"
   27. Inside DAIRY: cooking cream and whipped cream → DAIRY / "Milk & Cream"; sour cream, crème fraîche, quark, buttermilk → DAIRY / "Yogurt"; margarine and plant spreads → DAIRY / "Butter & Margarine".
 - productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
@@ -285,16 +300,17 @@ ${numberedItems}`;
 }
 
 /**
- * The two things the structured-output schema cannot guarantee on its own: that
+ * The things the structured-output schema cannot guarantee on its own: that
  * there is exactly one classification per product sent (it depends on the
- * input, not the shape), and that each subcategory is a name at all.
+ * input, not the shape), that the subcategory belongs to the category it came
+ * with (the enum only knows the flat list of names), and that "not food" is
+ * said the same way twice.
  *
- * Canonicalisation happens here too, so the draft a user reviews already reads
- * `Produce` rather than whatever casing the model chose. Being *outside* the
- * vocabulary is explicitly not a failure: the model is allowed to propose, and
- * the review screen shows the proposal as one. Only a subcategory with nothing
- * to key on — blank, or pure punctuation — is unusable, and that is a broken
- * response rather than a proposal.
+ * A subcategory from another category's list is dropped to `""` rather than
+ * trusted or rejected: the item reaches review with no subcategory, and Save
+ * waits for the reviewer to choose one. A non-food item is filed
+ * `OTHER / Not Food` whatever pair came with it — the prompt asks for exactly
+ * that, and `isNotFood` is what the rest of the app reads the flag from.
  */
 function validateClassification(
 	items: ClassifiedItem[],
@@ -306,16 +322,19 @@ function validateClassification(
 		);
 	}
 	return items.map((item) => {
-		const subcategory = canonicalizeSubcategory(
-			item.category,
-			item.subcategory,
-		);
-		if (subcategory === null) {
-			throw new Error(
-				`Receipt classification returned an unusable subcategory: "${item.subcategory}".`,
-			);
+		if (!item.pantryRelevant || isNotFood(item)) {
+			return {
+				...item,
+				category: "OTHER",
+				subcategory: NOT_FOOD_SUBCATEGORY,
+				pantryRelevant: false,
+			};
 		}
-		return { ...item, subcategory: subcategory.name };
+		return {
+			...item,
+			subcategory:
+				canonicalizeSubcategory(item.category, item.subcategory) ?? "",
+		};
 	});
 }
 

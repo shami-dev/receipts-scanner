@@ -29,7 +29,7 @@ const saved: ReceiptDetail = {
 			id: "i1",
 			rawName: "Leite",
 			categoryId: "DAIRY",
-			subcategoryName: "Milk",
+			subcategoryName: "Milk & Cream",
 			productTypeName: "Semi-skimmed milk",
 			quantity: 2,
 			unitPriceCents: 89,
@@ -49,7 +49,7 @@ const saved: ReceiptDetail = {
 			id: "i2",
 			rawName: "Frango",
 			categoryId: "MEAT_SEAFOOD",
-			subcategoryName: "Pork",
+			subcategoryName: "Fresh Beef, Pork & Lamb",
 			productTypeName: "Chicken",
 			quantity: 1.42,
 			unitPriceCents: 399,
@@ -122,17 +122,21 @@ describe("describeDraftChanges", () => {
 
 	it("restates a total and a subcategory change", () => {
 		let draft = updateTotalPaidInput(original, "34.20");
-		draft = updateItemField(draft, 1, "subcategory", "Poultry");
+		draft = updateItemField(draft, 1, "subcategory", "Fresh Poultry");
 		expect(describeDraftChanges(original, draft)).toEqual([
 			`Total ${eur(3170)} → ${eur(3420)}`,
-			"Frango: Pork → Poultry",
+			"Frango: Fresh Beef, Pork & Lamb → Fresh Poultry",
 		]);
 	});
 
-	it("names the categories when only the category moved", () => {
-		const draft = updateItemField(original, 1, "category", "PANTRY");
+	it("names both levels when the item moves to another category", () => {
+		let draft = updateItemField(original, 1, "category", "PANTRY");
 		expect(describeDraftChanges(original, draft)).toEqual([
-			"Frango: Meat & Seafood → Pantry",
+			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Pantry",
+		]);
+		draft = updateItemField(draft, 1, "subcategory", "Cans & Jars");
+		expect(describeDraftChanges(original, draft)).toEqual([
+			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Cans & Jars (Pantry)",
 		]);
 	});
 

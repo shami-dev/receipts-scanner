@@ -56,7 +56,7 @@ const NOTES: Record<StateId, string> = {
 	review:
 		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. A subcategory outside the vocabulary gets a small info-toned 'New subcategory' badge beside the item name in the collapsed summary, not buried in the field it's about, plus an 'I reviewed' checkbox by the field itself — checking it turns the badge green with a check (it stays put, so nothing above the checkbox moves) and the row's status green without changing any data, unchecking brings it back; nothing about it blocks saving or forces the row open.",
 	"non-food":
-		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus the same 'I reviewed' checkbox the proposed-subcategory case uses, full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus an 'I reviewed' checkbox full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
 		'The flow\'s one amber gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the check tracks corrections as they are made rather than showing a stale snapshot. It sits at the foot of the Items panel like the bottom of a receipt — Items, anything removed this sitting, then Total paid with the verdict badge — so the sums sit right under the lines they add up. Two moves resolve it: add the line that was missed, or tick "It\'s correct" — a checkbox like the item rows\' "I reviewed", and like theirs a toggle, so unticking brings the warning back. It never blocks the save. The Total paid field carries the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.',
 	saving:
@@ -215,7 +215,7 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxClass: "A",
 				taxRatePercent: 23,
 				category: "OTHER",
-				subcategory: "Uncategorized",
+				subcategory: "Not Food",
 				productType: "Washing-up liquid",
 				pantryRelevant: false,
 			},
@@ -230,7 +230,7 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxClass: "A",
 				taxRatePercent: 23,
 				category: "OTHER",
-				subcategory: "Uncategorized",
+				subcategory: "Not Food",
 				productType: "Toothpaste",
 				pantryRelevant: false,
 			},
@@ -537,7 +537,6 @@ export default function DevFlowB() {
 												entry={entry}
 												index={index}
 												canRemove={draft.items.length > 1}
-												knownSubcategories={{}}
 												knownProductTypes={KNOWN_PRODUCT_TYPES}
 												onFieldChange={actions.setItemField}
 												onQuantityChange={actions.setItemQuantityInput}

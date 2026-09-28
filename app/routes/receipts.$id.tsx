@@ -16,7 +16,6 @@ import {
 	deleteReceiptForUser,
 	getReceiptForUser,
 	listProductTypeNamesBySubcategory,
-	listSubcategoryNamesByCategory,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
 import {
@@ -48,13 +47,11 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	// Global taxonomy tables, no user scoping — see the queries' own comments.
 	// The flash is "Changes saved", from an edit's own save redirecting back
 	// here.
-	const [receipt, knownSubcategories, knownProductTypes, flash] =
-		await Promise.all([
-			getReceiptForUser(user.id, params.id),
-			editing ? listSubcategoryNamesByCategory() : null,
-			editing ? listProductTypeNamesBySubcategory() : null,
-			readFlash(request),
-		]);
+	const [receipt, knownProductTypes, flash] = await Promise.all([
+		getReceiptForUser(user.id, params.id),
+		editing ? listProductTypeNamesBySubcategory() : null,
+		readFlash(request),
+	]);
 	if (!receipt) {
 		throw new Response("Not Found", { status: 404 });
 	}
@@ -78,7 +75,6 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 					? receiptPreviewUrl(receipt.sourcePublicId, fileType)
 					: null,
 			editing,
-			knownSubcategories: knownSubcategories ?? {},
 			knownProductTypes: knownProductTypes ?? {},
 			toast: flash.toast,
 		},
@@ -164,7 +160,6 @@ export default function ReceiptDetail({
 		extracted,
 		previewUrl,
 		editing,
-		knownSubcategories,
 		knownProductTypes,
 		toast,
 	} = loaderData;
@@ -199,7 +194,6 @@ export default function ReceiptDetail({
 						extracted={extracted}
 						previewUrl={previewUrl}
 						filename={filename}
-						knownSubcategories={knownSubcategories}
 						knownProductTypes={knownProductTypes}
 						viewHref={viewHref}
 						serverError={

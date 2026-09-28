@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * A pill for a status word beside other content — a file's scan state, a
- * receipt line's "New subcategory" flag, a totals-match verdict. One padding,
+ * receipt line's "Not food" flag, a totals-match verdict. One padding,
  * one radius, one size (`badge-sm`) for every call site; an optional icon
  * fills a 12px slot before the label (`className="h-3 w-3"` on whatever's
  * passed).
