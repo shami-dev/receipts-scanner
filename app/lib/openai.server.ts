@@ -311,8 +311,10 @@ ${numberedItems}`;
  * waits for the reviewer to choose one. A non-food item is filed
  * `OTHER / Not Food` whatever pair came with it — the prompt asks for exactly
  * that, and `isNotFood` is what the rest of the app reads the flag from.
+ *
+ * Exported for `openai.server.test.ts`.
  */
-function validateClassification(
+export function validateClassification(
 	items: ClassifiedItem[],
 	expectedCount: number,
 ): ClassifiedItem[] {
