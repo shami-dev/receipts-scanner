@@ -26,6 +26,27 @@ describe("describeError", () => {
 		);
 	});
 
+	it("follows an Error's cause, where Drizzle keeps the driver's reason", () => {
+		const driverError = Object.assign(
+			new Error("SQLITE_ERROR: no such column: extraction_record"),
+			{ name: "LibsqlError" },
+		);
+		const queryError = new Error("Failed query: select 1", {
+			cause: driverError,
+		});
+
+		expect(describeError(queryError)).toBe(
+			"Error: Failed query: select 1 (caused by LibsqlError: SQLITE_ERROR: no such column: extraction_record)",
+		);
+	});
+
+	it("stops on a cause that refers back to itself", () => {
+		const loop = new Error("loop");
+		loop.cause = loop;
+
+		expect(describeError(loop).match(/loop/g)).toHaveLength(4);
+	});
+
 	it("falls back for anything else", () => {
 		expect(describeError("boom")).toBe("boom");
 		expect(describeError({ unrelated: true })).toBe("no message");
