@@ -37,6 +37,7 @@ import {
 	listProductTypeNamesBySubcategory,
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
+	withLearnedClassifications,
 } from "~/lib/receipts.server";
 import {
 	checkTransactionDatePlausibility,
@@ -188,7 +189,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	//
 	// The flash is the toast for the review that just ended, when this one is
 	// the "next" it advanced to.
-	const [queue, knownProductTypes, possibleDuplicate, flash] =
+	//
+	// Each item's classification is swapped for the one its learned alias
+	// would save it under, so the page shows exactly what Save writes. Done
+	// here rather than at ingest so a fix made on another receipt since this
+	// one was scanned is already reflected.
+	const [queue, knownProductTypes, possibleDuplicate, flash, extracted] =
 		await Promise.all([
 			listPendingReceiptIds(user.id),
 			listProductTypeNamesBySubcategory(),
@@ -197,6 +203,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				duplicateCriteria(pending.extracted),
 			),
 			readFlash(request),
+			withLearnedClassifications(pending.extracted, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 
@@ -210,7 +217,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
 			// component could not compose this URL even if it wanted to.
 			previewUrl: pending.previewUrl,
-			extracted: pending.extracted,
+			extracted,
 			// A saved receipt this one looks like a second copy of, or null. Re-checked
 			// authoritatively in the action against the edited draft.
 			possibleDuplicate: possibleDuplicate ?? null,

@@ -262,17 +262,22 @@ export const productsRelations = relations(products, ({ one, many }) => ({
  * later sighting is free and, more importantly, *consistent* — the same string
  * cannot be classified two different ways on two different days.
  *
- * Global, with no `user_id`, matching `products` / `stores` / `categories`:
- * a product's identity is a property of the retail world, not of a household.
+ * Mostly global, matching `products` / `stores` / `categories`: a product's
+ * identity is a property of the retail world, not of a household. First
+ * sightings are written global (`user_id` and `store_id` both NULL).
  *
- * `storeId` is a scope, not a foreign fact about the alias. A row with
- * `store_id` set applies only at that store — the escape hatch for a string
- * that genuinely means different things in two chains — and a row with
- * `store_id` NULL applies everywhere. Lookups try the store-scoped row first,
- * because the store is the strongest prior available for free, then fall back
- * to the global one. Resolutions learned here are written global; the
- * store-scoped rows are what a later correction or merge writes to override
- * one chain without touching the rest.
+ * Two columns narrow a row's reach, and a row sets at most one of them:
+ *
+ * - `userId` makes it one account's own fix. A save whose classification
+ *   disagrees with what the aliases say writes one (review or edit — see
+ *   `persistExtractedReceipts`), so a correction follows that account's later
+ *   scans without changing anyone else's.
+ * - `storeId` scopes it to one store — the escape hatch for a string that
+ *   genuinely means different things in two chains. Nothing writes one yet;
+ *   a later merge tool will.
+ *
+ * Lookups try the account's own row, then the store's, then the global one
+ * (`learnedAliasesFor`).
  */
 export const productAliases = sqliteTable(
 	"product_aliases",
@@ -285,6 +290,9 @@ export const productAliases = sqliteTable(
 		/** The store this alias is scoped to, or NULL for "every store". */
 		storeId: text("store_id").references(() => stores.id),
 
+		/** The account whose own fix this is, or NULL for "every account". */
+		userId: text("user_id").references(() => user.id),
+
 		productId: text("product_id")
 			.notNull()
 			.references(() => products.id),
@@ -294,16 +302,22 @@ export const productAliases = sqliteTable(
 			.default(sql`(unixepoch())`),
 	},
 	(table) => [
-		// Two indexes rather than one because SQLite treats NULLs as distinct
-		// in a unique index: a single `(normalized_name, store_id)` index would
-		// happily admit unlimited duplicate global rows for one name, which is
-		// exactly the row the fallback lookup depends on being unique.
+		// One partial index per scope because SQLite treats NULLs as distinct
+		// in a unique index: a single `(normalized_name, store_id, user_id)`
+		// index would happily admit unlimited duplicate global rows for one
+		// name, which is exactly the row the fallback lookup depends on being
+		// unique.
 		uniqueIndex("product_aliases_name_store_idx")
 			.on(table.normalizedName, table.storeId)
 			.where(sql`store_id is not null`),
 		uniqueIndex("product_aliases_name_global_idx")
 			.on(table.normalizedName)
-			.where(sql`store_id is null`),
+			.where(sql`store_id is null and user_id is null`),
+		// Leads with `user_id` so it also serves the account-scoped lookup;
+		// `upsertOwnAlias` names it as its conflict target.
+		uniqueIndex("product_aliases_user_name_idx")
+			.on(table.userId, table.normalizedName)
+			.where(sql`user_id is not null`),
 	],
 );
 
@@ -315,6 +329,10 @@ export const productAliasesRelations = relations(productAliases, ({ one }) => ({
 	store: one(stores, {
 		fields: [productAliases.storeId],
 		references: [stores.id],
+	}),
+	user: one(user, {
+		fields: [productAliases.userId],
+		references: [user.id],
 	}),
 }));
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
@@ -54,6 +54,7 @@ let db: DbModule["db"];
 let schema: DbModule["schema"];
 
 const USER_ID = "user-1";
+const OTHER_USER_ID = "user-2";
 
 const source = {
 	publicId: "receipts/user-1/abc.pdf",
@@ -118,6 +119,33 @@ async function confirm(...receipts: ExtractedReceipt[]): Promise<void> {
 	);
 }
 
+async function confirmAs(
+	userId: string,
+	...receipts: ExtractedReceipt[]
+): Promise<void> {
+	await receiptsServer.persistExtractedReceipts(
+		receipts.map((data) => ({ data, source })),
+		userId,
+	);
+}
+
+/** The subcategory each saved item landed under, in save order. */
+async function savedSubcategories(): Promise<string[]> {
+	const rows = await db
+		.select({ subcategoryId: schema.productTypes.subcategoryId })
+		.from(schema.receiptItems)
+		.innerJoin(
+			schema.products,
+			eq(schema.receiptItems.productId, schema.products.id),
+		)
+		.innerJoin(
+			schema.productTypes,
+			eq(schema.products.productTypeId, schema.productTypes.id),
+		)
+		.orderBy(sql`${schema.receiptItems}.rowid`);
+	return rows.map((row) => row.subcategoryId);
+}
+
 beforeAll(async () => {
 	const client = createClient({ url: databaseUrl });
 	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
@@ -126,9 +154,10 @@ beforeAll(async () => {
 	receiptsServer = await import("~/lib/receipts.server");
 	({ db, schema } = await import("../../db"));
 
-	await db
-		.insert(schema.user)
-		.values({ id: USER_ID, email: "one@example.com" });
+	await db.insert(schema.user).values([
+		{ id: USER_ID, email: "one@example.com" },
+		{ id: OTHER_USER_ID, email: "two@example.com" },
+	]);
 });
 
 afterAll(() => {
@@ -432,7 +461,9 @@ describe("product resolution", () => {
 		expect(await db.select().from(schema.products)).toHaveLength(3);
 	});
 
-	it("lets an alias override a later line's own classification", async () => {
+	it("saves a later line under its own classification when it disagrees with the alias", async () => {
+		// A category picked on review used to be replaced by whatever the
+		// alias learned first. Now the pick is what is saved.
 		await confirm(
 			receipt("Loja A", [
 				line({
@@ -447,23 +478,184 @@ describe("product resolution", () => {
 					rawName: "Banana",
 					category: "OTHER",
 					subcategory: "Other Food",
-					productType: "Unknown",
+					productType: "Plantain",
 				}),
 			]),
 		);
 
+		expect(await savedSubcategories()).toEqual([
+			"PRODUCE:fresh-fruit",
+			"OTHER:other-food",
+		]);
+
+		// The fix is this account's own alias; the global one is untouched.
+		const products = await db.select().from(schema.products);
+		const plantain = products.find((p) => p.rawName === "Banana");
+		const aliases = await db
+			.select()
+			.from(schema.productAliases)
+			.orderBy(schema.productAliases.userId);
+		expect(aliases).toHaveLength(2);
+		expect(aliases[0]).toMatchObject({ userId: null, storeId: null });
+		expect(aliases[0].productId).not.toBe(plantain?.id);
+		expect(aliases[1]).toMatchObject({
+			userId: USER_ID,
+			storeId: null,
+			productId: plantain?.id,
+		});
+	});
+
+	it("lands a line that agrees with its alias on the alias's product, writing no taxonomy", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "BANANA KG" })]),
+			receipt("Loja A", [line({ rawName: "Banana" })]),
+		);
+
 		const products = await db.select().from(schema.products);
 		expect(products).toHaveLength(1);
+		expect(products[0].rawName).toBe("BANANA KG");
+		expect(await db.select().from(schema.productAliases)).toHaveLength(1);
+	});
 
-		const [productType] = await db
+	it("follows your own fix on your next scan, ahead of the global alias", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "Chucha" })]),
+			// The fix: same spelling, filed somewhere else.
+			receipt("Loja A", [
+				line({
+					rawName: "CHUCHA",
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+					productType: "Chayote",
+				}),
+			]),
+			// The next scan agrees with the fix, and lands on the fixed product.
+			receipt("Loja A", [
+				line({
+					rawName: "chucha",
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+					productType: "Chayote",
+				}),
+			]),
+		);
+
+		expect(await savedSubcategories()).toEqual([
+			"PRODUCE:fresh-fruit",
+			"PRODUCE:fresh-vegetables",
+			"PRODUCE:fresh-vegetables",
+		]);
+		expect(await db.select().from(schema.products)).toHaveLength(2);
+
+		const prefilled = await receiptsServer.withLearnedClassifications(
+			receipt("Loja A", [line({ rawName: "Chucha" })]),
+			USER_ID,
+		);
+		expect(prefilled.receipt.items[0]).toMatchObject({
+			category: "PRODUCE",
+			subcategory: "Fresh Vegetables",
+			productType: "Chayote",
+		});
+	});
+
+	it("re-points your own alias when you fix the same spelling again", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "Chucha" })]),
+			receipt("Loja A", [
+				line({
+					rawName: "Chucha",
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+					productType: "Chayote",
+				}),
+			]),
+			// Back to what the global alias says: lands on its product again.
+			receipt("Loja A", [line({ rawName: "Chucha" })]),
+		);
+
+		const products = await db.select().from(schema.products);
+		expect(products).toHaveLength(2);
+		const aliases = await db.select().from(schema.productAliases);
+		expect(aliases).toHaveLength(2);
+		const global = aliases.find((alias) => alias.userId === null);
+		const own = aliases.find((alias) => alias.userId === USER_ID);
+		expect(own?.productId).toBe(global?.productId);
+	});
+
+	it("keeps your fix out of another account's scans", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "Chucha" })]),
+			receipt("Loja A", [
+				line({
+					rawName: "Chucha",
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+					productType: "Chayote",
+				}),
+			]),
+		);
+
+		// The other account's review opens on the global answer...
+		const prefilled = await receiptsServer.withLearnedClassifications(
+			receipt("Loja A", [line({ rawName: "CHUCHA" })]),
+			OTHER_USER_ID,
+		);
+		expect(prefilled.receipt.items[0]).toMatchObject({
+			category: "PRODUCE",
+			subcategory: "Fresh Fruit",
+			productType: "Banana",
+		});
+
+		// ...and saving it lands on the global product, writing no alias.
+		await confirmAs(OTHER_USER_ID, prefilled);
+		const [globalAlias] = await db
 			.select()
-			.from(schema.productTypes)
-			.where(eq(schema.productTypes.id, products[0].productTypeId));
-		expect(productType.name).toBe("Banana");
+			.from(schema.productAliases)
+			.where(sql`${schema.productAliases.userId} is null`);
+		const items = await db
+			.select({ productId: schema.receiptItems.productId })
+			.from(schema.receiptItems)
+			.innerJoin(
+				schema.receipts,
+				eq(schema.receiptItems.receiptId, schema.receipts.id),
+			)
+			.where(eq(schema.receipts.userId, OTHER_USER_ID));
+		expect(items.map((item) => item.productId)).toEqual([
+			globalAlias.productId,
+		]);
+		expect(await db.select().from(schema.productAliases)).toHaveLength(2);
+	});
 
-		// The discarded classification is not written as a stray taxonomy row.
-		const types = await db.select().from(schema.productTypes);
-		expect(types).toHaveLength(1);
+	it("prefers your own alias over a store-scoped one", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "PERA ROCHA" })]),
+			receipt("Loja A", [
+				line({
+					rawName: "PERA ROCHA",
+					category: "OTHER",
+					subcategory: "Other Food",
+					productType: "Pear Drink",
+				}),
+			]),
+		);
+		const products = await db.select().from(schema.products);
+		const [lojaA] = await db.select().from(schema.stores);
+		const shared = products.find((p) => !p.productTypeId.startsWith("OTHER"));
+		await db.insert(schema.productAliases).values({
+			id: "alias-scoped",
+			normalizedName: "PERA ROCHA",
+			storeId: lojaA.id,
+			productId: shared?.id ?? "",
+		});
+
+		const prefilled = await receiptsServer.withLearnedClassifications(
+			receipt("Loja A", [line({ rawName: "Pera Rocha" })]),
+			USER_ID,
+		);
+		expect(prefilled.receipt.items[0]).toMatchObject({
+			category: "OTHER",
+			subcategory: "Other Food",
+		});
 	});
 
 	it("does not collapse unnameable lines onto one product", async () => {
@@ -478,21 +670,11 @@ describe("product resolution", () => {
 		expect(await db.select().from(schema.productAliases)).toHaveLength(0);
 	});
 
-	it("resolves a repeated name within one receipt onto its first line, writing none of the second's classification", async () => {
+	it("resolves a repeated name within one receipt onto its first line", async () => {
 		await confirm(
 			receipt("Loja A", [
-				line({
-					rawName: "BANANA KG",
-					category: "PRODUCE",
-					subcategory: "Fresh Fruit",
-					productType: "Banana",
-				}),
-				line({
-					rawName: "Banana",
-					category: "OTHER",
-					subcategory: "Other Food",
-					productType: "Unknown",
-				}),
+				line({ rawName: "BANANA KG" }),
+				line({ rawName: "Banana" }),
 			]),
 		);
 
@@ -503,14 +685,32 @@ describe("product resolution", () => {
 			products[0].id,
 			products[0].id,
 		]);
-		expect(await db.select().from(schema.productTypes)).toHaveLength(1);
-		expect(await db.select().from(schema.categories)).toHaveLength(1);
 	});
 
-	it("lands on an alias a concurrent save wrote after the lookup, leaving no orphaned product", async () => {
+	it("keeps a repeated name's second line under its own classification when the two differ", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({ rawName: "BANANA KG" }),
+				line({
+					rawName: "Banana",
+					category: "OTHER",
+					subcategory: "Other Food",
+					productType: "Plantain",
+				}),
+			]),
+		);
+
+		expect(await savedSubcategories()).toEqual([
+			"PRODUCE:fresh-fruit",
+			"OTHER:other-food",
+		]);
+		expect(await db.select().from(schema.productAliases)).toHaveLength(2);
+	});
+
+	it("keeps its own classification when a concurrent save teaches the name after the lookup", async () => {
 		// The alias read and the write batch are a round trip apart. Another
-		// save teaching the same name in that gap must win, exactly as if the
-		// alias had been there all along.
+		// save teaching the same name in that gap keeps its global alias, and
+		// this line is still saved as it arrived.
 		await confirm(receipt("Loja A", [line({ rawName: "KIWI GOLD" })]));
 		const [winner] = await db.select().from(schema.products);
 		await db.delete(schema.productAliases);
@@ -534,7 +734,7 @@ describe("product resolution", () => {
 						rawName: "Kiwi Gold",
 						category: "OTHER",
 						subcategory: "Other Food",
-						productType: "Unknown",
+						productType: "Kiwi Sweets",
 					}),
 				]),
 			);
@@ -542,10 +742,14 @@ describe("product resolution", () => {
 			spy.mockRestore();
 		}
 
-		expect(await db.select().from(schema.products)).toEqual([winner]);
-		expect(await db.select().from(schema.productAliases)).toHaveLength(1);
-		const items = await db.select().from(schema.receiptItems);
-		expect(items.map((item) => item.productId)).toEqual([winner.id, winner.id]);
+		expect(await savedSubcategories()).toEqual([
+			"PRODUCE:fresh-fruit",
+			"OTHER:other-food",
+		]);
+		const aliases = await db.select().from(schema.productAliases);
+		expect(aliases).toEqual([
+			expect.objectContaining({ id: "alias-concurrent", productId: winner.id }),
+		]);
 	});
 
 	it("stays correct when the same receipt is confirmed twice", async () => {
@@ -559,6 +763,80 @@ describe("product resolution", () => {
 		// A repeated confirm is a duplicate receipt, not a merged one.
 		expect(await db.select().from(schema.receipts)).toHaveLength(2);
 		expect(await db.select().from(schema.receiptItems)).toHaveLength(2);
+	});
+});
+
+describe("withLearnedClassifications", () => {
+	it("leaves a line with no alias as the model read it", async () => {
+		const extracted = receipt("Loja A", [
+			line({ rawName: "Nunca Visto", productType: "Mystery Fruit" }),
+		]);
+		expect(
+			await receiptsServer.withLearnedClassifications(extracted, USER_ID),
+		).toEqual(extracted);
+	});
+
+	it("fills in the alias's classification and moves the food flag with it", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Esponja",
+					category: "OTHER",
+					subcategory: "Not Food",
+					productType: "Sponge",
+					pantryRelevant: false,
+				}),
+			]),
+		);
+
+		const prefilled = await receiptsServer.withLearnedClassifications(
+			receipt("Loja B", [line({ rawName: "ESPONJA" })]),
+			USER_ID,
+		);
+		expect(prefilled.receipt.items[0]).toMatchObject({
+			rawName: "ESPONJA",
+			category: "OTHER",
+			subcategory: "Not Food",
+			productType: "Sponge",
+			pantryRelevant: false,
+		});
+	});
+
+	it("uses a store's own alias only at that store", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "PERA ROCHA" })]),
+			receipt("Loja B", [
+				line({
+					rawName: "MACA GALA",
+					category: "SNACKS",
+					subcategory: "Nuts & Dried Fruit",
+					productType: "Dried Apple",
+				}),
+			]),
+		);
+		const products = await db.select().from(schema.products);
+		const maca = products.find((p) => p.rawName === "MACA GALA");
+		const [lojaB] = await db
+			.select()
+			.from(schema.stores)
+			.where(eq(schema.stores.name, "LOJA B"));
+		await db.insert(schema.productAliases).values({
+			id: "alias-scoped",
+			normalizedName: "PERA ROCHA",
+			storeId: lojaB.id,
+			productId: maca?.id ?? "",
+		});
+
+		const atB = await receiptsServer.withLearnedClassifications(
+			receipt("Loja B", [line({ rawName: "Pera Rocha" })]),
+			USER_ID,
+		);
+		const atA = await receiptsServer.withLearnedClassifications(
+			receipt("Loja A", [line({ rawName: "Pera Rocha" })]),
+			USER_ID,
+		);
+		expect(atB.receipt.items[0].subcategory).toBe("Nuts & Dried Fruit");
+		expect(atA.receipt.items[0].subcategory).toBe("Fresh Fruit");
 	});
 });
 
@@ -2044,7 +2322,7 @@ describe("updateReceiptForUser", () => {
 		expect(after.items[0]).toMatchObject({ unit: "kg", quantityPrinted: null });
 	});
 
-	it("honours a category fix even when an alias names the old product, and leaves the alias and old product alone", async () => {
+	it("honours a category fix even when an alias names the old product, and writes your own alias for it", async () => {
 		await confirm(
 			receipt("Lidl", [
 				line({
@@ -2057,7 +2335,7 @@ describe("updateReceiptForUser", () => {
 		);
 		const before = await saved();
 		const [productBefore] = await db.select().from(schema.products);
-		const aliasesBefore = await db.select().from(schema.productAliases);
+		const [globalBefore] = await db.select().from(schema.productAliases);
 
 		const extraction = receipt("Lidl", [
 			line({
@@ -2074,14 +2352,65 @@ describe("updateReceiptForUser", () => {
 			categoryId: "MEAT_SEAFOOD",
 			subcategoryName: "Fresh Poultry",
 		});
-		expect(await db.select().from(schema.productAliases)).toEqual(
-			aliasesBefore,
-		);
 		const [stillThere] = await db
 			.select()
 			.from(schema.products)
 			.where(eq(schema.products.id, productBefore.id));
 		expect(stillThere).toEqual(productBefore);
+
+		const aliases = await db.select().from(schema.productAliases);
+		expect(aliases).toHaveLength(2);
+		expect(aliases).toContainEqual(globalBefore);
+		const [item] = await db.select().from(schema.receiptItems);
+		expect(aliases).toContainEqual(
+			expect.objectContaining({ userId: USER_ID, productId: item.productId }),
+		);
+	});
+
+	it("does not replay an untouched line as a fix over a newer one", async () => {
+		// Receipt 1 saves Frango as fruit; a later receipt fixes it to poultry.
+		// Re-saving receipt 1 with only its date changed must not point your
+		// alias back at fruit.
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Frango",
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
+					productType: "Chicken",
+				}),
+			]),
+		);
+		const first = await saved();
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Frango",
+					category: "MEAT_SEAFOOD",
+					subcategory: "Fresh Poultry",
+					productType: "Chicken",
+				}),
+			]),
+		);
+		const ownBefore = await db
+			.select()
+			.from(schema.productAliases)
+			.where(eq(schema.productAliases.userId, USER_ID));
+		expect(ownBefore).toHaveLength(1);
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		const resave = savedReceiptToExtraction(first);
+		resave.receipt.transactionDate = "2026-08-19T12:00:00.000Z";
+		await receiptsServer.updateReceiptForUser(USER_ID, first.id, resave);
+
+		expect(
+			await db
+				.select()
+				.from(schema.productAliases)
+				.where(eq(schema.productAliases.userId, USER_ID)),
+		).toEqual(ownBefore);
 	});
 
 	it("returns false and changes nothing for another user's receipt", async () => {
