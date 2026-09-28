@@ -18,7 +18,7 @@ function item(
 	return {
 		rawName: "Item",
 		category: "OTHER",
-		subcategory: "Uncategorized",
+		subcategory: "Other Food",
 		productType: "thing",
 		quantity: 1,
 		unit: "pieces",

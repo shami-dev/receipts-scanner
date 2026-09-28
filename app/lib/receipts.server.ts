@@ -21,7 +21,6 @@ import { normalizeProductName } from "~/lib/product-name";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
 	canonicalizeSubcategory,
-	FALLBACK_SUBCATEGORY,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
@@ -1040,32 +1039,33 @@ type LineTaxonomy = {
  * the same way the write is, the collision is a hit instead — which is the
  * whole of "`produce` and `Produce` can no longer coexist".
  *
- * The first spelling to arrive supplies the stored display name; later ones
- * resolve onto it (`taxonomyInserts` never overwrites a row).
- * `canonicalizeSubcategory` runs first, so a name in the canonical vocabulary
- * has already been rewritten to the vocabulary's own spelling and cannot be the
- * arbitrary one. Product types have no canonical vocabulary of their own: they
- * are the level the model is meant to invent at ("Whole Milk", "White Bread").
- * Keying them still collapses the spellings that carry no identity.
+ * The subcategory list is closed, so `canonicalizeSubcategory` rewrites the
+ * name to the list's own spelling and a name that is not on the category's
+ * list throws — `isWritableReceiptEdit` refuses such a payload before this
+ * runs, so reaching the throw is a bug, not a user error. Product types have
+ * no fixed list: they are the level the model is meant to invent at ("Whole
+ * Milk", "White Bread"). The first spelling to arrive supplies the stored
+ * display name and later ones resolve onto it (`taxonomyInserts` never
+ * overwrites a row); keying still collapses the spellings that carry no
+ * identity.
  */
 function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 	const categoryId = item.category;
 
-	// The write boundary is where canonicalisation has to happen, not merely
-	// where it usually already has. Pass 2 canonicalises its own output and the
-	// review select offers canonical names, but a draft is stored as JSON and
-	// replayed later, so the last thing before the row is written re-resolves
-	// the name rather than trusting it. An off-vocabulary name survives as
-	// itself — it was a deliberate proposal by the time it got here.
-	const subcategory = canonicalizeSubcategory(
-		item.category,
-		item.subcategory,
-	) ?? { name: FALLBACK_SUBCATEGORY, canonical: true };
-	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory.name)}`;
+	// Re-resolved here rather than trusted: a draft is stored as JSON and
+	// replayed later, so the last thing before the row is written checks the
+	// name against the list once more.
+	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
+	if (subcategory === null) {
+		throw new Error(
+			`"${item.subcategory}" is not a ${categoryId} subcategory.`,
+		);
+	}
+	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory)}`;
 
 	return {
 		category: { id: categoryId, name: categoryId },
-		subcategory: { id: subcategoryId, name: subcategory.name, categoryId },
+		subcategory: { id: subcategoryId, name: subcategory, categoryId },
 		productType: {
 			id: `${subcategoryId}:${subcategoryKey(item.productType)}`,
 			name: item.productType,
@@ -1169,53 +1169,6 @@ function insertAliasIfMissing(
 }
 
 /**
- * Whether a saved receipt was extracted from the file at `publicId`.
- *
- * The upload pre-flight needs this to tell a genuine duplicate from an
- * orphan. A Cloudinary blob used to exist only because the server had just
- * written it, so existence alone meant "already scanned"; now the browser
- * writes it, and a closed tab leaves a blob that nothing references. Only a
- * blob a saved receipt or a live review points at is a reason to refuse.
- *
- * Receipts confirmed before `source_public_id` existed have none, so their
- * files look like orphans and could be scanned a second time. That is the
- * pre-existing shape of the column (it is nullable for exactly that reason)
- * and affects only receipts saved before it was added.
- */
-/**
- * Every subcategory name already stored, grouped by category.
- *
- * Feeds the review screen's select, which offers the canonical vocabulary
- * *plus* whatever has been learned — so a proposal a user accepted once is
- * offered like any other name afterwards instead of being re-flagged as a
- * proposal on every future receipt.
- *
- * Not scoped by `userId`, and deliberately so: `subcategories` is a global
- * taxonomy table with no user column, alongside `stores`, `categories` and
- * `products` — a subcategory is a property of the retail world, not of a
- * household. It carries no personal data; the user-scoped tables are
- * `receipts` and `receipt_items`, which this does not touch.
- */
-export async function listSubcategoryNamesByCategory(): Promise<
-	Record<string, string[]>
-> {
-	const rows = await db
-		.select({
-			categoryId: subcategories.categoryId,
-			name: subcategories.name,
-		})
-		.from(subcategories);
-
-	const byCategory: Record<string, string[]> = {};
-	for (const row of rows) {
-		const names = byCategory[row.categoryId] ?? [];
-		names.push(row.name);
-		byCategory[row.categoryId] = names;
-	}
-	return byCategory;
-}
-
-/**
  * Every product type name already stored, grouped by its subcategory's own
  * id (`${categoryId}:${subcategoryKey}` — see `subcategoryIdFor` in
  * `receipt-taxonomy.ts`).
@@ -1225,10 +1178,10 @@ export async function listSubcategoryNamesByCategory(): Promise<
  * only offers reuse of spellings already invented for a subcategory, so
  * "Whole Milk" typed once doesn't drift into "whole milk" next time.
  *
- * Not scoped by `userId`, for the same reason `listSubcategoryNamesByCategory`
- * isn't: `product_types` is a global taxonomy table alongside
- * `subcategories`, `categories`, `stores` and `products` — a property of the
- * retail world, not of a household, carrying no personal data.
+ * Not scoped by `userId`, and deliberately so: `product_types` is a global
+ * taxonomy table alongside `subcategories`, `categories`, `stores` and
+ * `products` — a property of the retail world, not of a household, carrying
+ * no personal data.
  */
 export async function listProductTypeNamesBySubcategory(): Promise<
 	Record<string, string[]>
@@ -1258,6 +1211,20 @@ export async function listProductTypeNamesBySubcategory(): Promise<
  * references it — not something Drizzle's relational query API enforces at
  * the type level for a `one()` relation, so a schema change here needs a
  * second look at this assumption.
+ */
+/**
+ * Whether a saved receipt was extracted from the file at `publicId`.
+ *
+ * The upload pre-flight needs this to tell a genuine duplicate from an
+ * orphan. A Cloudinary blob used to exist only because the server had just
+ * written it, so existence alone meant "already scanned"; now the browser
+ * writes it, and a closed tab leaves a blob that nothing references. Only a
+ * blob a saved receipt or a live review points at is a reason to refuse.
+ *
+ * Receipts confirmed before `source_public_id` existed have none, so their
+ * files look like orphans and could be scanned a second time. That is the
+ * pre-existing shape of the column (it is nullable for exactly that reason)
+ * and affects only receipts saved before it was added.
  */
 export async function findReceiptBySourcePublicId(
 	userId: string,

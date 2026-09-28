@@ -184,84 +184,47 @@ describe("subcategory canonicalisation", () => {
 		expect(row.name).toBe("Frozen Meals & Pizza");
 	});
 
-	it("keeps an off-vocabulary subcategory as the proposal it is", async () => {
-		await confirm(
-			receipt("Loja A", [
-				line({
-					rawName: "Rebucados",
-					category: "PANTRY",
-					subcategory: "Sweets",
-				}),
-			]),
-		);
+	it("refuses a subcategory on no list, and writes nothing", async () => {
+		await expect(
+			confirm(
+				receipt("Loja A", [
+					line({
+						rawName: "Rebucados",
+						category: "PANTRY",
+						subcategory: "Sweets",
+					}),
+				]),
+			),
+		).rejects.toThrow(/not a PANTRY subcategory/);
 
-		const [row] = await db.select().from(schema.subcategories);
-		expect(row).toMatchObject({ id: "PANTRY:sweets", name: "Sweets" });
+		expect(await db.select().from(schema.subcategories)).toEqual([]);
+		expect(await db.select().from(schema.receipts)).toEqual([]);
 	});
 
-	it("collapses two spellings of one proposal too", async () => {
-		await confirm(
-			receipt("Loja A", [
-				line({
-					rawName: "Rebucados",
-					category: "PANTRY",
-					subcategory: "Sweets",
-				}),
-			]),
-			receipt("Loja B", [
-				line({ rawName: "Gomas", category: "PANTRY", subcategory: "SWEETS" }),
-			]),
-		);
-
-		const rows = await db.select().from(schema.subcategories);
-		expect(rows).toHaveLength(1);
-		// First spelling in wins the display name; later ones resolve onto it.
-		expect(rows[0].name).toBe("Sweets");
+	it("refuses an empty subcategory rather than inventing one", async () => {
+		// The list is closed and has no "Uncategorized": an item nobody placed
+		// waits on review for a pick, so an empty one here is a bug upstream.
+		await expect(
+			confirm(
+				receipt("Loja A", [
+					line({ rawName: "Coisa", category: "OTHER", subcategory: "   " }),
+				]),
+			),
+		).rejects.toThrow(/not a OTHER subcategory/);
 	});
 
-	it("files an unnameable subcategory under its own category, not OTHER", async () => {
-		// `Uncategorized` is canonical everywhere, so this is an unfiled DAIRY
-		// line rather than a proposal the user never made.
-		await confirm(
-			receipt("Loja A", [
-				line({ rawName: "Coisa lactea", category: "DAIRY", subcategory: "" }),
-			]),
-		);
-
-		const [row] = await db.select().from(schema.subcategories);
-		expect(row).toMatchObject({
-			id: "DAIRY:uncategorized",
-			name: "Uncategorized",
-		});
-	});
-
-	it("falls back rather than writing a subcategory with no name in it", async () => {
-		await confirm(
-			receipt("Loja A", [
-				line({ rawName: "Coisa", category: "OTHER", subcategory: "   " }),
-			]),
-		);
-
-		const [row] = await db.select().from(schema.subcategories);
-		expect(row).toMatchObject({ id: "OTHER:uncategorized" });
-	});
-
-	it("files one subcategory name under each category that uses it", async () => {
-		// Subcategories are scoped by category, so this is two rows by design —
-		// the ids differ, and nothing collides.
-		await confirm(
-			receipt("Loja A", [
-				line({ rawName: "Leite", category: "DAIRY", subcategory: "Milk" }),
-				line({
-					rawName: "Leite de aveia",
-					category: "PANTRY",
-					subcategory: "Milk",
-				}),
-			]),
-		);
-
-		const rows = await db.select().from(schema.subcategories);
-		expect(rows.map((r) => r.id).sort()).toEqual(["DAIRY:milk", "PANTRY:milk"]);
+	it("refuses a name from another category's list", async () => {
+		await expect(
+			confirm(
+				receipt("Loja A", [
+					line({
+						rawName: "Leite de aveia",
+						category: "PANTRY",
+						subcategory: "Milk & Cream",
+					}),
+				]),
+			),
+		).rejects.toThrow(/not a PANTRY subcategory/);
 	});
 });
 
@@ -274,7 +237,7 @@ describe("product type canonicalisation", () => {
 				line({
 					rawName: "Leite Mimosa",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "Whole Milk",
 				}),
 			]),
@@ -282,7 +245,7 @@ describe("product type canonicalisation", () => {
 				line({
 					rawName: "Leite Agros",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "whole milk",
 				}),
 			]),
@@ -291,7 +254,7 @@ describe("product type canonicalisation", () => {
 		const rows = await db.select().from(schema.productTypes);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
-			id: "DAIRY:milk:whole-milk",
+			id: "DAIRY:milk-cream:whole-milk",
 			name: "Whole Milk",
 		});
 	});
@@ -304,7 +267,7 @@ describe("known product type names", () => {
 				line({
 					rawName: "Leite Mimosa",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "Whole Milk",
 				}),
 				line({
@@ -319,7 +282,7 @@ describe("known product type names", () => {
 		const bySubcategory =
 			await receiptsServer.listProductTypeNamesBySubcategory();
 
-		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
+		expect(bySubcategory["DAIRY:milk-cream"]).toEqual(["Whole Milk"]);
 		expect(bySubcategory["DAIRY:yogurt"]).toEqual(["Greek Yogurt"]);
 	});
 
@@ -331,7 +294,7 @@ describe("known product type names", () => {
 				line({
 					rawName: "Leite Mimosa",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "Whole Milk",
 				}),
 			]),
@@ -339,7 +302,7 @@ describe("known product type names", () => {
 				line({
 					rawName: "Leite Agros",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "whole milk",
 				}),
 			]),
@@ -348,7 +311,7 @@ describe("known product type names", () => {
 		const bySubcategory =
 			await receiptsServer.listProductTypeNamesBySubcategory();
 
-		expect(bySubcategory["DAIRY:milk"]).toEqual(["Whole Milk"]);
+		expect(bySubcategory["DAIRY:milk-cream"]).toEqual(["Whole Milk"]);
 	});
 });
 
@@ -483,7 +446,7 @@ describe("product resolution", () => {
 				line({
 					rawName: "Banana",
 					category: "OTHER",
-					subcategory: "Misc",
+					subcategory: "Other Food",
 					productType: "Unknown",
 				}),
 			]),
@@ -527,7 +490,7 @@ describe("product resolution", () => {
 				line({
 					rawName: "Banana",
 					category: "OTHER",
-					subcategory: "Misc",
+					subcategory: "Other Food",
 					productType: "Unknown",
 				}),
 			]),
@@ -570,7 +533,7 @@ describe("product resolution", () => {
 					line({
 						rawName: "Kiwi Gold",
 						category: "OTHER",
-						subcategory: "Misc",
+						subcategory: "Other Food",
 						productType: "Unknown",
 					}),
 				]),
@@ -607,7 +570,7 @@ describe("the per-line food flag", () => {
 				line({
 					rawName: "Detergent",
 					category: "OTHER",
-					subcategory: "Uncategorized",
+					subcategory: "Not Food",
 					productType: "Washing-up liquid",
 					totalPriceCents: 200,
 					pantryRelevant: false,
@@ -659,7 +622,7 @@ describe("the per-line food flag", () => {
 				line({
 					rawName: "Sweater",
 					category: "OTHER",
-					subcategory: "Uncategorized",
+					subcategory: "Not Food",
 					productType: "Sweater",
 					totalPriceCents: 1999,
 					pantryRelevant: false,
@@ -687,7 +650,7 @@ describe("the per-line food flag", () => {
 				line({
 					rawName: "Toilet paper",
 					category: "OTHER",
-					subcategory: "Uncategorized",
+					subcategory: "Not Food",
 					productType: "Toilet paper",
 					totalPriceCents: 1200,
 					pantryRelevant: false,
@@ -776,7 +739,7 @@ describe("dashboard breakdowns", () => {
 				line({
 					rawName: "Milk",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "Milk",
 					totalPriceCents: 200,
 				}),
@@ -799,7 +762,7 @@ describe("dashboard breakdowns", () => {
 				undefined,
 				{ categoryId: "DAIRY" },
 			);
-		expect(dairySubs.map((r) => r.subcategoryName)).toEqual(["Milk"]);
+		expect(dairySubs.map((r) => r.subcategoryName)).toEqual(["Milk & Cream"]);
 	});
 
 	it("scopes the product breakdown to its parent subcategory", async () => {
@@ -902,7 +865,7 @@ describe("dashboard breakdowns", () => {
 				line({
 					rawName: "Milk",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "Milk",
 					totalPriceCents: 200,
 				}),
@@ -1870,8 +1833,18 @@ describe("getReceiptForUser", () => {
 	it("returns the receipt with its store name and lines", async () => {
 		await confirm(
 			receipt("Lidl", [
-				line({ rawName: "Leite", subcategory: "Milk", totalPriceCents: 178 }),
-				line({ rawName: "Pão", subcategory: "Bread", totalPriceCents: 149 }),
+				line({
+					rawName: "Leite",
+					category: "DAIRY",
+					subcategory: "Milk & Cream",
+					totalPriceCents: 178,
+				}),
+				line({
+					rawName: "Pão",
+					category: "BAKERY",
+					subcategory: "Bread & Rolls",
+					totalPriceCents: 149,
+				}),
 			]),
 		);
 		const [row] = await db.select().from(schema.receipts);
@@ -1885,7 +1858,7 @@ describe("getReceiptForUser", () => {
 		expect(found?.items.map((i) => i.rawName).sort()).toEqual(["Leite", "Pão"]);
 		expect(
 			found?.items.find((i) => i.rawName === "Leite")?.subcategoryName,
-		).toBe("Milk");
+		).toBe("Milk & Cream");
 	});
 
 	it("keeps the printed price breakdown, net total untouched", async () => {
@@ -2090,7 +2063,7 @@ describe("updateReceiptForUser", () => {
 			line({
 				rawName: "Frango",
 				category: "MEAT_SEAFOOD",
-				subcategory: "Poultry",
+				subcategory: "Fresh Poultry",
 				productType: "Chicken",
 			}),
 		]);
@@ -2099,7 +2072,7 @@ describe("updateReceiptForUser", () => {
 		const after = await saved();
 		expect(after.items[0]).toMatchObject({
 			categoryId: "MEAT_SEAFOOD",
-			subcategoryName: "Poultry",
+			subcategoryName: "Fresh Poultry",
 		});
 		expect(await db.select().from(schema.productAliases)).toEqual(
 			aliasesBefore,

@@ -31,7 +31,6 @@ interface ReceiptEditFormProps {
 	extracted: ExtractedReceipt;
 	previewUrl: string | null;
 	filename: string | null;
-	knownSubcategories: Record<string, string[]>;
 	knownProductTypes: Record<string, string[]>;
 	/** Where Cancel goes: the receipt's read-only view. */
 	viewHref: string;
@@ -53,7 +52,6 @@ export function ReceiptEditForm({
 	extracted,
 	previewUrl,
 	filename,
-	knownSubcategories,
 	knownProductTypes,
 	viewHref,
 	serverError,
@@ -216,7 +214,6 @@ export function ReceiptEditForm({
 									entry={entry}
 									index={index}
 									canRemove={draft.items.length > 1}
-									knownSubcategories={knownSubcategories}
 									knownProductTypes={knownProductTypes}
 									onFieldChange={actions.setItemField}
 									onQuantityChange={actions.setItemQuantityInput}

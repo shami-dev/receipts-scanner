@@ -35,7 +35,6 @@ import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
 	listProductTypeNamesBySubcategory,
-	listSubcategoryNamesByCategory,
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 } from "~/lib/receipts.server";
@@ -189,26 +188,22 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	//
 	// The flash is the toast for the review that just ended, when this one is
 	// the "next" it advanced to.
-	const [
-		queue,
-		knownSubcategories,
-		knownProductTypes,
-		possibleDuplicate,
-		flash,
-	] = await Promise.all([
-		listPendingReceiptIds(user.id),
-		listSubcategoryNamesByCategory(),
-		listProductTypeNamesBySubcategory(),
-		findPossibleDuplicateReceipt(user.id, duplicateCriteria(pending.extracted)),
-		readFlash(request),
-	]);
+	const [queue, knownProductTypes, possibleDuplicate, flash] =
+		await Promise.all([
+			listPendingReceiptIds(user.id),
+			listProductTypeNamesBySubcategory(),
+			findPossibleDuplicateReceipt(
+				user.id,
+				duplicateCriteria(pending.extracted),
+			),
+			readFlash(request),
+		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 
 	return data(
 		{
 			token,
 			hasNext,
-			knownSubcategories,
 			knownProductTypes,
 			filename: pending.filename,
 			// The picture of the receipt, rendered beside the fields. Cloudinary
@@ -276,9 +271,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// The client's own `validateDraft` would have caught most of this — kept
 	// here too because the action trusts nothing from the payload. Money must
 	// be integer cents and quantities finite (both feed `toNetLine`'s
-	// arithmetic), and each line's category must be a taxonomy id, or
-	// `lineTaxonomy` (`receipts.server.ts`) would mint a global
-	// category row from whatever string was posted.
+	// arithmetic), and each line's category and subcategory must be a pair
+	// from the fixed taxonomy, which `lineTaxonomy` (`receipts.server.ts`)
+	// would otherwise refuse mid-save.
 	if (!isWritableReceiptEdit(edited)) {
 		return actionError(400);
 	}
@@ -378,7 +373,6 @@ function ReviewReceiptForm({
 		filename,
 		previewUrl,
 		extracted,
-		knownSubcategories,
 		knownProductTypes,
 		possibleDuplicate,
 		toast,
@@ -672,7 +666,6 @@ function ReviewReceiptForm({
 									entry={entry}
 									index={index}
 									canRemove={draft.items.length > 1}
-									knownSubcategories={knownSubcategories}
 									knownProductTypes={knownProductTypes}
 									onFieldChange={actions.setItemField}
 									onQuantityChange={actions.setItemQuantityInput}

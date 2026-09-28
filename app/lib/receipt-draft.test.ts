@@ -9,7 +9,7 @@ import {
 	draftMatchesExtraction,
 	fromDateInputValue,
 	inputToCents,
-	missingManualFields,
+	missingItemFields,
 	type ReceiptDraft,
 	removeItem,
 	toDateInputValue,
@@ -35,7 +35,7 @@ function makeExtracted(): ExtractedReceipt {
 				{
 					rawName: "Milk",
 					category: "DAIRY",
-					subcategory: "Milk",
+					subcategory: "Milk & Cream",
 					productType: "milk",
 					quantity: 2,
 					unit: "pieces",
@@ -52,7 +52,7 @@ function makeExtracted(): ExtractedReceipt {
 					// gross price and the net total deliberately disagree.
 					rawName: "Bread",
 					category: "BAKERY",
-					subcategory: "Bread",
+					subcategory: "Bread & Rolls",
 					productType: "bread",
 					quantity: 1,
 					unit: "pieces",
@@ -492,7 +492,7 @@ describe("validateDraft", () => {
 		draft = updateItemField(draft, 2, "category", "PRODUCE");
 		expect(validateDraft(draft)).toBe("Finish item 3 or remove it");
 
-		draft = updateItemField(draft, 2, "subcategory", "Fruit");
+		draft = updateItemField(draft, 2, "subcategory", "Fresh Fruit");
 		expect(validateDraft(draft)).toBeNull();
 	});
 
@@ -501,7 +501,7 @@ describe("validateDraft", () => {
 		draft = updateItemField(draft, 2, "rawName", "Bananas");
 		draft = updateItemPriceInput(draft, 2, "total", "1.20");
 		draft = updateItemField(draft, 2, "category", "PRODUCE");
-		draft = updateItemField(draft, 2, "subcategory", "Fruit");
+		draft = updateItemField(draft, 2, "subcategory", "Fresh Fruit");
 		expect(validateDraft(draft)).toBeNull();
 
 		draft = commitItemQuantity(updateItemQuantityInput(draft, 2, ""), 2);
@@ -589,7 +589,7 @@ describe("editing a discounted line", () => {
 					{
 						rawName: "Milk",
 						category: "DAIRY",
-						subcategory: "Milk",
+						subcategory: "Milk & Cream",
 						productType: "milk",
 						quantity: 1,
 						unit: "pieces",
@@ -732,13 +732,13 @@ describe("a hand-added row", () => {
 
 	it("lists what it still needs, and nothing for a scanned row", () => {
 		const draft = added();
-		expect(missingManualFields(draft.items[2])).toEqual([
+		expect(missingItemFields(draft.items[2])).toEqual([
 			"name",
 			"price",
 			"category",
 			"subcategory",
 		]);
-		expect(missingManualFields(draft.items[0])).toEqual([]);
+		expect(missingItemFields(draft.items[0])).toEqual([]);
 	});
 
 	it("lists a blanked-out quantity as missing too", () => {
@@ -746,7 +746,7 @@ describe("a hand-added row", () => {
 			updateItemQuantityInput(added(), 2, ""),
 			2,
 		);
-		expect(missingManualFields(draft.items[2])).toEqual([
+		expect(missingItemFields(draft.items[2])).toEqual([
 			"name",
 			"quantity",
 			"price",
@@ -755,12 +755,57 @@ describe("a hand-added row", () => {
 		]);
 	});
 
+	it("asks a scanned row for a subcategory the model couldn't place", () => {
+		const draft = updateItemField(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"subcategory",
+			"",
+		);
+		expect(missingItemFields(draft.items[0])).toEqual(["subcategory"]);
+		expect(validateDraft(draft)).toBe("Finish item 1 or remove it");
+	});
+
+	it("clears a subcategory that isn't on the new category's list", () => {
+		const draft = updateItemField(
+			createReceiptDraft(makeExtracted()),
+			0,
+			"category",
+			"BAKERY",
+		);
+		expect(draft.items[0].item.subcategory).toBe("");
+		// One that is on the list survives the category being picked again.
+		const kept = updateItemField(
+			updateItemField(draft, 0, "subcategory", "Cakes & Pastries"),
+			0,
+			"category",
+			"BAKERY",
+		);
+		expect(kept.items[0].item.subcategory).toBe("Cakes & Pastries");
+	});
+
+	it("marks an item not food exactly while it is filed under OTHER / Not Food", () => {
+		let draft = updateItemField(added(), 2, "category", "OTHER");
+		draft = updateItemField(draft, 2, "subcategory", "Not Food");
+		expect(draft.items[2].item.pantryRelevant).toBe(false);
+
+		draft = updateItemField(draft, 2, "subcategory", "Other Food");
+		expect(draft.items[2].item.pantryRelevant).toBe(true);
+
+		draft = updateItemField(draft, 2, "subcategory", "Not Food");
+		draft = updateItemField(draft, 2, "category", "DAIRY");
+		expect(draft.items[2].item).toMatchObject({
+			subcategory: "",
+			pantryRelevant: true,
+		});
+	});
+
 	it("counts the category as chosen only once it is picked", () => {
 		// "OTHER" backs the row from the start, so picking it on purpose
 		// still has to register as a choice.
 		const draft = updateItemField(added(), 2, "category", "OTHER");
 		expect(draft.items[2].manual).toEqual({ categoryChosen: true });
-		expect(missingManualFields(draft.items[2])).not.toContain("category");
+		expect(missingItemFields(draft.items[2])).not.toContain("category");
 	});
 
 	it("keeps a blank quantity and price blank on blur", () => {

@@ -80,6 +80,13 @@ function lineLabel(entry: ReceiptItemDraft): string {
 	return entry.item.rawName.trim() || "unnamed item";
 }
 
+/** "Fresh Poultry (Meat & Fish)", or just the category while none is picked. */
+function placeLabel(item: ReceiptItemDraft["item"]): string {
+	const category = CATEGORY_DISPLAY_NAMES[item.category];
+	const subcategory = item.subcategory.trim();
+	return subcategory ? `${subcategory} (${category})` : category;
+}
+
 /** Every way one line differs from how it was saved, each as one short phrase. */
 function describeLineChanges(
 	before: ReceiptItemDraft,
@@ -94,15 +101,13 @@ function describeLineChanges(
 	if (was.rawName.trim() !== now.rawName.trim()) {
 		changes.push(`${lineLabel(before)} → ${name}`);
 	}
-	// A subcategory name reads better than a category, so it leads — but a
-	// category switch that kept the subcategory text would then read
-	// "Fresh Fruit → Fresh Fruit", so that case names the categories instead.
-	if (was.subcategory.trim() !== now.subcategory.trim()) {
+	// A subcategory name reads better than a category, so it leads. A move to
+	// another category names both levels on each side — a subcategory is only
+	// meaningful under its own category, and every category has its own list.
+	if (was.category !== now.category) {
+		changes.push(`${name}: ${placeLabel(was)} → ${placeLabel(now)}`);
+	} else if (was.subcategory.trim() !== now.subcategory.trim()) {
 		changes.push(`${name}: ${was.subcategory} → ${now.subcategory}`);
-	} else if (was.category !== now.category) {
-		changes.push(
-			`${name}: ${CATEGORY_DISPLAY_NAMES[was.category]} → ${CATEGORY_DISPLAY_NAMES[now.category]}`,
-		);
 	}
 	if (was.productType.trim() !== now.productType.trim()) {
 		changes.push(`${name}: ${was.productType} → ${now.productType}`);
@@ -130,7 +135,7 @@ function describeLineChanges(
 
 /**
  * What an edit changes, as the save bar restates it — "Total €31.70 → €34.20",
- * "Frango inteiro kg: Pork → Poultry". A diff rather than an "Are you sure?":
+ * "Frango inteiro kg: Fresh Beef, Pork & Lamb → Fresh Poultry". A diff rather than an "Are you sure?":
  * reading back what is about to be written is the check.
  *
  * Lines are matched by their draft id, which `createReceiptDraft` assigns from

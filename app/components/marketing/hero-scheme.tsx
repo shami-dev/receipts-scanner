@@ -100,7 +100,7 @@ function CheckCard({ className }: { className: string }) {
 				</span>
 			</div>
 			<span className="inline-flex h-6 items-center self-start rounded-md bg-track px-2 text-base-content/80 text-sm">
-				Fresh Seafood
+				Fresh Fish & Seafood
 			</span>
 			<p className="flex items-center gap-2 border-hairline border-t pt-2 text-base-content/80 text-xs leading-5">
 				<CheckIcon aria-hidden className="h-4 w-4 text-success" />
@@ -141,9 +141,9 @@ const CATEGORY_SHARES: [
 	name: string,
 	percent: number,
 ][] = [
-	["MEAT_SEAFOOD", "Meat & Seafood", 27],
+	["MEAT_SEAFOOD", "Meat & Fish", 27],
 	["DAIRY", "Dairy & Eggs", 20],
-	["PRODUCE", "Produce", 18],
+	["PRODUCE", "Fruit & Vegetables", 18],
 ];
 
 const PRICE_RISES: [name: string, since: string, percent: number][] = [

@@ -3,12 +3,13 @@ import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	canonicalizeSubcategory,
-	FALLBACK_SUBCATEGORY,
+	getSubcategoriesForCategory,
+	isNotFood,
 	isValidCategoryId,
 	SUBCATEGORIES_BY_CATEGORY,
+	SUBCATEGORY_NAMES,
 	subcategoryIdFor,
 	subcategoryKey,
-	subcategoryOptions,
 } from "~/lib/receipt-taxonomy";
 
 /**
@@ -31,34 +32,42 @@ describe("the taxonomy shape", () => {
 
 	it("keeps everything frozen under FROZEN, not split across MEAT_SEAFOOD", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).not.toContain(
-			"Frozen Meat & Seafood",
+			"Frozen Meat & Fish",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain("Frozen Meat & Seafood");
+		expect(SUBCATEGORIES_BY_CATEGORY.FROZEN).toContain("Frozen Meat & Fish");
 	});
 
 	it("files canned fish under MEAT_SEAFOOD and everything else canned under PANTRY", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.MEAT_SEAFOOD).toContain(
 			"Canned Fish & Seafood",
 		);
-		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain("Canned & Jarred Goods");
+		expect(SUBCATEGORIES_BY_CATEGORY.PANTRY).toContain("Cans & Jars");
 	});
 
 	it("gives alcohol a first-class home under BEVERAGES", () => {
 		expect(SUBCATEGORIES_BY_CATEGORY.BEVERAGES).toContain("Alcohol");
 	});
 
-	it("offers 'Not food' as the backstop under OTHER only", () => {
+	it("offers 'Not Food' as the backstop under OTHER only", () => {
 		for (const id of CATEGORY_IDS) {
 			if (id === "OTHER") {
-				expect(SUBCATEGORIES_BY_CATEGORY[id]).toContain("Not food");
+				expect(SUBCATEGORIES_BY_CATEGORY[id]).toContain("Not Food");
 			} else {
-				expect(SUBCATEGORIES_BY_CATEGORY[id]).not.toContain("Not food");
+				expect(SUBCATEGORIES_BY_CATEGORY[id]).not.toContain("Not Food");
 			}
 		}
 	});
 
-	it("offers the fallback subcategory under OTHER", () => {
-		expect(SUBCATEGORIES_BY_CATEGORY.OTHER).toContain(FALLBACK_SUBCATEGORY);
+	it("has no 'Uncategorized' — an unplaced item waits for a pick instead", () => {
+		for (const name of SUBCATEGORY_NAMES) {
+			expect(subcategoryKey(name)).not.toMatch(/^uncategori[sz]ed$/);
+		}
+	});
+
+	it("lists every name once in the flat list the classifier answers from", () => {
+		expect(SUBCATEGORY_NAMES).toEqual(
+			CATEGORY_IDS.flatMap((id) => [...SUBCATEGORIES_BY_CATEGORY[id]]),
+		);
 	});
 
 	it("has no subcategoryKey collision within or across categories", () => {
@@ -153,152 +162,67 @@ describe("subcategoryIdFor", () => {
 });
 
 describe("canonicalizeSubcategory", () => {
-	it("returns the vocabulary's own spelling for any casing of it", () => {
+	it("returns the list's own spelling for any casing of it", () => {
 		for (const value of [
 			"Fresh Vegetables",
 			"fresh vegetables",
 			"FRESH VEGETABLES",
 		]) {
-			expect(canonicalizeSubcategory("PRODUCE", value)).toEqual({
-				name: "Fresh Vegetables",
-				canonical: true,
-			});
+			expect(canonicalizeSubcategory("PRODUCE", value)).toBe(
+				"Fresh Vegetables",
+			);
 		}
 	});
 
 	it("matches a multi-word name however it is spaced or punctuated", () => {
-		expect(canonicalizeSubcategory("FROZEN", "frozen meals & pizza")).toEqual({
-			name: "Frozen Meals & Pizza",
-			canonical: true,
-		});
-		expect(canonicalizeSubcategory("FROZEN", "Frozen-Meals-Pizza")).toEqual({
-			name: "Frozen Meals & Pizza",
-			canonical: true,
-		});
+		expect(canonicalizeSubcategory("FROZEN", "frozen meals & pizza")).toBe(
+			"Frozen Meals & Pizza",
+		);
+		expect(canonicalizeSubcategory("FROZEN", "Frozen-Meals-Pizza")).toBe(
+			"Frozen Meals & Pizza",
+		);
 	});
 
-	it("carries an off-vocabulary name through as a proposal", () => {
-		expect(canonicalizeSubcategory("PANTRY", "Pickles")).toEqual({
-			name: "Pickles",
-			canonical: false,
-		});
+	it("returns null for a name on no list — the list is closed", () => {
+		expect(canonicalizeSubcategory("PANTRY", "Pickles")).toBeNull();
+		expect(canonicalizeSubcategory("OTHER", "Uncategorized")).toBeNull();
 	});
 
-	it("trims and collapses a proposal's whitespace but never re-cases it", () => {
-		expect(canonicalizeSubcategory("PANTRY", "  stock   cubes ")).toEqual({
-			name: "stock cubes",
-			canonical: false,
-		});
+	it("is scoped per category, so a name from another list is null", () => {
+		expect(canonicalizeSubcategory("DAIRY", "Cheese")).toBe("Cheese");
+		expect(canonicalizeSubcategory("DELI", "Cheese")).toBeNull();
 	});
 
-	it("is scoped per category, so a name canonical elsewhere is a proposal", () => {
-		expect(canonicalizeSubcategory("DAIRY", "Cheese")?.canonical).toBe(true);
-		expect(canonicalizeSubcategory("DELI", "Cheese")?.canonical).toBe(false);
-	});
-
-	it("returns null when there is no name to canonicalise", () => {
+	it("returns null when there is no name at all", () => {
 		expect(canonicalizeSubcategory("OTHER", "")).toBeNull();
 		expect(canonicalizeSubcategory("OTHER", "   ")).toBeNull();
 		expect(canonicalizeSubcategory("OTHER", "***")).toBeNull();
 	});
+});
 
-	it("treats the fallback as canonical under every category", () => {
-		// A line with no usable subcategory is unfiled, not a proposal — saying
-		// "proposed" would claim the model suggested a word when it suggested
-		// nothing.
-		for (const categoryId of ["OTHER", "DAIRY", "PANTRY"] as const) {
-			expect(canonicalizeSubcategory(categoryId, FALLBACK_SUBCATEGORY)).toEqual(
-				{
-					name: FALLBACK_SUBCATEGORY,
-					canonical: true,
-				},
-			);
-			expect(canonicalizeSubcategory(categoryId, "uncategorized")).toEqual({
-				name: FALLBACK_SUBCATEGORY,
-				canonical: true,
-			});
-		}
+describe("getSubcategoriesForCategory", () => {
+	it("returns exactly the category's list, in order", () => {
+		expect(getSubcategoriesForCategory("BABY")).toEqual([
+			"Baby Food",
+			"Baby Formula",
+			"Baby Cereals & Snacks",
+		]);
 	});
 });
 
-describe("subcategoryOptions", () => {
-	it("puts the canonical vocabulary first, learned names after", () => {
-		const options = subcategoryOptions("DAIRY", ["Kefir"], "Milk & Cream");
-		expect(options.map((o) => o.name)).toEqual([
-			"Butter & Margarine",
-			"Cheese",
-			"Plant-Based Dairy",
-			"Eggs",
-			"Milk & Cream",
-			"Refrigerated Dough & Desserts",
-			"Yogurt",
-			FALLBACK_SUBCATEGORY,
-			"Kefir",
-		]);
-		expect(options.at(-1)).toEqual({ name: "Kefir", canonical: false });
-	});
-
-	it("offers the fallback under every category, exactly once", () => {
-		for (const categoryId of ["OTHER", "DAIRY", "PRODUCE"] as const) {
-			const options = subcategoryOptions(categoryId, [], "Milk & Cream");
-			expect(options.filter((o) => o.name === FALLBACK_SUBCATEGORY)).toEqual([
-				{ name: FALLBACK_SUBCATEGORY, canonical: true },
-			]);
-		}
-	});
-
-	it("sorts the learned names alphabetically", () => {
-		const options = subcategoryOptions(
-			"DAIRY",
-			["Kefir", "Buttermilk", "Quark"],
-			"Milk & Cream",
+describe("isNotFood", () => {
+	it("is true only for OTHER / Not Food, however it is spelled", () => {
+		expect(isNotFood({ category: "OTHER", subcategory: "Not Food" })).toBe(
+			true,
 		);
-		expect(options.slice(8).map((o) => o.name)).toEqual([
-			"Buttermilk",
-			"Kefir",
-			"Quark",
-		]);
-	});
-
-	it("does not offer a learned name that is a canonical one respelled", () => {
-		const options = subcategoryOptions(
-			"DAIRY",
-			["milk & cream", "MILK & CREAM"],
-			"Milk & Cream",
+		expect(isNotFood({ category: "OTHER", subcategory: "not food" })).toBe(
+			true,
 		);
-		expect(
-			options.filter((o) => subcategoryKey(o.name) === "milk-cream"),
-		).toEqual([{ name: "Milk & Cream", canonical: true }]);
-	});
-
-	it("offers a learned name only once however many spellings are stored", () => {
-		const options = subcategoryOptions(
-			"PANTRY",
-			["Pickles", "pickles", "PICKLES"],
-			"Spreads & Jams",
+		expect(isNotFood({ category: "OTHER", subcategory: "Other Food" })).toBe(
+			false,
 		);
-		expect(options.filter((o) => o.name === "Pickles")).toHaveLength(1);
-	});
-
-	it("includes the current value when it is neither canonical nor stored", () => {
-		// Without this a select could not represent its own value, and would
-		// silently re-assign the line to whichever option rendered first.
-		const options = subcategoryOptions("PANTRY", [], "Pickles");
-		expect(options).toContainEqual({ name: "Pickles", canonical: false });
-	});
-
-	it("does not duplicate the current value when it is already offered", () => {
-		const options = subcategoryOptions("PANTRY", [], "Spreads & Jams");
-		expect(options.filter((o) => o.name === "Spreads & Jams")).toHaveLength(1);
-	});
-
-	it("ignores an empty current value and empty stored names", () => {
-		const options = subcategoryOptions("BABY", ["", "   "], "");
-		expect(options.map((o) => o.name)).toEqual([
-			"Baby Food & Purees",
-			"Infant Formula",
-			"Baby Cereals & Snacks",
-			FALLBACK_SUBCATEGORY,
-		]);
+		expect(isNotFood({ category: "DAIRY", subcategory: "Not Food" })).toBe(
+			false,
+		);
 	});
 });

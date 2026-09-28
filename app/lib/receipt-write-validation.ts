@@ -1,5 +1,8 @@
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { isValidCategoryId } from "~/lib/receipt-taxonomy";
+import {
+	canonicalizeSubcategory,
+	isValidCategoryId,
+} from "~/lib/receipt-taxonomy";
 
 /**
  * Whether an edited receipt is structurally something the persistence layer
@@ -7,9 +10,9 @@ import { isValidCategoryId } from "~/lib/receipt-taxonomy";
  * on a client-supplied payload before trusting none of it further.
  *
  * Money must arrive as integer cents and quantities as finite numbers — both
- * feed `toNetLine`'s arithmetic — and each line's category must be one of the
- * taxonomy's ids: `lineTaxonomy` (`receipts.server.ts`) would
- * otherwise mint a global category row from whatever string was posted.
+ * feed `toNetLine`'s arithmetic — and each line's category and subcategory
+ * must be a pair from the fixed taxonomy: the list is closed, and
+ * `lineTaxonomy` (`receipts.server.ts`) refuses anything else.
  */
 export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 	return (
@@ -28,6 +31,7 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 				typeof item.subcategory === "string" &&
 				typeof item.productType === "string" &&
 				isValidCategoryId(item.category) &&
+				canonicalizeSubcategory(item.category, item.subcategory) !== null &&
 				(item.quantity === null ||
 					(Number.isFinite(item.quantity) && item.quantity >= 0)) &&
 				(item.unitPriceCents === null ||

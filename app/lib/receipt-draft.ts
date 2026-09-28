@@ -2,6 +2,7 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
+import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
 import { canonicalStoreName } from "~/lib/store-name";
 
 /**
@@ -29,7 +30,7 @@ export type ReceiptItemDraft = {
 	 * Set only on a row the user added by hand ("Add item"), never on one the
 	 * scan produced. Such a row is typed from the paper rather than checked
 	 * against a reading, so it gets a shorter form, starts blank, must be
-	 * finished before Save (`missingManualFields`), and leaves the totals
+	 * finished before Save (`missingItemFields`), and leaves the totals
 	 * alone when removed (`removeItem`). `categoryChosen` records whether the
 	 * category was actually picked — `item.category` has to hold *some* valid
 	 * id from the start, and "OTHER" sitting there untouched is not a choice.
@@ -162,14 +163,9 @@ function quantityInputFor(quantity: number | null): string {
 /**
  * A blank row, built fresh each time so no two rows share an object. A row a
  * user typed has no printed tax class to report, and `"?"` says so — an empty
- * string would claim the receipt showed one. Subcategory starts empty rather
- * than pre-filled with the fallback name — `lineTaxonomy`
- * (`receipts.server.ts`) already falls back to it for an unresolved value at
- * the write boundary, so leaving the field blank here costs nothing and
- * doesn't misrepresent an untouched row as one somebody classified
- * "Uncategorized" on purpose; the review row's own `canonicalizeSubcategory`
- * call reads an empty string as unset too, so it never shows as a "proposed"
- * name needing review.
+ * string would claim the receipt showed one. Subcategory starts empty: the
+ * reviewer picks one from the category's list before Save
+ * (`missingItemFields`).
  */
 function createEmptyItem(): ExtractedReceiptItem {
 	return {
@@ -178,7 +174,7 @@ function createEmptyItem(): ExtractedReceiptItem {
 		subcategory: "",
 		productType: "",
 		// Prefilled with a real 1 rather than left null — a hand-added row is
-		// required to have a positive quantity (`missingManualFields`), so
+		// required to have a positive quantity (`missingItemFields`), so
 		// starting it already valid means the row doesn't open red on a field
 		// the vast majority of lines never need to touch.
 		quantity: 1,
@@ -391,13 +387,29 @@ export function updateItemField<Field extends EditableItemField>(
 	field: Field,
 	value: ExtractedReceiptItem[Field],
 ): ReceiptDraft {
-	return mapItem(draft, id, (entry) => ({
-		...entry,
-		item: { ...entry.item, [field]: value },
-		...(entry.manual && field === "category"
-			? { manual: { categoryChosen: true } }
-			: {}),
-	}));
+	return mapItem(draft, id, (entry) => {
+		const item = { ...entry.item, [field]: value };
+		const taxonomy = field === "category" || field === "subcategory";
+		if (taxonomy) {
+			// A subcategory only means something under its own category, so a
+			// new category clears one that isn't on its list — the select then
+			// asks for a fresh pick instead of showing a pair Save would refuse.
+			if (canonicalizeSubcategory(item.category, item.subcategory) === null) {
+				item.subcategory = "";
+			}
+			// "Not food" is a place in the taxonomy (`OTHER / Not Food`), and
+			// the flag follows it both ways: filing an item there takes it out of
+			// the food insights, and filing it anywhere else puts it back.
+			item.pantryRelevant = !isNotFood(item);
+		}
+		return {
+			...entry,
+			item,
+			...(entry.manual && field === "category"
+				? { manual: { categoryChosen: true } }
+				: {}),
+		};
+	});
 }
 
 /**
@@ -595,26 +607,30 @@ export type ManualItemField =
 	| "subcategory";
 
 /**
- * What a hand-added row still needs before it can be saved — empty for a
- * finished one, and always empty for a scanned one (whose blanks are the
- * scan's, and flagged as such by the row itself). A name, a positive
- * quantity, a price, a chosen category and a subcategory are the minimum
- * that makes the line mean something: without them it would save as a
- * nameless, free, uncategorised "Other". The subcategory only has to be
- * non-empty — a proposed free-text name the taxonomy doesn't yet know is
- * still a real answer, not a missing one.
+ * What an item still needs before it can be saved — empty for a finished one.
+ *
+ * Every item needs a subcategory from its category's list: the list is
+ * closed, and an item Pass 2 could not place arrives with none, so this is
+ * where the reviewer is asked to choose. A hand-added item (`entry.manual`)
+ * also needs a name, a positive quantity, a price and a chosen category —
+ * without them it would save as a nameless, free "Other". A scanned item's
+ * other blanks are the scan's, and are flagged by the row itself instead.
  */
-export function missingManualFields(
-	entry: ReceiptItemDraft,
-): ManualItemField[] {
-	if (!entry.manual) return [];
+export function missingItemFields(entry: ReceiptItemDraft): ManualItemField[] {
 	const missing: ManualItemField[] = [];
-	if (entry.item.rawName.trim() === "") missing.push("name");
-	if (entry.item.quantity === null || entry.item.quantity <= 0)
-		missing.push("quantity");
-	if (entry.item.totalPriceCents <= 0) missing.push("price");
-	if (!entry.manual.categoryChosen) missing.push("category");
-	if (entry.item.subcategory.trim() === "") missing.push("subcategory");
+	if (entry.manual) {
+		if (entry.item.rawName.trim() === "") missing.push("name");
+		if (entry.item.quantity === null || entry.item.quantity <= 0)
+			missing.push("quantity");
+		if (entry.item.totalPriceCents <= 0) missing.push("price");
+		if (!entry.manual.categoryChosen) missing.push("category");
+	}
+	if (
+		canonicalizeSubcategory(entry.item.category, entry.item.subcategory) ===
+		null
+	) {
+		missing.push("subcategory");
+	}
 	return missing;
 }
 
@@ -623,7 +639,7 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 	if (!draft.store.name.trim()) return "Enter a store name";
 	if (draft.items.length === 0) return "Add at least 1 item";
 	const unfinished = draft.items.findIndex(
-		(entry) => missingManualFields(entry).length > 0,
+		(entry) => missingItemFields(entry).length > 0,
 	);
 	if (unfinished !== -1) {
 		return `Finish item ${unfinished + 1} or remove it`;

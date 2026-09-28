@@ -1,11 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-	CATEGORY_DISPLAY_NAMES,
-	SUBCATEGORIES_BY_CATEGORY,
-	subcategoryKey,
-} from "~/lib/receipt-taxonomy";
+import { CATEGORY_DISPLAY_NAMES, subcategoryKey } from "~/lib/receipt-taxonomy";
 import {
 	CANONICAL_SUBCATEGORY_KEYS,
 	CATEGORY_EMOJI,
@@ -99,7 +95,7 @@ describe("subcategoryEmojiCode", () => {
 		expect(subcategoryEmojiCode("Water")).toBe(SUBCATEGORY_EMOJI.water);
 	});
 
-	it("falls back to the category glyph for the opted-out Uncategorized", () => {
+	it("falls back to the category glyph for a name on no list", () => {
 		expect(subcategoryEmojiCode("Uncategorized", "DAIRY")).toBe(
 			CATEGORY_EMOJI.DAIRY,
 		);
@@ -115,15 +111,5 @@ describe("subcategoryEmojiCode", () => {
 describe("openmojiUrl", () => {
 	it("points at the vendored public path", () => {
 		expect(openmojiUrl("1F9C0")).toBe("/openmoji/1F9C0.svg");
-	});
-});
-
-describe("SUBCATEGORIES_BY_CATEGORY sanity", () => {
-	it("still lists Uncategorized (the opted-out key)", () => {
-		expect(
-			Object.values(SUBCATEGORIES_BY_CATEGORY)
-				.flat()
-				.some((n) => subcategoryKey(n) === "uncategorized"),
-		).toBe(true);
 	});
 });
