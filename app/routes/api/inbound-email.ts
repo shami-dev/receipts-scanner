@@ -4,7 +4,7 @@ import { readInboundEmailEnv } from "~/lib/env.server";
 import {
 	processInboundEmail,
 	recordInboundEmail,
-	resendAttachmentSource,
+	resendEmailSource,
 	resolveInboundUser,
 } from "~/lib/inbound-email.server";
 import type { Route } from "./+types/inbound-email";
@@ -84,7 +84,7 @@ export async function action({ request }: Route.ActionArgs) {
 			providerEmailId: data.email_id,
 			from: data.from,
 			subject,
-			source: resendAttachmentSource(config.RESEND_API_KEY),
+			source: resendEmailSource(config.RESEND_API_KEY),
 		}),
 	);
 	return status(200);

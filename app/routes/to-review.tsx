@@ -31,7 +31,7 @@ import {
 	dismissInboundEmail,
 	dismissInboundEmails,
 	listFailedInboundEmails,
-	resendAttachmentSource,
+	resendEmailSource,
 	retryInboundEmail,
 } from "~/lib/inbound-email.server";
 import {
@@ -148,7 +148,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 			await retryInboundEmail(
 				emailId,
 				user.id,
-				resendAttachmentSource(config.RESEND_API_KEY),
+				resendEmailSource(config.RESEND_API_KEY),
 			);
 		} catch (err) {
 			// Only the claim can throw — the run itself records its own
@@ -478,6 +478,18 @@ function FailedEmailRowItem({
 							<br />
 							<span>{row.subject}</span>
 						</>
+					)}
+					{row.preview && (
+						<details className="mt-1">
+							<summary className="cursor-pointer text-base-content/70">
+								Show message
+							</summary>
+							{/* Plain text only: it is someone else's mail, so it is never
+							    parsed as HTML or turned into links. */}
+							<p className="mt-1 whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]">
+								{row.preview}
+							</p>
+						</details>
 					)}
 				</>
 			}

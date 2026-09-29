@@ -70,6 +70,8 @@ export interface FailedEmailRow {
 	partial: boolean;
 	/** The email had no attachment to scan at all. */
 	nothingToScan: boolean;
+	/** A plain-text excerpt of the message, when the email had nothing to scan. */
+	preview: string | null;
 	/** A Retry could turn something up — see `FailedInboundEmail.retryable`. */
 	retryable: boolean;
 	/**
@@ -171,6 +173,7 @@ export function mapInboundEmailToFailedRow(
 		partial: entry.failure === "partial" || entry.scanned > 0,
 		nothingToScan: entry.failure === "no-attachment",
 		retryable: entry.retryable,
+		preview: entry.preview,
 		reason: failureReason(entry),
 	};
 }

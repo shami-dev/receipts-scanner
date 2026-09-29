@@ -137,6 +137,7 @@ describe("mapInboundEmailToFailedRow", () => {
 			notScanned: 0,
 			reasons: {},
 			alreadySaved: 0,
+			preview: null,
 			retryable: false,
 			...overrides,
 		};
