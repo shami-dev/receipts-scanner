@@ -303,23 +303,27 @@ describe("processing an email's attachments", () => {
 			),
 		);
 
-		expect(row.status).toBe("done");
+		// One review, three that need a look: the email is only partly scanned.
+		expect(row.status).toBe("partial");
 		expect(row.results).toEqual({
 			attachments: [
-				{ filename: "a.pdf", ok: true, token: "pending-1" },
+				{ index: 0, filename: "a.pdf", ok: true, token: "pending-1" },
 				{
+					index: 1,
 					filename: "b.pdf",
 					ok: false,
 					reason: "not-a-receipt",
 					message: "That isn't a receipt.",
 				},
 				{
+					index: 2,
 					filename: "gone.pdf",
 					ok: false,
 					reason: "download",
 					message: "Could not download the attachment (403).",
 				},
 				{
+					index: 3,
 					filename: "huge.pdf",
 					ok: false,
 					reason: "too-large",
@@ -373,18 +377,133 @@ describe("processing an email's attachments", () => {
 		});
 	});
 
-	it("scans no more than five attachments", async () => {
-		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
-		const attachments = Array.from({ length: 7 }, (_, i) =>
-			attachment({ filename: `${i}.pdf`, downloadUrl: `${i}` }),
-		);
-		const files = Object.fromEntries(
-			attachments.map((_, i) => [`${i}`, Buffer.from(`%PDF-1.7\n${i}`)]),
+	describe("with more attachments than the limit", () => {
+		function sevenAttachments() {
+			const attachments = Array.from({ length: 7 }, (_, i) =>
+				attachment({ filename: `${i}.pdf`, downloadUrl: `${i}` }),
+			);
+			const files = Object.fromEntries(
+				attachments.map((_, i) => [`${i}`, Buffer.from(`%PDF-1.7\n${i}`)]),
+			);
+			return sourceOf(attachments, files);
+		}
+
+		it("scans the first five and records the rest as over the limit", async () => {
+			ingestReceiptBytes.mockImplementation(async ({ filename }) =>
+				ok(filename),
+			);
+			const source = sevenAttachments();
+
+			const row = await processWith(source);
+
+			expect(ingestReceiptBytes).toHaveBeenCalledTimes(5);
+			// Past the limit means never downloaded, too.
+			expect(source.download).toHaveBeenCalledTimes(5);
+			expect(row.status).toBe("partial");
+			expect(row.results).toMatchObject({
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true },
+					{ index: 1, ok: true },
+					{ index: 2, ok: true },
+					{ index: 3, ok: true },
+					{ index: 4, ok: true },
+					{ index: 5, filename: "5.pdf", ok: false, reason: "over-limit" },
+					{ index: 6, filename: "6.pdf", ok: false, reason: "over-limit" },
+				],
+			});
+		});
+
+		it("is attachments-failed when five non-cap failures come with two over the limit", async () => {
+			ingestReceiptBytes.mockResolvedValue({
+				ok: false,
+				status: 400,
+				reason: "not-a-receipt",
+				fix: "replace",
+				message: "That isn't a receipt.",
+			});
+
+			const row = await processWith(sevenAttachments());
+
+			expect(row).toMatchObject({
+				status: "failed",
+				results: { failure: "attachments-failed" },
+			});
+		});
+
+		it("still reads as a daily-cap failure when the cap stopped all five", async () => {
+			ingestReceiptBytes.mockResolvedValue({
+				ok: false,
+				status: 429,
+				reason: "transient",
+				fix: "retry",
+				message: "Daily limit reached.",
+			});
+
+			const row = await processWith(sevenAttachments());
+
+			expect(row).toMatchObject({
+				status: "failed",
+				results: { failure: "quota" },
+			});
+		});
+	});
+
+	it("marks an email partial when the daily cap held some attachments back", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ bytes }) =>
+			bytes === PDF_A
+				? ok("pending-1")
+				: {
+						ok: false,
+						status: 429,
+						reason: "transient",
+						fix: "retry",
+						message: "Daily limit reached.",
+					},
 		);
 
-		await processWith(sourceOf(attachments, files));
+		const row = await processWith(
+			sourceOf(
+				[
+					attachment({ filename: "a.pdf", downloadUrl: "a" }),
+					attachment({ filename: "b.pdf", downloadUrl: "b" }),
+				],
+				{ a: PDF_A, b: PDF_B },
+			),
+		);
 
-		expect(ingestReceiptBytes).toHaveBeenCalledTimes(5);
+		expect(row.status).toBe("partial");
+		expect(row.results).toMatchObject({
+			attachments: [
+				{ index: 0, ok: true },
+				{ index: 1, ok: false, reason: "quota" },
+			],
+		});
+	});
+
+	it("leaves an email done when the only other attachment is already saved", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ bytes }) =>
+			bytes === PDF_A
+				? ok("pending-1")
+				: {
+						ok: false,
+						status: 409,
+						reason: "duplicate",
+						fix: "replace",
+						message: "Already saved.",
+					},
+		);
+
+		const row = await processWith(
+			sourceOf(
+				[
+					attachment({ filename: "a.pdf", downloadUrl: "a" }),
+					attachment({ filename: "b.pdf", downloadUrl: "b" }),
+				],
+				{ a: PDF_A, b: PDF_B },
+			),
+		);
+
+		expect(row.status).toBe("done");
 	});
 
 	it("takes an octet-stream part on a receipt-like extension", () => {
@@ -447,6 +566,132 @@ describe("listing failed emails for the To review list", () => {
 				failure: "no-attachment",
 			}),
 		]);
+	});
+
+	it("surfaces a partial row with its counts by reason", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-partial",
+			userId: USER_ID,
+			providerEmailId: "provider-partial",
+			from: "shop@example.com",
+			subject: "Your receipts",
+			status: "partial",
+			results: {
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true, token: "t0" },
+					{ index: 1, filename: "1.pdf", ok: true, token: "t1" },
+					{
+						index: 2,
+						filename: "2.pdf",
+						ok: false,
+						reason: "quota",
+						message: "x",
+					},
+					{
+						index: 3,
+						filename: "3.pdf",
+						ok: false,
+						reason: "duplicate",
+						message: "x",
+					},
+					{
+						index: 4,
+						filename: "4.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+					{
+						index: 5,
+						filename: "5.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+				],
+			},
+		});
+
+		const rows = await inbound.listFailedInboundEmails(USER_ID);
+		expect(rows).toEqual([
+			expect.objectContaining({
+				id: "email-partial",
+				failure: "partial",
+				total: 6,
+				scanned: 2,
+				// The duplicate is already saved, so it needs nothing.
+				notScanned: 3,
+				reasons: { quota: 1, "over-limit": 2 },
+			}),
+		]);
+	});
+
+	it("reads a row recorded before attachments had an index", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-legacy",
+			userId: USER_ID,
+			providerEmailId: "provider-legacy",
+			from: "shop@example.com",
+			subject: null,
+			status: "failed",
+			results: {
+				attachments: [
+					{
+						filename: "a.pdf",
+						ok: false,
+						reason: "not-a-receipt",
+						message: "x",
+					},
+				],
+				failure: "attachments-failed",
+			},
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({
+				failure: "attachments-failed",
+				total: 1,
+				scanned: 0,
+				notScanned: 1,
+				reasons: { "not-a-receipt": 1 },
+			}),
+		]);
+	});
+
+	it("gives a stuck `processing` row no counts", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-stuck-counts",
+			userId: USER_ID,
+			providerEmailId: "provider-stuck-counts",
+			from: "stuck@example.com",
+			subject: null,
+			status: "processing",
+			receivedAt: new Date(Date.now() - 15 * 60 * 1000),
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({
+				failure: "transient",
+				total: 0,
+				scanned: 0,
+				notScanned: 0,
+				reasons: {},
+			}),
+		]);
+	});
+
+	it("leaves out a done row", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-done",
+			userId: USER_ID,
+			providerEmailId: "provider-done",
+			from: "shop@example.com",
+			subject: null,
+			status: "done",
+			results: { attachments: [] },
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
 	});
 
 	it("treats a `processing` row stuck past the stale window as transient", async () => {

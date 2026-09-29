@@ -1,5 +1,9 @@
-import type { FailedInboundEmail } from "./inbound-email.server";
+import type {
+	FailedInboundEmail,
+	InboundAttachmentFailure,
+} from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
+import { MAX_ATTACHMENTS_PER_EMAIL } from "./receipt-upload";
 
 export interface ToReviewRow {
 	token: string;
@@ -60,13 +64,59 @@ export interface FailedEmailRow {
 	id: string;
 	from: string;
 	subject: string | null;
+	/** Some attachments became reviews; the rest need a look. */
+	partial: boolean;
 	/** "Email from X — <why>", built from the recorded failure reason. */
 	message: string;
 }
 
+/**
+ * What became of the attachments that weren't scanned, as a clause after "3 of
+ * 7 attachments were scanned;". Singular and plural, since a count leads each.
+ * A duplicate isn't here: that receipt is already saved.
+ */
+const NOT_SCANNED_REASONS: Record<
+	Exclude<InboundAttachmentFailure, "duplicate">,
+	{ singular: string; plural: string }
+> = {
+	"over-limit": {
+		singular: `was over the ${MAX_ATTACHMENTS_PER_EMAIL}-per-email limit`,
+		plural: `were over the ${MAX_ATTACHMENTS_PER_EMAIL}-per-email limit`,
+	},
+	quota: {
+		singular: "hit today's scan limit",
+		plural: "hit today's scan limit",
+	},
+	"not-a-receipt": { singular: "wasn't a receipt", plural: "weren't receipts" },
+	"too-large": { singular: "was too large", plural: "were too large" },
+	unsupported: {
+		singular: "wasn't a file we can read",
+		plural: "weren't files we can read",
+	},
+	download: {
+		singular: "couldn't be downloaded",
+		plural: "couldn't be downloaded",
+	},
+	transient: { singular: "couldn't be read", plural: "couldn't be read" },
+};
+
+function partialReason(entry: FailedInboundEmail): string {
+	const parts = (
+		Object.keys(NOT_SCANNED_REASONS) as (keyof typeof NOT_SCANNED_REASONS)[]
+	).flatMap((reason) => {
+		const count = entry.reasons[reason] ?? 0;
+		const { singular, plural } = NOT_SCANNED_REASONS[reason];
+		return count > 0 ? [`${count} ${count === 1 ? singular : plural}`] : [];
+	});
+	const scanned = `${entry.scanned} of ${entry.total} attachments were scanned`;
+	return parts.length > 0 ? `${scanned}; ${parts.join(", ")}` : scanned;
+}
+
 /** Why an email failed, in the words the To review list shows next to who sent it. */
-function failureReason(failure: FailedInboundEmail["failure"]): string {
-	switch (failure) {
+function failureReason(entry: FailedInboundEmail): string {
+	switch (entry.failure) {
+		case "partial":
+			return partialReason(entry);
 		case "no-attachment":
 			return "no receipt attachment found";
 		case "quota":
@@ -85,6 +135,7 @@ export function mapInboundEmailToFailedRow(
 		id: entry.id,
 		from: entry.from,
 		subject: entry.subject,
-		message: `Email from ${entry.from} — ${failureReason(entry.failure)}`,
+		partial: entry.failure === "partial",
+		message: `Email from ${entry.from} — ${failureReason(entry)}`,
 	};
 }
