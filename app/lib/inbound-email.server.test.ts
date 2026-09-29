@@ -154,6 +154,16 @@ describe("recording an email", () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({ status: "processing", results: null });
 	});
+
+	it("isn't stuck on arrival when Resend delivers it late", async () => {
+		// Received long ago, only now delivered: processing only just began.
+		await inbound.recordInboundEmail({
+			...email,
+			receivedAt: new Date(Date.now() - 60 * 60 * 1000),
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+	});
 });
 
 /** Magic bytes plus filler, so each fixture has its own content hash. */
@@ -658,6 +668,63 @@ describe("listing failed emails for the To review list", () => {
 		]);
 	});
 
+	it.each([
+		["the daily cap", "quota", true],
+		["a failed download", "download", true],
+		["a failed read", "transient", true],
+		["the per-email limit", "over-limit", true],
+		["not a receipt", "not-a-receipt", false],
+		["too large", "too-large", false],
+		["an unreadable file", "unsupported", false],
+	] as const)("offers a retry after %s: %s", async (_, reason, retryable) => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-retryable",
+			userId: USER_ID,
+			providerEmailId: "provider-retryable",
+			from: "shop@example.com",
+			subject: null,
+			status: "partial",
+			results: {
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true, token: "t0" },
+					{ index: 1, filename: "1.pdf", ok: false, reason, message: "x" },
+				],
+			},
+		});
+
+		const [row] = await inbound.listFailedInboundEmails(USER_ID);
+		expect(row.retryable).toBe(retryable);
+	});
+
+	it("offers a retry on a stuck row, and none with nothing to scan", async () => {
+		await db.insert(schema.inboundEmails).values([
+			{
+				id: "email-a-stuck",
+				userId: USER_ID,
+				providerEmailId: "provider-a-stuck",
+				from: "stuck@example.com",
+				subject: null,
+				status: "processing",
+				receivedAt: new Date(Date.now() - 15 * 60 * 1000),
+			},
+			{
+				id: "email-b-nothing",
+				userId: USER_ID,
+				providerEmailId: "provider-b-nothing",
+				from: "zoho@example.com",
+				subject: null,
+				status: "failed",
+				results: { attachments: [], failure: "no-attachment" },
+			},
+		]);
+
+		const rows = await inbound.listFailedInboundEmails(USER_ID);
+		expect(rows.map((row) => [row.id, row.retryable])).toEqual([
+			["email-a-stuck", true],
+			["email-b-nothing", false],
+		]);
+	});
+
 	it("gives a stuck `processing` row no counts", async () => {
 		await db.insert(schema.inboundEmails).values({
 			id: "email-stuck-counts",
@@ -805,5 +872,350 @@ describe("dismissing a failed email", () => {
 
 		const left = await inbound.listFailedInboundEmails(USER_ID);
 		expect(left.map((row) => row.id)).toEqual(["bulk-later"]);
+	});
+});
+
+describe("retrying an email that needs attention", () => {
+	const QUOTA = {
+		ok: false,
+		status: 429,
+		reason: "transient",
+		fix: "retry",
+		message: "Daily limit reached.",
+	} as const;
+
+	/** `count` receipt attachments, each with its own bytes, named `<i>.pdf`. */
+	function receipts(count: number) {
+		const attachments = Array.from({ length: count }, (_, i) =>
+			attachment({ filename: `${i}.pdf`, downloadUrl: `${i}` }),
+		);
+		const files = Object.fromEntries(
+			attachments.map((_, i) => [`${i}`, Buffer.from(`%PDF-1.7\n${i}`)]),
+		);
+		return sourceOf(attachments, files);
+	}
+
+	async function insertEmail(
+		values: Partial<typeof schema.inboundEmails.$inferInsert> = {},
+	) {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-retry",
+			userId: USER_ID,
+			providerEmailId: "provider-retry",
+			from: "Shop <shop@example.com>",
+			subject: "Your receipts",
+			status: "failed",
+			results: { attachments: [], failure: "transient" },
+			...values,
+		});
+	}
+
+	async function readEmail() {
+		const [row] = await db
+			.select()
+			.from(schema.inboundEmails)
+			.where(eq(schema.inboundEmails.id, "email-retry"));
+		return row;
+	}
+
+	it("scans the rest of an email that was over the limit", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const source = receipts(7);
+		await processWith(source);
+		const [first] = await db.select().from(schema.inboundEmails);
+		expect(first.status).toBe("partial");
+		vi.clearAllMocks();
+
+		await expect(
+			inbound.retryInboundEmail(first.id, USER_ID, source),
+		).resolves.toBe(true);
+
+		// Only the two that were over the limit are fetched and scanned.
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual(["5", "6"]);
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(2);
+		const [row] = await db.select().from(schema.inboundEmails);
+		expect(row.status).toBe("done");
+		expect(row.results).toEqual({
+			attachments: Array.from({ length: 7 }, (_, i) => ({
+				index: i,
+				filename: `${i}.pdf`,
+				ok: true,
+				token: `${i}.pdf`,
+			})),
+		});
+	});
+
+	it("scans five more at a time when many were over the limit", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const source = receipts(12);
+		await processWith(source);
+		const [first] = await db.select().from(schema.inboundEmails);
+		vi.clearAllMocks();
+
+		await inbound.retryInboundEmail(first.id, USER_ID, source);
+
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(5);
+		const [row] = await db.select().from(schema.inboundEmails);
+		expect(row.status).toBe("partial");
+		expect(
+			(row.results as { attachments: { ok: boolean; reason?: string }[] })
+				.attachments,
+		).toEqual([
+			...Array.from({ length: 10 }, () =>
+				expect.objectContaining({ ok: true }),
+			),
+			expect.objectContaining({ index: 10, reason: "over-limit" }),
+			expect.objectContaining({ index: 11, reason: "over-limit" }),
+		]);
+	});
+
+	it("leaves a review and a duplicate alone, and retries only the rest", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-2"));
+		await insertEmail({
+			status: "partial",
+			results: {
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true, token: "pending-0" },
+					{
+						index: 1,
+						filename: "1.pdf",
+						ok: false,
+						reason: "duplicate",
+						message: "Already saved.",
+					},
+					{
+						index: 2,
+						filename: "2.pdf",
+						ok: false,
+						reason: "quota",
+						message: "Daily limit reached.",
+					},
+				],
+			},
+		});
+		const source = receipts(3);
+
+		await inbound.retryInboundEmail("email-retry", USER_ID, source);
+
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual(["2"]);
+		const row = await readEmail();
+		expect(row.status).toBe("done");
+		expect(row.results).toEqual({
+			attachments: [
+				{ index: 0, filename: "0.pdf", ok: true, token: "pending-0" },
+				expect.objectContaining({ index: 1, reason: "duplicate" }),
+				{ index: 2, filename: "2.pdf", ok: true, token: "pending-2" },
+			],
+		});
+	});
+
+	it("doesn't scan again what would only fail the same way", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const fail = (
+			index: number,
+			reason: "not-a-receipt" | "too-large" | "unsupported",
+		) => ({
+			index,
+			filename: `${index}.pdf`,
+			ok: false as const,
+			reason,
+			message: "x",
+		});
+		// Five final failures ahead of two past the limit: a retry must reach
+		// the two rather than spend the five slots on verdicts already given.
+		await insertEmail({
+			results: {
+				attachments: [
+					fail(0, "not-a-receipt"),
+					fail(1, "not-a-receipt"),
+					fail(2, "not-a-receipt"),
+					fail(3, "too-large"),
+					fail(4, "unsupported"),
+					{
+						index: 5,
+						filename: "5.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+					{
+						index: 6,
+						filename: "6.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+				],
+				failure: "attachments-failed",
+			},
+		});
+		const source = receipts(7);
+
+		await inbound.retryInboundEmail("email-retry", USER_ID, source);
+
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual(["5", "6"]);
+		const row = await readEmail();
+		expect(row.status).toBe("partial");
+		expect(row.results).toMatchObject({
+			attachments: [
+				{ index: 0, reason: "not-a-receipt" },
+				{ index: 1, reason: "not-a-receipt" },
+				{ index: 2, reason: "not-a-receipt" },
+				{ index: 3, reason: "too-large" },
+				{ index: 4, reason: "unsupported" },
+				{ index: 5, ok: true },
+				{ index: 6, ok: true },
+			],
+		});
+	});
+
+	it("reads a result recorded before indices by its position", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-1"));
+		await insertEmail({
+			status: "partial",
+			results: {
+				attachments: [
+					{ filename: "0.pdf", ok: true, token: "pending-0" },
+					{
+						filename: "1.pdf",
+						ok: false,
+						reason: "download",
+						message: "x",
+					},
+				],
+			},
+		});
+		const source = receipts(2);
+
+		await inbound.retryInboundEmail("email-retry", USER_ID, source);
+
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual(["1"]);
+		expect((await readEmail()).status).toBe("done");
+	});
+
+	it("stays failed with the cap's reason while the cap still holds", async () => {
+		ingestReceiptBytes.mockResolvedValue(QUOTA);
+		await insertEmail({
+			results: {
+				attachments: [
+					{
+						index: 0,
+						filename: "0.pdf",
+						ok: false,
+						reason: "quota",
+						message: "x",
+					},
+				],
+				failure: "quota",
+			},
+		});
+
+		await inbound.retryInboundEmail("email-retry", USER_ID, receipts(1));
+
+		expect(await readEmail()).toMatchObject({
+			status: "failed",
+			results: { failure: "quota" },
+		});
+	});
+
+	it("goes back to failed, keeping earlier results, when listing fails", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const earlier = [
+			{ index: 0, filename: "0.pdf", ok: true as const, token: "pending-0" },
+			{
+				index: 1,
+				filename: "1.pdf",
+				ok: false as const,
+				reason: "quota" as const,
+				message: "x",
+			},
+		];
+		await insertEmail({ status: "partial", results: { attachments: earlier } });
+
+		await inbound.retryInboundEmail("email-retry", USER_ID, {
+			list: vi.fn(async () => {
+				throw new Error("Email not found");
+			}),
+			download: vi.fn(),
+		});
+
+		expect(await readEmail()).toMatchObject({
+			status: "failed",
+			results: { attachments: earlier, failure: "transient" },
+		});
+	});
+
+	it("claims the email once when two retries race", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-0"));
+		await insertEmail();
+		let release: () => void = () => undefined;
+		const listed = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const source = receipts(1);
+		const list = source.list;
+		source.list = vi.fn(async (id: string) => {
+			await listed;
+			return list(id);
+		});
+
+		const first = inbound.retryInboundEmail("email-retry", USER_ID, source);
+		// Let the first claim land before the second tries.
+		await vi.waitFor(() => expect(source.list).toHaveBeenCalled());
+		const second = await inbound.retryInboundEmail(
+			"email-retry",
+			USER_ID,
+			source,
+		);
+		release();
+
+		expect(second).toBe(false);
+		await expect(first).resolves.toBe(true);
+		expect(source.list).toHaveBeenCalledTimes(1);
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides a retry in progress, even on an old email", async () => {
+		await insertEmail({
+			receivedAt: new Date(Date.now() - 60 * 60 * 1000),
+			status: "processing",
+			processingStartedAt: new Date(),
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+		await expect(
+			inbound.retryInboundEmail("email-retry", USER_ID, receipts(1)),
+		).resolves.toBe(false);
+	});
+
+	it("can retry a retry that was cut off, once it goes stale", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-0"));
+		await insertEmail({
+			receivedAt: new Date(Date.now() - 60 * 60 * 1000),
+			status: "processing",
+			processingStartedAt: new Date(Date.now() - 15 * 60 * 1000),
+		});
+
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({ id: "email-retry", failure: "transient" }),
+		]);
+		await expect(
+			inbound.retryInboundEmail("email-retry", USER_ID, receipts(1)),
+		).resolves.toBe(true);
+		expect((await readEmail()).status).toBe("done");
+	});
+
+	it.each([
+		["a done email", { status: "done" as const }, USER_ID],
+		["a dismissed email", { dismissedAt: new Date() }, USER_ID],
+		["another user's email", {}, "someone-else"],
+	])("does nothing for %s", async (_, values, userId) => {
+		await insertEmail(values);
+		const source = receipts(1);
+
+		await expect(
+			inbound.retryInboundEmail("email-retry", userId, source),
+		).resolves.toBe(false);
+		expect(source.list).not.toHaveBeenCalled();
 	});
 });

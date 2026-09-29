@@ -136,34 +136,33 @@ describe("mapInboundEmailToFailedRow", () => {
 			scanned: 0,
 			notScanned: 0,
 			reasons: {},
+			retryable: false,
 			...overrides,
 		};
 	}
 
-	it("names the sender and the missing-attachment reason", () => {
+	it("names the missing-attachment reason", () => {
 		const row = mapInboundEmailToFailedRow(failedEmail());
-		expect(row.message).toBe(
-			"Email from shop@example.com — no receipt attachment found",
-		);
+		expect(row.reason).toBe("No receipt attachment found");
 	});
 
 	it("names the quota reason with its own next step", () => {
 		const row = mapInboundEmailToFailedRow(failedEmail({ failure: "quota" }));
-		expect(row.message).toContain("forward it again tomorrow");
+		expect(row.reason).toContain("forward it again tomorrow");
 	});
 
 	it("names the attachments-failed reason", () => {
 		const row = mapInboundEmailToFailedRow(
 			failedEmail({ failure: "attachments-failed" }),
 		);
-		expect(row.message).toContain("couldn't be scanned");
+		expect(row.reason).toContain("couldn't be scanned");
 	});
 
 	it("names the transient reason", () => {
 		const row = mapInboundEmailToFailedRow(
 			failedEmail({ failure: "transient" }),
 		);
-		expect(row.message).toContain("reading it stopped partway");
+		expect(row.reason).toContain("Reading it stopped partway");
 	});
 
 	it("marks only a partial email as partial", () => {
@@ -190,8 +189,8 @@ describe("mapInboundEmailToFailedRow", () => {
 				reasons: { "over-limit": 2, quota: 2 },
 			}),
 		);
-		expect(row.message).toBe(
-			"Email from shop@example.com — 3 of 7 attachments were scanned; 2 were over the 5-per-email limit, 2 hit today's scan limit",
+		expect(row.reason).toBe(
+			"3 of 7 attachments were scanned; 2 were over the 5-per-email limit, 2 hit today's scan limit",
 		);
 	});
 
@@ -205,8 +204,8 @@ describe("mapInboundEmailToFailedRow", () => {
 				reasons: { "not-a-receipt": 1 },
 			}),
 		);
-		expect(row.message).toBe(
-			"Email from shop@example.com — 1 of 2 attachments were scanned; 1 wasn't a receipt",
+		expect(row.reason).toBe(
+			"1 of 2 attachments were scanned; 1 wasn't a receipt",
 		);
 	});
 
@@ -220,7 +219,7 @@ describe("mapInboundEmailToFailedRow", () => {
 				reasons: { quota: 3 },
 			}),
 		);
-		expect(row.message).toContain("3 of 7 attachments were scanned");
+		expect(row.reason).toContain("3 of 7 attachments were scanned");
 	});
 
 	it("phrases every other reason, singular and plural", () => {
@@ -239,8 +238,8 @@ describe("mapInboundEmailToFailedRow", () => {
 				},
 			}),
 		);
-		expect(row.message).toBe(
-			"Email from shop@example.com — 1 of 12 attachments were scanned; 4 weren't receipts, 2 were too large, 1 wasn't a file we can read, 3 couldn't be downloaded, 1 couldn't be read",
+		expect(row.reason).toBe(
+			"1 of 12 attachments were scanned; 4 weren't receipts, 2 were too large, 1 wasn't a file we can read, 3 couldn't be downloaded, 1 couldn't be read",
 		);
 	});
 
@@ -248,8 +247,22 @@ describe("mapInboundEmailToFailedRow", () => {
 		const row = mapInboundEmailToFailedRow(
 			failedEmail({ failure: "partial", total: 2, scanned: 1 }),
 		);
-		expect(row.message).toBe(
-			"Email from shop@example.com — 1 of 2 attachments were scanned",
+		expect(row.reason).toBe("1 of 2 attachments were scanned");
+	});
+
+	it("keeps the partly-scanned badge on a failed email that scanned some", () => {
+		// A Retry that couldn't list the email leaves it failed, but the
+		// reviews an earlier run made still exist.
+		const row = mapInboundEmailToFailedRow(
+			failedEmail({ failure: "transient", total: 3, scanned: 1 }),
 		);
+		expect(row.partial).toBe(true);
+	});
+
+	it("carries whether a retry could help", () => {
+		expect(
+			mapInboundEmailToFailedRow(failedEmail({ retryable: true })).retryable,
+		).toBe(true);
+		expect(mapInboundEmailToFailedRow(failedEmail()).retryable).toBe(false);
 	});
 });

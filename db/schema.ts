@@ -759,6 +759,16 @@ export const inboundEmails = sqliteTable(
 
 		/** Set by an explicit dismiss on a failed row; unset otherwise. */
 		dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
+
+		/**
+		 * When the latest run over this email's attachments began — the first
+		 * one, or a Retry. What decides that a `processing` row has been
+		 * running too long; a row recorded before this existed falls back to
+		 * `received_at`.
+		 */
+		processingStartedAt: integer("processing_started_at", {
+			mode: "timestamp",
+		}),
 	},
 	(table) => [index("inbound_emails_user_id_idx").on(table.userId)],
 );

@@ -1,0 +1,1 @@
+ALTER TABLE `inbound_emails` ADD `processing_started_at` integer;

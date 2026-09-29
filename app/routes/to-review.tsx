@@ -13,6 +13,7 @@ import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { userContext } from "~/lib/context";
+import { describeError } from "~/lib/describe-error";
 import { readInboundEmailEnv } from "~/lib/env.server";
 import { readFlash } from "~/lib/flash.server";
 import {
@@ -30,6 +31,8 @@ import {
 	dismissInboundEmail,
 	dismissInboundEmails,
 	listFailedInboundEmails,
+	resendAttachmentSource,
+	retryInboundEmail,
 } from "~/lib/inbound-email.server";
 import {
 	discardPendingReceipt,
@@ -91,6 +94,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			failedEmails: failedEmails.map((entry) =>
 				mapInboundEmailToFailedRow(entry),
 			),
+			// Retry reads the email back from Resend, so it needs the same
+			// config that received it.
+			canRetry: emailConfig !== null,
 			address,
 			toast: flash.toast,
 		},
@@ -127,6 +133,30 @@ export async function action({ request, context }: Route.ActionArgs) {
 		const emailId = formData.get("emailId");
 		if (typeof emailId !== "string") return actionError(400);
 		await dismissInboundEmail(emailId, user.id);
+		return { ok: true };
+	}
+
+	if (intent === "retryEmail") {
+		const emailId = formData.get("emailId");
+		if (typeof emailId !== "string") return actionError(400);
+		const config = readInboundEmailEnv();
+		if (!config) return actionError(404);
+		// Awaited, like an upload waits on its extraction: the row's spinner
+		// runs until the new reviews (or the updated row) can be shown. A retry
+		// already running elsewhere claims nothing here and is left to finish.
+		try {
+			await retryInboundEmail(
+				emailId,
+				user.id,
+				resendAttachmentSource(config.RESEND_API_KEY),
+			);
+		} catch (err) {
+			// Only the claim can throw — the run itself records its own
+			// failures — so nothing was changed, and the row says so inline
+			// rather than the whole page falling to the error boundary.
+			console.error(`Couldn't retry inbound email: ${describeError(err)}`);
+			return actionError(500);
+		}
 		return { ok: true };
 	}
 
@@ -382,47 +412,117 @@ function settledError(fetcher: {
 
 function FailedEmailRowItem({
 	row,
+	canRetry,
 	dismissingAll,
 }: {
 	row: FailedEmailRow;
+	canRetry: boolean;
 	dismissingAll: boolean;
 }) {
-	// Its own fetcher, so two quick dismisses both land — a second navigation
+	// Its own fetchers, so two quick dismisses both land — a second navigation
 	// would cancel the first. A failure shows in the row itself, not a toast:
 	// with several rows in flight, their toasts would pile up in one corner.
 	const fetcher = useFetcher<typeof action>();
+	const retry = useFetcher<typeof action>();
+	const retrying = retry.state !== "idle";
+	const busy = dismissingAll || retrying || fetcher.state !== "idle";
+	// `FileRow` spaces out any children it gets, so there's one error slot,
+	// and it belongs to whichever button was pressed last — each fetcher keeps
+	// its own old error until it runs again.
+	const [lastPressed, setLastPressed] = useState<"dismiss" | "retry">(
+		"dismiss",
+	);
+	let error: string | null = null;
+	if (lastPressed === "dismiss" && settledError(fetcher)) {
+		error = "Couldn't dismiss that email. Try again.";
+	} else if (lastPressed === "retry" && settledError(retry)) {
+		error = "Couldn't retry that email. Try again.";
+	}
 
 	return (
-		<li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
-			{row.partial ? (
-				<Badge tone="warning">Partly scanned</Badge>
-			) : (
-				<Badge tone="danger">Nothing to scan</Badge>
-			)}
-			<p className="min-w-0 grow text-sm">{row.message}</p>
-			<fetcher.Form method="post" className="shrink-0">
-				<input type="hidden" name="emailId" value={row.id} />
-				<button
-					type="submit"
-					name="intent"
-					value="dismissEmail"
-					className="btn btn-ghost btn-sm"
-					disabled={dismissingAll || fetcher.state !== "idle"}
-				>
-					Dismiss
-				</button>
-			</fetcher.Form>
-			{settledError(fetcher) && (
-				<p role="alert" className="basis-full text-error text-sm">
-					Couldn&apos;t dismiss that email. Try again.
+		<FileRow
+			align="center"
+			mono={false}
+			thumb={
+				// Stands where a receipt row has its photo: an email has none,
+				// so the same-sized tile carries what it is instead.
+				<div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-field border border-hairline bg-wash">
+					<EnvelopeIcon aria-hidden className="h-6 w-6 text-base-content/70" />
+				</div>
+			}
+			title={row.from}
+			badges={
+				row.partial ? (
+					<Badge tone="warning">Partly scanned</Badge>
+				) : (
+					<Badge tone="danger">Nothing to scan</Badge>
+				)
+			}
+			detail={
+				<>
+					<span className="text-pretty">{row.reason}</span>
+					{row.subject && (
+						<>
+							<br />
+							<span>{row.subject}</span>
+						</>
+					)}
+				</>
+			}
+			action={
+				<div className="flex items-center gap-2">
+					<fetcher.Form
+						method="post"
+						onSubmit={() => setLastPressed("dismiss")}
+					>
+						<input type="hidden" name="emailId" value={row.id} />
+						<button
+							type="submit"
+							name="intent"
+							value="dismissEmail"
+							className="btn btn-ghost btn-sm"
+							disabled={busy}
+						>
+							Dismiss
+						</button>
+					</fetcher.Form>
+					{canRetry && row.retryable && (
+						<retry.Form method="post" onSubmit={() => setLastPressed("retry")}>
+							<input type="hidden" name="emailId" value={row.id} />
+							<button
+								type="submit"
+								name="intent"
+								value="retryEmail"
+								className="btn btn-outline btn-sm"
+								disabled={busy}
+							>
+								{retrying && (
+									<span className="loading loading-spinner loading-xs" />
+								)}
+								{retrying ? "Retrying…" : "Retry"}
+							</button>
+						</retry.Form>
+					)}
+				</div>
+			}
+		>
+			{error && (
+				<p role="alert" className="text-error text-sm">
+					{error}
 				</p>
 			)}
-		</li>
+		</FileRow>
 	);
 }
 
 /** Emails that arrived with nothing (or not everything) scanned, each dismissible, plus Dismiss all. */
-function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
+function NeedsAttentionPanel({
+	emails,
+	canRetry,
+}: {
+	emails: FailedEmailRow[];
+	canRetry: boolean;
+}) {
 	const dismissAll = useFetcher<typeof action>();
 	const [errorDismissed, setErrorDismissed] = useState(false);
 	const error = errorDismissed ? null : settledError(dismissAll);
@@ -451,9 +551,9 @@ function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
 				</Toast>
 			)}
 			<Panel
-				// Red only when an email produced nothing; a panel of partly scanned
-				// emails is a warning, matching its badges.
-				tone={emails.every((row) => row.partial) ? "warning" : "error"}
+				// Neutral, like the receipts list below it: each row's badge
+				// carries the status, so a tinted panel would only make the
+				// text harder to read.
 				title="Needs attention"
 				meta={
 					emails.length > 1 && (
@@ -476,6 +576,7 @@ function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
 					<FailedEmailRowItem
 						key={row.id}
 						row={row}
+						canRetry={canRetry}
 						dismissingAll={dismissingAll}
 					/>
 				))}
@@ -583,7 +684,7 @@ function ReplaceAddressConfirm({
 }
 
 export default function ToReview({ loaderData }: Route.ComponentProps) {
-	const { rows, failedEmails, address } = loaderData;
+	const { rows, failedEmails, address, canRetry } = loaderData;
 	const [discardToken, setDiscardToken] = useState<string | null>(null);
 	// The address the replace dialog was opened for — see the note above
 	// `DiscardReceiptDialog`: a new one coming back closes it.
@@ -661,7 +762,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 			>
 				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
 					{failedEmails.length > 0 && (
-						<NeedsAttentionPanel emails={failedEmails} />
+						<NeedsAttentionPanel emails={failedEmails} canRetry={canRetry} />
 					)}
 
 					{rows.length === 0 ? (

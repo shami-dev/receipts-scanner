@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { receiptContentHash } from "~/lib/cloudinary.server";
 import {
@@ -124,6 +124,9 @@ export async function recordInboundEmail({
 			from,
 			subject,
 			receivedAt,
+			// Not `receivedAt`: a delivery Resend retried for a while arrives
+			// with an old one, and would read as stuck the moment it started.
+			processingStartedAt: new Date(),
 		})
 		.onConflictDoNothing({ target: inboundEmails.providerEmailId })
 		.returning({ id: inboundEmails.id });
@@ -238,6 +241,27 @@ export type InboundAttachmentResult =
  */
 function needsAttention(result: InboundAttachmentResult): boolean {
 	return !result.ok && result.reason !== "duplicate";
+}
+
+/**
+ * Failures a second run would only repeat: the same bytes get the same
+ * answer. Retrying a "not a receipt" would spend a scan slot on a verdict
+ * already given, and — ahead of the attachments past the limit — could keep
+ * those from ever being reached.
+ */
+const FINAL_FAILURES: ReadonlySet<InboundAttachmentFailure> = new Set([
+	"duplicate",
+	"not-a-receipt",
+	"too-large",
+	"unsupported",
+]);
+
+/**
+ * True when a Retry could still change this result: the daily cap, a failed
+ * download or read, or an attachment past the per-email limit.
+ */
+function retryCouldChange(result: InboundAttachmentResult): boolean {
+	return !result.ok && !FINAL_FAILURES.has(result.reason);
 }
 
 /**
@@ -380,6 +404,12 @@ async function prepare(
  * Downloads all attachments before ingesting any, then ingests identical bytes
  * once: two copies of one receipt in the same email would otherwise race
  * through ingestion in parallel, both find the file new, and both be charged.
+ *
+ * `previous` is a Retry's starting point: the results an earlier run wrote.
+ * Attachments it settled — a review, or a failure a second run would only
+ * repeat — are kept as they are and not downloaded again; the next
+ * {@link MAX_ATTACHMENTS_PER_EMAIL} of the rest are scanned, so a Retry on an email over the limit works through it five at
+ * a time. The list is fetched afresh either way — its download links expire.
  */
 export async function processInboundEmail({
 	inboundEmailId,
@@ -388,6 +418,7 @@ export async function processInboundEmail({
 	from,
 	subject,
 	source,
+	previous = [],
 }: {
 	inboundEmailId: string;
 	userId: string;
@@ -395,9 +426,19 @@ export async function processInboundEmail({
 	from: string;
 	subject: string | null;
 	source: AttachmentSource;
+	previous?: InboundAttachmentResult[];
 }): Promise<void> {
 	let results: InboundAttachmentResult[];
 	try {
+		const settled = new Map(
+			previous
+				.map((result, position) => ({
+					...result,
+					index: result.index ?? position,
+				}))
+				.filter((result) => !retryCouldChange(result))
+				.map((result) => [result.index, result]),
+		);
 		// Every scannable attachment is kept, so the ones past the limit are
 		// written down rather than silently dropped.
 		const scannable = (await source.list(providerEmailId))
@@ -407,8 +448,9 @@ export async function processInboundEmail({
 				index,
 				filename: attachment.filename || `attachment-${index + 1}`,
 			}));
-		const toScan = scannable.slice(0, MAX_ATTACHMENTS_PER_EMAIL);
-		const overLimit = scannable.slice(MAX_ATTACHMENTS_PER_EMAIL);
+		const unsettled = scannable.filter(({ index }) => !settled.has(index));
+		const toScan = unsettled.slice(0, MAX_ATTACHMENTS_PER_EMAIL);
+		const overLimit = unsettled.slice(MAX_ATTACHMENTS_PER_EMAIL);
 
 		const prepared = await Promise.all(
 			toScan.map(({ attachment, index, filename }) =>
@@ -439,6 +481,7 @@ export async function processInboundEmail({
 			}),
 		);
 		results = [
+			...settled.values(),
 			...scanned,
 			...overLimit.map(
 				({ index, filename }): InboundAttachmentResult => ({
@@ -446,14 +489,17 @@ export async function processInboundEmail({
 					filename,
 					ok: false,
 					reason: "over-limit",
-					message: `Only the first ${MAX_ATTACHMENTS_PER_EMAIL} attachments in an email are scanned.`,
+					message: `Only ${MAX_ATTACHMENTS_PER_EMAIL} attachments in an email are scanned at a time.`,
 				}),
 			),
-		];
+		].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 	} catch (err) {
 		console.error("Inbound email processing failed", inboundEmailId, err);
+		// A Retry that can't list the attachments — Resend no longer has the
+		// email, or is down — keeps what earlier runs recorded: those reviews
+		// exist, and the next Retry still needs to know not to redo them.
 		await finish(inboundEmailId, userId, "failed", {
-			attachments: [],
+			attachments: previous,
 			failure: "transient",
 		});
 		return;
@@ -542,6 +588,12 @@ export type FailedInboundEmail = {
 	notScanned: number;
 	/** `notScanned`, by reason. */
 	reasons: Partial<Record<InboundAttachmentFailure, number>>;
+	/**
+	 * A Retry could turn something up: the run stopped partway, or an
+	 * attachment failed in a way that can change. Not for an email with
+	 * nothing to scan, nor one whose failures would only repeat.
+	 */
+	retryable: boolean;
 };
 
 /**
@@ -555,6 +607,19 @@ export type FailedInboundEmail = {
  * matching this query on its own.
  */
 const STALE_PROCESSING_MS = 10 * 60 * 1000;
+
+/**
+ * A `processing` row whose run began more than {@link STALE_PROCESSING_MS}
+ * ago. Timed from the latest run, so a Retry of an old email isn't stale the
+ * moment it starts; rows from before that was recorded fall back to arrival.
+ */
+function staleProcessing(): SQL | undefined {
+	const staleBefore = Math.floor((Date.now() - STALE_PROCESSING_MS) / 1000);
+	return and(
+		eq(inboundEmails.status, "processing"),
+		sql`coalesce(${inboundEmails.processingStartedAt}, ${inboundEmails.receivedAt}) < ${staleBefore}`,
+	);
+}
 
 function toFailedInboundEmail(row: {
 	id: string;
@@ -589,23 +654,22 @@ function toFailedInboundEmail(row: {
 		scanned,
 		notScanned,
 		reasons,
+		retryable:
+			failure === "transient" ||
+			(results?.attachments ?? []).some(retryCouldChange),
 	};
 }
 
 async function fetchFailedInboundEmails(
 	userId: string,
 ): Promise<FailedInboundEmail[]> {
-	const staleBefore = new Date(Date.now() - STALE_PROCESSING_MS);
 	const rows = await db.query.inboundEmails.findMany({
 		where: and(
 			eq(inboundEmails.userId, userId),
 			isNull(inboundEmails.dismissedAt),
 			or(
 				inArray(inboundEmails.status, ["failed", "partial"]),
-				and(
-					eq(inboundEmails.status, "processing"),
-					lt(inboundEmails.receivedAt, staleBefore),
-				),
+				staleProcessing(),
 			),
 		),
 		orderBy: (table, { asc }) => [asc(table.receivedAt), asc(table.id)],
@@ -678,4 +742,58 @@ export async function dismissInboundEmails(
 				eq(inboundEmails.userId, userId),
 			),
 		);
+}
+
+/**
+ * "Retry" on an email that needs attention: runs its attachments through
+ * {@link processInboundEmail} again, from what the last run recorded.
+ *
+ * The claim is one conditional update, so of two Retries on the same email —
+ * two tabs, or a Retry while the webhook's own run is still going — only one
+ * gets the row and the other does nothing. Only a row the To review list
+ * would show can be claimed: failed, partial, or stuck past the stale window.
+ * A claimed run that is cut off leaves the row `processing`, and it becomes
+ * retryable again once that goes stale.
+ *
+ * Resolves once the run has finished and written its results. Returns false
+ * when there was nothing to claim.
+ */
+export async function retryInboundEmail(
+	emailId: string,
+	userId: string,
+	source: AttachmentSource,
+): Promise<boolean> {
+	const [claimed] = await db
+		.update(inboundEmails)
+		.set({ status: "processing", processingStartedAt: new Date() })
+		.where(
+			and(
+				eq(inboundEmails.id, emailId),
+				eq(inboundEmails.userId, userId),
+				isNull(inboundEmails.dismissedAt),
+				or(
+					inArray(inboundEmails.status, ["failed", "partial"]),
+					staleProcessing(),
+				),
+			),
+		)
+		.returning({
+			providerEmailId: inboundEmails.providerEmailId,
+			from: inboundEmails.from,
+			subject: inboundEmails.subject,
+			results: inboundEmails.results,
+		});
+	if (!claimed) return false;
+
+	const results = claimed.results as InboundEmailResults | null;
+	await processInboundEmail({
+		inboundEmailId: emailId,
+		userId,
+		providerEmailId: claimed.providerEmailId,
+		from: claimed.from,
+		subject: claimed.subject,
+		source,
+		previous: results?.attachments ?? [],
+	});
+	return true;
 }

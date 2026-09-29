@@ -64,10 +64,15 @@ export interface FailedEmailRow {
 	id: string;
 	from: string;
 	subject: string | null;
-	/** Some attachments became reviews; the rest need a look. */
+	/**
+	 * Some attachments became reviews; the rest need a look. True for an
+	 * email a Retry left failed, too, when an earlier run had scanned some.
+	 */
 	partial: boolean;
-	/** "Email from X — <why>", built from the recorded failure reason. */
-	message: string;
+	/** A Retry could turn something up — see `FailedInboundEmail.retryable`. */
+	retryable: boolean;
+	/** Why it needs attention, as a sentence: "No receipt attachment found". */
+	reason: string;
 }
 
 /**
@@ -112,7 +117,7 @@ function partialReason(entry: FailedInboundEmail): string {
 	return parts.length > 0 ? `${scanned}; ${parts.join(", ")}` : scanned;
 }
 
-/** Why an email failed, in the words the To review list shows next to who sent it. */
+/** Why an email failed, in the words the To review list shows under who sent it. */
 function failureReason(entry: FailedInboundEmail): string {
 	switch (entry.failure) {
 		case "partial":
@@ -128,6 +133,10 @@ function failureReason(entry: FailedInboundEmail): string {
 	}
 }
 
+function sentenceCase(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function mapInboundEmailToFailedRow(
 	entry: FailedInboundEmail,
 ): FailedEmailRow {
@@ -135,7 +144,8 @@ export function mapInboundEmailToFailedRow(
 		id: entry.id,
 		from: entry.from,
 		subject: entry.subject,
-		partial: entry.failure === "partial",
-		message: `Email from ${entry.from} — ${failureReason(entry)}`,
+		partial: entry.failure === "partial" || entry.scanned > 0,
+		retryable: entry.retryable,
+		reason: sentenceCase(failureReason(entry)),
 	};
 }
