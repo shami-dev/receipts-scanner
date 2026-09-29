@@ -90,6 +90,10 @@ export function AddressCard({ email, onReplace, className }: AddressCardProps) {
 					Only attachments are read — a receipt written in the email itself
 					isn&apos;t.
 				</p>
+				<p className="text-pretty text-xs text-base-content/70">
+					Setting up auto-forwarding? Your mail provider&apos;s confirmation
+					email shows up here. Choose Show message to find the code.
+				</p>
 			</div>
 		</Panel>
 	);

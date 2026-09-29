@@ -16,8 +16,8 @@ import {
 	vi,
 } from "vitest";
 import type {
-	AttachmentSource,
 	InboundAttachment,
+	InboundEmailSource,
 } from "~/lib/inbound-email.server";
 import type { IngestResult } from "~/lib/receipt-ingest.server";
 
@@ -185,9 +185,11 @@ function attachment(
 function sourceOf(
 	attachments: InboundAttachment[],
 	files: Record<string, Buffer>,
-): AttachmentSource & { download: ReturnType<typeof vi.fn> } {
+	text: string | null = null,
+): InboundEmailSource & { download: ReturnType<typeof vi.fn> } {
 	return {
 		list: vi.fn(async () => attachments),
+		getText: vi.fn(async () => text),
 		download: vi.fn(async (url: string) => {
 			const file = files[url];
 			if (!file) throw new Error("Could not download the attachment (403).");
@@ -196,7 +198,7 @@ function sourceOf(
 	};
 }
 
-async function processWith(source: AttachmentSource) {
+async function processWith(source: InboundEmailSource) {
 	const inboundEmailId = await inbound.recordInboundEmail({
 		userId: USER_ID,
 		providerEmailId: "email-1",
@@ -282,6 +284,43 @@ describe("processing an email's attachments", () => {
 			status: "failed",
 			results: { attachments: [], failure: "no-attachment" },
 		});
+	});
+
+	it("keeps a plain-text excerpt of an email with nothing to scan", async () => {
+		const long = `Your code is 123456.\n\n   ${"x ".repeat(500)}`;
+		const row = await processWith(sourceOf([], {}, long));
+
+		const results = row.results as { preview: string };
+		expect(results.preview.startsWith("Your code is 123456. x x")).toBe(true);
+		expect(results.preview).not.toMatch(/\s{2}/);
+		expect(results.preview.length).toBeLessThanOrEqual(601);
+		expect(results.preview.endsWith("…")).toBe(true);
+	});
+
+	it("still records no-attachment when the message can't be read", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const source = sourceOf([], {});
+		source.getText = vi.fn(async () => {
+			throw new Error("Resend is down");
+		});
+
+		const row = await processWith(source);
+
+		expect(row).toMatchObject({
+			status: "failed",
+			results: { attachments: [], failure: "no-attachment", preview: null },
+		});
+	});
+
+	it("does not read the message of an email that had attachments", async () => {
+		ingestReceiptBytes.mockResolvedValue(ok("pending-1"));
+		const source = sourceOf(
+			[attachment({ downloadUrl: "a" })],
+			{ a: PDF_A },
+			"hi",
+		);
+		await processWith(source);
+		expect(source.getText).not.toHaveBeenCalled();
 	});
 
 	it("records each attachment's own outcome when some succeed and some fail", async () => {
@@ -539,10 +578,11 @@ describe("processing an email's attachments", () => {
 
 	it("marks the email failed, not stuck processing, when listing throws", async () => {
 		vi.spyOn(console, "error").mockImplementation(() => undefined);
-		const source: AttachmentSource = {
+		const source: InboundEmailSource = {
 			list: vi.fn(async () => {
 				throw new Error("Resend is down");
 			}),
+			getText: vi.fn(),
 			download: vi.fn(),
 		};
 
@@ -837,6 +877,30 @@ describe("dismissing a failed email", () => {
 		await inbound.dismissInboundEmail("email-to-dismiss", USER_ID);
 
 		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+	});
+
+	it("clears the message excerpt when an email is dismissed", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-with-preview",
+			userId: USER_ID,
+			providerEmailId: "provider-with-preview",
+			from: "noreply@example.com",
+			subject: "Confirm forwarding",
+			status: "failed",
+			results: {
+				attachments: [],
+				failure: "no-attachment",
+				preview: "Your code is 123456.",
+			},
+		});
+
+		await inbound.dismissInboundEmail("email-with-preview", USER_ID);
+
+		const [row] = await db
+			.select()
+			.from(schema.inboundEmails)
+			.where(eq(schema.inboundEmails.id, "email-with-preview"));
+		expect(row.results).toEqual({ attachments: [], failure: "no-attachment" });
 	});
 
 	it("does nothing for another user's email", async () => {
@@ -1137,6 +1201,7 @@ describe("retrying an email that needs attention", () => {
 			list: vi.fn(async () => {
 				throw new Error("Email not found");
 			}),
+			getText: vi.fn(),
 			download: vi.fn(),
 		});
 
@@ -1218,5 +1283,15 @@ describe("retrying an email that needs attention", () => {
 			inbound.retryInboundEmail("email-retry", userId, source),
 		).resolves.toBe(false);
 		expect(source.list).not.toHaveBeenCalled();
+	});
+});
+
+describe("previewOf", () => {
+	it("returns null for empty or whitespace-only text", () => {
+		expect(inbound.previewOf(" \n\t ")).toBeNull();
+	});
+
+	it("keeps short text whole, collapsed to single spaces", () => {
+		expect(inbound.previewOf("Code:\n  987654\n")).toBe("Code: 987654");
 	});
 });

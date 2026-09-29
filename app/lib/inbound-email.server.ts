@@ -143,13 +143,47 @@ export type InboundAttachment = {
 };
 
 /**
- * Where attachments come from. An interface rather than the Resend client
- * itself so the processing below is testable without the network.
+ * Where an email's attachments and text come from. An interface rather than
+ * the Resend client itself so the processing below is testable without the
+ * network.
  */
-export type AttachmentSource = {
+export type InboundEmailSource = {
 	list(emailId: string): Promise<InboundAttachment[]>;
 	download(url: string): Promise<Buffer>;
+	/** The email's body as plain text, or null when it has none. */
+	getText(emailId: string): Promise<string | null>;
 };
+
+/** How much of a message's text is kept for the "Show message" excerpt. */
+const PREVIEW_MAX_CHARS = 600;
+
+/**
+ * Plain text out of an HTML body. Only for the excerpt: mail with no text
+ * part (many providers send HTML alone) still has to show its message.
+ */
+function textFromHtml(html: string): string {
+	return html
+		.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
+		.replace(/<[^>]*>/g, " ")
+		.replace(/&nbsp;/gi, " ")
+		.replace(/&lt;/gi, "<")
+		.replace(/&gt;/gi, ">")
+		.replace(/&quot;/gi, '"')
+		.replace(/&#0?39;/g, "'")
+		.replace(/&amp;/gi, "&");
+}
+
+/**
+ * The excerpt stored for an email with nothing to scan: whitespace collapsed,
+ * cut to {@link PREVIEW_MAX_CHARS}. Null when nothing is left.
+ */
+export function previewOf(text: string): string | null {
+	const collapsed = text.replace(/\s+/g, " ").trim();
+	if (!collapsed) return null;
+	return collapsed.length > PREVIEW_MAX_CHARS
+		? `${collapsed.slice(0, PREVIEW_MAX_CHARS).trimEnd()}…`
+		: collapsed;
+}
 
 /**
  * How long listing or downloading may take before it is given up on.
@@ -162,8 +196,8 @@ export type AttachmentSource = {
  */
 const NETWORK_TIMEOUT_MS = 30_000;
 
-/** The {@link AttachmentSource} backed by Resend's receiving API. */
-export function resendAttachmentSource(apiKey: string): AttachmentSource {
+/** The {@link InboundEmailSource} backed by Resend's receiving API. */
+export function resendEmailSource(apiKey: string): InboundEmailSource {
 	const resend = new Resend(apiKey);
 	return {
 		async list(emailId) {
@@ -184,6 +218,19 @@ export function resendAttachmentSource(apiKey: string): AttachmentSource {
 				contentDisposition: attachment.content_disposition,
 				downloadUrl: attachment.download_url,
 			}));
+		},
+		async getText(emailId) {
+			const { data, error } = await withTimeout(
+				resend.emails.receiving.get(emailId),
+				NETWORK_TIMEOUT_MS,
+				"Reading the email timed out.",
+			);
+			if (error || !data) {
+				throw new Error(
+					`Couldn't read the email: ${error?.message ?? "no data"}`,
+				);
+			}
+			return data.text ?? (data.html ? textFromHtml(data.html) : null);
 		},
 		async download(url) {
 			const response = await fetch(url, {
@@ -282,6 +329,12 @@ export type InboundEmailFailure =
 /** `inbound_emails.results`: what became of the email and each attachment. */
 export type InboundEmailResults = {
 	attachments: InboundAttachmentResult[];
+	/**
+	 * A plain-text excerpt of the message, kept only for an email with nothing
+	 * to scan — it is where a provider's auto-forward confirmation code lands.
+	 * Removed on dismiss.
+	 */
+	preview?: string | null;
 	/** Set only when `status` is `failed`. A `partial` email has none: it did produce reviews. */
 	failure?: InboundEmailFailure;
 };
@@ -352,7 +405,7 @@ async function prepare(
 	attachment: InboundAttachment,
 	index: number,
 	filename: string,
-	source: AttachmentSource,
+	source: InboundEmailSource,
 ): Promise<Prepared> {
 	// Refused on the declared size before downloading: ingestion would refuse
 	// the bytes anyway, so there is no reason to fetch 30 MB to find out.
@@ -425,7 +478,7 @@ export async function processInboundEmail({
 	providerEmailId: string;
 	from: string;
 	subject: string | null;
-	source: AttachmentSource;
+	source: InboundEmailSource;
 	previous?: InboundAttachmentResult[];
 }): Promise<void> {
 	let results: InboundAttachmentResult[];
@@ -520,10 +573,28 @@ export async function processInboundEmail({
 	// No review to open, so the To review list has to show the email itself — and say
 	// why, since "forward it again tomorrow" and "attach the receipt" are
 	// different next steps.
+	const failure = failureOf(results);
 	await finish(inboundEmailId, userId, "failed", {
 		attachments: results,
-		failure: failureOf(results),
+		failure,
+		...(failure === "no-attachment"
+			? { preview: await fetchPreview(source, providerEmailId) }
+			: {}),
 	});
+}
+
+/** The message excerpt, or null: a failed fetch must not lose the row. */
+async function fetchPreview(
+	source: InboundEmailSource,
+	providerEmailId: string,
+): Promise<string | null> {
+	try {
+		const text = await source.getText(providerEmailId);
+		return text ? previewOf(text) : null;
+	} catch (err) {
+		console.error("Couldn't read an email's text", providerEmailId, err);
+		return null;
+	}
 }
 
 function failureOf(results: InboundAttachmentResult[]): InboundEmailFailure {
@@ -590,6 +661,8 @@ export type FailedInboundEmail = {
 	reasons: Partial<Record<InboundAttachmentFailure, number>>;
 	/** Attachments that were duplicates of a receipt already saved. */
 	alreadySaved: number;
+	/** A plain-text excerpt of the message, for an email with nothing to scan. */
+	preview: string | null;
 	/**
 	 * A Retry could turn something up: the run stopped partway, or an
 	 * attachment failed in a way that can change. Not for an email with
@@ -659,6 +732,7 @@ function toFailedInboundEmail(row: {
 		notScanned,
 		reasons,
 		alreadySaved,
+		preview: results?.preview ?? null,
 		retryable:
 			failure === "transient" ||
 			(results?.attachments ?? []).some(retryCouldChange),
@@ -740,7 +814,12 @@ export async function dismissInboundEmails(
 	if (emailIds.length === 0) return;
 	await db
 		.update(inboundEmails)
-		.set({ dismissedAt: new Date() })
+		// The message excerpt is the only copy of an email's text we keep, and
+		// there is no reason to hold it once the user has let it go.
+		.set({
+			dismissedAt: new Date(),
+			results: sql`json_remove(${inboundEmails.results}, '$.preview')`,
+		})
 		.where(
 			and(
 				inArray(inboundEmails.id, [...emailIds]),
@@ -766,7 +845,7 @@ export async function dismissInboundEmails(
 export async function retryInboundEmail(
 	emailId: string,
 	userId: string,
-	source: AttachmentSource,
+	source: InboundEmailSource,
 ): Promise<boolean> {
 	const [claimed] = await db
 		.update(inboundEmails)
