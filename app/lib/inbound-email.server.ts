@@ -11,6 +11,7 @@ import {
 } from "~/lib/receipt-ingest.server";
 import {
 	FILE_TOO_LARGE_MESSAGE,
+	MAX_ATTACHMENTS_PER_EMAIL,
 	MAX_FILE_SIZE_BYTES,
 } from "~/lib/receipt-upload";
 import { db, schema } from "../../db";
@@ -32,15 +33,6 @@ const LOCAL_PART_PREFIX = "receipts+";
 
 /** A token as `inbound_addresses` stores it: 16 characters of lowercase base32. */
 export const INBOUND_TOKEN_PATTERN = /^[a-z2-7]{16}$/;
-
-/**
- * The most attachments one email may turn into reviews.
- *
- * Matches the browser's batch size, and for the same reason: they extract in
- * parallel inside one function, and five 120s-capped extractions is what fits
- * the 300s ceiling that `waitUntil` work still counts against.
- */
-export const MAX_ATTACHMENTS_PER_EMAIL = 5;
 
 /**
  * Pulls the token out of one recipient address, or `null` when the address is
@@ -212,23 +204,41 @@ export function resendAttachmentSource(apiKey: string): AttachmentSource {
 
 /**
  * Why an attachment did not become a review: every reason ingestion has, plus
- * the two only email can hit — the daily cap (an upload surfaces that before
- * anything is sent) and a download that failed.
+ * the three only email can hit — the daily cap (an upload surfaces that before
+ * anything is sent), a download that failed, and an attachment past the
+ * per-email limit, which is recorded rather than dropped.
  */
 export type InboundAttachmentFailure =
 	| IngestFailureReason
 	| "quota"
-	| "download";
+	| "download"
+	| "over-limit";
 
-/** One entry of `inbound_emails.results.attachments`. */
+/**
+ * One entry of `inbound_emails.results.attachments`.
+ *
+ * `index` is the attachment's position among the email's scannable
+ * attachments, so a later run can tell which ones it already handled. Rows
+ * recorded before it was added have none: read it as the entry's position in
+ * `attachments`, which was the same number for those rows.
+ */
 export type InboundAttachmentResult =
-	| { filename: string; ok: true; token: string }
+	| { index?: number; filename: string; ok: true; token: string }
 	| {
+			index?: number;
 			filename: string;
 			ok: false;
 			reason: InboundAttachmentFailure;
 			message: string;
 	  };
+
+/**
+ * True when a result is something the user should look at. A duplicate isn't:
+ * that receipt is already saved, so there is nothing left to do about it.
+ */
+function needsAttention(result: InboundAttachmentResult): boolean {
+	return !result.ok && result.reason !== "duplicate";
+}
 
 /**
  * Why an email as a whole produced no review — what the To review list names the row by. Stored rather than derived from `attachments` because two of these look
@@ -248,7 +258,7 @@ export type InboundEmailFailure =
 /** `inbound_emails.results`: what became of the email and each attachment. */
 export type InboundEmailResults = {
 	attachments: InboundAttachmentResult[];
-	/** Set only when `status` is `failed`. */
+	/** Set only when `status` is `failed`. A `partial` email has none: it did produce reviews. */
 	failure?: InboundEmailFailure;
 };
 
@@ -292,11 +302,13 @@ export function isScannableAttachment(attachment: InboundAttachment): boolean {
 }
 
 function resultOf(
+	index: number,
 	filename: string,
 	result: IngestResult,
 ): InboundAttachmentResult {
-	if (result.ok) return { filename, ok: true, token: result.token };
+	if (result.ok) return { index, filename, ok: true, token: result.token };
 	return {
+		index,
 		filename,
 		ok: false,
 		// Ingestion reports an exhausted cap as a transient 429; email names it
@@ -309,11 +321,12 @@ function resultOf(
 
 /** A downloaded attachment, or the result that stands in for it. */
 type Prepared =
-	| { filename: string; bytes: Buffer }
-	| { filename: string; result: InboundAttachmentResult };
+	| { index: number; filename: string; bytes: Buffer }
+	| { index: number; filename: string; result: InboundAttachmentResult };
 
 async function prepare(
 	attachment: InboundAttachment,
+	index: number,
 	filename: string,
 	source: AttachmentSource,
 ): Promise<Prepared> {
@@ -321,8 +334,10 @@ async function prepare(
 	// the bytes anyway, so there is no reason to fetch 30 MB to find out.
 	if (attachment.size > MAX_FILE_SIZE_BYTES) {
 		return {
+			index,
 			filename,
 			result: {
+				index,
 				filename,
 				ok: false,
 				reason: "too-large",
@@ -331,11 +346,17 @@ async function prepare(
 		};
 	}
 	try {
-		return { filename, bytes: await source.download(attachment.downloadUrl) };
+		return {
+			index,
+			filename,
+			bytes: await source.download(attachment.downloadUrl),
+		};
 	} catch (err) {
 		return {
+			index,
 			filename,
 			result: {
+				index,
 				filename,
 				ok: false,
 				reason: "download",
@@ -377,22 +398,26 @@ export async function processInboundEmail({
 }): Promise<void> {
 	let results: InboundAttachmentResult[];
 	try {
-		const attachments = (await source.list(providerEmailId))
+		// Every scannable attachment is kept, so the ones past the limit are
+		// written down rather than silently dropped.
+		const scannable = (await source.list(providerEmailId))
 			.filter(isScannableAttachment)
-			.slice(0, MAX_ATTACHMENTS_PER_EMAIL);
+			.map((attachment, index) => ({
+				attachment,
+				index,
+				filename: attachment.filename || `attachment-${index + 1}`,
+			}));
+		const toScan = scannable.slice(0, MAX_ATTACHMENTS_PER_EMAIL);
+		const overLimit = scannable.slice(MAX_ATTACHMENTS_PER_EMAIL);
 
 		const prepared = await Promise.all(
-			attachments.map((attachment, i) =>
-				prepare(
-					attachment,
-					attachment.filename || `attachment-${i + 1}`,
-					source,
-				),
+			toScan.map(({ attachment, index, filename }) =>
+				prepare(attachment, index, filename, source),
 			),
 		);
 
 		const ingestions = new Map<string, Promise<IngestResult>>();
-		results = await Promise.all(
+		const scanned = await Promise.all(
 			prepared.map(async (item) => {
 				if ("result" in item) return item.result;
 				const hash = receiptContentHash(item.bytes);
@@ -410,9 +435,21 @@ export async function processInboundEmail({
 					});
 					ingestions.set(hash, ingestion);
 				}
-				return resultOf(item.filename, await ingestion);
+				return resultOf(item.index, item.filename, await ingestion);
 			}),
 		);
+		results = [
+			...scanned,
+			...overLimit.map(
+				({ index, filename }): InboundAttachmentResult => ({
+					index,
+					filename,
+					ok: false,
+					reason: "over-limit",
+					message: `Only the first ${MAX_ATTACHMENTS_PER_EMAIL} attachments in an email are scanned.`,
+				}),
+			),
+		];
 	} catch (err) {
 		console.error("Inbound email processing failed", inboundEmailId, err);
 		await finish(inboundEmailId, userId, "failed", {
@@ -423,7 +460,15 @@ export async function processInboundEmail({
 	}
 
 	if (results.some((result) => result.ok)) {
-		await finish(inboundEmailId, userId, "done", { attachments: results });
+		// Some attachments became reviews. If any other one still needs a look
+		// (failed, over the limit, held back by the daily cap), the email is
+		// `partial` so it reaches the To review list instead of reading as done.
+		await finish(
+			inboundEmailId,
+			userId,
+			results.some(needsAttention) ? "partial" : "done",
+			{ attachments: results },
+		);
 		return;
 	}
 	// No review to open, so the To review list has to show the email itself — and say
@@ -437,7 +482,13 @@ export async function processInboundEmail({
 
 function failureOf(results: InboundAttachmentResult[]): InboundEmailFailure {
 	if (results.length === 0) return "no-attachment";
-	return results.every((result) => !result.ok && result.reason === "quota")
+	// Attachments past the limit were never tried, so they don't stop an email
+	// the daily cap held back from reading as a quota failure.
+	return results.every(
+		(result) =>
+			!result.ok &&
+			(result.reason === "quota" || result.reason === "over-limit"),
+	)
 		? "quota"
 		: "attachments-failed";
 }
@@ -445,7 +496,7 @@ function failureOf(results: InboundAttachmentResult[]): InboundEmailFailure {
 async function finish(
 	inboundEmailId: string,
 	userId: string,
-	status: "done" | "failed",
+	status: "done" | "partial" | "failed",
 	results: InboundEmailResults,
 ): Promise<void> {
 	try {
@@ -469,15 +520,28 @@ async function finish(
 }
 
 /**
- * An email that produced no review, as the To review list shows it: who it was from,
- * and why nothing came of it.
+ * An email that needs the user's attention, as the To review list shows it:
+ * who it was from, and why nothing (or not everything) came of it.
+ *
+ * `failure` is `"partial"` when some attachments did become reviews. The
+ * counts are read off the recorded attachments, so they are all zero for an
+ * email that is only stuck `processing`. Duplicates are in neither count:
+ * that receipt is already saved.
  */
 export type FailedInboundEmail = {
 	id: string;
 	from: string;
 	subject: string | null;
 	receivedAt: Date;
-	failure: InboundEmailFailure;
+	failure: InboundEmailFailure | "partial";
+	/** Every scannable attachment the email had, duplicates included. */
+	total: number;
+	/** Attachments that became reviews. */
+	scanned: number;
+	/** Attachments that need attention: failed, over the limit, or held back by the daily cap. */
+	notScanned: number;
+	/** `notScanned`, by reason. */
+	reasons: Partial<Record<InboundAttachmentFailure, number>>;
 };
 
 /**
@@ -497,19 +561,34 @@ function toFailedInboundEmail(row: {
 	from: string;
 	subject: string | null;
 	receivedAt: Date;
-	status: "processing" | "done" | "failed";
+	status: "processing" | "done" | "partial" | "failed";
 	results: unknown;
 }): FailedInboundEmail {
-	const failure =
-		row.status === "failed"
-			? ((row.results as InboundEmailResults | null)?.failure ?? "transient")
-			: "transient";
+	const results = row.results as InboundEmailResults | null;
+	let failure: FailedInboundEmail["failure"] = "transient";
+	if (row.status === "partial") failure = "partial";
+	else if (row.status === "failed") failure = results?.failure ?? "transient";
+
+	const reasons: FailedInboundEmail["reasons"] = {};
+	let scanned = 0;
+	let notScanned = 0;
+	for (const result of results?.attachments ?? []) {
+		if (result.ok) scanned += 1;
+		else if (needsAttention(result)) {
+			notScanned += 1;
+			reasons[result.reason] = (reasons[result.reason] ?? 0) + 1;
+		}
+	}
 	return {
 		id: row.id,
 		from: row.from,
 		subject: row.subject,
 		receivedAt: row.receivedAt,
 		failure,
+		total: results?.attachments.length ?? 0,
+		scanned,
+		notScanned,
+		reasons,
 	};
 }
 
@@ -522,7 +601,7 @@ async function fetchFailedInboundEmails(
 			eq(inboundEmails.userId, userId),
 			isNull(inboundEmails.dismissedAt),
 			or(
-				eq(inboundEmails.status, "failed"),
+				inArray(inboundEmails.status, ["failed", "partial"]),
 				and(
 					eq(inboundEmails.status, "processing"),
 					lt(inboundEmails.receivedAt, staleBefore),

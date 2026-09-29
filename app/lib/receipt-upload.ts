@@ -39,6 +39,16 @@ export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
  */
 export const MAX_BATCH_FILES = 5;
 
+/**
+ * The most attachments one email may turn into reviews.
+ *
+ * Matches the browser's batch size, and for the same reason: they extract in
+ * parallel inside one function, and five 120s-capped extractions is what fits
+ * the 300s ceiling that `waitUntil` work still counts against. Lives here, not
+ * in the server-only email module, because the To review copy names it.
+ */
+export const MAX_ATTACHMENTS_PER_EMAIL = MAX_BATCH_FILES;
+
 /** Shown when more than {@link MAX_BATCH_FILES} files are offered at once. */
 export const TOO_MANY_FILES_MESSAGE = `You can upload up to ${MAX_BATCH_FILES} receipts at a time.`;
 

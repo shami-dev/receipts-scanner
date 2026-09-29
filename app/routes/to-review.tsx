@@ -394,7 +394,11 @@ function FailedEmailRowItem({
 
 	return (
 		<li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
-			<Badge tone="danger">Nothing to scan</Badge>
+			{row.partial ? (
+				<Badge tone="warning">Partly scanned</Badge>
+			) : (
+				<Badge tone="danger">Nothing to scan</Badge>
+			)}
 			<p className="min-w-0 grow text-sm">{row.message}</p>
 			<fetcher.Form method="post" className="shrink-0">
 				<input type="hidden" name="emailId" value={row.id} />
@@ -417,7 +421,7 @@ function FailedEmailRowItem({
 	);
 }
 
-/** Emails that arrived with nothing to scan, each dismissible, plus Dismiss all. */
+/** Emails that arrived with nothing (or not everything) scanned, each dismissible, plus Dismiss all. */
 function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
 	const dismissAll = useFetcher<typeof action>();
 	const [errorDismissed, setErrorDismissed] = useState(false);
@@ -447,7 +451,9 @@ function NeedsAttentionPanel({ emails }: { emails: FailedEmailRow[] }) {
 				</Toast>
 			)}
 			<Panel
-				tone="error"
+				// Red only when an email produced nothing; a panel of partly scanned
+				// emails is a warning, matching its badges.
+				tone={emails.every((row) => row.partial) ? "warning" : "error"}
 				title="Needs attention"
 				meta={
 					emails.length > 1 && (

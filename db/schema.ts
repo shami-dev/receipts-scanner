@@ -743,7 +743,7 @@ export const inboundEmails = sqliteTable(
 			.default(sql`(unixepoch())`),
 
 		status: text("status", {
-			enum: ["processing", "done", "failed"],
+			enum: ["processing", "done", "partial", "failed"],
 		})
 			.notNull()
 			.default("processing"),
