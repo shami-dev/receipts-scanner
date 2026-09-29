@@ -632,6 +632,7 @@ describe("listing failed emails for the To review list", () => {
 				// The duplicate is already saved, so it needs nothing.
 				notScanned: 3,
 				reasons: { quota: 1, "over-limit": 2 },
+				alreadySaved: 1,
 			}),
 		]);
 	});

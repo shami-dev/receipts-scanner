@@ -454,8 +454,10 @@ function FailedEmailRowItem({
 			badges={
 				row.partial ? (
 					<Badge tone="warning">Partly scanned</Badge>
-				) : (
+				) : row.nothingToScan ? (
 					<Badge tone="danger">Nothing to scan</Badge>
+				) : (
+					<Badge tone="danger">Not scanned</Badge>
 				)
 			}
 			detail={

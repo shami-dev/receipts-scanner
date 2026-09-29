@@ -69,6 +69,8 @@ export interface FailedEmailRow {
 	 * email a Retry left failed, too, when an earlier run had scanned some.
 	 */
 	partial: boolean;
+	/** The email had no attachment to scan at all. */
+	nothingToScan: boolean;
 	/** A Retry could turn something up — see `FailedInboundEmail.retryable`. */
 	retryable: boolean;
 	/** Why it needs attention, as a sentence: "No receipt attachment found". */
@@ -78,7 +80,7 @@ export interface FailedEmailRow {
 /**
  * What became of the attachments that weren't scanned, as a clause after "3 of
  * 7 attachments were scanned;". Singular and plural, since a count leads each.
- * A duplicate isn't here: that receipt is already saved.
+ * A duplicate is phrased separately ("was already saved"): it isn't a failure.
  */
 const NOT_SCANNED_REASONS: Record<
 	Exclude<InboundAttachmentFailure, "duplicate">,
@@ -105,36 +107,71 @@ const NOT_SCANNED_REASONS: Record<
 	transient: { singular: "couldn't be read", plural: "couldn't be read" },
 };
 
-function partialReason(entry: FailedInboundEmail): string {
-	const parts = (
+type NotScanned = { count: number; singular: string; plural: string };
+
+/** Why each unscanned attachment wasn't, in the order the copy names them. */
+function notScanned(entry: FailedInboundEmail): NotScanned[] {
+	const groups = (
 		Object.keys(NOT_SCANNED_REASONS) as (keyof typeof NOT_SCANNED_REASONS)[]
-	).flatMap((reason) => {
-		const count = entry.reasons[reason] ?? 0;
-		const { singular, plural } = NOT_SCANNED_REASONS[reason];
-		return count > 0 ? [`${count} ${count === 1 ? singular : plural}`] : [];
+	).map((reason) => ({
+		count: entry.reasons[reason] ?? 0,
+		...NOT_SCANNED_REASONS[reason],
+	}));
+	groups.push({
+		count: entry.alreadySaved,
+		singular: "was already saved",
+		plural: "were already saved",
 	});
-	const scanned = `${entry.scanned} of ${entry.total} attachments were scanned`;
-	return parts.length > 0 ? `${scanned}; ${parts.join(", ")}` : scanned;
+	return groups.filter((group) => group.count > 0);
 }
 
-/** Why an email failed, in the words the To review list shows under who sent it. */
+/** "2 weren't receipts, 1 was already saved" */
+function clauses(groups: NotScanned[]): string {
+	return groups
+		.map(
+			({ count, singular, plural }) =>
+				`${count} ${count === 1 ? singular : plural}`,
+		)
+		.join(", ");
+}
+
+function partialReason(entry: FailedInboundEmail): string {
+	const groups = notScanned(entry);
+	const scanned = `${entry.scanned} of ${entry.total} attachments were scanned`;
+	return groups.length > 0 ? `${scanned}; ${clauses(groups)}.` : `${scanned}.`;
+}
+
+/**
+ * Every attachment failed. One attachment reads as its own reason ("The
+ * attachment wasn't a receipt."); several name how many, and why.
+ */
+function allFailedReason(entry: FailedInboundEmail): string {
+	const groups = notScanned(entry);
+	if (entry.total === 1 && groups.length === 1) {
+		return `The attachment ${groups[0].singular}.`;
+	}
+	const none = `None of the ${entry.total} attachments were scanned`;
+	return groups.length > 0 ? `${none}: ${clauses(groups)}.` : `${none}.`;
+}
+
+/**
+ * Why an email needs attention, as the To review list shows it under who sent
+ * it. Always full sentences: a Retry button sits beside most of them, so the
+ * next step can name it.
+ */
 function failureReason(entry: FailedInboundEmail): string {
 	switch (entry.failure) {
 		case "partial":
 			return partialReason(entry);
 		case "no-attachment":
-			return "no receipt attachment found";
+			return "This email had no receipt attached.";
 		case "quota":
-			return "today's scan limit was reached, forward it again tomorrow";
+			return "You reached today's scan limit. Retry tomorrow.";
 		case "attachments-failed":
-			return "the attachment couldn't be scanned";
+			return allFailedReason(entry);
 		case "transient":
-			return "reading it stopped partway, try forwarding it again";
+			return "Couldn't finish reading this email. Retry, or forward it again.";
 	}
-}
-
-function sentenceCase(text: string): string {
-	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function mapInboundEmailToFailedRow(
@@ -145,7 +182,8 @@ export function mapInboundEmailToFailedRow(
 		from: entry.from,
 		subject: entry.subject,
 		partial: entry.failure === "partial" || entry.scanned > 0,
+		nothingToScan: entry.failure === "no-attachment",
 		retryable: entry.retryable,
-		reason: sentenceCase(failureReason(entry)),
+		reason: failureReason(entry),
 	};
 }

@@ -136,95 +136,94 @@ describe("mapInboundEmailToFailedRow", () => {
 			scanned: 0,
 			notScanned: 0,
 			reasons: {},
+			alreadySaved: 0,
 			retryable: false,
 			...overrides,
 		};
 	}
 
-	it("names the missing-attachment reason", () => {
-		const row = mapInboundEmailToFailedRow(failedEmail());
-		expect(row.reason).toBe("No receipt attachment found");
+	const reasonOf = (overrides: Partial<FailedInboundEmail>) =>
+		mapInboundEmailToFailedRow(failedEmail(overrides)).reason;
+
+	it("says an email had no receipt attached", () => {
+		expect(reasonOf({})).toBe("This email had no receipt attached.");
 	});
 
-	it("names the quota reason with its own next step", () => {
-		const row = mapInboundEmailToFailedRow(failedEmail({ failure: "quota" }));
-		expect(row.reason).toContain("forward it again tomorrow");
-	});
-
-	it("names the attachments-failed reason", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({ failure: "attachments-failed" }),
-		);
-		expect(row.reason).toContain("couldn't be scanned");
-	});
-
-	it("names the transient reason", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({ failure: "transient" }),
-		);
-		expect(row.reason).toContain("Reading it stopped partway");
-	});
-
-	it("marks only a partial email as partial", () => {
-		expect(mapInboundEmailToFailedRow(failedEmail()).partial).toBe(false);
+	it("names the daily limit, with Retry as the next step", () => {
 		expect(
-			mapInboundEmailToFailedRow(
-				failedEmail({
-					failure: "partial",
-					scanned: 1,
-					notScanned: 1,
-					reasons: { quota: 1 },
-				}),
-			).partial,
-		).toBe(true);
+			reasonOf({ failure: "quota", total: 1, reasons: { quota: 1 } }),
+		).toBe("You reached today's scan limit. Retry tomorrow.");
+	});
+
+	it("names a run that stopped partway, with both ways forward", () => {
+		expect(reasonOf({ failure: "transient" })).toBe(
+			"Couldn't finish reading this email. Retry, or forward it again.",
+		);
+	});
+
+	it("says why a lone attachment failed", () => {
+		expect(
+			reasonOf({
+				failure: "attachments-failed",
+				total: 1,
+				notScanned: 1,
+				reasons: { "not-a-receipt": 1 },
+			}),
+		).toBe("The attachment wasn't a receipt.");
+	});
+
+	it("says a lone attachment was already saved, not that it failed", () => {
+		expect(
+			reasonOf({ failure: "attachments-failed", total: 1, alreadySaved: 1 }),
+		).toBe("The attachment was already saved.");
+	});
+
+	it("says why several attachments all failed", () => {
+		expect(
+			reasonOf({
+				failure: "attachments-failed",
+				total: 3,
+				notScanned: 2,
+				reasons: { "not-a-receipt": 2 },
+				alreadySaved: 1,
+			}),
+		).toBe(
+			"None of the 3 attachments were scanned: 2 weren't receipts, 1 was already saved.",
+		);
 	});
 
 	it("says how many attachments were scanned and why the rest weren't", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({
+		expect(
+			reasonOf({
 				failure: "partial",
 				total: 7,
 				scanned: 3,
 				notScanned: 4,
 				reasons: { "over-limit": 2, quota: 2 },
 			}),
-		);
-		expect(row.reason).toBe(
-			"3 of 7 attachments were scanned; 2 were over the 5-per-email limit, 2 hit today's scan limit",
+		).toBe(
+			"3 of 7 attachments were scanned; 2 were over the 5-per-email limit, 2 hit today's scan limit.",
 		);
 	});
 
-	it("uses the singular for a single attachment", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({
+	it("names an already-saved duplicate among the rest", () => {
+		expect(
+			reasonOf({
 				failure: "partial",
-				total: 2,
+				total: 3,
 				scanned: 1,
 				notScanned: 1,
-				reasons: { "not-a-receipt": 1 },
+				reasons: { quota: 1 },
+				alreadySaved: 1,
 			}),
+		).toBe(
+			"1 of 3 attachments were scanned; 1 hit today's scan limit, 1 was already saved.",
 		);
-		expect(row.reason).toBe(
-			"1 of 2 attachments were scanned; 1 wasn't a receipt",
-		);
-	});
-
-	it("counts an already-saved duplicate in the total", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({
-				failure: "partial",
-				total: 7,
-				scanned: 3,
-				notScanned: 3,
-				reasons: { quota: 3 },
-			}),
-		);
-		expect(row.reason).toContain("3 of 7 attachments were scanned");
 	});
 
 	it("phrases every other reason, singular and plural", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({
+		expect(
+			reasonOf({
 				failure: "partial",
 				total: 12,
 				scanned: 1,
@@ -237,26 +236,33 @@ describe("mapInboundEmailToFailedRow", () => {
 					"not-a-receipt": 4,
 				},
 			}),
-		);
-		expect(row.reason).toBe(
-			"1 of 12 attachments were scanned; 4 weren't receipts, 2 were too large, 1 wasn't a file we can read, 3 couldn't be downloaded, 1 couldn't be read",
+		).toBe(
+			"1 of 12 attachments were scanned; 4 weren't receipts, 2 were too large, 1 wasn't a file we can read, 3 couldn't be downloaded, 1 couldn't be read.",
 		);
 	});
 
 	it("still reads sensibly when a partial row has no reasons recorded", () => {
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({ failure: "partial", total: 2, scanned: 1 }),
+		expect(reasonOf({ failure: "partial", total: 2, scanned: 1 })).toBe(
+			"1 of 2 attachments were scanned.",
 		);
-		expect(row.reason).toBe("1 of 2 attachments were scanned");
 	});
 
-	it("keeps the partly-scanned badge on a failed email that scanned some", () => {
+	it("picks the badge from what happened", () => {
+		const row = (overrides: Partial<FailedInboundEmail>) =>
+			mapInboundEmailToFailedRow(failedEmail(overrides));
+		expect(row({})).toMatchObject({ partial: false, nothingToScan: true });
+		expect(row({ failure: "quota" })).toMatchObject({
+			partial: false,
+			nothingToScan: false,
+		});
+		expect(row({ failure: "partial", scanned: 1 })).toMatchObject({
+			partial: true,
+		});
 		// A Retry that couldn't list the email leaves it failed, but the
 		// reviews an earlier run made still exist.
-		const row = mapInboundEmailToFailedRow(
-			failedEmail({ failure: "transient", total: 3, scanned: 1 }),
-		);
-		expect(row.partial).toBe(true);
+		expect(row({ failure: "transient", total: 3, scanned: 1 })).toMatchObject({
+			partial: true,
+		});
 	});
 
 	it("carries whether a retry could help", () => {

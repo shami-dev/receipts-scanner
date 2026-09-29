@@ -588,6 +588,8 @@ export type FailedInboundEmail = {
 	notScanned: number;
 	/** `notScanned`, by reason. */
 	reasons: Partial<Record<InboundAttachmentFailure, number>>;
+	/** Attachments that were duplicates of a receipt already saved. */
+	alreadySaved: number;
 	/**
 	 * A Retry could turn something up: the run stopped partway, or an
 	 * attachment failed in a way that can change. Not for an email with
@@ -637,9 +639,11 @@ function toFailedInboundEmail(row: {
 	const reasons: FailedInboundEmail["reasons"] = {};
 	let scanned = 0;
 	let notScanned = 0;
+	let alreadySaved = 0;
 	for (const result of results?.attachments ?? []) {
 		if (result.ok) scanned += 1;
-		else if (needsAttention(result)) {
+		else if (result.reason === "duplicate") alreadySaved += 1;
+		else {
 			notScanned += 1;
 			reasons[result.reason] = (reasons[result.reason] ?? 0) + 1;
 		}
@@ -654,6 +658,7 @@ function toFailedInboundEmail(row: {
 		scanned,
 		notScanned,
 		reasons,
+		alreadySaved,
 		retryable:
 			failure === "transient" ||
 			(results?.attachments ?? []).some(retryCouldChange),
