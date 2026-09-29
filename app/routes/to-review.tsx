@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { data, Link, useFetcher } from "react-router";
+import { data, Link, useFetcher, useRevalidator } from "react-router";
 import { EnvelopeIcon } from "~/components/icons";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
@@ -14,7 +14,7 @@ import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { userContext } from "~/lib/context";
 import { describeError } from "~/lib/describe-error";
-import { readInboundEmailEnv } from "~/lib/env.server";
+import { readInboundEmailEnv, selfOrigin } from "~/lib/env.server";
 import { readFlash } from "~/lib/flash.server";
 import {
 	describeCount,
@@ -31,8 +31,10 @@ import {
 	dismissInboundEmail,
 	dismissInboundEmails,
 	listFailedInboundEmails,
+	listScanningInboundEmails,
 	resendEmailSource,
 	retryInboundEmail,
+	startNextRunAt,
 } from "~/lib/inbound-email.server";
 import {
 	discardPendingReceipt,
@@ -42,7 +44,9 @@ import {
 import {
 	type FailedEmailRow,
 	mapInboundEmailToFailedRow,
+	mapInboundEmailToScanningRow,
 	mapPendingReceiptToToReviewRow,
+	type ScanningEmailRow,
 	type ToReviewRow,
 } from "~/lib/to-review-rows";
 
@@ -77,12 +81,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// never forward a receipt. `emailConfig` gates it: a deployment with no
 	// receiving domain shows no card at all. None of these four depends on
 	// another, so they all run concurrently.
-	const [entries, failedEmails, flash, inboundAddress] = await Promise.all([
-		listPendingReceipts(user.id),
-		listFailedInboundEmails(user.id, { request }),
-		readFlash(request),
-		emailConfig ? getOrCreateInboundAddress(user.id) : null,
-	]);
+	const [entries, failedEmails, scanningEmails, flash, inboundAddress] =
+		await Promise.all([
+			listPendingReceipts(user.id),
+			listFailedInboundEmails(user.id, { request }),
+			// One query with the line above, cached per request.
+			listScanningInboundEmails(user.id, { request }),
+			readFlash(request),
+			emailConfig ? getOrCreateInboundAddress(user.id) : null,
+		]);
 	const address =
 		emailConfig && inboundAddress
 			? inboundAddressString(inboundAddress, emailConfig.INBOUND_EMAIL_DOMAIN)
@@ -93,6 +100,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			rows: entries.map((entry) => mapPendingReceiptToToReviewRow(entry)),
 			failedEmails: failedEmails.map((entry) =>
 				mapInboundEmailToFailedRow(entry),
+			),
+			scanningEmails: scanningEmails.map((entry) =>
+				mapInboundEmailToScanningRow(entry),
 			),
 			// Retry reads the email back from Resend, so it needs the same
 			// config that received it.
@@ -149,6 +159,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 				emailId,
 				user.id,
 				resendEmailSource(config.RESEND_API_KEY),
+				startNextRunAt(selfOrigin(request)),
 			);
 		} catch (err) {
 			// Only the claim can throw — the run itself records its own
@@ -420,6 +431,18 @@ function reasonLine(parts: string[]): string {
 	return parts.map((part) => part.replaceAll(" ", "\u00a0")).join(" · ");
 }
 
+/**
+ * Stands where a receipt row has its photo: an email has none, so the
+ * same-sized tile carries what it is instead.
+ */
+function EmailTile() {
+	return (
+		<div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-field border border-hairline bg-wash">
+			<EnvelopeIcon aria-hidden className="h-6 w-6 text-base-content/70" />
+		</div>
+	);
+}
+
 function FailedEmailRowItem({
 	row,
 	canRetry,
@@ -453,13 +476,7 @@ function FailedEmailRowItem({
 		<FileRow
 			align="center"
 			mono={false}
-			thumb={
-				// Stands where a receipt row has its photo: an email has none,
-				// so the same-sized tile carries what it is instead.
-				<div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-field border border-hairline bg-wash">
-					<EnvelopeIcon aria-hidden className="h-6 w-6 text-base-content/70" />
-				</div>
-			}
+			thumb={<EmailTile />}
 			title={row.from}
 			badges={
 				row.partial ? (
@@ -609,6 +626,77 @@ function NeedsAttentionPanel({
 	);
 }
 
+/**
+ * Emails whose attachments are still being scanned — just arrived, or with
+ * more than one run scans, handed from run to run. Nothing to do but wait, so
+ * no buttons: the page refreshes while any are listed (see
+ * `useRefreshWhileScanning`), and each moves on to done or Needs attention.
+ */
+function ScanningPanel({ emails }: { emails: ScanningEmailRow[] }) {
+	return (
+		<Panel title="Still scanning" divided>
+			{emails.map((row) => (
+				<FileRow
+					key={row.id}
+					align="center"
+					mono={false}
+					thumb={<EmailTile />}
+					title={row.from}
+					badges={
+						<Badge
+							tone="neutral"
+							icon={<span className="loading loading-spinner loading-xs" />}
+						>
+							Scanning…
+						</Badge>
+					}
+					detail={
+						(row.progress || row.subject) && (
+							<>
+								{row.progress && <span>{row.progress}</span>}
+								{row.progress && row.subject && <br />}
+								{row.subject && <span>{row.subject}</span>}
+							</>
+						)
+					}
+				/>
+			))}
+		</Panel>
+	);
+}
+
+/**
+ * How often the page checks on emails still scanning. One run takes a minute
+ * or two, so a new batch of reviews shows up soon after it lands.
+ */
+const SCANNING_REFRESH_MS = 15_000;
+
+/**
+ * Reloads the page's data every {@link SCANNING_REFRESH_MS} while an email is
+ * still scanning, and at once when the tab comes back into view. Skipped
+ * while hidden or offline — a reload that can't reach the server would swap
+ * the page for the error screen. Ends by itself: a scanning email is done,
+ * failed, or past the stale window within minutes.
+ */
+function useRefreshWhileScanning(scanning: boolean) {
+	const { revalidate, state } = useRevalidator();
+	useEffect(() => {
+		// Waits out a reload already in flight; this runs again when it ends.
+		if (!scanning || state !== "idle") return;
+		const refresh = () => {
+			if (document.visibilityState === "visible" && navigator.onLine) {
+				revalidate();
+			}
+		};
+		const timer = window.setInterval(refresh, SCANNING_REFRESH_MS);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", refresh);
+		};
+	}, [scanning, state, revalidate]);
+}
+
 /*
  * The three confirm dialogs below each own a fetcher and are mounted only
  * while open, so every opening starts with a fresh one — no error left over
@@ -708,7 +796,8 @@ function ReplaceAddressConfirm({
 }
 
 export default function ToReview({ loaderData }: Route.ComponentProps) {
-	const { rows, failedEmails, address, canRetry } = loaderData;
+	const { rows, failedEmails, scanningEmails, address, canRetry } = loaderData;
+	useRefreshWhileScanning(scanningEmails.length > 0);
 	const [discardToken, setDiscardToken] = useState<string | null>(null);
 	// The address the replace dialog was opened for — see the note above
 	// `DiscardReceiptDialog`: a new one coming back closes it.
@@ -787,6 +876,10 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
 					{failedEmails.length > 0 && (
 						<NeedsAttentionPanel emails={failedEmails} canRetry={canRetry} />
+					)}
+
+					{scanningEmails.length > 0 && (
+						<ScanningPanel emails={scanningEmails} />
 					)}
 
 					{rows.length === 0 ? (

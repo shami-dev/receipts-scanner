@@ -4,6 +4,7 @@ import type { ExtractedReceiptItem } from "./openai.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 import {
 	mapInboundEmailToFailedRow,
+	mapInboundEmailToScanningRow,
 	mapPendingReceiptToToReviewRow,
 } from "./to-review-rows";
 
@@ -275,5 +276,34 @@ describe("mapInboundEmailToFailedRow", () => {
 			mapInboundEmailToFailedRow(failedEmail({ retryable: true })).retryable,
 		).toBe(true);
 		expect(mapInboundEmailToFailedRow(failedEmail()).retryable).toBe(false);
+	});
+});
+
+describe("mapInboundEmailToScanningRow", () => {
+	const scanning = {
+		id: "email-1",
+		from: "shop@example.com",
+		subject: "Your receipts",
+		receivedAt: new Date("2026-09-29T10:00:00Z"),
+	};
+
+	it("says how many attachments are still to scan", () => {
+		expect(
+			mapInboundEmailToScanningRow({ ...scanning, total: 12, waiting: 7 }),
+		).toEqual({
+			id: "email-1",
+			from: "shop@example.com",
+			subject: "Your receipts",
+			progress: "7 of 12 attachments still to scan",
+		});
+	});
+
+	it.each([
+		["before the first run has counted them", 0, 0],
+		["while a Retry goes over them again", 3, 0],
+	])("has no progress %s", (_, total, waiting) => {
+		expect(
+			mapInboundEmailToScanningRow({ ...scanning, total, waiting }).progress,
+		).toBeNull();
 	});
 });

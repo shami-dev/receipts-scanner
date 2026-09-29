@@ -17,7 +17,9 @@ import {
 } from "vitest";
 import type {
 	InboundAttachment,
+	InboundEmailHandoff,
 	InboundEmailSource,
+	StartNextRun,
 } from "~/lib/inbound-email.server";
 import type { IngestResult } from "~/lib/receipt-ingest.server";
 
@@ -198,7 +200,10 @@ function sourceOf(
 	};
 }
 
-async function processWith(source: InboundEmailSource) {
+async function processWith(
+	source: InboundEmailSource,
+	startNextRun?: StartNextRun,
+) {
 	const inboundEmailId = await inbound.recordInboundEmail({
 		userId: USER_ID,
 		providerEmailId: "email-1",
@@ -215,6 +220,7 @@ async function processWith(source: InboundEmailSource) {
 		from: "Shop <shop@example.com>",
 		subject: "Your receipt",
 		source,
+		startNextRun,
 	});
 
 	const [row] = await db
@@ -847,6 +853,67 @@ describe("listing failed emails for the To review list", () => {
 		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
 	});
 
+	it("lists a `processing` row inside the stale window as still scanning", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-scanning",
+			userId: USER_ID,
+			providerEmailId: "provider-scanning",
+			from: "shop@example.com",
+			subject: "Your receipts",
+			status: "processing",
+			results: {
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true, token: "pending-0" },
+					{
+						index: 1,
+						filename: "1.pdf",
+						ok: false,
+						reason: "download",
+						message: "x",
+					},
+					{
+						index: 2,
+						filename: "2.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+				],
+				continuation: "key",
+			},
+		});
+
+		expect(await inbound.listScanningInboundEmails(USER_ID)).toEqual([
+			{
+				id: "email-scanning",
+				from: "shop@example.com",
+				subject: "Your receipts",
+				receivedAt: expect.any(Date),
+				total: 3,
+				waiting: 1,
+			},
+		]);
+		// Nothing to act on yet, so it isn't counted as waiting on the user.
+		expect(await inbound.countFailedInboundEmails(USER_ID)).toBe(0);
+	});
+
+	it("moves a scanning row to failed once it goes stale", async () => {
+		await db.insert(schema.inboundEmails).values({
+			id: "email-stalled",
+			userId: USER_ID,
+			providerEmailId: "provider-stalled",
+			from: "shop@example.com",
+			subject: null,
+			status: "processing",
+			processingStartedAt: new Date(Date.now() - 15 * 60 * 1000),
+		});
+
+		expect(await inbound.listScanningInboundEmails(USER_ID)).toEqual([]);
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({ id: "email-stalled", failure: "transient" }),
+		]);
+	});
+
 	it("counts the same rows listFailedInboundEmails returns", async () => {
 		await db.insert(schema.inboundEmails).values({
 			id: "email-count",
@@ -1283,6 +1350,300 @@ describe("retrying an email that needs attention", () => {
 			inbound.retryInboundEmail("email-retry", userId, source),
 		).resolves.toBe(false);
 		expect(source.list).not.toHaveBeenCalled();
+	});
+});
+
+describe("scanning past the per-email limit without a Retry", () => {
+	const QUOTA = {
+		ok: false,
+		status: 429,
+		reason: "transient",
+		fix: "retry",
+		message: "Daily limit reached.",
+	} as const;
+
+	/** `count` receipt attachments, each with its own bytes, named `<i>.pdf`. */
+	function receipts(count: number, missing: readonly string[] = []) {
+		const attachments = Array.from({ length: count }, (_, i) =>
+			attachment({ filename: `${i}.pdf`, downloadUrl: `${i}` }),
+		);
+		const files = Object.fromEntries(
+			attachments
+				.map((_, i) => [`${i}`, Buffer.from(`%PDF-1.7\n${i}`)] as const)
+				.filter(([url]) => !missing.includes(url)),
+		);
+		return sourceOf(attachments, files);
+	}
+
+	/**
+	 * What the continue endpoint does, run in place: claim the email with the
+	 * handoff, then run it chained, handing on again the same way.
+	 */
+	function chainOn(source: InboundEmailSource) {
+		const handoffs: InboundEmailHandoff[] = [];
+		const startNextRun: StartNextRun = async (handoff) => {
+			handoffs.push(handoff);
+			const claimed = await inbound.claimInboundEmailContinuation(handoff);
+			if (!claimed) throw new Error("nothing to claim");
+			await inbound.processInboundEmail({
+				inboundEmailId: handoff.inboundEmailId,
+				userId: handoff.userId,
+				providerEmailId: claimed.providerEmailId,
+				from: claimed.from,
+				subject: claimed.subject,
+				source,
+				previous: claimed.previous,
+				chained: true,
+				run: claimed.run,
+				startNextRun,
+			});
+		};
+		return { startNextRun, handoffs };
+	}
+
+	it("scans twelve attachments across three runs", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const source = receipts(12);
+		const { startNextRun, handoffs } = chainOn(source);
+
+		const row = await processWith(source, startNextRun);
+
+		expect(handoffs).toHaveLength(2);
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(12);
+		// Each downloaded once: a run never fetches what an earlier one scanned.
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual(
+			Array.from({ length: 12 }, (_, i) => `${i}`),
+		);
+		expect(row.status).toBe("done");
+		expect(row.results).toEqual({
+			attachments: Array.from({ length: 12 }, (_, i) => ({
+				index: i,
+				filename: `${i}.pdf`,
+				ok: true,
+				token: `${i}.pdf`,
+			})),
+		});
+	});
+
+	it("stops after a day's worth of runs, leaving the rest to a Retry", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const count = inbound.MAX_RUNS_PER_CHAIN * 5 + 3;
+		const source = receipts(count);
+		const { startNextRun, handoffs } = chainOn(source);
+
+		const row = await processWith(source, startNextRun);
+
+		expect(handoffs).toHaveLength(inbound.MAX_RUNS_PER_CHAIN - 1);
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(count - 3);
+		expect(row.status).toBe("partial");
+		expect(row.results).not.toHaveProperty("run");
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({
+				reasons: { "over-limit": 3 },
+				retryable: true,
+			}),
+		]);
+	});
+
+	it("keeps the email scanning while it waits for the next run", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const handoffs: InboundEmailHandoff[] = [];
+
+		const row = await processWith(receipts(7), async (handoff) => {
+			handoffs.push(handoff);
+		});
+
+		expect(row.status).toBe("processing");
+		expect(row.results).toMatchObject({
+			continuation: handoffs[0].key,
+			run: 2,
+		});
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
+		expect(await inbound.listScanningInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({ id: row.id, total: 7, waiting: 2 }),
+		]);
+	});
+
+	it("lets a handoff be claimed once", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const handoffs: InboundEmailHandoff[] = [];
+		await processWith(receipts(7), async (handoff) => {
+			handoffs.push(handoff);
+		});
+		const [handoff] = handoffs;
+
+		await expect(
+			inbound.claimInboundEmailContinuation(handoff),
+		).resolves.toMatchObject({ providerEmailId: "email-1", run: 2 });
+		await expect(
+			inbound.claimInboundEmailContinuation(handoff),
+		).resolves.toBeNull();
+	});
+
+	it.each([
+		["another key", { key: "not-the-key" }],
+		["another user", { userId: "someone-else" }],
+	])("claims nothing with %s", async (_, override) => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const handoffs: InboundEmailHandoff[] = [];
+		await processWith(receipts(7), async (handoff) => {
+			handoffs.push(handoff);
+		});
+
+		await expect(
+			inbound.claimInboundEmailContinuation({ ...handoffs[0], ...override }),
+		).resolves.toBeNull();
+	});
+
+	it("stops at the daily cap, and records what was left as held back by it", async () => {
+		let calls = 0;
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => {
+			calls += 1;
+			return calls <= 7 ? ok(filename) : QUOTA;
+		});
+		const source = receipts(12);
+		const { startNextRun, handoffs } = chainOn(source);
+
+		const row = await processWith(source, startNextRun);
+
+		expect(handoffs).toHaveLength(1);
+		// The last two were never tried: the cap had already been reached.
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(10);
+		expect(row.status).toBe("partial");
+		expect(
+			(row.results as { attachments: { reason?: string }[] }).attachments.map(
+				(result) => result.reason,
+			),
+		).toEqual([
+			...Array.from({ length: 7 }, () => undefined),
+			...Array.from({ length: 5 }, () => "quota"),
+		]);
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({
+				failure: "partial",
+				reasons: { quota: 5 },
+				retryable: true,
+			}),
+		]);
+	});
+
+	it("doesn't try a failed download again on the next run", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const source = receipts(7, ["1"]);
+		const { startNextRun } = chainOn(source);
+
+		const row = await processWith(source, startNextRun);
+
+		expect(source.download.mock.calls.map(([url]) => url)).toEqual([
+			"0",
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+		]);
+		expect(row.status).toBe("partial");
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
+			expect.objectContaining({
+				scanned: 6,
+				reasons: { download: 1 },
+				retryable: true,
+			}),
+		]);
+	});
+
+	it("finishes partial, for a Retry, when the next run can't be started", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+
+		const row = await processWith(receipts(7), async () => {
+			throw new Error("The next run wasn't started (401).");
+		});
+
+		expect(row.status).toBe("partial");
+		expect(row.results).not.toHaveProperty("continuation");
+		expect(row.results).toMatchObject({
+			attachments: expect.arrayContaining([
+				expect.objectContaining({ index: 6, reason: "over-limit" }),
+			]),
+		});
+	});
+
+	it("leaves the email to the next run when its start only looked like it failed", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+
+		// The next run claimed the email, but its answer never came back.
+		const row = await processWith(receipts(7), async (handoff) => {
+			await inbound.claimInboundEmailContinuation(handoff);
+			throw new Error("The operation was aborted due to timeout");
+		});
+
+		expect(row.status).toBe("processing");
+		expect(row.results).not.toHaveProperty("continuation");
+	});
+
+	it("takes a stalled chain over on Retry, so its late next run claims nothing", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		await db.insert(schema.inboundEmails).values({
+			id: "email-stalled-chain",
+			userId: USER_ID,
+			providerEmailId: "provider-stalled-chain",
+			from: "Shop <shop@example.com>",
+			subject: null,
+			status: "processing",
+			processingStartedAt: new Date(Date.now() - 15 * 60 * 1000),
+			results: {
+				attachments: [
+					{ index: 0, filename: "0.pdf", ok: true, token: "0.pdf" },
+					{
+						index: 1,
+						filename: "1.pdf",
+						ok: false,
+						reason: "over-limit",
+						message: "x",
+					},
+				],
+				continuation: "stalled-key",
+				run: 4,
+			},
+		});
+
+		await expect(
+			inbound.retryInboundEmail("email-stalled-chain", USER_ID, receipts(2)),
+		).resolves.toBe(true);
+
+		await expect(
+			inbound.claimInboundEmailContinuation({
+				inboundEmailId: "email-stalled-chain",
+				userId: USER_ID,
+				key: "stalled-key",
+			}),
+		).resolves.toBeNull();
+		const [row] = await db
+			.select()
+			.from(schema.inboundEmails)
+			.where(eq(schema.inboundEmails.id, "email-stalled-chain"));
+		expect(row.status).toBe("done");
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(1);
+	});
+
+	it("hands a Retry's leftovers on too", async () => {
+		ingestReceiptBytes.mockImplementation(async ({ filename }) => ok(filename));
+		const source = receipts(12);
+		await processWith(source);
+		const [first] = await db.select().from(schema.inboundEmails);
+		expect(first.status).toBe("partial");
+		vi.clearAllMocks();
+		const { startNextRun, handoffs } = chainOn(source);
+
+		await inbound.retryInboundEmail(first.id, USER_ID, source, startNextRun);
+
+		expect(handoffs).toHaveLength(1);
+		expect(ingestReceiptBytes).toHaveBeenCalledTimes(7);
+		const [row] = await db.select().from(schema.inboundEmails);
+		expect(row.status).toBe("done");
 	});
 });
 

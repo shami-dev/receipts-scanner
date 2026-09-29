@@ -183,6 +183,7 @@ describe("POST /api/inbound-email", () => {
 				inboundEmailId: rows[0].id,
 				userId: USER_ID,
 				providerEmailId: fixture.data.email_id,
+				startNextRun: expect.any(Function),
 			}),
 		);
 	});

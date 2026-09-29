@@ -1,6 +1,7 @@
 import type {
 	FailedInboundEmail,
 	InboundAttachmentFailure,
+	ScanningInboundEmail,
 } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 
@@ -175,5 +176,31 @@ export function mapInboundEmailToFailedRow(
 		retryable: entry.retryable,
 		preview: entry.preview,
 		reason: failureReason(entry),
+	};
+}
+
+/** One `/to-review` row for an email whose attachments are still being scanned. */
+export interface ScanningEmailRow {
+	id: string;
+	from: string;
+	subject: string | null;
+	/**
+	 * "7 of 12 attachments still to scan", or null when none are waiting on a
+	 * later run — the first run hasn't counted them yet, or a Retry is going.
+	 */
+	progress: string | null;
+}
+
+export function mapInboundEmailToScanningRow(
+	entry: ScanningInboundEmail,
+): ScanningEmailRow {
+	return {
+		id: entry.id,
+		from: entry.from,
+		subject: entry.subject,
+		progress:
+			entry.waiting > 0
+				? `${entry.waiting} of ${entry.total} attachments still to scan`
+				: null,
 	};
 }
