@@ -146,22 +146,22 @@ describe("mapInboundEmailToFailedRow", () => {
 		mapInboundEmailToFailedRow(failedEmail(overrides)).reason;
 
 	it("says an email had no receipt attached", () => {
-		expect(reasonOf({})).toBe("This email had no receipt attached.");
+		expect(reasonOf({})).toEqual(["This email had no receipt attached."]);
 	});
 
 	it("names the daily limit, with Retry as the next step", () => {
 		expect(
 			reasonOf({ failure: "quota", total: 1, reasons: { quota: 1 } }),
-		).toBe("You reached today's scan limit. Retry tomorrow.");
+		).toEqual(["You reached today's scan limit. Retry tomorrow."]);
 	});
 
 	it("names a run that stopped partway, with both ways forward", () => {
-		expect(reasonOf({ failure: "transient" })).toBe(
+		expect(reasonOf({ failure: "transient" })).toEqual([
 			"Couldn't finish reading this email. Retry, or forward it again.",
-		);
+		]);
 	});
 
-	it("says why a lone attachment failed", () => {
+	it("gives a lone failed attachment just its reason", () => {
 		expect(
 			reasonOf({
 				failure: "attachments-failed",
@@ -169,16 +169,13 @@ describe("mapInboundEmailToFailedRow", () => {
 				notScanned: 1,
 				reasons: { "not-a-receipt": 1 },
 			}),
-		).toBe("The attachment wasn't a receipt.");
-	});
-
-	it("says a lone attachment was already saved, not that it failed", () => {
+		).toEqual(["Not a receipt"]);
 		expect(
 			reasonOf({ failure: "attachments-failed", total: 1, alreadySaved: 1 }),
-		).toBe("The attachment was already saved.");
+		).toEqual(["Already saved"]);
 	});
 
-	it("says why several attachments all failed", () => {
+	it("counts what was scanned, then why the rest weren't", () => {
 		expect(
 			reasonOf({
 				failure: "attachments-failed",
@@ -187,64 +184,71 @@ describe("mapInboundEmailToFailedRow", () => {
 				reasons: { "not-a-receipt": 2 },
 				alreadySaved: 1,
 			}),
-		).toBe(
-			"None of the 3 attachments were scanned: 2 weren't receipts, 1 was already saved.",
-		);
+		).toEqual([
+			"0 of 3 attachments scanned",
+			"2 not receipts",
+			"1 already saved",
+		]);
 	});
 
-	it("says how many attachments were scanned and why the rest weren't", () => {
-		expect(
-			reasonOf({
-				failure: "partial",
-				total: 7,
-				scanned: 3,
-				notScanned: 4,
-				reasons: { "over-limit": 2, quota: 2 },
-			}),
-		).toBe(
-			"3 of 7 attachments were scanned; 2 were over the 5-per-email limit, 2 hit today's scan limit.",
-		);
-	});
-
-	it("names an already-saved duplicate among the rest", () => {
+	it("calls attachments past the limit still to scan, not the limit", () => {
 		expect(
 			reasonOf({
 				failure: "partial",
 				total: 3,
 				scanned: 1,
 				notScanned: 1,
-				reasons: { quota: 1 },
+				reasons: { "over-limit": 1 },
 				alreadySaved: 1,
 			}),
-		).toBe(
-			"1 of 3 attachments were scanned; 1 hit today's scan limit, 1 was already saved.",
-		);
+		).toEqual([
+			"1 of 3 attachments scanned",
+			"1 still to scan",
+			"1 already saved",
+		]);
 	});
 
-	it("phrases every other reason, singular and plural", () => {
+	it("phrases every reason, singular and plural", () => {
 		expect(
 			reasonOf({
 				failure: "partial",
-				total: 12,
+				total: 16,
 				scanned: 1,
-				notScanned: 11,
+				notScanned: 15,
 				reasons: {
+					"over-limit": 2,
+					quota: 2,
+					"not-a-receipt": 4,
 					"too-large": 2,
 					unsupported: 1,
 					download: 3,
 					transient: 1,
-					"not-a-receipt": 4,
 				},
 			}),
-		).toBe(
-			"1 of 12 attachments were scanned; 4 weren't receipts, 2 were too large, 1 wasn't a file we can read, 3 couldn't be downloaded, 1 couldn't be read.",
-		);
+		).toEqual([
+			"1 of 16 attachments scanned",
+			"2 still to scan",
+			"2 over today's scan limit",
+			"4 not receipts",
+			"2 too large",
+			"1 in a format we can't read",
+			"3 couldn't be downloaded",
+			"1 couldn't be read",
+		]);
+		expect(
+			reasonOf({
+				failure: "partial",
+				total: 2,
+				scanned: 1,
+				reasons: { "not-a-receipt": 1 },
+			}),
+		).toEqual(["1 of 2 attachments scanned", "1 not a receipt"]);
 	});
 
 	it("still reads sensibly when a partial row has no reasons recorded", () => {
-		expect(reasonOf({ failure: "partial", total: 2, scanned: 1 })).toBe(
-			"1 of 2 attachments were scanned.",
-		);
+		expect(reasonOf({ failure: "partial", total: 2, scanned: 1 })).toEqual([
+			"1 of 2 attachments scanned",
+		]);
 	});
 
 	it("picks the badge from what happened", () => {

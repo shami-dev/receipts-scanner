@@ -410,6 +410,16 @@ function settledError(fetcher: {
 		: null;
 }
 
+/**
+ * A sentence as it is; parts joined with " · ", each glued with no-break
+ * spaces so a narrow row wraps between parts, never inside one — the same
+ * rule as a receipt row's details.
+ */
+function reasonLine(parts: string[]): string {
+	if (parts.length === 1) return parts[0];
+	return parts.map((part) => part.replaceAll(" ", "\u00a0")).join(" · ");
+}
+
 function FailedEmailRowItem({
 	row,
 	canRetry,
@@ -462,7 +472,7 @@ function FailedEmailRowItem({
 			}
 			detail={
 				<>
-					<span className="text-pretty">{row.reason}</span>
+					<span className="text-pretty">{reasonLine(row.reason)}</span>
 					{row.subject && (
 						<>
 							<br />
