@@ -1,11 +1,12 @@
 import { waitUntil } from "@vercel/functions";
 import { Resend, type WebhookEventPayload } from "resend";
-import { readInboundEmailEnv } from "~/lib/env.server";
+import { readInboundEmailEnv, selfOrigin } from "~/lib/env.server";
 import {
 	processInboundEmail,
 	recordInboundEmail,
 	resendEmailSource,
 	resolveInboundUser,
+	startNextRunAt,
 } from "~/lib/inbound-email.server";
 import type { Route } from "./+types/inbound-email";
 
@@ -85,6 +86,8 @@ export async function action({ request }: Route.ActionArgs) {
 			from: data.from,
 			subject,
 			source: resendEmailSource(config.RESEND_API_KEY),
+			// More attachments than one run scans go on to the next run here.
+			startNextRun: startNextRunAt(selfOrigin(request)),
 		}),
 	);
 	return status(200);

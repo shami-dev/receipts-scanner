@@ -10,6 +10,9 @@ export default [
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
 	// Resend Inbound's webhook; answers 404 unless email intake is configured.
 	route("/api/inbound-email", "routes/api/inbound-email.ts"),
+	// The next run of an email with more attachments than one run scans;
+	// called only by this deployment, with a one-time key.
+	route("/api/inbound-email/continue", "routes/api/inbound-email-continue.ts"),
 	// Cookie-only endpoint (no page): the nav theme toggle posts here.
 	route("resources/theme", "routes/resources.theme.tsx"),
 	// Action-only (no page): the user menu's Sign out button posts here.

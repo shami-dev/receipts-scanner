@@ -154,3 +154,15 @@ export function readInboundEmailEnv(
 	const result = inboundEmailSchema.safeParse(source);
 	return result.success ? result.data : null;
 }
+
+/**
+ * This deployment's own origin, for a request it makes to itself: the
+ * configured `BETTER_AUTH_URL` when there is one, since the incoming request's
+ * Host header is whatever its sender wrote.
+ */
+export function selfOrigin(request: Request): string {
+	const configured = env.BETTER_AUTH_URL;
+	return configured && URL.canParse(configured)
+		? new URL(configured).origin
+		: new URL(request.url).origin;
+}

@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { receiptContentHash } from "~/lib/cloudinary.server";
+import { DAILY_LIMITS } from "~/lib/rate-limit.server";
 import {
 	type IngestFailureReason,
 	type IngestResult,
@@ -274,13 +275,15 @@ export type InboundAttachmentFailure =
  */
 export type InboundAttachmentResult =
 	| { index?: number; filename: string; ok: true; token: string }
-	| {
-			index?: number;
-			filename: string;
-			ok: false;
-			reason: InboundAttachmentFailure;
-			message: string;
-	  };
+	| InboundAttachmentFailed;
+
+type InboundAttachmentFailed = {
+	index?: number;
+	filename: string;
+	ok: false;
+	reason: InboundAttachmentFailure;
+	message: string;
+};
 
 /**
  * True when a result is something the user should look at. A duplicate isn't:
@@ -311,6 +314,11 @@ function retryCouldChange(result: InboundAttachmentResult): boolean {
 	return !result.ok && !FINAL_FAILURES.has(result.reason);
 }
 
+/** An attachment no run has tried yet: it was past the per-email limit. */
+function isOverLimit(result: InboundAttachmentResult): boolean {
+	return !result.ok && result.reason === "over-limit";
+}
+
 /**
  * Why an email as a whole produced no review — what the To review list names the row by. Stored rather than derived from `attachments` because two of these look
  * identical there: an email with nothing to scan and one whose attachments
@@ -337,7 +345,61 @@ export type InboundEmailResults = {
 	preview?: string | null;
 	/** Set only when `status` is `failed`. A `partial` email has none: it did produce reviews. */
 	failure?: InboundEmailFailure;
+	/**
+	 * The one-time key the next chained run claims the email with. Present
+	 * only between a run handing the email on and the next run taking it.
+	 */
+	continuation?: string;
+	/** The number, in its chain, of the run the email was last handed to. */
+	run?: number;
 };
+
+/**
+ * The most runs one chain takes: enough for a whole day's scans, since the
+ * daily cap would stop the chain there anyway. It bounds what an email of
+ * attachments that cost no scan (already-saved duplicates) can keep running.
+ * Past it, the rest wait for a Retry, which starts a new chain.
+ */
+export const MAX_RUNS_PER_CHAIN = Math.ceil(
+	DAILY_LIMITS.receipt_upload / MAX_ATTACHMENTS_PER_EMAIL,
+);
+
+/**
+ * What a run passes to the next one when attachments are still waiting past
+ * the per-email limit. `key` is single-use: the run that claims the email
+ * with it removes it, so a second or late trigger finds nothing to claim.
+ */
+export type InboundEmailHandoff = {
+	inboundEmailId: string;
+	userId: string;
+	key: string;
+};
+
+/** Starts the next run for a handed-on email; throws when it couldn't. */
+export type StartNextRun = (handoff: InboundEmailHandoff) => Promise<void>;
+
+/** Where the next run of a chain is started — see {@link startNextRunAt}. */
+export const CONTINUE_PATH = "/api/inbound-email/continue";
+
+/**
+ * The {@link StartNextRun} that asks this deployment, at `origin`, to run the
+ * email again, as a new request so it gets its own 300s. The endpoint answers
+ * once it has claimed the email, so this waits only for that, not the run.
+ */
+export function startNextRunAt(origin: string): StartNextRun {
+	return async (handoff) => {
+		const response = await fetch(new URL(CONTINUE_PATH, origin), {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(handoff),
+			signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+		});
+		await response.body?.cancel();
+		if (!response.ok) {
+			throw new Error(`The next run wasn't started (${response.status}).`);
+		}
+	};
+}
 
 /**
  * Content types worth downloading. The bytes still decide (`detectFileType`
@@ -461,8 +523,15 @@ async function prepare(
  * `previous` is a Retry's starting point: the results an earlier run wrote.
  * Attachments it settled — a review, or a failure a second run would only
  * repeat — are kept as they are and not downloaded again; the next
- * {@link MAX_ATTACHMENTS_PER_EMAIL} of the rest are scanned, so a Retry on an email over the limit works through it five at
- * a time. The list is fetched afresh either way — its download links expire.
+ * {@link MAX_ATTACHMENTS_PER_EMAIL} of the rest are scanned. The list is
+ * fetched afresh either way — its download links expire.
+ *
+ * With `startNextRun`, attachments left past the limit don't wait for a Retry:
+ * the email stays `processing` and is handed to a new run, which is `chained`
+ * — it scans only what no run has tried yet, so an attachment that keeps
+ * failing to download can't hold the chain in place. The daily cap ends the
+ * chain, and what was still waiting is recorded as held back by it; so does
+ * {@link MAX_RUNS_PER_CHAIN}, leaving the rest to a Retry.
  */
 export async function processInboundEmail({
 	inboundEmailId,
@@ -472,6 +541,9 @@ export async function processInboundEmail({
 	subject,
 	source,
 	previous = [],
+	chained = false,
+	run = 1,
+	startNextRun,
 }: {
 	inboundEmailId: string;
 	userId: string;
@@ -480,6 +552,10 @@ export async function processInboundEmail({
 	subject: string | null;
 	source: InboundEmailSource;
 	previous?: InboundAttachmentResult[];
+	chained?: boolean;
+	/** This run's number in its chain, from 1; see {@link MAX_RUNS_PER_CHAIN}. */
+	run?: number;
+	startNextRun?: StartNextRun;
 }): Promise<void> {
 	let results: InboundAttachmentResult[];
 	try {
@@ -489,7 +565,9 @@ export async function processInboundEmail({
 					...result,
 					index: result.index ?? position,
 				}))
-				.filter((result) => !retryCouldChange(result))
+				.filter((result) =>
+					chained ? !isOverLimit(result) : !retryCouldChange(result),
+				)
 				.map((result) => [result.index, result]),
 		);
 		// Every scannable attachment is kept, so the ones past the limit are
@@ -533,17 +611,33 @@ export async function processInboundEmail({
 				return resultOf(item.index, item.filename, await ingestion);
 			}),
 		);
+		// Once the cap refuses one, it would refuse the rest too: they are
+		// recorded as held back by it, so the email reads as waiting for
+		// tomorrow rather than as still to scan.
+		const capped = scanned.find(
+			(result): result is InboundAttachmentFailed =>
+				!result.ok && result.reason === "quota",
+		);
 		results = [
 			...settled.values(),
 			...scanned,
 			...overLimit.map(
-				({ index, filename }): InboundAttachmentResult => ({
-					index,
-					filename,
-					ok: false,
-					reason: "over-limit",
-					message: `Only ${MAX_ATTACHMENTS_PER_EMAIL} attachments in an email are scanned at a time.`,
-				}),
+				({ index, filename }): InboundAttachmentResult =>
+					capped
+						? {
+								index,
+								filename,
+								ok: false,
+								reason: "quota",
+								message: capped.message,
+							}
+						: {
+								index,
+								filename,
+								ok: false,
+								reason: "over-limit",
+								message: `Only ${MAX_ATTACHMENTS_PER_EMAIL} attachments in an email are scanned at a time.`,
+							},
 			),
 		].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 	} catch (err) {
@@ -558,6 +652,33 @@ export async function processInboundEmail({
 		return;
 	}
 
+	// Attachments still wait past the limit: the email stays `processing` and
+	// goes to a new run instead of stopping here. When that run can't be
+	// started, this one finishes as it would have without it — `partial`, and
+	// a Retry picks up the rest.
+	let heldBy: string | undefined;
+	if (startNextRun && run < MAX_RUNS_PER_CHAIN && results.some(isOverLimit)) {
+		const key = randomBytes(32).toString("base64url");
+		const handedOn = await finish(inboundEmailId, userId, "processing", {
+			attachments: results,
+			continuation: key,
+			run: run + 1,
+		});
+		if (handedOn) {
+			try {
+				await startNextRun({ inboundEmailId, userId, key });
+				return;
+			} catch (err) {
+				console.error(
+					"Couldn't start the next run of an inbound email",
+					inboundEmailId,
+					err,
+				);
+				heldBy = key;
+			}
+		}
+	}
+
 	if (results.some((result) => result.ok)) {
 		// Some attachments became reviews. If any other one still needs a look
 		// (failed, over the limit, held back by the daily cap), the email is
@@ -567,6 +688,7 @@ export async function processInboundEmail({
 			userId,
 			results.some(needsAttention) ? "partial" : "done",
 			{ attachments: results },
+			heldBy,
 		);
 		return;
 	}
@@ -574,13 +696,19 @@ export async function processInboundEmail({
 	// why, since "forward it again tomorrow" and "attach the receipt" are
 	// different next steps.
 	const failure = failureOf(results);
-	await finish(inboundEmailId, userId, "failed", {
-		attachments: results,
-		failure,
-		...(failure === "no-attachment"
-			? { preview: await fetchPreview(source, providerEmailId) }
-			: {}),
-	});
+	await finish(
+		inboundEmailId,
+		userId,
+		"failed",
+		{
+			attachments: results,
+			failure,
+			...(failure === "no-attachment"
+				? { preview: await fetchPreview(source, providerEmailId) }
+				: {}),
+		},
+		heldBy,
+	);
 }
 
 /** The message excerpt, or null: a failed fetch must not lose the row. */
@@ -610,22 +738,37 @@ function failureOf(results: InboundAttachmentResult[]): InboundEmailFailure {
 		: "attachments-failed";
 }
 
+/**
+ * Writes a run's outcome; false when it couldn't. `processing` is a handoff,
+ * so it restarts the stale window for the run that picks the email up.
+ *
+ * With `heldBy`, writes only while the email still holds that handoff key: a
+ * next run whose start looked failed — its answer timed out — may have
+ * claimed the email after all, and then the row is that run's to write.
+ */
 async function finish(
 	inboundEmailId: string,
 	userId: string,
-	status: "done" | "partial" | "failed",
+	status: "processing" | "done" | "partial" | "failed",
 	results: InboundEmailResults,
-): Promise<void> {
+	heldBy?: string,
+): Promise<boolean> {
 	try {
 		await db
 			.update(inboundEmails)
-			.set({ status, results })
+			.set({
+				status,
+				results,
+				...(status === "processing" ? { processingStartedAt: new Date() } : {}),
+			})
 			.where(
 				and(
 					eq(inboundEmails.id, inboundEmailId),
 					eq(inboundEmails.userId, userId),
+					heldBy === undefined ? undefined : heldByKey(heldBy),
 				),
 			);
+		return true;
 	} catch (err) {
 		console.error(
 			"Could not record inbound email result",
@@ -633,7 +776,22 @@ async function finish(
 			userId,
 			err,
 		);
+		return false;
 	}
+}
+
+/**
+ * `results` with a chain's handoff key and run number taken out, for a Retry:
+ * a stalled chain's next run can no longer claim the email, and the Retry
+ * starts a chain of its own.
+ */
+function withoutHandoff(): SQL {
+	return sql`json_remove(${inboundEmails.results}, '$.continuation', '$.run')`;
+}
+
+/** The email is still waiting to be claimed with this handoff key. */
+function heldByKey(key: string): SQL {
+	return sql`json_extract(${inboundEmails.results}, '$.continuation') = ${key}`;
 }
 
 /**
@@ -642,8 +800,9 @@ async function finish(
  *
  * `failure` is `"partial"` when some attachments did become reviews. The
  * counts are read off the recorded attachments, so they are all zero for an
- * email that is only stuck `processing`. Duplicates are in neither count:
- * that receipt is already saved.
+ * email stuck `processing` in its first run (a chain that stopped partway has
+ * its earlier runs' counts). Duplicates are in neither count: that receipt is
+ * already saved.
  */
 export type FailedInboundEmail = {
 	id: string;
@@ -689,11 +848,18 @@ const STALE_PROCESSING_MS = 10 * 60 * 1000;
  * moment it starts; rows from before that was recorded fall back to arrival.
  */
 function staleProcessing(): SQL | undefined {
-	const staleBefore = Math.floor((Date.now() - STALE_PROCESSING_MS) / 1000);
 	return and(
 		eq(inboundEmails.status, "processing"),
-		sql`coalesce(${inboundEmails.processingStartedAt}, ${inboundEmails.receivedAt}) < ${staleBefore}`,
+		sql`coalesce(${inboundEmails.processingStartedAt}, ${inboundEmails.receivedAt}) < ${staleBeforeSeconds()}`,
 	);
+}
+
+/**
+ * The stale cutoff in the whole seconds the timestamps are stored in, so the
+ * To review list and the Retry claim draw the line in the same place.
+ */
+function staleBeforeSeconds(): number {
+	return Math.floor((Date.now() - STALE_PROCESSING_MS) / 1000);
 }
 
 function toFailedInboundEmail(row: {
@@ -739,51 +905,120 @@ function toFailedInboundEmail(row: {
 	};
 }
 
-async function fetchFailedInboundEmails(
+/**
+ * An email a run is still working through — just arrived, or handed from run
+ * to run past the per-email limit. The To review list shows it without a
+ * Retry, since there is nothing to retry yet.
+ */
+export type ScanningInboundEmail = {
+	id: string;
+	from: string;
+	subject: string | null;
+	receivedAt: Date;
+	/** Scannable attachments known so far: zero until the first run records them. */
+	total: number;
+	/** Attachments no run has reached yet, past the per-email limit. */
+	waiting: number;
+};
+
+function toScanningInboundEmail(row: {
+	id: string;
+	from: string;
+	subject: string | null;
+	receivedAt: Date;
+	results: unknown;
+}): ScanningInboundEmail {
+	const attachments =
+		(row.results as InboundEmailResults | null)?.attachments ?? [];
+	return {
+		id: row.id,
+		from: row.from,
+		subject: row.subject,
+		receivedAt: row.receivedAt,
+		total: attachments.length,
+		waiting: attachments.filter(isOverLimit).length,
+	};
+}
+
+type InboundEmailsToShow = {
+	failed: FailedInboundEmail[];
+	scanning: ScanningInboundEmail[];
+};
+
+/**
+ * Every undismissed email that isn't done, split the way {@link staleProcessing}
+ * splits them: `processing` inside the stale window is still scanning, past it
+ * is failed.
+ */
+async function fetchInboundEmailsToShow(
 	userId: string,
-): Promise<FailedInboundEmail[]> {
+): Promise<InboundEmailsToShow> {
 	const rows = await db.query.inboundEmails.findMany({
 		where: and(
 			eq(inboundEmails.userId, userId),
 			isNull(inboundEmails.dismissedAt),
-			or(
-				inArray(inboundEmails.status, ["failed", "partial"]),
-				staleProcessing(),
-			),
+			inArray(inboundEmails.status, ["processing", "failed", "partial"]),
 		),
 		orderBy: (table, { asc }) => [asc(table.receivedAt), asc(table.id)],
 	});
-	return rows.map(toFailedInboundEmail);
+	const staleBefore = staleBeforeSeconds();
+	const shown: InboundEmailsToShow = { failed: [], scanning: [] };
+	for (const row of rows) {
+		const startedAt = row.processingStartedAt ?? row.receivedAt;
+		const stale = Math.floor(startedAt.getTime() / 1000) < staleBefore;
+		if (row.status === "processing" && !stale) {
+			shown.scanning.push(toScanningInboundEmail(row));
+		} else {
+			shown.failed.push(toFailedInboundEmail(row));
+		}
+	}
+	return shown;
 }
 
 /**
- * Per-navigation cache for {@link listFailedInboundEmails}, matching
- * `pendingReceiptsCache` in `pending-receipt.server.ts`: the layout's nav
- * badge and `/to-review` itself both read this on the same request.
+ * Per-navigation cache for {@link listFailedInboundEmails} and
+ * {@link listScanningInboundEmails}, matching `pendingReceiptsCache` in
+ * `pending-receipt.server.ts`: the layout's nav badge and `/to-review` itself
+ * both read this on the same request.
  */
-const failedInboundEmailsCache = new WeakMap<
+const inboundEmailsToShowCache = new WeakMap<
 	Request,
-	Map<string, Promise<FailedInboundEmail[]>>
+	Map<string, Promise<InboundEmailsToShow>>
 >();
+
+function listInboundEmailsToShow(
+	userId: string,
+	{ request }: { request?: Request },
+): Promise<InboundEmailsToShow> {
+	if (!request) return fetchInboundEmailsToShow(userId);
+
+	let forRequest = inboundEmailsToShowCache.get(request);
+	if (!forRequest) {
+		forRequest = new Map();
+		inboundEmailsToShowCache.set(request, forRequest);
+	}
+	let promise = forRequest.get(userId);
+	if (!promise) {
+		promise = fetchInboundEmailsToShow(userId);
+		forRequest.set(userId, promise);
+	}
+	return promise;
+}
 
 /** This user's undismissed failed (or stuck) emails, oldest first. */
 export async function listFailedInboundEmails(
 	userId: string,
-	{ request }: { request?: Request } = {},
+	options: { request?: Request } = {},
 ): Promise<FailedInboundEmail[]> {
-	if (!request) return fetchFailedInboundEmails(userId);
+	return (await listInboundEmailsToShow(userId, options)).failed;
+}
 
-	let forRequest = failedInboundEmailsCache.get(request);
-	if (!forRequest) {
-		forRequest = new Map();
-		failedInboundEmailsCache.set(request, forRequest);
-	}
-	let promise = forRequest.get(userId);
-	if (!promise) {
-		promise = fetchFailedInboundEmails(userId);
-		forRequest.set(userId, promise);
-	}
-	return promise;
+/** This user's emails a run is still working through, oldest first. */
+export async function listScanningInboundEmails(
+	userId: string,
+	options: { request?: Request } = {},
+): Promise<ScanningInboundEmail[]> {
+	return (await listInboundEmailsToShow(userId, options)).scanning;
 }
 
 /** How many failed emails are waiting for a look — folded into the nav badge. */
@@ -837,19 +1072,25 @@ export async function dismissInboundEmails(
  * gets the row and the other does nothing. Only a row the To review list
  * would show can be claimed: failed, partial, or stuck past the stale window.
  * A claimed run that is cut off leaves the row `processing`, and it becomes
- * retryable again once that goes stale.
+ * retryable again once that goes stale. Claiming also drops a handoff key a
+ * dead chain left behind, so its next run can't start late and race this one.
  *
- * Resolves once the run has finished and written its results. Returns false
- * when there was nothing to claim.
+ * Resolves once this run has finished and written its results — or handed the
+ * rest on, with `startNextRun`. Returns false when there was nothing to claim.
  */
 export async function retryInboundEmail(
 	emailId: string,
 	userId: string,
 	source: InboundEmailSource,
+	startNextRun?: StartNextRun,
 ): Promise<boolean> {
 	const [claimed] = await db
 		.update(inboundEmails)
-		.set({ status: "processing", processingStartedAt: new Date() })
+		.set({
+			status: "processing",
+			processingStartedAt: new Date(),
+			results: withoutHandoff(),
+		})
 		.where(
 			and(
 				eq(inboundEmails.id, emailId),
@@ -878,6 +1119,59 @@ export async function retryInboundEmail(
 		subject: claimed.subject,
 		source,
 		previous: results?.attachments ?? [],
+		startNextRun,
 	});
 	return true;
+}
+
+/** An email the next run of a chain has claimed, with what it needs to run. */
+export type ClaimedContinuation = {
+	providerEmailId: string;
+	from: string;
+	subject: string | null;
+	previous: InboundAttachmentResult[];
+	run: number;
+};
+
+/**
+ * The next run's claim on a handed-on email: one conditional update that
+ * matches only while the email still holds `key`, and removes it. A second or
+ * late trigger, or one after a Retry took the email over, finds nothing and
+ * gets null — as does any key that was never handed out.
+ */
+export async function claimInboundEmailContinuation({
+	inboundEmailId,
+	userId,
+	key,
+}: InboundEmailHandoff): Promise<ClaimedContinuation | null> {
+	const [claimed] = await db
+		.update(inboundEmails)
+		.set({
+			processingStartedAt: new Date(),
+			// Only the key: the run number stays, for this run to read back.
+			results: sql`json_remove(${inboundEmails.results}, '$.continuation')`,
+		})
+		.where(
+			and(
+				eq(inboundEmails.id, inboundEmailId),
+				eq(inboundEmails.userId, userId),
+				eq(inboundEmails.status, "processing"),
+				heldByKey(key),
+			),
+		)
+		.returning({
+			providerEmailId: inboundEmails.providerEmailId,
+			from: inboundEmails.from,
+			subject: inboundEmails.subject,
+			results: inboundEmails.results,
+		});
+	if (!claimed) return null;
+	const results = claimed.results as InboundEmailResults;
+	return {
+		providerEmailId: claimed.providerEmailId,
+		from: claimed.from,
+		subject: claimed.subject,
+		previous: results.attachments,
+		run: results.run ?? 2,
+	};
 }
