@@ -24,12 +24,18 @@ you cannot tell whether the line was misread or misclassified.
 
 Three things the bench and the app must agree on byte-for-byte live in `app/lib/`
 and are imported from here, the same direction `prep.ts` and `reconcile.ts`
-already point: the extraction prompt (`app/lib/prompts/extract.v1.md`), the
+already point: the extraction prompt (`app/lib/prompts/extract.v*.md`), the
 canonical contract (`app/lib/extraction-schema.ts`, re-exported by
 `bench/src/schema.ts`) and its wire mirror (`app/lib/extraction-openai-schema.ts`).
 The app ships the config this bench chose, so a second copy of any of them would
-be a second experiment. `bench/src/prompt.test.ts` pins the prompt's hash to
-`c94cac838173`, the value every stored run was scored under.
+be a second experiment. Which prompt version runs is the app's own switch,
+`EXTRACTION_PROMPT_VERSION` in `app/lib/extraction-prompt-version.ts`, along with
+the request text sent beside the receipt. v2 adds today's date to that text, and a
+manifest doesn't record it: two v2 runs on different days sent slightly different
+messages under one `promptHash`.
+`bench/src/prompt.test.ts` pins each version's hash: `c94cac838173` for v1, the
+value every stored run was scored under, and `fd7b85de4a8f` for v2, which has no
+run yet.
 
 `bench/` is its own standalone npm package — own `package.json`, own
 `node_modules`, not an npm workspace — so a root `npm ci` (and every Vercel
@@ -93,13 +99,20 @@ Per receipt: `store`, `transactionDate`, `currency`, **`receiptKind`**, **`pantr
 `totalPaidCents`, and where printed `totalSavingsCents`, `loyaltySavingsCents`,
 `reportedSavingsCents`, `basketDiscountCents`, `lineRoundingDeltaCents`.
 
-Per line: `rawName`, `quantity`, `unit` (`pieces` | `kg`), `unitPriceCents`, `grossPriceCents`,
-`discountCents`, `totalPriceCents`, `taxClass`, `taxRatePercent`, and where printed
-`storeSection`, `storeProductCode`, `ean`, `originalUnitPriceCents`, `loyaltyDiscountCents`,
-`discountPercent`, `lineKind`.
+Per line: `rawName`, `quantity`, `unit` (`pieces` | `kg` | `l`), `unitPriceCents`,
+`grossPriceCents`, `discountCents`, `totalPriceCents`, `taxClass`, `taxRatePercent`, and where
+printed `storeSection`, `storeProductCode`, `ean`, `originalUnitPriceCents`, `loyaltyDiscountCents`,
+`discountPercent`, `lineKind`, `isDeposit`.
+
+`l` is a volume printed as the amount sold (fuel, a drink from a tap), never a pack size in the
+name — `AGUA 1,5L` is one piece.
 
 `lineKind` defaults to `product` and is only written when a line is something else — `service`,
-`fee`, `prepared-food`, `household-goods`, `personal-care`.
+`fee`, `prepared-food`, `household-goods`, `personal-care`, `deposit`. A `deposit` line (a bottle
+deposit charged, or a deposit voucher refunded at a negative amount) also carries `isDeposit: true`,
+the flag the app reads; the scorer compares `lineKind` and leaves `isDeposit` unscored. No gold
+receipt has a deposit line, a litre line or a two-digit-year date yet, so a run can't yet show the
+v2 rules for them working — only that v2 broke nothing else.
 
 Invariant: `grossPriceCents - discountCents == totalPriceCents`.
 
@@ -218,8 +231,8 @@ model, so a scorer bug is free to re-run.
 
 **The adapter seam.** `bench/src/adapters/types.ts` defines `ExtractionAdapter`; each one is looked
 up by id from `bench/src/adapters/registry.ts`. Seven are registered. The five prompt-driven
-adapters all read `app/lib/prompts/extract.v1.md` — one shared, model-agnostic prompt, hashed into
-every manifest — and the two doc parsers read no prompt at all (see **Doc parsers are a different
+adapters all read the live `app/lib/prompts/extract.v*.md` — one shared, model-agnostic prompt,
+hashed into every manifest — and the two doc parsers read no prompt at all (see **Doc parsers are a different
 shape** below):
 
 - **`openai-vision`** — any OpenAI vision-capable model, reading a prepared image under any of the

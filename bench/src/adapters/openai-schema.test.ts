@@ -31,6 +31,7 @@ function rawReceipt(overrides: Partial<OpenAiReceipt> = {}): OpenAiReceipt {
 				loyaltyDiscountCents: null,
 				discountPercent: null,
 				lineKind: null,
+				isDeposit: false,
 			},
 		],
 		...overrides,
@@ -74,6 +75,32 @@ describe("mapOpenAiReceipt", () => {
 		);
 		expect(receipt.items[0].quantity).toBeNull();
 		expect(receipt.items[0].unitPriceCents).toBeNull();
+	});
+
+	it("keeps a deposit line's yes, and drops the no every other line carries", () => {
+		const deposit = {
+			...rawReceipt().items[0],
+			rawName: "VALE REEMBOLSO DEPOSITOS",
+			grossPriceCents: -10,
+			totalPriceCents: -10,
+			lineKind: "deposit",
+			isDeposit: true,
+		};
+		const receipt = mapOpenAiReceipt(
+			rawReceipt({ items: [rawReceipt().items[0], deposit] }),
+		);
+		expect(receipt.items[0].isDeposit).toBeUndefined();
+		expect(receipt.items[1].isDeposit).toBe(true);
+		expect(receipt.items[1].lineKind).toBe("deposit");
+	});
+
+	it("accepts a line sold by the litre", () => {
+		const receipt = mapOpenAiReceipt(
+			rawReceipt({
+				items: [{ ...rawReceipt().items[0], quantity: 1.5, unit: "l" }],
+			}),
+		);
+		expect(receipt.items[0].unit).toBe("l");
 	});
 
 	it("throws a ZodError when the wire schema is violated (e.g. a bad date shape)", () => {

@@ -23,9 +23,10 @@
 - Every DB query is scoped by `userId`.
 - Route types are generated (`./+types/*` via `react-router typegen`) — never cast with
   `as unknown`.
-- The extraction prompt (`app/lib/prompts/extract.v1.md`) and its schemas
+- The extraction prompts (`app/lib/prompts/extract.v*.md`, live version picked by
+  `EXTRACTION_PROMPT_VERSION` in `app/lib/extraction-prompt-version.ts`) and their schemas
   (`app/lib/extraction-schema.ts`, `app/lib/extraction-openai-schema.ts`) are shared with the
-  bench, which imports them. Never copy them; never edit the prompt in place — its hash is what
+  bench, which imports them. Never copy them; never edit a prompt in place — its hash is what
   makes every stored bench run comparable, so a change is a new version plus a re-run.
 - `npm run typecheck` runs `react-router typegen && tsc`; run it (plus `npm run lint` and
   `npm run build`) before pushing.

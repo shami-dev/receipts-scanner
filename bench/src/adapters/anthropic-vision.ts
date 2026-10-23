@@ -8,6 +8,7 @@
  */
 
 import type { PreparedInput } from "../prep";
+import { extractRequestText } from "../prompt";
 import {
 	callAnthropicExtraction,
 	imageBlock,
@@ -51,7 +52,7 @@ export function createAnthropicVisionAdapter(
 				config.model,
 				requirePrompt(config, "anthropic-vision"),
 				[
-					{ type: "text", text: "Extract this receipt." },
+					{ type: "text", text: extractRequestText() },
 					imageBlock(input.bytes, input.mime),
 				],
 			);

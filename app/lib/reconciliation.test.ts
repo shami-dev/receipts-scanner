@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	isMeasuredUnit,
 	isValidGtinChecksum,
 	type ReconciliationLine,
 	type ReconciliationReceipt,
@@ -102,6 +103,27 @@ describe("weighedLineTolerance", () => {
 
 	it("ignores pieces-priced lines", () => {
 		expect(weighedLineTolerance([line({ unit: "pieces" }), line()])).toBe(0);
+	});
+
+	it("gives a line sold by the litre the same half cent", () => {
+		expect(
+			weighedLineTolerance([line({ unit: "l" }), line({ unit: "kg" })]),
+		).toBe(1);
+		expect(
+			weighedLineTolerance([
+				line({ unit: "l" }),
+				line({ unit: "l" }),
+				line({ unit: "kg" }),
+			]),
+		).toBe(2);
+	});
+});
+
+describe("isMeasuredUnit", () => {
+	it("is true for a weight or a volume, false for a count", () => {
+		expect(isMeasuredUnit("kg")).toBe(true);
+		expect(isMeasuredUnit("l")).toBe(true);
+		expect(isMeasuredUnit("pieces")).toBe(false);
 	});
 });
 

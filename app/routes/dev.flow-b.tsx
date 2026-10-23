@@ -49,6 +49,7 @@ const STATES = [
 	{ id: "implausible-date", label: "8 · Date looks wrong" },
 	{ id: "non-purchase", label: "9 · Not a purchase" },
 	{ id: "unsaved", label: "10 · Unsaved changes" },
+	{ id: "swapped-date", label: "11 · Day and year swapped" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -69,9 +70,11 @@ const NOTES: Record<StateId, string> = {
 	duplicate:
 		"The byte-hash check upstream only catches the identical file being re-uploaded. This catches the same purchase arriving as a different file — the receipt re-photographed, re-cropped, or re-encoded (a HEIC shared as a JPEG) — by matching a saved receipt on shop, total, currency and a date within a few days. Advisory, never a block, and never a shortcut past the review: it offers the same Discard / Keep reviewing pair as the other discard cues, with no save of its own — Keep reviewing just dismisses it, and the page's plain Save is the acknowledgement. The loader shows this on load; the action re-checks the edited draft and holds the save once more if it still matches and the user hasn't acknowledged.",
 	"implausible-date":
-		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier, because nothing here can guess the right date; only the user reading the photo can. Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "It\'s correct" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
+		'Nothing else in the pipeline checks whether a date makes sense — the extraction schema only enforces its shape, so a misread year like this one (0309 instead of 2026) sailed straight through to review with no signal at all until now. No "fix it" button in either tier here, because nothing can guess the right date; only the user reading the photo can (state 11 shows the one case with a guess to offer). Shown here in its red tier: a year outside 2000…now is a misread rather than a judgement call, the save is refused server-side, and offering a dismiss button would only walk the user into a failed Save — so the copy names the range instead. Type a year like 2019 into the Date field to see the amber tier, where the date merely looks wrong and "It\'s correct" waves it through. Either way the field re-checks live and the cue clears the moment the date looks plausible again.',
 	"non-purchase":
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
+	"swapped-date":
+		"The date the model read is more than a year old, but swapping its year and day gives a date in the last 60 days — what happens when a yy-mm-dd receipt is read as dd-mm-yy (or the other way round, which lands in the future). v2 of the extraction prompt reasons from the receipt's country to avoid it; this is the net under that. The amber cue names the swapped date and offers it as a button beside \"It's correct\"; the photo is still the judge. Using it fills the Date field and the cue clears.",
 	unsaved:
 		"Guards Review later, Cancel, a nav link, and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. Stay dismisses it in place; Leave lets the blocked navigation through and the edits are gone. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
@@ -267,6 +270,22 @@ const IMPLAUSIBLE_DATE_FIXTURE: ExtractedReceipt = {
 	},
 };
 
+/**
+ * A receipt from 20 days ago, read with its two-digit year and day the wrong
+ * way round: 20 days back as `yy-mm-dd`, misread as `dd-mm-yy`. Built from
+ * today so the swap always lands inside the cue's 60-day window.
+ */
+const SWAPPED_DATE_FIXTURE: ExtractedReceipt = (() => {
+	const printed = new Date();
+	printed.setDate(printed.getDate() - 20);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	const misread = `${2000 + printed.getDate()}-${pad(printed.getMonth() + 1)}-${pad(printed.getFullYear() % 100)}T18:42:00`;
+	return {
+		...GROCERY_FIXTURE,
+		receipt: { ...GROCERY_FIXTURE.receipt, transactionDate: misread },
+	};
+})();
+
 /** Same receipt as `GROCERY_FIXTURE` — a real total that reconciles — but Pass 2
  *  flagged it as maybe not a purchase. The corroborated case (nothing paid) is
  *  refused at ingest, so the only shape that reaches this screen is this one. */
@@ -388,6 +407,7 @@ export default function DevFlowB() {
 	const nonFoodDraft = useReceiptDraft(NON_FOOD_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
+	const swappedDateDraft = useReceiptDraft(SWAPPED_DATE_FIXTURE);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
@@ -404,9 +424,11 @@ export default function DevFlowB() {
 				? reconcileDraftState
 				: active === "implausible-date"
 					? implausibleDateDraft
-					: active === "non-purchase"
-						? nonPurchaseDraft
-						: groceryDraft;
+					: active === "swapped-date"
+						? swappedDateDraft
+						: active === "non-purchase"
+							? nonPurchaseDraft
+							: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -430,7 +452,7 @@ export default function DevFlowB() {
 	);
 	const yearCheck = checkTransactionYear(draft.transactionDate);
 	const showDateCue =
-		active === "implausible-date" &&
+		(active === "implausible-date" || active === "swapped-date") &&
 		!datePlausibility.plausible &&
 		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
 
@@ -531,6 +553,8 @@ export default function DevFlowB() {
 											<DatePlausibilityCue
 												transactionDate={draft.transactionDate}
 												yearCheck={yearCheck}
+												suggestion={datePlausibility.suggestion}
+												onUseSuggestion={actions.setTransactionDate}
 												onLeaveAsIs={() =>
 													setDismissedImplausibleDate(draft.transactionDate)
 												}

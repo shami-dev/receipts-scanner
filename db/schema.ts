@@ -451,7 +451,8 @@ export const receiptItems = sqliteTable(
 
 		/**
 		 * How the line was priced, and the printed amount behind that pricing —
-		 * `"kg"` and the weight for loose produce, `"pieces"` and the item count
+		 * `"kg"` and the weight for loose produce, `"l"` and the volume for a
+		 * drink or fuel sold by the litre, `"pieces"` and the item count
 		 * otherwise. Both come straight off the extraction (`canonicalLineSchema`'s
 		 * `unit`/`quantity`), distinct from `quantity` below: that column is
 		 * already defaulted to `1` when the receipt printed no amount, which is
@@ -461,9 +462,12 @@ export const receiptItems = sqliteTable(
 		 * which must not divide by a guessed weight — can tell the two apart.
 		 *
 		 * Nullable, not defaulted: a row written before these columns existed has
-		 * no known unit, same as the breakdown columns above.
+		 * no known unit, same as the breakdown columns above. The list is the
+		 * extraction contract's `UNITS`, spelled out so this file imports no app
+		 * code; `db/schema.test.ts` holds the two together. A text column, so a
+		 * new unit needs no migration.
 		 */
-		unit: text("unit", { enum: ["pieces", "kg"] }),
+		unit: text("unit", { enum: ["pieces", "kg", "l"] }),
 		quantityPrinted: real("quantity_printed"),
 
 		/**
@@ -520,7 +524,8 @@ export const receiptItemsRelations = relations(receiptItems, ({ one }) => ({
  *
  * The prompt hashes are SHA-256 prefixes, the same form as the bench's
  * `promptHash`; the extraction one is the bench's own (`c94cac838173` for
- * `extract.v1.md`). Nothing reads this table yet.
+ * `extract.v1.md`, `fd7b85de4a8f` for `extract.v2.md`). Nothing reads this
+ * table yet.
  */
 export const receiptExtractions = sqliteTable(
 	"receipt_extractions",

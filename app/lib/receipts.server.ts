@@ -26,6 +26,7 @@ import {
 	isValidCategoryId,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
+import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
@@ -404,7 +405,7 @@ export type ReceiptDetailItem = {
 	loyaltyDiscountCents: number | null;
 	discountPercent: number | null;
 	/** Null on a line saved before this column existed. */
-	unit: "pieces" | "kg" | null;
+	unit: ReconciliationUnit | null;
 	/** The receipt's own printed amount; null there too if it printed none. */
 	quantityPrinted: number | null;
 };
@@ -847,12 +848,13 @@ export interface PriceHistoryPurchases {
 	purchases: PriceHistoryPurchase[];
 	/**
 	 * Per `productId`, how many of that product's purchases were left out
-	 * because a `kg` line's receipt printed no weight — the count behind the
-	 * plan's "N purchases aren't shown because their receipts don't include
-	 * the weight." copy. Only that one reason is counted here; a row excluded
-	 * for predating the breakdown columns is a different, unstated case.
+	 * because a `kg` or `l` line's receipt printed no weight or volume — the
+	 * count behind "N purchases aren't shown because their receipts don't
+	 * include the weight or volume." Only that one reason is counted here; a
+	 * row excluded for predating the breakdown columns is a different,
+	 * unstated case.
 	 */
-	omittedForNoPrintedWeight: Map<string, number>;
+	omittedForNoPrintedAmount: Map<string, number>;
 }
 
 /**
@@ -866,13 +868,13 @@ export interface PriceHistoryPurchases {
  *   before those columns existed (or, for `unit`, briefly between the two
  *   migrations that added them) — old rows are left out, not backfilled, same
  *   as the breakdown columns already are elsewhere.
- * - **A `kg` line with no printed weight.** `quantityPrinted` null there means
- *   the receipt gave no amount to divide by; the net `quantity` column
- *   defaults a missing amount to `1`, which would plot a fabricated €/kg.
- *   A `pieces` line with no printed count has no such problem — `quantity`'s
- *   default of `1` is the correct reading of "the receipt didn't say, so it
- *   was one" — so only `kg` lines are checked. Counted, not just dropped —
- *   see `omittedForNoPrintedWeight`.
+ * - **A `kg` or `l` line with no printed amount.** `quantityPrinted` null there
+ *   means the receipt gave no weight or volume to divide by; the net
+ *   `quantity` column defaults a missing amount to `1`, which would plot a
+ *   fabricated €/kg or €/l. A `pieces` line with no printed count has no such
+ *   problem — `quantity`'s default of `1` is the correct reading of "the
+ *   receipt didn't say, so it was one" — so only measured lines are checked.
+ *   Counted, not just dropped — see `omittedForNoPrintedAmount`.
  *
  * Not scoped to `pantryRelevant`: a household's price history is about what
  * it actually bought and paid for, food or not, the same reading the spend
@@ -907,15 +909,15 @@ export async function getPriceHistoryPurchasesForUser(
 		);
 
 	const purchases: PriceHistoryPurchase[] = [];
-	const omittedForNoPrintedWeight = new Map<string, number>();
+	const omittedForNoPrintedAmount = new Map<string, number>();
 	for (const row of rows) {
 		// Narrowed by the `where` above; re-checked because Drizzle's column
 		// types stay nullable regardless of the SQL filter.
 		if (row.grossPriceCents === null || row.unit === null) continue;
-		if (row.unit === "kg" && row.quantityPrinted === null) {
-			omittedForNoPrintedWeight.set(
+		if (isMeasuredUnit(row.unit) && row.quantityPrinted === null) {
+			omittedForNoPrintedAmount.set(
 				row.productId,
-				(omittedForNoPrintedWeight.get(row.productId) ?? 0) + 1,
+				(omittedForNoPrintedAmount.get(row.productId) ?? 0) + 1,
 			);
 			continue;
 		}
@@ -923,6 +925,9 @@ export async function getPriceHistoryPurchasesForUser(
 		// guards it: a non-positive quantity is not a real amount to divide by,
 		// whatever a bad extraction printed.
 		if (row.quantity <= 0) continue;
+		// A negative line — a deposit refund voucher, say — is money back, not
+		// a price paid for something, and has no place on a price chart.
+		if (row.grossPriceCents < 0) continue;
 
 		purchases.push({
 			productId: row.productId,
@@ -936,7 +941,7 @@ export async function getPriceHistoryPurchasesForUser(
 			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
 		});
 	}
-	return { purchases, omittedForNoPrintedWeight };
+	return { purchases, omittedForNoPrintedAmount };
 }
 
 type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];

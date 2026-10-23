@@ -1,6 +1,7 @@
 import type { GenerateContentResponse } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import type { PreparedInput } from "../prep";
+import { extractRequestText } from "../prompt";
 import type { GenerateContentFn } from "./gemini-client";
 import { createGeminiVisionAdapter } from "./gemini-vision";
 
@@ -43,7 +44,7 @@ describe("gemini-vision adapter", () => {
 		});
 
 		const parts = seen?.contents[0]?.parts ?? [];
-		expect(parts[0]).toEqual({ text: "Extract this receipt." });
+		expect(parts[0]).toEqual({ text: extractRequestText() });
 		expect(parts[1]).toMatchObject({
 			inlineData: { mimeType: "image/jpeg" },
 		});

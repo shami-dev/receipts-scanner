@@ -7,10 +7,8 @@ import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency } from "~/lib/format";
 import { formatLinePrice, lineDiscountCents } from "~/lib/line-discount";
-import type {
-	ExtractedReceipt,
-	ExtractedReceiptItem,
-} from "~/lib/openai.server";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import { quantityLabel } from "~/lib/quantity-label";
 import { createReceiptDraft } from "~/lib/receipt-draft";
 import { CATEGORY_DISPLAY_NAMES } from "~/lib/receipt-taxonomy";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
@@ -22,13 +20,6 @@ interface ReceiptViewProps {
 	filename: string | null;
 	editHref: string;
 	onDelete: () => void;
-}
-
-/** "×2" for a counted line, "1.24 kg" for a weighed one; nothing for one piece. */
-function quantityLabel(item: ExtractedReceiptItem): string | undefined {
-	const quantity = item.quantity ?? 1;
-	if (item.unit === "kg") return `${quantity} kg`;
-	return quantity === 1 ? undefined : `×${quantity}`;
 }
 
 /**

@@ -89,7 +89,7 @@ export interface PriceCard {
 	title: string;
 	/** The card's month axis — see `priceMonths`. */
 	months: PriceMonth[];
-	/** "per kg" / "per item". */
+	/** "per kg" / "per l" / "per item". */
 	unitLabel: string;
 	/** The headline store's latest regular price. */
 	priceText: string;
@@ -109,7 +109,7 @@ export interface PriceCard {
 
 export interface PricesPage {
 	cards: PriceCard[];
-	/** "3 purchases aren't shown because their receipts don't include the weight.", or `null`. */
+	/** "3 purchases aren't shown because their receipts don't include the weight or volume.", or `null`. */
 	omittedNote: string | null;
 }
 
@@ -121,7 +121,7 @@ function monthDate(monthKey: string): Date {
 }
 
 const unitLabelOf = (unit: PriceHistoryUnit) =>
-	unit === "kg" ? "per kg" : "per item";
+	unit === "pieces" ? "per item" : `per ${unit}`;
 
 /** Mantissas of the tick step, per power of ten — €0.10, €0.15, €0.20, €0.25 … */
 const STEP_MANTISSAS = [1, 1.5, 2, 2.5, 3, 4, 5, 7.5];
@@ -413,21 +413,22 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 
 /**
  * The whole page: `ranked` in card order (`rankPriceHistoryBySpend`), and
- * the count of purchases the query left out for want of a printed weight.
+ * the count of purchases the query left out for want of a printed weight or
+ * volume.
  */
 export function buildPricesPage(
 	ranked: ProductPriceHistory[],
-	omittedForNoPrintedWeight: number,
+	omittedForNoPrintedAmount: number,
 ): PricesPage {
 	const lastYear = latestYear(ranked);
 	return {
 		cards: ranked.map((h) => buildCard(h, lastYear)),
 		omittedNote:
-			omittedForNoPrintedWeight === 0
+			omittedForNoPrintedAmount === 0
 				? null
-				: omittedForNoPrintedWeight === 1
-					? "1 purchase isn't shown because its receipt doesn't include the weight."
-					: `${omittedForNoPrintedWeight} purchases aren't shown because their receipts don't include the weight.`,
+				: omittedForNoPrintedAmount === 1
+					? "1 purchase isn't shown because its receipt doesn't include the weight or volume."
+					: `${omittedForNoPrintedAmount} purchases aren't shown because their receipts don't include the weight or volume.`,
 	};
 }
 

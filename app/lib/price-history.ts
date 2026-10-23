@@ -12,14 +12,16 @@
  */
 
 import { monthKeyOf } from "~/lib/date-range";
+import type { ReconciliationUnit } from "~/lib/reconciliation";
 import { chainOf } from "~/lib/store-chain";
 
-export type PriceHistoryUnit = "pieces" | "kg";
+/** How a line was sold — the extraction contract's own `UNITS`. */
+export type PriceHistoryUnit = ReconciliationUnit;
 
 /**
  * One receipt line eligible for price history: the query has already thrown
  * out anything this module could not price correctly (no printed breakdown,
- * or a `kg` line with no printed weight).
+ * or a `kg` or `l` line with no printed amount).
  */
 export interface PriceHistoryPurchase {
 	/**
@@ -37,7 +39,7 @@ export interface PriceHistoryPurchase {
 	storeName: string;
 	transactionDate: Date;
 	unit: PriceHistoryUnit;
-	/** The printed amount to divide by: a weight for `kg`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
+	/** The printed amount to divide by: a weight for `kg`, a volume for `l`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
 	quantity: number;
 	grossPriceCents: number;
 	/** The line's whole discount, including any loyalty-card slice. */

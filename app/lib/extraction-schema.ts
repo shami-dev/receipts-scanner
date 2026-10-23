@@ -47,6 +47,17 @@ export const canonicalLineSchema = z
 		loyaltyDiscountCents: centsSchema.optional(),
 		discountPercent: z.number().optional(),
 		lineKind: z.string().min(1).optional(),
+		/**
+		 * A bottle/can deposit charge (positive) or a deposit refund voucher
+		 * (negative), such as `VALE REEMBOLSO DEPOSITOS -0,10`. Present only
+		 * when true, the way `lineKind` is only written for a line that isn't a
+		 * plain product. A gold deposit line is also marked
+		 * `lineKind: "deposit"`, which is what the bench would score — no gold
+		 * receipt has one yet. Nothing in the app reads it yet: until
+		 * deposits are kept apart from items, a deposit line is reviewed like
+		 * any other and Pass 2 files it as not food.
+		 */
+		isDeposit: z.literal(true).optional(),
 		/** Set when a rendered page and its own PDF text layer disagree — bench/README.md's `lidl-A` case. */
 		rawNameFromTextLayer: z.string().min(1).optional(),
 		/** Field names on this line that are a judgement call or genuinely hard to read. */

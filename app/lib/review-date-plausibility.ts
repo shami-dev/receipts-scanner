@@ -20,17 +20,39 @@ import { toDateInputValue } from "~/lib/receipt-draft";
  * check instead — review-time only, advisory, never a reason to block Save.
  */
 
-export type DatePlausibility = { plausible: boolean };
+export type DatePlausibility = {
+	plausible: boolean;
+	/**
+	 * The date the receipt most likely printed, when the one read looks like
+	 * its two-digit year and day the wrong way round — see
+	 * {@link swappedYearAndDay}. `null` when there's no such reading; the
+	 * date may still be implausible.
+	 */
+	suggestion: string | null;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How far in the past a transaction date can sit before it looks wrong. */
-const MAX_PAST_MS = 5 * 365 * 24 * 60 * 60 * 1000; // ~5 years
+const MAX_PAST_MS = 5 * 365 * DAY_MS; // ~5 years
+
+/**
+ * How old a date must be before its swapped reading is worth offering. A
+ * receipt is usually uploaded within weeks of the shop; one dated more than a
+ * year back, with a reading inside the last {@link SWAP_RECENT_MS}, is far
+ * likelier a misread than an old receipt.
+ */
+const SWAP_MIN_AGE_MS = 365 * DAY_MS;
+
+/** How recent the swapped reading must be for it to be offered. */
+const SWAP_RECENT_MS = 60 * DAY_MS;
 
 /**
  * How far in the future one can sit. Generous on purpose — this is a buffer
  * against timezone slop around midnight, not a strict "receipts can't be
  * dated tomorrow" rule.
  */
-const MAX_FUTURE_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
+const MAX_FUTURE_MS = 2 * DAY_MS;
 
 /**
  * Both bounds are deliberately loose. The two ways this can be wrong are not
@@ -39,6 +61,11 @@ const MAX_FUTURE_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
  * legitimate old receipt or a date read a few hours off across a timezone
  * boundary. Pick the threshold that's cheap to miss and expensive to
  * false-positive on.
+ *
+ * The one tighter case is a date with a likely misreading behind it: in the
+ * future, or more than a year old, where swapping its year and day gives a
+ * date in the last 60 days. That is implausible however recent the year,
+ * because the cue then has a better date to offer.
  */
 export function checkTransactionDatePlausibility(
 	isoDate: string,
@@ -46,15 +73,75 @@ export function checkTransactionDatePlausibility(
 ): DatePlausibility {
 	const date = new Date(isoDate);
 	if (Number.isNaN(date.getTime())) {
-		return { plausible: false };
+		return { plausible: false, suggestion: null };
 	}
 
 	const diffMs = now.getTime() - date.getTime();
-	if (diffMs > MAX_PAST_MS || diffMs < -MAX_FUTURE_MS) {
-		return { plausible: false };
+	const inFuture = diffMs < -MAX_FUTURE_MS;
+	if (inFuture || diffMs > SWAP_MIN_AGE_MS) {
+		const suggestion = swappedYearAndDay(isoDate, now);
+		if (suggestion !== null) return { plausible: false, suggestion };
+	}
+	if (inFuture || diffMs > MAX_PAST_MS) {
+		return { plausible: false, suggestion: null };
 	}
 
-	return { plausible: true };
+	return { plausible: true, suggestion: null };
+}
+
+/**
+ * The same date with its year and day read the other way round, when that
+ * reading falls in the last {@link SWAP_RECENT_MS} — otherwise `null`.
+ *
+ * Receipts print `yy-mm-dd` as often as `dd-mm-yy`, and a two-digit group can
+ * be either. Read the wrong way, 20 Oct 2026 printed `26-10-20` comes back as
+ * 26 Oct 2020, and 28 Sep 2026 printed `28-09-26` as 26 Sep 2028. Swapping
+ * the year's last two digits with the day recovers the printed date; the new
+ * year takes `now`'s century, and the month stays put. A swap that changes
+ * nothing, or lands on a day the month doesn't have, is no reading at all.
+ *
+ * Built from the ISO string's own digits, for the reason
+ * {@link transactionDateCalendarDay} gives; the time is kept as read.
+ *
+ * It can be wrong: a genuine receipt from more than a year back, dated the
+ * 26th of a month that, swapped, lands in the last 60 days (26 Sep 2025 → 25
+ * Sep 2026), is offered a swap it doesn't need. That's an amber cue and "It's
+ * correct", rarely. From 2032 the year's last two digits are past any day of
+ * the month, so the net stops catching anything — revisit before then.
+ */
+export function swappedYearAndDay(
+	isoDate: string,
+	now: Date = new Date(),
+): string | null {
+	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+	if (!match) return null;
+	const [, yearText, monthText, dayText] = match;
+	const year = Number(yearText);
+	const month = Number(monthText);
+	const day = Number(dayText);
+
+	const swappedYear = Math.floor(now.getFullYear() / 100) * 100 + day;
+	const swappedDay = year % 100;
+	if (swappedYear === year && swappedDay === day) return null;
+
+	const swapped = new Date(swappedYear, month - 1, swappedDay);
+	if (
+		swapped.getFullYear() !== swappedYear ||
+		swapped.getMonth() !== month - 1 ||
+		swapped.getDate() !== swappedDay
+	) {
+		return null;
+	}
+
+	const pad = (n: number) => String(n).padStart(2, "0");
+	const suggestion = `${swappedYear}-${monthText}-${pad(swappedDay)}${isoDate.slice(10)}`;
+
+	// Timed the way `checkTransactionDatePlausibility` times a date — the whole
+	// instant, time included — so a date offered here never brings the cue
+	// back once it is in the field.
+	const ageMs = now.getTime() - new Date(suggestion).getTime();
+	if (ageMs < -MAX_FUTURE_MS || ageMs > SWAP_RECENT_MS) return null;
+	return suggestion;
 }
 
 /**
