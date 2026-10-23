@@ -1,6 +1,7 @@
-import { NavLink, useLocation } from "react-router";
+import { NavLink, useLocation, useNavigation } from "react-router";
 import type { Icon } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
+import { pageChangeTarget } from "~/lib/app-shell";
 import { describeCount } from "~/lib/format";
 
 export interface NavLinkEntry {
@@ -18,6 +19,11 @@ interface NavLinksProps {
 	className: string;
 	activeClassName: string;
 	inactiveClassName: string;
+	/**
+	 * Replaces `inactiveClassName` on the link whose page is loading, so the
+	 * click shows at once (see `pageChangeTarget`). Unset: no pending style.
+	 */
+	pendingClassName?: string;
 	iconClassName: string;
 	/** Replaces all three state classes for a `primary` entry. */
 	primaryClassName?: string;
@@ -31,15 +37,20 @@ export function NavLinks({
 	className,
 	activeClassName,
 	inactiveClassName,
+	pendingClassName,
 	iconClassName,
 	primaryClassName,
 	onNavigate,
 	asListItems = false,
 }: NavLinksProps) {
 	const { pathname } = useLocation();
-	const activeIndex = links.findIndex(
-		({ to }) => pathname === to || pathname.startsWith(`${to}/`),
-	);
+	const pendingPathname = pageChangeTarget(useNavigation(), pathname);
+	const indexFor = (path: string | null) =>
+		path === null
+			? -1
+			: links.findIndex(({ to }) => path === to || path.startsWith(`${to}/`));
+	const activeIndex = indexFor(pathname);
+	const pendingIndex = indexFor(pendingPathname);
 	return (
 		<>
 			{links.map(({ to, label, icon: Icon, primary, count }, index) => {
@@ -66,7 +77,13 @@ export function NavLinks({
 						className={({ isActive }) =>
 							primary && primaryClassName
 								? primaryClassName
-								: `${className} ${isActive ? activeClassName : inactiveClassName}`
+								: `${className} ${
+										isActive
+											? activeClassName
+											: index === pendingIndex && pendingClassName
+												? pendingClassName
+												: inactiveClassName
+									}`
 						}
 					>
 						<Icon aria-hidden className={iconClassName} />
