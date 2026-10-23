@@ -19,7 +19,9 @@ import {
 } from "~/lib/category-breakdown";
 import { formatCurrency } from "~/lib/format";
 import {
+	buildMonthlyColumns,
 	buildPeriodComparison,
+	type MonthlySpending,
 	type MonthlySpendRow,
 	type PeriodComparison,
 	resolveComparisonPlan,
@@ -279,16 +281,6 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "Last 6 months — five completed months, so the average is quoted",
-		comparison: comparisonCase(
-			"6months",
-			{ from: new Date(2026, 3, 1), to: MONTH_NOW },
-			{ cents: 151_800, receipts: 31 },
-			{ cents: 135_400, receipts: 27 },
-			flatMonths([2026, 4], [2026, 9]),
-		),
-	},
-	{
 		name: "Year to date — 1 Jan - 18 Sept against the same dates last year",
 		comparison: comparisonCase(
 			"year-to-date",
@@ -323,6 +315,93 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 			THIS_MONTH,
 			{ cents: 5_627, receipts: 3 },
 			{ cents: 0, receipts: 0 },
+		),
+	},
+];
+
+/** Last 6 months' spend, April to September — one row per month that has receipts. */
+function monthRows(cents: Partial<Record<number, number>>): MonthlySpendRow[] {
+	return Object.entries(cents).map(([month, totalCents]) => ({
+		monthKey: `2026-${month.padStart(2, "0")}`,
+		totalCents: totalCents ?? 0,
+		receiptCount: Math.max(1, Math.round((totalCents ?? 0) / 5_000)),
+	}));
+}
+
+function monthsCase(
+	rows: MonthlySpendRow[],
+	{
+		now = MONTH_NOW,
+		firstReceipt = FIRST_RECEIPT,
+	}: { now?: Date; firstReceipt?: Date } = {},
+): MonthlySpending {
+	const span = { from: new Date(2026, 3, 1), to: now };
+	const built = buildMonthlyColumns({
+		plan: resolveComparisonPlan("6months", span, now, firstReceipt),
+		selectedTotals: {
+			totalSpentCents: rows.reduce((sum, row) => sum + row.totalCents, 0),
+			receiptCount: rows.reduce((sum, row) => sum + row.receiptCount, 0),
+		},
+		monthlyRows: rows,
+		firstReceiptDate: firstReceipt,
+		now,
+	});
+	if (!built) throw new Error("gallery months case has no receipts");
+	return built;
+}
+
+/** Last 6 months, one column per month — each state it draws. */
+const MONTHS_CASES: { name: string; spending: MonthlySpending }[] = [
+	{
+		name: "Last 6 months — one column per month, September to date; five closed months, so the average is quoted",
+		spending: monthsCase(
+			monthRows({
+				4: 28_450,
+				5: 31_210,
+				6: 26_890,
+				7: 33_740,
+				8: 29_960,
+				9: 14_380,
+			}),
+		),
+	},
+	{
+		name: "Last 6 months — June had no receipts: its slot and label stay, with no column",
+		spending: monthsCase(
+			monthRows({ 4: 28_450, 5: 31_210, 7: 33_740, 8: 29_960, 9: 14_380 }),
+		),
+	},
+	{
+		name: "Last 6 months — first receipt on 14 Jul: earlier months are empty, and one closed month is too few for an average",
+		spending: monthsCase(monthRows({ 7: 18_200, 8: 29_960, 9: 14_380 }), {
+			firstReceipt: new Date(2026, 6, 14),
+		}),
+	},
+	{
+		name: "Last 6 months — on 30 Sept nothing is in progress: no hatch, and the strip is down to the average",
+		spending: monthsCase(
+			monthRows({
+				4: 28_450,
+				5: 31_210,
+				6: 26_890,
+				7: 33_740,
+				8: 29_960,
+				9: 30_120,
+			}),
+			{ now: new Date(2026, 8, 30, 12) },
+		),
+	},
+	{
+		name: "Last 6 months — four-figure months: the widest printed figures",
+		spending: monthsCase(
+			monthRows({
+				4: 128_450,
+				5: 141_210,
+				6: 99_890,
+				7: 133_740,
+				8: 152_960,
+				9: 64_380,
+			}),
 		),
 	},
 ];
@@ -618,9 +697,7 @@ export default function DevFlowC() {
 							<PanelCard title="Where you shopped">
 								<StoreList rows={STORES} period={DEMO_PERIOD} />
 							</PanelCard>
-							<MonthlySpendingPanel
-								comparison={COMPARISON_CASES[0].comparison}
-							/>
+							<MonthlySpendingPanel spending={COMPARISON_CASES[0].comparison} />
 						</div>
 					</Block>
 
@@ -642,7 +719,7 @@ export default function DevFlowC() {
 							<PanelCard title="Where you shopped">
 								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
 							</PanelCard>
-							<MonthlySpendingPanel comparison={null} />
+							<MonthlySpendingPanel spending={null} />
 						</div>
 					</Block>
 					<Block
@@ -747,10 +824,16 @@ export default function DevFlowC() {
 
 				<Block
 					title="MonthlySpendingPanel"
-					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a strip gives the difference, its basis and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Each case is fixed to 18 September 2026, at 343px, 486px and 630px."
+					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a strip gives the difference, its basis and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Last 6 months draws one column per calendar month instead, oldest first: the running month hatched and labelled “to date”, an empty month kept as a labelled slot with no figure, the exact figure and receipt count in a tooltip on hover or focus (Escape hides it), and whole-euro figures printed from a 448px panel; its strip says the month is in progress and gives the average. Each case is fixed to 18 September 2026, except where its name gives another day or first receipt, at 343px, 486px and 630px."
 				>
 					<div className="flex flex-col gap-8">
-						{COMPARISON_CASES.map(({ name, comparison }) => (
+						{[
+							...COMPARISON_CASES.map(({ name, comparison }) => ({
+								name,
+								spending: comparison,
+							})),
+							...MONTHS_CASES,
+						].map(({ name, spending }) => (
 							<div key={name} className="flex flex-col gap-3">
 								<h3 className="font-mono text-base-content/70 text-xs">
 									{name}
@@ -762,7 +845,7 @@ export default function DevFlowC() {
 											className="w-full"
 											style={{ maxWidth: width }}
 										>
-											<MonthlySpendingPanel comparison={comparison} />
+											<MonthlySpendingPanel spending={spending} />
 										</div>
 									))}
 								</div>

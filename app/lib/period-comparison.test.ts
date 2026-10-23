@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatCurrency } from "~/lib/format";
 import {
+	buildMonthlyColumns,
 	buildPeriodComparison,
 	type ComparisonPlan,
 	MIN_PERCENT_BASE_CENTS,
@@ -251,8 +252,13 @@ describe("buildPeriodComparison", () => {
 			}));
 		const sixMonths = plan("6months", { from: new Date(2026, 3, 1), to: now });
 		expect(
-			build(sixMonths, totals(151_800), totals(135_400), rows(4, 9))?.strip
-				.note,
+			buildMonthlyColumns({
+				plan: sixMonths,
+				selectedTotals: totals(151_800),
+				monthlyRows: rows(4, 9),
+				firstReceiptDate: first,
+				now,
+			})?.strip?.note,
 		).toBe(`Average ${formatCurrency(30_000)}/month across Apr – Aug.`);
 		// Last 3 months holds the current month, so it can never quote one.
 		const threeMonths = plan("3months", {
@@ -288,15 +294,13 @@ describe("buildPeriodComparison", () => {
 			receiptCount: 3,
 		}));
 		const note = (firstReceipt: Date) =>
-			buildPeriodComparison({
+			buildMonthlyColumns({
 				plan: sixMonths,
 				selectedTotals: totals(20_000),
-				comparisonTotals: totals(15_000),
 				monthlyRows: rows,
-				topSpend: null,
 				firstReceiptDate: firstReceipt,
 				now,
-			})?.strip.note;
+			})?.strip?.note;
 		// First receipt on 1 May: May–Aug, four full months.
 		expect(note(new Date(2026, 4, 1))).toContain("across May – Aug");
 		// First receipt on 12 May: May was only part-recorded, so Jun–Aug.
@@ -305,16 +309,17 @@ describe("buildPeriodComparison", () => {
 
 	it("says nothing about an average before three months have closed", () => {
 		const sixMonths = plan("6months", { from: new Date(2026, 3, 1), to: now });
-		const c = buildPeriodComparison({
+		const c = buildMonthlyColumns({
 			plan: sixMonths,
 			selectedTotals: totals(20_000),
-			comparisonTotals: totals(15_000),
 			monthlyRows: [],
-			topSpend: null,
 			firstReceiptDate: new Date(2026, 7, 5), // one closed month on record
 			now,
 		});
-		expect(c?.strip.note).toBeNull();
+		expect(c?.strip).toMatchObject({
+			sentence: "September is in progress.",
+			note: null,
+		});
 	});
 
 	it("gives no note where the preset quotes no average", () => {
@@ -352,5 +357,139 @@ describe("buildPeriodComparison", () => {
 
 	it("has no panel content for a period with no receipts", () => {
 		expect(build(thisMonthPlan, totals(0, 0), totals(1_104, 1))).toBeNull();
+	});
+});
+
+describe("buildMonthlyColumns", () => {
+	const sixMonths = plan("6months", { from: new Date(2026, 3, 1), to: now });
+	const row = (month: number, totalCents: number, receiptCount = 3) => ({
+		monthKey: `2026-${String(month).padStart(2, "0")}`,
+		totalCents,
+		receiptCount,
+	});
+	const columns = (
+		rows: MonthlySpendRow[],
+		p: ComparisonPlan = sixMonths,
+		at = now,
+	) =>
+		buildMonthlyColumns({
+			plan: p,
+			selectedTotals: totals(
+				rows.reduce((sum, r) => sum + r.totalCents, 0),
+				rows.reduce((sum, r) => sum + r.receiptCount, 0),
+			),
+			monthlyRows: rows,
+			firstReceiptDate: first,
+			now: at,
+		});
+
+	it("draws Last 6 months by month, with no comparison to query", () => {
+		expect(sixMonths).toMatchObject({
+			mode: "by-month",
+			comparison: null,
+			monthlyAverage: true,
+		});
+		expect(sixMonths.selected.inProgress).toBe(true);
+	});
+
+	it("gives every month in the window a column, oldest first, an empty one at zero", () => {
+		const c = columns([
+			row(4, 28_450),
+			row(5, 31_210),
+			row(7, 33_740),
+			row(9, 14_380, 2),
+		]);
+		expect(c?.kind).toBe("months");
+		expect(c?.columns.map((col) => col.label)).toEqual([
+			"Apr",
+			"May",
+			"Jun",
+			"Jul",
+			"Aug",
+			"Sept",
+		]);
+		expect(c?.columns[2]).toMatchObject({
+			monthKey: "2026-06",
+			title: "June 2026",
+			heightFraction: 0,
+			receiptCount: 0,
+			inProgress: false,
+		});
+		// €337.40 is the tallest, under a €400 ceiling.
+		expect(c?.ticks.map((t) => t.label)).toEqual([
+			"€0",
+			"€150",
+			"€300",
+			"€450",
+		]);
+		expect(c?.columns[3]).toMatchObject({
+			valueText: formatCurrency(33_740),
+			shortValueText: "€337",
+			heightFraction: 33_740 / 45_000,
+		});
+	});
+
+	it("marks only the current month as to date", () => {
+		const c = columns([row(8, 29_960), row(9, 14_380)]);
+		expect(c?.columns.map((col) => col.inProgress)).toEqual([
+			false,
+			false,
+			false,
+			false,
+			false,
+			true,
+		]);
+		expect(c?.strip?.sentence).toBe("September is in progress.");
+	});
+
+	it("puts the average under the month in progress, and both on a phone", () => {
+		const c = columns([4, 5, 6, 7, 8, 9].map((m) => row(m, 30_000)));
+		const average = `Average ${formatCurrency(30_000)}/month across Apr – Aug.`;
+		expect(c?.strip).toMatchObject({
+			kind: "info",
+			sentence: "September is in progress.",
+			detail: null,
+			note: average,
+			compactSentence: `September is in progress. ${average}`,
+		});
+	});
+
+	it("has nothing running on the month's last day", () => {
+		const day = new Date(2026, 8, 30, 12);
+		const p = plan("6months", { from: new Date(2026, 3, 1), to: day }, day);
+		const c = columns(
+			[4, 5, 6, 7, 8, 9].map((m) => row(m, 30_000)),
+			p,
+			day,
+		);
+		expect(c?.columns.some((col) => col.inProgress)).toBe(false);
+		// September only counts towards the average once it has closed.
+		expect(c?.strip?.sentence).toBe(
+			`Average ${formatCurrency(30_000)}/month across Apr – Aug.`,
+		);
+		expect(c?.strip?.note).toBeNull();
+	});
+
+	it("leaves the strip out with neither a running month nor an average", () => {
+		const day = new Date(2026, 8, 30, 12);
+		const p = plan("6months", { from: new Date(2026, 3, 1), to: day }, day);
+		const c = buildMonthlyColumns({
+			plan: p,
+			selectedTotals: totals(14_380),
+			monthlyRows: [row(9, 14_380)],
+			firstReceiptDate: new Date(2026, 8, 2),
+			now: day,
+		});
+		expect(c?.strip).toBeNull();
+	});
+
+	it("has no panel content for a period with no receipts", () => {
+		expect(columns([])).toBeNull();
+	});
+
+	it("is the only builder a by-month plan reaches", () => {
+		expect(() => build(sixMonths, totals(20_000), null)).toThrow(
+			/buildMonthlyColumns/,
+		);
 	});
 });

@@ -31,8 +31,8 @@ interface ChartTooltipProps {
 
 /**
  * The hover and focus readout for a column chart: an inverted-ink box above
- * a column, and a diamond pointing down at its bar. Used by "By category";
- * "By month" (`column-chart.tsx`) prints its figures directly instead.
+ * a column, and a diamond pointing down at its bar. Used by Last 6 months'
+ * column per month (`monthly-columns-chart.tsx`).
  *
  * Render it inside the column's `group` — the focusable `li` — in a `relative`
  * box whose bottom edge is the chart's baseline. It is always in the DOM,
