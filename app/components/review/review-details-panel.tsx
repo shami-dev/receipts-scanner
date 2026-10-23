@@ -6,6 +6,7 @@ import { Panel } from "~/components/ui/panel";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
+import { transactionDateInputBounds } from "~/lib/review-date-plausibility";
 import type { TotalsStatus } from "~/lib/review-reconciliation";
 import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
 
@@ -69,6 +70,7 @@ export function ReviewDetailsPanel({
 	onTotalPaidChange,
 	onTotalPaidBlur,
 }: ReviewDetailsPanelProps) {
+	const dateBounds = transactionDateInputBounds();
 	const fieldsValid =
 		store.name.trim() !== "" &&
 		toDateInputValue(transactionDate) !== "" &&
@@ -168,6 +170,8 @@ export function ReviewDetailsPanel({
 					<input
 						id="transaction-date"
 						type="date"
+						min={dateBounds.min}
+						max={dateBounds.max}
 						className="input input-bordered input-sm w-full"
 						value={toDateInputValue(transactionDate)}
 						onChange={(e) =>
