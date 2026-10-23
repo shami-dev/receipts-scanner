@@ -62,6 +62,12 @@ interface ToastProps {
 	tone?: ToastTone;
 	/** Overrides the self-dismissal delay, in ms. */
 	duration?: number;
+	/**
+	 * Stays until closed, whatever the tone — for a notice about something that
+	 * happened while the user was away (the email-arrival notice), which they
+	 * may not be looking at when it appears.
+	 */
+	persistent?: boolean;
 	/** Called by the timer and by the close button — unmount the toast here. */
 	onDismiss: () => void;
 	children: ReactNode;
@@ -70,6 +76,7 @@ interface ToastProps {
 export function Toast({
 	tone = "neutral",
 	duration = TOAST_DURATION_MS,
+	persistent = false,
 	onDismiss,
 	children,
 }: ToastProps) {
@@ -86,10 +93,10 @@ export function Toast({
 	const [held, setHeld] = useState(false);
 
 	useEffect(() => {
-		if (held || PERSISTENT_TONES.has(tone)) return;
+		if (held || persistent || PERSISTENT_TONES.has(tone)) return;
 		const timer = window.setTimeout(() => dismiss.current(), duration);
 		return () => window.clearTimeout(timer);
-	}, [duration, held, tone]);
+	}, [duration, held, persistent, tone]);
 
 	return (
 		<div className="toast toast-end z-50">

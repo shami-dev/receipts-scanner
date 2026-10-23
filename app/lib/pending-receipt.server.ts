@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, max } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { db, schema } from "../../db";
@@ -202,6 +202,28 @@ export async function countPendingReceipts(userId: string): Promise<number> {
 		.from(pendingReceipts)
 		.where(eq(pendingReceipts.userId, userId));
 	return row?.value ?? 0;
+}
+
+/**
+ * The reviews an email brought in after `since` — what the arrival notice
+ * counts — and when the newest of them arrived. `since` is null before the
+ * user has ever been told, so every emailed review counts.
+ */
+export async function summarizeEmailedReceiptsSince(
+	userId: string,
+	since: Date | null,
+): Promise<{ count: number; latestAt: Date | null }> {
+	const [row] = await db
+		.select({ value: count(), latestAt: max(pendingReceipts.createdAt) })
+		.from(pendingReceipts)
+		.where(
+			and(
+				eq(pendingReceipts.userId, userId),
+				eq(pendingReceipts.source, "email"),
+				since ? gt(pendingReceipts.createdAt, since) : undefined,
+			),
+		);
+	return { count: row?.value ?? 0, latestAt: row?.latestAt ?? null };
 }
 
 /**
