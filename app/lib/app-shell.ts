@@ -52,3 +52,38 @@ export function pagePathname(requestUrl: string): string {
 		? pathname.slice(0, -".data".length)
 		: pathname;
 }
+
+/** The parts of React Router's `useNavigation()` that {@link pageChangeTarget} reads. */
+type NavigationLike =
+	| { state: "idle" }
+	| {
+			state: "loading" | "submitting";
+			location: { pathname: string };
+			formMethod?: string;
+	  };
+
+/**
+ * Where a navigation is going, when it is going to a different page — the
+ * app's one loading rule (see the bar in `app/routes/app/layout.tsx`):
+ *
+ * - A move to another page shows the nav's loading bar and a faint underline
+ *   on the tab it's going to.
+ * - A reload of the same page (a new period, a search, Load more) keeps that
+ *   page's own in-place state instead, like the dashboard dimming its panels.
+ * - A form submission keeps its button busy, including through the redirect
+ *   that ends it, so it shows no bar either.
+ *
+ * `null` for everything that isn't a move to another page. Same pathname means
+ * same page, whatever the search says.
+ */
+export function pageChangeTarget(
+	navigation: NavigationLike,
+	currentPathname: string,
+): string | null {
+	if (navigation.state !== "loading") return null;
+	if (navigation.formMethod !== undefined && navigation.formMethod !== "GET") {
+		return null;
+	}
+	const { pathname } = navigation.location;
+	return pathname === currentPathname ? null : pathname;
+}

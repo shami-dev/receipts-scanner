@@ -576,8 +576,33 @@ content sits in an inner `mx-auto max-w-7xl` column — the dashboard's — so o
 wide screen the wordmark and the user menu line up with the "Spending" header and
 the panel edges. Only the dashboard header is sticky: `sticky top-0`, sitting
 below the nav at rest and pinning to the viewport edge once the nav has scrolled
-off. z-order: **dashboard header `z-30`, date-range popover and toast `z-50`** — both are the top layer, and they can
+off. z-order: **dashboard header `z-30`, page loading bar `z-40`, date-range popover and toast `z-50`** — both are the top layer, and they can
 meet there: the popover is `absolute` under the header and scrolls, the toast is
 `fixed` to the viewport's bottom-right, so on a short screen an open popover can
 reach it. The dashboard renders the toast after the page for that reason, so at
 the shared step the later element — the transient one — paints over.
+
+The page loading bar (`PageLoadingBar`) is a zero-height sticky strip right after
+the nav, so it pins to the top edge over the dashboard header once the nav has
+scrolled away. See § "Loading states".
+
+## Loading states — one rule
+
+Three kinds of wait, three answers. Decide which one a new screen is in before giving
+it any spinner of its own:
+
+- **A move to another page** shows the app's one loading bar: daisyUI's indeterminate
+  `progress`, 2px, on the nav's bottom edge (`app/components/page-loading-bar.tsx`).
+  It fades in only after 150ms, so a fast page or one from the loader cache shows
+  nothing. The nav tab for that page gets its active underline at 40% (`border-primary/40`)
+  straight away. Upload is a button, not a tab, so it gets no underline, and nor
+  does the ☰ menu, which closes on the tap; the bar covers both. Under reduced motion the bar stays still and fills the width.
+- **A reload of the same page** (a new period, a search, Load more) keeps that page's own
+  in-place state and shows no bar: the dashboard dims its panels, and `/receipts`
+  turns its Load more button into "Loading…".
+- **A form submission** keeps its own button busy (`loading loading-spinner`), through
+  the redirect that ends it, and shows no bar either.
+
+"Same page" means the same pathname, whatever the search says. The rule is one pure
+function, `pageChangeTarget` in `app/lib/app-shell.ts`, and both the bar and the tab
+read it, so a page never shows two loading states at once.

@@ -16,6 +16,7 @@ import {
 	TrayIcon,
 } from "~/components/icons";
 import { type NavLinkEntry, NavLinks } from "~/components/nav-links";
+import { PageLoadingBar } from "~/components/page-loading-bar";
 import { UserMenu } from "~/components/user-menu";
 import { useRefreshOnReturn } from "~/hooks/use-refresh-on-return";
 import { isTaskScreen, pagePathname } from "~/lib/app-shell";
@@ -218,13 +219,16 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					 * (not baseline) so each link's icon lines up with its label
 					 * instead of sitting off the text baseline. Both link states
 					 * carry the 2px underline + padding, so activating one never
-					 * nudges the row — only the colour. `tabular-nums` keeps To review's
+					 * nudges the row — only the colour. The tab whose page is loading
+					 * gets the active underline at 40% straight away, so the click
+					 * shows before the bar does. `tabular-nums` keeps To review's
 					 * digits from nudging its width as the count changes. */}
 					<div className="col-start-2 hidden h-full items-stretch text-sm sm:flex">
 						<NavLinks
 							links={navLinks}
 							className="focus-ring -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 tabular-nums"
 							activeClassName="border-primary font-medium"
+							pendingClassName="border-primary/40"
 							inactiveClassName="relative border-transparent after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:origin-left after:scale-x-0 after:bg-base-content/30 after:transition-transform after:duration-250 hover:after:scale-x-100 data-[active-side=left]:after:origin-right motion-reduce:after:transition-none"
 							iconClassName="h-4 w-4"
 							primaryClassName="btn btn-outline btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
@@ -236,6 +240,13 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					</div>
 				</div>
 			</nav>
+
+			{/* The one loading state for a move to another page. A reload of the
+			 * same page keeps that page's own in-place state instead (the
+			 * dashboard dims its panels for a new period), and a form keeps its
+			 * button busy: the rule is `pageChangeTarget` in `app-shell.ts`, and
+			 * a new page should follow it rather than add a spinner of its own. */}
+			<PageLoadingBar />
 
 			{/* Horizontal inset only narrows below `sm` — a phone has less room to
 			 * give up than a tablet or desktop does. Where the Upload button
