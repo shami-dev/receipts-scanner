@@ -1,7 +1,6 @@
 import { APIError } from "better-auth/api";
-import { data, Form, Link, redirect, useNavigation } from "react-router";
-import { XCircleIcon } from "~/components/icons";
-import { Banner } from "~/components/ui/banner";
+import { data, Link, redirect } from "react-router";
+import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { auth } from "~/lib/auth.server";
 import {
@@ -65,15 +64,14 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 }
 
+/** Emptied after a failed attempt; the email stays as typed. */
+const CLEAR_ON_FAILURE = ["password"] as const;
+
 export default function Login({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const navigation = useNavigation();
-	// "loading" too: after a successful sign-in the action's redirect keeps
-	// the button busy until /dashboard has loaded.
-	const isSubmitting =
-		navigation.state !== "idle" && navigation.formMethod === "POST";
+	const isSubmitting = useAuthPending();
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-4">
@@ -85,16 +83,12 @@ export default function Login({
 						Sign in to your Receipts Scanner account
 					</p>
 
-					<Form method="post" className="space-y-4">
-						{actionData?.error && (
-							<Banner
-								tone="danger"
-								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={actionData.error}
-								className="w-fit max-w-full"
-							/>
-						)}
-
+					<AuthForm
+						result={actionData}
+						pending={isSubmitting}
+						clearFields={CLEAR_ON_FAILURE}
+						focusField="password"
+					>
 						<div className="flex flex-col gap-2">
 							<label
 								className="font-medium text-sm text-base-content"
@@ -154,7 +148,7 @@ export default function Login({
 								Don&apos;t have an account? Create account
 							</Link>
 						</div>
-					</Form>
+					</AuthForm>
 				</div>
 			</div>
 		</div>

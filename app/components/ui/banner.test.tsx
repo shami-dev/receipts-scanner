@@ -52,6 +52,15 @@ describe("Banner", () => {
 		expect(html).not.toContain("tabindex");
 	});
 
+	it("drops its own live region when asked to sit inside one", () => {
+		const html = markup(
+			<Banner as="div" tone="danger" icon={<span />} title="Can't be saved" />,
+		);
+
+		expect(html).not.toContain("<output");
+		expect(html).toContain("Can&#x27;t be saved");
+	});
+
 	it("renders the detail line only when one is passed", () => {
 		const withDetail = markup(
 			<Banner
