@@ -9,7 +9,6 @@ import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
 import { SpendingHeader } from "~/components/dashboard/spending-header";
 import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
-import { SubcategoryImage } from "~/components/subcategory-image";
 import { ThemeMenu } from "~/components/theme-menu";
 import { Badge } from "~/components/ui/badge";
 import { UserMenu } from "~/components/user-menu";
@@ -29,7 +28,6 @@ import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	type CategoryId,
-	SUBCATEGORIES_BY_CATEGORY,
 } from "~/lib/receipt-taxonomy";
 import type { DashboardPeriod } from "~/lib/receipts-link";
 import {
@@ -805,53 +803,8 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="SubcategoryImage"
-					note="One decorative OpenMoji colour SVG per canonical subcategory (app/lib/subcategory-emoji.ts, ~20px, empty alt). The row text carries the meaning; a subcategory with no mapped glyph falls back to its category's, then to nothing. Consumed by the By subcategory panel and its expanded item lists."
-				>
-					<PanelCard title="By subcategory glyph">
-						<div className="flex flex-col gap-5 px-4 py-5">
-							{CATEGORY_IDS.map((id: CategoryId) => (
-								<div key={id} className="flex flex-col gap-2">
-									<h3 className="font-mono text-xs uppercase tracking-widest text-base-content/70">
-										{CATEGORY_DISPLAY_NAMES[id]}
-									</h3>
-									<ul className="flex flex-wrap gap-x-4 gap-y-1.5">
-										{SUBCATEGORIES_BY_CATEGORY[id].map((name) => (
-											<li
-												key={name}
-												className="flex items-center gap-1.5 text-sm text-base-content/80"
-											>
-												<SubcategoryImage subcategory={name} categoryId={id} />
-												{name}
-											</li>
-										))}
-									</ul>
-								</div>
-							))}
-							<div className="flex flex-col gap-2">
-								<h3 className="font-mono text-xs uppercase tracking-widest text-base-content/70">
-									Fallbacks
-								</h3>
-								<ul className="flex flex-wrap gap-x-4 gap-y-1.5">
-									<li className="flex items-center gap-1.5 text-sm text-base-content/80">
-										<SubcategoryImage
-											subcategory="Artisanal Kimchi"
-											categoryId="PANTRY"
-										/>
-										unknown name → category glyph
-									</li>
-									<li className="flex items-center gap-1.5 text-sm text-base-content/80">
-										<SubcategoryImage subcategory="Artisanal Kimchi" />
-										no glyph, no category → renders nothing
-									</li>
-								</ul>
-							</div>
-						</div>
-					</PanelCard>
-				</Block>
-				<Block
 					title="SubcategoryList"
-					note="By subcategory. Ranked rows — glyph, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. Every row preloads its products on mount and opens independently, so several can be open at once with no wait. The last row's category is off the current vocabulary: it keeps its stored name and shows no glyph."
+					note="By subcategory. Ranked rows — swatch, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. Every row preloads its products on mount and opens independently, so several can be open at once with no wait. The last row's category is off the current vocabulary: it keeps its stored name and the uncategorised swatch."
 				>
 					<SubcategoryPanelDemo />
 				</Block>

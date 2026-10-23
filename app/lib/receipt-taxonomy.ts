@@ -59,9 +59,9 @@ export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
 
 /**
  * The fixed subcategory list, per category. `as const` rather than a plain
- * `readonly string[]` so that `SubcategoryName` below is the literal union —
- * the type `subcategory-emoji.ts` and the tests check their own maps against
- * at compile time, instead of hoping the two stay in step.
+ * `readonly string[]` so that `SubcategoryName` below is the literal union,
+ * and a misspelt name such as `NOT_FOOD_SUBCATEGORY`'s fails at compile time
+ * instead of only when a line is saved.
  *
  * State of matter comes first: everything frozen files under `FROZEN`,
  * whatever it is, so there is no "Frozen Fish" here under `MEAT_SEAFOOD`.

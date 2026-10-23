@@ -9,7 +9,6 @@ import { receiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
-import { formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
@@ -171,8 +170,6 @@ export default function ReceiptDetail({
 		navigation.state !== "idle" &&
 		navigation.formData?.get("intent") === "delete";
 
-	const dateLabel = formatReceiptDate(transactionDate);
-
 	return (
 		<main className="container mx-auto max-w-6xl">
 			{/* No `!editing` guard needed: the only flash here is "Changes saved",
@@ -212,7 +209,6 @@ export default function ReceiptDetail({
 					<ReceiptView
 						extracted={extracted}
 						storeName={storeName}
-						dateLabel={dateLabel}
 						previewUrl={previewUrl}
 						filename={filename}
 						editHref={`${viewHref}?edit`}

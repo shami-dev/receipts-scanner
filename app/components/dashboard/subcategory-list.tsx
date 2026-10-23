@@ -44,8 +44,8 @@ const ITEM_CAP = 8;
 
 /** The row's category colour swatch — the same hue By category uses. */
 function CategorySquare({ row }: { row: SubcategoryRow }) {
-	const colorVar = row.glyphCategoryId
-		? CATEGORY_COLOR_VAR[row.glyphCategoryId]
+	const colorVar = row.swatchCategoryId
+		? CATEGORY_COLOR_VAR[row.swatchCategoryId]
 		: UNCATEGORISED.colorVar;
 	return (
 		<span

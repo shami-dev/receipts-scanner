@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { CaretDownIcon } from "~/components/icons";
-import { TotalsBadge } from "~/components/review/review-totals-footer";
+import { ReceiptSummary } from "~/components/review/receipt-summary";
 import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
-import { formatCurrency, formatReceiptDate } from "~/lib/format";
+import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
 import { transactionDateInputBounds } from "~/lib/review-date-plausibility";
@@ -44,11 +44,11 @@ const VALID_TOTAL = /^\d+(\.\d{1,2})?$/;
  * density — the design collapses today's two `card` sections into a single
  * two-column grid.
  *
- * Collapsed by default to a one-glance summary, one idea per line — store,
- * address, date, then the total with the totals badge beside it — and no "·"
- * separators to parse. No item count: the Items panel's own "Items · N" title
- * already says it. The summary opens the fields, and keeps a `bg-wash` while
- * they're open, same as an item row.
+ * Collapsed by default to a one-glance summary (`ReceiptSummary`, shared with
+ * the read-only receipt page) — store, address, date, then the total with the
+ * totals badge beside it — and no "·" separators to parse. No item count: the
+ * Items panel's own "Items · N" title already says it. The summary opens the
+ * fields, and keeps a `bg-wash` while they're open, same as an item row.
  *
  * The fields stay mounted while collapsed so the draft and combobox state
  * survive, which is only safe while they are valid — a hidden invalid input
@@ -86,7 +86,6 @@ export function ReviewDetailsPanel({
 	const totalText = VALID_TOTAL.test(totalPaidInput.trim())
 		? formatCurrency(Math.round(Number(totalPaidInput) * 100), currency)
 		: "no total";
-	const address = store.address?.trim();
 
 	return (
 		<Panel>
@@ -100,25 +99,14 @@ export function ReviewDetailsPanel({
 					open && !mustOpen ? "bg-wash" : "disabled:hover:bg-transparent"
 				}`}
 			>
-				<span className="flex min-w-0 flex-col gap-1">
-					<span className="break-words font-medium text-base">
-						{store.name.trim() || "No store"}
-					</span>
-					{address && (
-						<span className="break-words text-sm text-base-content/70">
-							{address}
-						</span>
-					)}
-					<span className="text-sm text-base-content/70">
-						{formatReceiptDate(transactionDate, { weekday: undefined })}
-					</span>
-					<span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-						<span className="font-medium font-mono">{totalText}</span>
-						{totalsStatus.kind !== "dismissed" && (
-							<TotalsBadge status={totalsStatus} currency={currency} />
-						)}
-					</span>
-				</span>
+				<ReceiptSummary
+					storeName={store.name}
+					address={store.address}
+					transactionDate={transactionDate}
+					totalText={totalText}
+					totalsStatus={totalsStatus}
+					currency={currency}
+				/>
 				{!mustOpen && (
 					<CaretDownIcon
 						aria-hidden="true"

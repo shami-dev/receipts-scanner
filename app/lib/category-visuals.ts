@@ -3,7 +3,7 @@ import type { CategoryId } from "~/lib/receipt-taxonomy";
 /**
  * How a category is drawn in "By category": which `--cat-*` custom property
  * carries its bar's colour. "Top subcategories" reads the same map for its own
- * rows' bars (keyed by each row's `glyphCategoryId`), so a subcategory's bar
+ * rows' bars (keyed by each row's `swatchCategoryId`), so a subcategory's bar
  * is always its parent category's colour — Frozen's subcategories all draw in
  * `--cat-frozen`, the same fill Frozen's own bar in "By category" uses.
  *
