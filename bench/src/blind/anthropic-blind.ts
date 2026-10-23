@@ -30,6 +30,7 @@ import {
 	requirePrompt,
 } from "../adapters/types";
 import type { PreparedInput } from "../prep";
+import { extractRequestText } from "../prompt";
 
 export const ANTHROPIC_BLIND_VERSION = "v1";
 
@@ -60,7 +61,7 @@ export function createAnthropicBlindAdapter(
 				config.model,
 				requirePrompt(config, "anthropic-blind"),
 				[
-					{ type: "text", text: "Extract this receipt." },
+					{ type: "text", text: extractRequestText() },
 					imageBlock(input.bytes, input.mime),
 				],
 			);

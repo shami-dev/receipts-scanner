@@ -53,6 +53,12 @@ export const openaiLineSchema = z
 		loyaltyDiscountCents: centsSchema.nullable(),
 		discountPercent: z.number().nullable(),
 		lineKind: z.string().min(1).nullable(),
+		/**
+		 * A plain boolean on the wire: strict structured output needs every key,
+		 * and a deposit is a yes-or-no the model can always answer. Only a `true`
+		 * survives the mapping — see `isDeposit` on `canonicalLineSchema`.
+		 */
+		isDeposit: z.boolean(),
 	})
 	.strict();
 
@@ -99,6 +105,7 @@ function mapOpenAiLine(line: OpenAiLine): CanonicalLine {
 		loyaltyDiscountCents: undef(line.loyaltyDiscountCents),
 		discountPercent: undef(line.discountPercent),
 		lineKind: undef(line.lineKind),
+		isDeposit: line.isDeposit ? true : undefined,
 	});
 }
 

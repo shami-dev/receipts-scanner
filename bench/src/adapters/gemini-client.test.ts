@@ -1,6 +1,7 @@
 import type { GenerateContentResponse } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import type { PricingTable } from "../pricing";
+import { extractRequestText } from "../prompt";
 import {
 	callGeminiExtraction,
 	type GenerateContentFn,
@@ -36,6 +37,7 @@ const receiptJson = {
 			loyaltyDiscountCents: null,
 			discountPercent: null,
 			lineKind: null,
+			isDeposit: false,
 		},
 	],
 };
@@ -93,7 +95,7 @@ describe("callGeminiExtraction", () => {
 
 		expect(seen?.systemInstruction).toBe("the prompt");
 		expect(seen?.contents[0]?.parts?.[0]).toEqual({
-			text: "Extract this receipt.",
+			text: extractRequestText(),
 		});
 	});
 

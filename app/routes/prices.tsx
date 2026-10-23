@@ -16,9 +16,9 @@ import type { Route } from "./+types/prices";
 
 export async function loader({ context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
-	const { purchases, omittedForNoPrintedWeight } =
+	const { purchases, omittedForNoPrintedAmount } =
 		await getPriceHistoryPurchasesForUser(user.id);
-	const omitted = [...omittedForNoPrintedWeight.values()].reduce(
+	const omitted = [...omittedForNoPrintedAmount.values()].reduce(
 		(sum, count) => sum + count,
 		0,
 	);
@@ -68,8 +68,8 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 						)}
 					</div>
 					<p className="mt-1 text-pretty text-base-content/70 text-sm">
-						Prices per kg or per item, as the store charged them. Loyalty card
-						discounts aren&apos;t included.
+						Prices per kg, per litre or per item, as the store charged them.
+						Loyalty card discounts aren&apos;t included.
 					</p>
 					{omittedNote && (
 						<p className="mt-1 text-pretty text-base-content/70 text-sm">

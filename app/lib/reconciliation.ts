@@ -11,12 +11,22 @@
 /**
  * The units a line can be sold in. A value rather than a bare type because
  * `app/lib/extraction-schema.ts` has to enumerate them for the extraction
- * contract, and `weighedLineTolerance` below keys off `"kg"` — one list, no
- * "keep in sync" comment.
+ * contract, and `weighedLineTolerance` below keys off the measured ones — one
+ * list, no "keep in sync" comment. `l` is a volume printed as the amount
+ * sold (fuel, a drink from a tap), never a pack size in the product's name.
  */
-export const UNITS = ["pieces", "kg"] as const;
+export const UNITS = ["pieces", "kg", "l"] as const;
 
 export type ReconciliationUnit = (typeof UNITS)[number];
+
+/**
+ * Sold by a measured amount — a weight or a volume — rather than counted.
+ * Such a line is priced from an unrounded amount, and its printed amount is
+ * what a per-unit price divides by.
+ */
+export function isMeasuredUnit(unit: ReconciliationUnit): boolean {
+	return unit !== "pieces";
+}
 
 export type ReconciliationLine = {
 	/** Only used to identify a line in failure messages. */
@@ -78,10 +88,13 @@ function describeLine(item: ReconciliationLine): string {
  * price and only rounded to the cent once, at the end. Summing the
  * already-rounded per-line totals can therefore land up to half a cent off
  * the printed total per weighed line — not an error. See the Celeiro case in
- * bench/README.md.
+ * bench/README.md. A line sold by the litre is priced the same way, so it
+ * gets the same half cent.
  */
 export function weighedLineTolerance(items: ReconciliationLine[]): number {
-	const weighedCount = items.filter((item) => item.unit === "kg").length;
+	const weighedCount = items.filter(
+		(item) => item.unit !== undefined && isMeasuredUnit(item.unit),
+	).length;
 	return Math.ceil(weighedCount * 0.5);
 }
 

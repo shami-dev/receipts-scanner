@@ -21,6 +21,7 @@ import type { Content, GenerateContentResponse, Part } from "@google/genai";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { costUsdFor, loadPricing, type PricingTable } from "../pricing";
+import { extractRequestText } from "../prompt";
 import { mapOpenAiReceipt, openaiReceiptSchema } from "./openai-schema";
 import type { AdapterResult } from "./types";
 
@@ -92,7 +93,7 @@ export async function callGeminiExtraction(
 			contents: [
 				{
 					role: "user",
-					parts: [{ text: "Extract this receipt." }, ...parts],
+					parts: [{ text: extractRequestText() }, ...parts],
 				},
 			],
 		});

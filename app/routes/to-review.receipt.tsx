@@ -646,6 +646,8 @@ function ReviewReceiptForm({
 									<DatePlausibilityCue
 										transactionDate={draft.transactionDate}
 										yearCheck={yearCheck}
+										suggestion={datePlausibility.suggestion}
+										onUseSuggestion={actions.setTransactionDate}
 										onLeaveAsIs={() =>
 											setDismissedImplausibleDate(draft.transactionDate)
 										}

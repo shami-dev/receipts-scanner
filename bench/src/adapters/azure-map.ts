@@ -62,7 +62,7 @@ function currencyOf(f: DocumentFieldOutput | undefined): string | undefined {
 	return code && /^[A-Z]{3}$/.test(code) ? code : undefined;
 }
 
-/** Only `kg` and `pieces` exist in the canonical contract; every other printed unit is a count of things. */
+/** Weight or count only: this parser's unit field has never been mapped to `l`, so a litre line reads as `pieces` and scores as a unit miss. */
 function unitOf(f: DocumentFieldOutput | undefined): "kg" | "pieces" {
 	const raw = text(f)?.toLowerCase() ?? "";
 	return /^(kg|kgs|kilogram|kilograms|quilo|quilos)$/.test(raw)

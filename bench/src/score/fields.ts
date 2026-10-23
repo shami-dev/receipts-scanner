@@ -16,7 +16,10 @@
  * reading, not a target), `lowConfidence` (transcription metadata),
  * `originalUnitPriceCents` / `loyaltyDiscountCents` / `discountPercent`
  * (discount-shape detail that is already captured by gross/discount/net),
- * and `receiptKind` / `pantryRelevant` (classification — Bench B).
+ * `isDeposit` (the app's flag for a line gold also marks
+ * `lineKind: "deposit"`, which is scored — though no gold receipt has a
+ * deposit line yet), and `receiptKind` /
+ * `pantryRelevant` (classification — Bench B).
  */
 
 import type { CanonicalLine, CanonicalReceipt } from "../schema";

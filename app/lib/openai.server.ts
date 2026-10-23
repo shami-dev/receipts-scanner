@@ -13,6 +13,7 @@ import {
 import {
 	EXTRACTION_PROMPT,
 	EXTRACTION_PROMPT_HASH,
+	extractionRequest,
 	hashPrompt,
 } from "./extraction-prompt.server";
 import {
@@ -96,11 +97,12 @@ async function withReadableSchemaError<T>(
 /* ---------- Pass 1: extraction (only what's printed on the receipt) ---------- */
 
 /**
- * Pass 1 is not defined here. Its prompt (`app/lib/prompts/extract.v1.md`),
- * its wire schema (`extraction-openai-schema.ts`) and the canonical contract
- * behind it (`extraction-schema.ts`) are the same modules the bench runs, so
- * "what the bench measured" and "what the app sends" cannot drift apart. The
- * only thing left here is the call.
+ * Pass 1 is not defined here. Its prompt (the live version under
+ * `app/lib/prompts/`, picked in `extraction-prompt-version.ts`), its wire
+ * schema (`extraction-openai-schema.ts`) and the canonical contract behind it
+ * (`extraction-schema.ts`) are the same modules the bench runs, so "what the
+ * bench measured" and "what the app sends" cannot drift apart. The only thing
+ * left here is the call.
  */
 
 /* ---------- Pass 2: classification (cheap, text-only, over stored strings) ---------- */
@@ -447,6 +449,9 @@ export type ExtractionResult = {
  * `bench/results/dev-shortlist.md`: 97.7% `lineF1` (mean of 3) against
  * `gpt-4o`'s 71.0%, at $0.0250 a receipt instead of $0.0101.
  *
+ * They were measured with prompt v1. The live prompt is v2
+ * (`extraction-prompt-version.ts`), which has no bench run yet.
+ *
  * Those are **dev** numbers, on 13 receipts. This config has never been sent to
  * the held-out test split — the only configs that have are the `gpt-4o`
  * baseline (78.2% there, not 71.0%) and the two routed objectives, whose
@@ -521,7 +526,7 @@ async function extractOneReceipt(
 				{
 					role: "user",
 					content: [
-						{ type: "input_text", text: "Extract this receipt." },
+						{ type: "input_text", text: extractionRequest() },
 						fileContent,
 					],
 				},

@@ -1,11 +1,13 @@
 /**
  * The extraction prompt, shared byte-for-byte with the bench.
  *
- * `app/lib/prompts/extract.v1.md` is the file every labelled bench run was
- * scored against; its SHA-256 prefix (`c94cac838173`, the `promptHash` in every
- * run manifest under `bench/runs/`) is what makes those results comparable to
- * each other and to what the app now sends. Editing it breaks that comparison,
- * so `bench/src/prompt.test.ts` fails the moment the bytes change.
+ * Each version under `app/lib/prompts/` is frozen once sent. Its SHA-256
+ * prefix is the `promptHash` every bench run manifest under `bench/runs/`
+ * records — `c94cac838173` for `extract.v1.md`, the file every labelled run so
+ * far was scored against — and that is what makes those results comparable to
+ * each other and to what the app sends. Editing one breaks that comparison, so
+ * `bench/src/prompt.test.ts` fails the moment its bytes change. Which version
+ * is live is `EXTRACTION_PROMPT_VERSION` (`extraction-prompt-version.ts`).
  *
  * Loaded with Vite's `?raw` rather than `readFileSync` because the server
  * bundle ships to a Vercel lambda that has no copy of the repo's files —
@@ -15,9 +17,26 @@
  */
 
 import { createHash } from "node:crypto";
+import {
+	EXTRACTION_PROMPT_VERSION,
+	type ExtractionPromptVersion,
+	extractionRequestText,
+} from "./extraction-prompt-version";
 import extractPromptV1 from "./prompts/extract.v1.md?raw";
+import extractPromptV2 from "./prompts/extract.v2.md?raw";
 
-export const EXTRACTION_PROMPT = extractPromptV1;
+/** Static imports, one per version: `?raw` can't take a path built at runtime. */
+const EXTRACTION_PROMPTS: Record<ExtractionPromptVersion, string> = {
+	v1: extractPromptV1,
+	v2: extractPromptV2,
+};
+
+export const EXTRACTION_PROMPT = EXTRACTION_PROMPTS[EXTRACTION_PROMPT_VERSION];
+
+/** The text sent with each receipt, matched to the live prompt. */
+export function extractionRequest(now: Date = new Date()): string {
+	return extractionRequestText(EXTRACTION_PROMPT_VERSION, now);
+}
 
 /**
  * A prompt's fingerprint, in the bench's own form (`hashPrompt` in
@@ -27,5 +46,5 @@ export function hashPrompt(prompt: string): string {
 	return createHash("sha256").update(prompt).digest("hex").slice(0, 12);
 }
 
-/** `c94cac838173` — the `promptHash` every stored bench run records. */
+/** The live prompt's `promptHash`, as a bench run made with it would record. */
 export const EXTRACTION_PROMPT_HASH = hashPrompt(EXTRACTION_PROMPT);

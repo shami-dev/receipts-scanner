@@ -39,6 +39,7 @@ const receiptInput = {
 			loyaltyDiscountCents: null,
 			discountPercent: null,
 			lineKind: null,
+			isDeposit: false,
 		},
 	],
 };

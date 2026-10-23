@@ -44,6 +44,7 @@ function validRawReceipt(): OpenAiReceipt {
 				loyaltyDiscountCents: null,
 				discountPercent: null,
 				lineKind: null,
+				isDeposit: false,
 			},
 		],
 	};

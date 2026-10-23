@@ -346,6 +346,16 @@ describe("buildPricesPage", () => {
 		});
 	});
 
+	it("prices a product sold by the litre per l", () => {
+		const { cards } = page([
+			history([store("GALP", [point("2026-07", 169), point("2026-08", 172)])], {
+				unit: "l",
+			}),
+		]);
+		expect(cards[0].unitLabel).toBe("per l");
+		expect(cards[0].tooltips[1].rows[0].valueText).toBe("€1.72 per l");
+	});
+
 	it("lists every store bought at that month in one tooltip", () => {
 		const { cards } = page([
 			history([
@@ -395,10 +405,10 @@ describe("buildPricesPage", () => {
 	it("explains purchases left out for want of a printed weight", () => {
 		expect(page([], 0).omittedNote).toBeNull();
 		expect(page([], 1).omittedNote).toBe(
-			"1 purchase isn't shown because its receipt doesn't include the weight.",
+			"1 purchase isn't shown because its receipt doesn't include the weight or volume.",
 		);
 		expect(page([], 3).omittedNote).toBe(
-			"3 purchases aren't shown because their receipts don't include the weight.",
+			"3 purchases aren't shown because their receipts don't include the weight or volume.",
 		);
 	});
 });

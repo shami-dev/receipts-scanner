@@ -4,6 +4,7 @@ import {
 	checkTransactionYear,
 	MIN_TRANSACTION_YEAR,
 	summaryDateStatus,
+	swappedYearAndDay,
 	transactionDateCalendarDay,
 	transactionDateInputBounds,
 	transactionYearMessage,
@@ -60,6 +61,100 @@ describe("checkTransactionDatePlausibility", () => {
 		expect(checkTransactionDatePlausibility("not-a-date", NOW).plausible).toBe(
 			false,
 		);
+	});
+});
+
+describe("the year-and-day swap", () => {
+	it("offers the recent date behind a yy-mm-dd receipt read as dd-mm-yy", () => {
+		// Printed 26-08-20 for 20 Aug 2026; read as 26 Aug 2020.
+		expect(
+			checkTransactionDatePlausibility("2020-08-26T10:15:00", NOW),
+		).toEqual({ plausible: false, suggestion: "2026-08-20T10:15:00" });
+	});
+
+	it("offers the recent date behind a dd-mm-yy receipt read into the future", () => {
+		// Printed 28-08-26 for 28 Aug 2026; read as 26 Aug 2028.
+		expect(
+			checkTransactionDatePlausibility("2028-08-26T10:15:00", NOW),
+		).toEqual({ plausible: false, suggestion: "2026-08-28T10:15:00" });
+	});
+
+	it("flags a date inside the 5-year window when it has a swap to offer", () => {
+		const result = checkTransactionDatePlausibility("2024-08-26T10:15:00", NOW);
+		expect(result).toEqual({
+			plausible: false,
+			suggestion: "2026-08-24T10:15:00",
+		});
+	});
+
+	it("keeps the time zone suffix a date-picker edit carries", () => {
+		expect(swappedYearAndDay("2020-08-26T12:00:00.000Z", NOW)).toBe(
+			"2026-08-20T12:00:00.000Z",
+		);
+	});
+
+	it("offers nothing for an old receipt whose swap isn't recent", () => {
+		expect(
+			checkTransactionDatePlausibility("2023-01-15T12:00:00", NOW),
+		).toEqual({ plausible: true, suggestion: null });
+	});
+
+	it("offers nothing for a date under a year old", () => {
+		// 2026-07-20 swaps to 2020-07-26, but a July receipt isn't suspect.
+		expect(
+			checkTransactionDatePlausibility("2026-07-20T12:00:00", NOW),
+		).toEqual({ plausible: true, suggestion: null });
+	});
+
+	it("offers nothing for the garbled year whose swap is months back", () => {
+		expect(
+			checkTransactionDatePlausibility("0309-03-26T19:08:00", NOW),
+		).toEqual({ plausible: false, suggestion: null });
+	});
+
+	it("offers nothing when the swap changes nothing", () => {
+		expect(
+			checkTransactionDatePlausibility("2026-09-26T12:00:00", NOW),
+		).toEqual({ plausible: false, suggestion: null });
+	});
+
+	it("offers nothing when the swap lands on a day the month doesn't have", () => {
+		// 2031-06-26 would swap to 31 June.
+		expect(
+			swappedYearAndDay("2031-06-26T12:00:00", new Date(2026, 6, 15)),
+		).toBeNull();
+	});
+
+	it("accepts a swap that lands within the future grace", () => {
+		// 2005-09-26 swaps to 5 Sep 2026, the day after NOW.
+		expect(swappedYearAndDay("2005-09-26T09:00:00", NOW)).toBe(
+			"2026-09-05T09:00:00",
+		);
+	});
+
+	it("never offers a date the check would flag once it's in the field", () => {
+		// Local noon, so the offset-less dates below sit the same distance from
+		// it in any timezone. 6 Sep at 23:00 is two calendar days on, but past
+		// the two-day grace as an instant: offering it would only bring the cue
+		// straight back.
+		const now = new Date(2026, 8, 4, 12, 0);
+		expect(swappedYearAndDay("2006-09-26T23:00:00", now)).toBeNull();
+		expect(swappedYearAndDay("2006-09-26T00:00:00", now)).toBe(
+			"2026-09-06T00:00:00",
+		);
+		expect(
+			checkTransactionDatePlausibility("2026-09-06T00:00:00", now).plausible,
+		).toBe(true);
+	});
+
+	it("gives the swapped year now's century", () => {
+		expect(swappedYearAndDay("2120-08-26T12:00:00", NOW)).toBe(
+			"2026-08-20T12:00:00",
+		);
+	});
+
+	it("returns null for a string with no date in it", () => {
+		expect(swappedYearAndDay("not-a-date", NOW)).toBeNull();
 	});
 });
 

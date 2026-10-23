@@ -28,6 +28,7 @@ import type {
 import { z } from "zod";
 import type { ReasoningEffort, Verbosity } from "../call-params";
 import { costUsdFor, loadPricing, type PricingTable } from "../pricing";
+import { extractRequestText } from "../prompt";
 import {
 	mapOpenAiReceipt,
 	type OpenAiReceipt,
@@ -156,7 +157,7 @@ export async function callExtraction(
 			input: [
 				{
 					role: "user",
-					content: [textContent("Extract this receipt."), ...userContent],
+					content: [textContent(extractRequestText()), ...userContent],
 				},
 			],
 			reasoningEffort,

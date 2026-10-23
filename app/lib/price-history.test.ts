@@ -123,6 +123,16 @@ describe("buildPriceHistory", () => {
 		expect(result.map((r) => r.unit).sort()).toEqual(["kg", "pieces"]);
 	});
 
+	it("never merges a product bought by the kg with the same one bought by the litre", () => {
+		const result = buildPriceHistory([
+			purchase({ transactionDate: d("2026-06-01"), unit: "kg" }),
+			purchase({ transactionDate: d("2026-07-01"), unit: "kg" }),
+			purchase({ transactionDate: d("2026-06-01"), unit: "l" }),
+			purchase({ transactionDate: d("2026-07-01"), unit: "l" }),
+		]);
+		expect(result.map((r) => r.unit).sort()).toEqual(["kg", "l"]);
+	});
+
 	it("divides by the printed amount, per kg", () => {
 		const result = buildPriceHistory([
 			purchase({
