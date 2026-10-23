@@ -5,6 +5,7 @@ import {
 	ExclamationMarkIcon,
 	XIcon,
 } from "~/components/icons";
+import { ItemSummary } from "~/components/review/item-summary";
 import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
 import { formatCurrency } from "~/lib/format";
@@ -271,9 +272,6 @@ export function ReviewItemRow({
 	]
 		.filter(Boolean)
 		.join(" → ");
-	// The printed name gets its own line only when the title is the product
-	// type — otherwise the title already is the printed name.
-	const printedNameLine = productType && printedName !== productType;
 	// The badges outlive the acknowledgement: ticking "I reviewed" turns them
 	// green with a check rather than removing them. Removing them shrank the
 	// summary above the open fields, so the checkbox just clicked jumped up out
@@ -439,52 +437,28 @@ export function ReviewItemRow({
 							<ExclamationMarkIcon className="h-4 w-4" />
 						)}
 					</span>
-					{/* One idea per line — name and price, the printed name,
-					    Category → Subcategory, then the badges — rather than
-					    "·"-joined fragments that wrap mid-phrase on a phone. */}
-					<span className="flex min-w-0 flex-1 flex-col gap-1">
-						{/* `leading-6` matches the 24px tone ring beside it, and
-						    `items-start` keeps the price on the name's first line
-						    when a long name wraps. */}
-						<span className="flex items-start justify-between gap-3 text-sm leading-6">
-							<span className="min-w-0 break-words font-medium">
-								{productType || printedName || "New item"}
-							</span>
-							<span className="shrink-0 font-mono font-medium">
-								{priceText}
-							</span>
-						</span>
-						{printedNameLine && (
-							<span className="break-words text-xs text-base-content/70">
-								{printedName}
-							</span>
-						)}
-						{categoryPath && (
-							<span className="break-words text-xs text-base-content/70">
-								{categoryPath}
-							</span>
-						)}
-						{missing.length > 0 && (
-							<span className="break-words text-xs text-base-content/70">
-								Needs {listMissing(missing)}
-							</span>
-						)}
-						{/* Named for what it's about, now that it sits in the
-						    summary rather than by the field (or, for non-food, the
-						    row-level control) it flags — a reader scanning
-						    collapsed rows shouldn't have to expand one to learn a
-						    generic "needs attention" means the subcategory, or
-						    that this line isn't food at all. */}
-						{showBadges && (
-							<span className="flex flex-wrap items-center gap-2">
-								{isFlagged && (
-									<Badge tone={badgeTone} icon={badgeIcon}>
-										Not food
-									</Badge>
-								)}
-							</span>
-						)}
-					</span>
+					{/* Badges are named for what they're about, now that they
+					    sit in the summary rather than by the field (or, for
+					    non-food, the row-level control) they flag — a reader
+					    scanning collapsed rows shouldn't have to expand one to
+					    learn a generic "needs attention" means the subcategory,
+					    or that this line isn't food at all. */}
+					<ItemSummary
+						title={productType || printedName || "New item"}
+						priceText={priceText}
+						printedName={printedName}
+						categoryPath={categoryPath}
+						note={
+							missing.length > 0 ? `Needs ${listMissing(missing)}` : undefined
+						}
+						badges={
+							showBadges ? (
+								<Badge tone={badgeTone} icon={badgeIcon}>
+									Not food
+								</Badge>
+							) : undefined
+						}
+					/>
 					<span
 						aria-hidden="true"
 						className="flex h-6 shrink-0 items-center text-base-content/70"

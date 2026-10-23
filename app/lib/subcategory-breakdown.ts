@@ -20,12 +20,11 @@ export interface SubcategoryRow {
 	categoryId: string;
 	categoryLabel: string;
 	/**
-	 * The category the decorative glyph should fall back to, or `null` for a
-	 * stored id the taxonomy no longer knows — `SubcategoryImage` then has only
-	 * the subcategory name to go on and may well render nothing, which is the
-	 * right outcome for a row we can no longer place.
+	 * The category whose colour the row's swatch draws in, or `null` for a
+	 * stored id the taxonomy no longer knows — the swatch then takes the
+	 * uncategorised colour, the right outcome for a row we can no longer place.
 	 */
-	glyphCategoryId: CategoryId | null;
+	swatchCategoryId: CategoryId | null;
 	totalCents: number;
 	/** Share of the period's total spend, 0–100. */
 	sharePercent: number;
@@ -79,7 +78,7 @@ export function buildSubcategoryBreakdown(
 				categoryId: input.categoryId,
 				categoryLabel:
 					known === null ? input.categoryName : CATEGORY_DISPLAY_NAMES[known],
-				glyphCategoryId: known,
+				swatchCategoryId: known,
 				totalCents: input.totalCents,
 				sharePercent: share(input.totalCents),
 			};

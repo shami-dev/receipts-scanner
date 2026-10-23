@@ -278,9 +278,8 @@ its own:
 
 - **Bars never touch.** Each is 60% of its column (at most 48px), so at least
   two-fifths of a column of panel ground separates any two fills.
-- **Every column is labelled on the mark:** its share over the bar, its food
-  glyph under it, a short name wherever the columns are wide enough, and the
-  full name, amount and share in the tooltip on hover and on keyboard focus.
+- **Every column is labelled on the mark:** its share over the bar, a short
+  name wherever the columns are wide enough, and the full name, amount and share in the tooltip on hover and on keyboard focus.
   Below `sm` the chart is a ranked list printing the full name, amount and share
   on every row.
 

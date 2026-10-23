@@ -75,13 +75,13 @@ describe("buildSubcategoryBreakdown", () => {
 		expect(hasData).toBe(false);
 	});
 
-	it("labels a known category from the taxonomy and keeps its glyph id", () => {
+	it("labels a known category from the taxonomy and keeps its swatch id", () => {
 		const { rows } = buildSubcategoryBreakdown([input()], 10_000);
 		expect(rows[0].categoryLabel).toBe("Dairy & Eggs");
-		expect(rows[0].glyphCategoryId).toBe("DAIRY");
+		expect(rows[0].swatchCategoryId).toBe("DAIRY");
 	});
 
-	it("falls back to the stored name, and to no glyph, off the vocabulary", () => {
+	it("falls back to the stored name, and to no swatch category, off the vocabulary", () => {
 		const { rows, categories } = buildSubcategoryBreakdown(
 			[
 				input({
@@ -94,7 +94,7 @@ describe("buildSubcategoryBreakdown", () => {
 		);
 
 		expect(rows[0].categoryLabel).toBe("Household");
-		expect(rows[0].glyphCategoryId).toBeNull();
+		expect(rows[0].swatchCategoryId).toBeNull();
 		expect(categories).toEqual([{ id: "HOUSEHOLD", label: "Household" }]);
 	});
 

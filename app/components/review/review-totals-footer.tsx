@@ -41,7 +41,7 @@ export function TotalsBadge({
 	}
 }
 
-interface ReviewTotalsFooterProps {
+interface TotalsSumsProps {
 	/** Net line total, in cents — `reconcileDraft`'s `linesTotalCents`. */
 	linesTotalCents: number;
 	/** The receipt's printed total, in cents. */
@@ -54,6 +54,48 @@ interface ReviewTotalsFooterProps {
 	excludedCents: number;
 	currency: string;
 	status: TotalsStatus;
+}
+
+/**
+ * The sums at the bottom of a receipt: the lines' sum, anything removed this
+ * session, then Total paid under a dashed rule, with the verdict badge beside
+ * it. The review footer adds its controls below; the read-only receipt page
+ * shows the sums alone.
+ */
+export function TotalsSums({
+	linesTotalCents,
+	totalPaidCents,
+	excludedCents,
+	currency,
+	status,
+}: TotalsSumsProps) {
+	const money = (cents: number) => formatCurrency(cents, currency);
+	return (
+		<dl className="flex flex-col gap-2 text-sm">
+			<div className="flex items-baseline justify-between gap-4">
+				<dt className="text-base-content/70">Items</dt>
+				<dd className="font-mono">{money(linesTotalCents)}</dd>
+			</div>
+			{excludedCents > 0 && (
+				<div className="flex items-baseline justify-between gap-4">
+					<dt className="text-base-content/70">Removed by you</dt>
+					<dd className="font-mono">{money(excludedCents)}</dd>
+				</div>
+			)}
+			<div className="flex items-center justify-between gap-4 border-t border-dashed border-hairline pt-2">
+				<dt className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+					Total paid
+					<TotalsBadge status={status} currency={currency} />
+				</dt>
+				<dd className="font-mono font-medium">
+					{status.kind === "no-total" ? "—" : money(totalPaidCents)}
+				</dd>
+			</div>
+		</dl>
+	);
+}
+
+interface ReviewTotalsFooterProps extends TotalsSumsProps {
 	/**
 	 * "It's correct" ticked or unticked for the current gap — session-only,
 	 * nothing is persisted. The caller keys it on the gap, so any edit that
@@ -64,11 +106,10 @@ interface ReviewTotalsFooterProps {
 }
 
 /**
- * The Items panel's footer, laid out like the bottom of a receipt: the lines'
- * sum, anything removed this session, then Total paid under a dashed rule,
- * with the verdict badge beside it. A gap adds an "It's correct" checkbox —
- * styled and behaving like the item rows' "I reviewed", a toggle, so
- * unticking brings the warning back. Neither it nor a gap blocks Save. "Add
+ * The Items panel's footer, laid out like the bottom of a receipt: the
+ * `TotalsSums`, then the review's own controls. A gap adds an "It's correct"
+ * checkbox — styled and behaving like the item rows' "I reviewed", a toggle,
+ * so unticking brings the warning back. Neither it nor a gap blocks Save. "Add
  * item" closes the footer for any line the scan missed — the one way in,
  * whether or not the totals disagree.
  *
@@ -86,33 +127,18 @@ export function ReviewTotalsFooter({
 	onReviewedChange,
 	onAddItem,
 }: ReviewTotalsFooterProps) {
-	const money = (cents: number) => formatCurrency(cents, currency);
 	const hasGap = status.kind === "gap";
 	const reviewed = status.kind === "dismissed";
 
 	return (
 		<div className="flex flex-col gap-4">
-			<dl className="flex flex-col gap-2 text-sm">
-				<div className="flex items-baseline justify-between gap-4">
-					<dt className="text-base-content/70">Items</dt>
-					<dd className="font-mono">{money(linesTotalCents)}</dd>
-				</div>
-				{excludedCents > 0 && (
-					<div className="flex items-baseline justify-between gap-4">
-						<dt className="text-base-content/70">Removed by you</dt>
-						<dd className="font-mono">{money(excludedCents)}</dd>
-					</div>
-				)}
-				<div className="flex items-center justify-between gap-4 border-t border-dashed border-hairline pt-2">
-					<dt className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-						Total paid
-						<TotalsBadge status={status} currency={currency} />
-					</dt>
-					<dd className="font-mono font-medium">
-						{status.kind === "no-total" ? "—" : money(totalPaidCents)}
-					</dd>
-				</div>
-			</dl>
+			<TotalsSums
+				linesTotalCents={linesTotalCents}
+				totalPaidCents={totalPaidCents}
+				excludedCents={excludedCents}
+				currency={currency}
+				status={status}
+			/>
 			<output className="sr-only">
 				{hasGap ? "Items don't match the total" : ""}
 			</output>
