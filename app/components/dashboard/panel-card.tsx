@@ -45,6 +45,8 @@ interface PanelCardProps {
 	tone?: PanelCardTone;
 	/** Left side of the header row. Omit both title and meta for no header. */
 	title?: ReactNode;
+	/** A one-line caption under the title, saying what the panel shows. */
+	description?: ReactNode;
 	/** Right side of the header row — a caption, a badge, or a control. */
 	meta?: ReactNode;
 	/** Rendered in a bordered footer row when present. */
@@ -60,6 +62,7 @@ interface PanelCardProps {
 export function PanelCard({
 	tone = "neutral",
 	title,
+	description,
 	meta,
 	footer,
 	insetX = "px-4",
@@ -79,7 +82,14 @@ export function PanelCard({
 					className={`flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b py-2 ${insetX} ${t.edge}`}
 				>
 					{title ? (
-						<h2 className="font-medium text-base">{title}</h2>
+						<div>
+							<h2 className="font-medium text-base">{title}</h2>
+							{description && (
+								<p className="text-pretty text-base-content/70 text-sm">
+									{description}
+								</p>
+							)}
+						</div>
 					) : (
 						<span />
 					)}

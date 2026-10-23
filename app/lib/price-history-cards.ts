@@ -4,8 +4,10 @@
  * component only lay them out. Pure and separately tested, like
  * `period-comparison.ts` is for "Monthly spending".
  *
- * Every card shares one month axis — the page's earliest month to its latest
- * — so one product's July sits under another's.
+ * Each card's month axis is its own: from the first month a drawn store
+ * bought the product to the last. A month inside that span with no purchase
+ * still takes its place, so a gap keeps its real width; months before or
+ * after it aren't drawn.
  */
 
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
@@ -40,7 +42,7 @@ export interface PriceTick {
 }
 
 export interface PriceChartPoint {
-	/** Index into `PricesPage.months`. */
+	/** Index into the card's own months. */
 	monthIndex: number;
 	/** 0 at the plot's bottom edge, 1 at its top. */
 	yFraction: number;
@@ -85,6 +87,8 @@ export interface PriceTooltip {
 export interface PriceCard {
 	productId: string;
 	title: string;
+	/** The card's month axis — see `priceMonths`. */
+	months: PriceMonth[];
 	/** "per kg" / "per item". */
 	unitLabel: string;
 	/** The headline store's latest regular price. */
@@ -104,7 +108,6 @@ export interface PriceCard {
 }
 
 export interface PricesPage {
-	months: PriceMonth[];
 	cards: PriceCard[];
 	/** "3 purchases aren't shown because their receipts don't include the weight.", or `null`. */
 	omittedNote: string | null;
@@ -146,16 +149,37 @@ export function priceTicks(minCents: number, maxCents: number): number[] {
 	}
 }
 
-/** The page's month axis: every month from the earliest point on any card to the latest. */
-export function priceMonths(histories: ProductPriceHistory[]): PriceMonth[] {
-	const keys = histories.flatMap((h) =>
-		h.stores.flatMap((s) => s.points.map((p) => p.monthKey)),
-	);
+const monthKeysOf = (stores: StorePriceHistory[]) =>
+	stores.flatMap((s) => s.points.map((p) => p.monthKey));
+
+/** The year of the latest month any of `histories` was bought in. */
+function latestYear(histories: ProductPriceHistory[]): number {
+	const keys = histories.flatMap((h) => monthKeysOf(h.stores));
+	return keys.length > 0
+		? monthDate(keys.reduce((max, k) => (k > max ? k : max))).getFullYear()
+		: new Date().getFullYear();
+}
+
+/**
+ * A card's month axis: every month from the earliest of `stores`' points to
+ * the latest. Where the axis crosses a year, or lies wholly before
+ * `pageLatestYear`, the first label shown in each year names it — so a
+ * product last bought a year ago doesn't read as this year's. The first
+ * *shown* label, not the first month: thinning counts back from the latest
+ * month and can skip the first.
+ */
+export function priceMonths(
+	stores: StorePriceHistory[],
+	pageLatestYear: number,
+): PriceMonth[] {
+	const keys = monthKeysOf(stores);
 	if (keys.length === 0) return [];
 	keys.sort();
 	const first = monthDate(keys[0]);
 	const last = monthDate(keys[keys.length - 1]);
-	const spansYears = first.getFullYear() !== last.getFullYear();
+	const namesYears =
+		first.getFullYear() !== last.getFullYear() ||
+		last.getFullYear() !== pageLatestYear;
 
 	const months: Date[] = [];
 	for (
@@ -167,15 +191,19 @@ export function priceMonths(histories: ProductPriceHistory[]): PriceMonth[] {
 	}
 	// Seven labels fit the narrowest card; past that, every nth month.
 	const every = Math.ceil(months.length / 7);
+	let yearNamed: number | null = null;
 	return months.map((date, index) => {
 		const short = formatDate(date, LOCALE, { month: "short" });
-		const withYear = spansYears && (index === 0 || date.getMonth() === 0);
+		const showLabel = (months.length - 1 - index) % every === 0;
+		const withYear =
+			namesYears && showLabel && date.getFullYear() !== yearNamed;
+		if (withYear) yearNamed = date.getFullYear();
 		return {
 			key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
 			label: withYear
 				? `${short} ${String(date.getFullYear()).slice(2)}`
 				: short,
-			showLabel: (months.length - 1 - index) % every === 0,
+			showLabel,
 			longLabel: formatDate(date, LOCALE, { month: "long", year: "numeric" }),
 		};
 	});
@@ -185,7 +213,7 @@ function solidPoints(store: StorePriceHistory): PriceHistoryPoint[] {
 	return store.points.filter((p) => !p.offerOnly);
 }
 
-/** "May", or "May 2025" when it isn't the axis's final year. */
+/** "May", or "May 2025" when it isn't the page's latest year. */
 function sentenceMonth(monthKey: string, lastYear: number): string {
 	const date = monthDate(monthKey);
 	return formatDate(
@@ -287,13 +315,10 @@ function segmentsOf(
 /** A label's height over the `h-36` plot: 16px of 144. */
 const LABEL_GAP = 16 / 144;
 
-function buildCard(
-	history: ProductPriceHistory,
-	monthIndexOf: Map<string, number>,
-	months: PriceMonth[],
-	lastYear: number,
-): PriceCard {
+function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 	const shown = history.stores.slice(0, MAX_CHART_STORES);
+	const months = priceMonths(shown, lastYear);
+	const monthIndexOf = new Map(months.map((m, i) => [m.key, i]));
 	const prices = shown.flatMap((s) => s.points.map((p) => p.unitPriceCents));
 	// `reduce`, not `Math.min(...prices)`: a spread of a long history can hit the argument limit.
 	const ticks = priceTicks(
@@ -371,6 +396,7 @@ function buildCard(
 	return {
 		productId: history.productId,
 		title: history.productName,
+		months,
 		unitLabel,
 		...headlineOf(history.stores[0], lastYear),
 		footer: `${describeCount(history.purchaseCount, "purchase")} · ${formatCurrency(history.spentCents)} spent`,
@@ -393,15 +419,9 @@ export function buildPricesPage(
 	ranked: ProductPriceHistory[],
 	omittedForNoPrintedWeight: number,
 ): PricesPage {
-	const months = priceMonths(ranked);
-	const monthIndexOf = new Map(months.map((m, i) => [m.key, i]));
-	const lastYear =
-		months.length > 0
-			? monthDate(months[months.length - 1].key).getFullYear()
-			: new Date().getFullYear();
+	const lastYear = latestYear(ranked);
 	return {
-		months,
-		cards: ranked.map((h) => buildCard(h, monthIndexOf, months, lastYear)),
+		cards: ranked.map((h) => buildCard(h, lastYear)),
 		omittedNote:
 			omittedForNoPrintedWeight === 0
 				? null
@@ -432,17 +452,26 @@ export interface PricePanelCard {
 	storeText: string;
 	/** `/prices`'s full sentence, for a screen reader. */
 	sentence: string;
+	/**
+	 * Months from the headline store's first purchase to its last; a point's
+	 * `monthIndex` is into this span.
+	 */
+	monthCount: number;
+	/** The sparkline's two ends, left and right — one when it spans a single month. */
+	ends: PricePanelEnd[];
 	/** The headline store only, scaled to its own prices so a small move still shows. */
 	points: PriceChartPoint[];
 	segments: PriceChartSegment[];
 }
 
+/** Under one end of a sparkline: the month, and the price that point plots. */
+export interface PricePanelEnd {
+	/** "Apr", or "Nov 25" — the axis label, year rules and all. */
+	monthLabel: string;
+	priceText: string;
+}
+
 export interface PricePanel {
-	/** Months on the shared axis; a point's `monthIndex` is into this span. */
-	monthCount: number;
-	/** The axis's two end labels — "Apr" and "Sept". */
-	firstMonthLabel: string;
-	lastMonthLabel: string;
 	cards: PricePanelCard[];
 }
 
@@ -489,14 +518,12 @@ export function buildPricePanel(
 ): PricePanel | null {
 	const shown = ranked.slice(0, pricePanelCardCount(ranked.length));
 	if (shown.length === 0) return null;
-	const page = buildPricesPage(shown, 0);
-	const monthIndexOf = new Map(page.months.map((m, i) => [m.key, i]));
-	const lastYear = monthDate(
-		page.months[page.months.length - 1].key,
-	).getFullYear();
+	// Over every ranked product, as `/prices` reckons it, so a card's "since"
+	// month reads the same on both pages.
+	const lastYear = latestYear(ranked);
 
-	const cards = shown.map((history, index): PricePanelCard => {
-		const card = page.cards[index];
+	const cards = shown.map((history): PricePanelCard => {
+		const card = buildCard(history, lastYear);
 		const store = history.stores[0];
 		const solid = solidPoints(store);
 		const summary =
@@ -505,7 +532,23 @@ export function buildPricePanel(
 					? "Offer price"
 					: "Latest price"
 				: `${card.change.text} since ${sentenceMonth(solid[0].monthKey, lastYear)}`;
+		const months = priceMonths([store], lastYear);
+		const monthIndexOf = new Map(months.map((m, i) => [m.key, i]));
 		const points = sparklinePoints(store, monthIndexOf);
+		const first = store.points[0];
+		const last = store.points[store.points.length - 1];
+		const ends = [
+			{
+				monthLabel: months[0].label,
+				priceText: formatCurrency(first.unitPriceCents),
+			},
+		];
+		if (months.length > 1) {
+			ends.push({
+				monthLabel: months[months.length - 1].label,
+				priceText: formatCurrency(last.unitPriceCents),
+			});
+		}
 		return {
 			productId: card.productId,
 			title: card.title,
@@ -515,15 +558,12 @@ export function buildPricePanel(
 			summary,
 			storeText: `at ${store.storeName}`,
 			sentence: card.sentence,
+			monthCount: months.length,
+			ends,
 			points,
 			segments: segmentsOf(points, false),
 		};
 	});
 
-	return {
-		monthCount: page.months.length,
-		firstMonthLabel: page.months[0].label,
-		lastMonthLabel: page.months[page.months.length - 1].label,
-		cards,
-	};
+	return { cards };
 }

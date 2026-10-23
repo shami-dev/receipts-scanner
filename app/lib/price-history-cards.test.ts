@@ -76,11 +76,14 @@ describe("priceTicks", () => {
 });
 
 describe("priceMonths", () => {
-	it("runs from the earliest month on any card to the latest", () => {
-		const months = priceMonths([
-			history([store("LIDL", [point("2026-05", 100), point("2026-06", 100)])]),
-			history([store("LIDL", [point("2026-04", 100), point("2026-09", 100)])]),
-		]);
+	it("runs from the earliest month of any store to the latest, gaps kept", () => {
+		const months = priceMonths(
+			[
+				store("LIDL", [point("2026-05", 100), point("2026-06", 100)]),
+				store("ALDI", [point("2026-04", 100), point("2026-09", 100)]),
+			],
+			2026,
+		);
 		expect(months.map((m) => m.key)).toEqual([
 			"2026-04",
 			"2026-05",
@@ -94,9 +97,10 @@ describe("priceMonths", () => {
 	});
 
 	it("names the year where the axis crosses one", () => {
-		const months = priceMonths([
-			history([store("LIDL", [point("2025-11", 100), point("2026-02", 100)])]),
-		]);
+		const months = priceMonths(
+			[store("LIDL", [point("2025-11", 100), point("2026-02", 100)])],
+			2026,
+		);
 		expect(months.map((m) => m.label)).toEqual([
 			"Nov 25",
 			"Dec",
@@ -105,10 +109,39 @@ describe("priceMonths", () => {
 		]);
 	});
 
+	it("names the year of an axis wholly before the page's latest year", () => {
+		const months = priceMonths(
+			[store("LIDL", [point("2025-04", 100), point("2025-06", 100)])],
+			2026,
+		);
+		expect(months.map((m) => m.label)).toEqual(["Apr 25", "May", "Jun"]);
+	});
+
+	it("names the year on the first label shown, when thinning skips the first month", () => {
+		const months = priceMonths(
+			[store("LIDL", [point("2025-03", 100), point("2025-12", 100)])],
+			2026,
+		);
+		const shown = months.filter((m) => m.showLabel).map((m) => m.label);
+		expect(months[0].showLabel).toBe(false);
+		expect(shown[0]).toBe("Apr 25");
+		expect(shown.slice(1).every((label) => !label.includes(" "))).toBe(true);
+	});
+
+	it("names each new year on its first label shown", () => {
+		const months = priceMonths(
+			[store("LIDL", [point("2025-06", 100), point("2026-05", 100)])],
+			2026,
+		);
+		const shown = months.filter((m) => m.showLabel).map((m) => m.label);
+		expect(shown).toEqual(["Jul 25", "Sept", "Nov", "Jan 26", "Mar", "May"]);
+	});
+
 	it("thins labels on a long axis, always keeping the latest month", () => {
-		const months = priceMonths([
-			history([store("LIDL", [point("2025-01", 100), point("2026-01", 100)])]),
-		]);
+		const months = priceMonths(
+			[store("LIDL", [point("2025-01", 100), point("2026-01", 100)])],
+			2026,
+		);
 		expect(months).toHaveLength(13);
 		expect(months.filter((m) => m.showLabel).length).toBeLessThanOrEqual(7);
 		expect(months[months.length - 1].showLabel).toBe(true);
@@ -329,6 +362,36 @@ describe("buildPricesPage", () => {
 		expect(july.rows[1].details).toContain("Offer price only");
 	});
 
+	it("gives each card its own months, not the page's", () => {
+		const { cards } = page([
+			history([store("LIDL", [point("2026-01", 100), point("2026-03", 110)])], {
+				productId: "early",
+			}),
+			history([store("LIDL", [point("2026-07", 100), point("2026-08", 110)])], {
+				productId: "late",
+			}),
+		]);
+		expect(cards.map((c) => c.months.map((m) => m.key))).toEqual([
+			// February wasn't bought, but it sits inside the span, so it keeps its place.
+			["2026-01", "2026-02", "2026-03"],
+			["2026-07", "2026-08"],
+		]);
+		expect(cards[1].series[0].points.map((p) => p.monthIndex)).toEqual([0, 1]);
+		expect(cards[1].tooltips.map((t) => t.monthIndex)).toEqual([0, 1]);
+	});
+
+	it("spans only the stores it draws", () => {
+		const { cards } = page([
+			history([
+				...["A", "B", "C"].map((name) =>
+					store(name, [point("2026-04", 100), point("2026-05", 100)]),
+				),
+				store("D", [point("2025-01", 100), point("2026-09", 100)]),
+			]),
+		]);
+		expect(cards[0].months.map((m) => m.key)).toEqual(["2026-04", "2026-05"]);
+	});
+
 	it("explains purchases left out for want of a printed weight", () => {
 		expect(page([], 0).omittedNote).toBeNull();
 		expect(page([], 1).omittedNote).toBe(
@@ -421,7 +484,7 @@ describe("buildPricePanel", () => {
 		expect(to.yFraction - from.yFraction).toBeLessThan(0.05);
 	});
 
-	it("puts a flat line mid-plot and labels the axis's two ends", () => {
+	it("puts a flat line mid-plot", () => {
 		const panel = buildPricePanel([
 			product("banana", [
 				store("LIDL", [point("2026-04", 100), point("2026-09", 100)], 0),
@@ -430,10 +493,57 @@ describe("buildPricePanel", () => {
 		for (const p of panel?.cards[0].points ?? []) {
 			expect(p.yFraction).toBeCloseTo(0.5);
 		}
-		expect(panel).toMatchObject({
+	});
+
+	it("labels each end with its month and the price plotted there", () => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store(
+					"MERCADONA",
+					[
+						point("2026-04", 120),
+						point("2026-06", 125),
+						point("2026-09", 99, { offerOnly: true }),
+					],
+					4,
+				),
+			]),
+		]);
+		expect(panel?.cards[0]).toMatchObject({
 			monthCount: 6,
-			firstMonthLabel: "Apr",
-			lastMonthLabel: "Sept",
+			ends: [
+				{ monthLabel: "Apr", priceText: "€1.20" },
+				{ monthLabel: "Sept", priceText: "€0.99" },
+			],
+		});
+	});
+
+	it("runs each sparkline over its own headline store's months", () => {
+		const panel = buildPricePanel([
+			product("a", [
+				store("LIDL", [point("2026-01", 100), point("2026-02", 110)], 10),
+			]),
+			product("b", [
+				store("LIDL", [point("2026-05", 100), point("2026-09", 110)], 10),
+				// Not plotted, so it doesn't stretch the line's axis.
+				store("ALDI", [point("2026-01", 90)]),
+			]),
+		]);
+		expect(
+			panel?.cards.map((c) => [c.monthCount, c.ends.map((e) => e.monthLabel)]),
+		).toEqual([
+			[2, ["Jan", "Feb"]],
+			[5, ["May", "Sept"]],
+		]);
+	});
+
+	it("labels a single month once", () => {
+		const panel = buildPricePanel([
+			product("one", [store("LIDL", [point("2026-04", 100)])]),
+		]);
+		expect(panel?.cards[0]).toMatchObject({
+			monthCount: 1,
+			ends: [{ monthLabel: "Apr", priceText: "€1.00" }],
 		});
 	});
 });

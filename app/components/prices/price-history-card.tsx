@@ -1,7 +1,7 @@
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { ArrowDownIcon, ArrowUpIcon, EqualsIcon } from "~/components/icons";
 import { describeCount } from "~/lib/format";
-import type { PriceCard, PriceMonth } from "~/lib/price-history-cards";
+import type { PriceCard } from "~/lib/price-history-cards";
 import { Marker, PriceHistoryChart } from "./price-history-chart";
 
 function ChangeMeta({ change }: { change: NonNullable<PriceCard["change"]> }) {
@@ -61,13 +61,7 @@ function Legend({ card }: { card: PriceCard }) {
 }
 
 /** Every plotted figure as a table, for a screen reader — the chart itself is decoration to one. */
-function PriceTable({
-	card,
-	months,
-}: {
-	card: PriceCard;
-	months: PriceMonth[];
-}) {
+function PriceTable({ card }: { card: PriceCard }) {
 	return (
 		// `sr-only` on the `<table>` itself doesn't clip it — a table ignores the
 		// 1px box — so its rows pushed the page wider. The wrapper clips instead.
@@ -89,7 +83,7 @@ function PriceTable({
 				<tbody>
 					{card.tooltips.map((tooltip) => (
 						<tr key={tooltip.monthIndex}>
-							<th scope="row">{months[tooltip.monthIndex].longLabel}</th>
+							<th scope="row">{card.months[tooltip.monthIndex].longLabel}</th>
 							{card.series.map((series) => {
 								const row = tooltip.rows.find(
 									(r) => r.storeName === series.storeName,
@@ -110,13 +104,7 @@ function PriceTable({
 	);
 }
 
-export function PriceHistoryCard({
-	card,
-	months,
-}: {
-	card: PriceCard;
-	months: PriceMonth[];
-}) {
+export function PriceHistoryCard({ card }: { card: PriceCard }) {
 	return (
 		<PanelCard
 			title={card.title}
@@ -134,10 +122,10 @@ export function PriceHistoryCard({
 					{card.sentence}
 				</p>
 				<div className="mt-6">
-					<PriceHistoryChart card={card} months={months} />
+					<PriceHistoryChart card={card} />
 				</div>
 				<Legend card={card} />
-				<PriceTable card={card} months={months} />
+				<PriceTable card={card} />
 			</div>
 		</PanelCard>
 	);
