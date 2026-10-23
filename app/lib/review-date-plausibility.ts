@@ -165,3 +165,19 @@ export function checkTransactionYear(
 export function transactionYearMessage(check: TransactionYearCheck): string {
 	return `Enter a transaction date between ${check.minYear} and ${check.maxYear}`;
 }
+
+/**
+ * How the receipt summary should show the date, read off the cue that is
+ * showing rather than judged a second time: `error` while the date can't be
+ * saved, `warning` while it only looks wrong (until "It's correct" hides the
+ * cue), `ok` otherwise.
+ */
+export type SummaryDateStatus = "ok" | "warning" | "error";
+
+export function summaryDateStatus(
+	showDateCue: boolean,
+	yearCheck: TransactionYearCheck,
+): SummaryDateStatus {
+	if (!yearCheck.inRange) return "error";
+	return showDateCue ? "warning" : "ok";
+}

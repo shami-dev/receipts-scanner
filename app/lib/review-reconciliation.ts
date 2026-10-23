@@ -18,6 +18,7 @@
  */
 import type { CanonicalReceipt } from "~/lib/extraction-schema";
 import { toReconciliationReceipt } from "~/lib/extraction-schema";
+import { lineDiscountCents } from "~/lib/line-discount";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { reconcileReceipt } from "~/lib/reconciliation";
 
@@ -29,6 +30,13 @@ export interface DraftReconciliation {
 	 * recomputed here and must track any change to how `checkTotal` forms it.
 	 */
 	linesTotalCents: number;
+	/**
+	 * Everything taken off the lines' printed prices: each line's discount
+	 * plus any basket-level one. The footer shows `Items` as
+	 * `linesTotalCents + discountCents` above a `Discounts` row of this, so
+	 * the two subtract back to exactly `linesTotalCents` by construction.
+	 */
+	discountCents: number;
 	/**
 	 * `true` when the `total` oracle passes: the lines equal the total paid, or
 	 * land within the half-cent-per-weighed-line rounding tolerance the oracle
@@ -74,6 +82,9 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 	const linesTotalCents =
 		input.items.reduce((sum, item) => sum + item.totalPriceCents, 0) -
 		(input.basketDiscountCents ?? 0);
+	const discountCents =
+		draft.items.reduce((sum, entry) => sum + lineDiscountCents(entry.item), 0) +
+		Math.max(0, draft.basketDiscountCents ?? 0);
 
 	// Items removed this session (`draft.excludedCents`) already explain part
 	// of any gap between the lines and the total — net them out before asking
@@ -91,6 +102,7 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 
 	return {
 		linesTotalCents,
+		discountCents,
 		matches: !totalFailed,
 		gapCents: adjustedTotalPaidCents - linesTotalCents,
 	};

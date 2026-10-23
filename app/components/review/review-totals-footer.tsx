@@ -44,6 +44,11 @@ export function TotalsBadge({
 interface TotalsSumsProps {
 	/** Net line total, in cents — `reconcileDraft`'s `linesTotalCents`. */
 	linesTotalCents: number;
+	/**
+	 * Everything taken off the printed prices, in cents — `reconcileDraft`'s
+	 * `discountCents`. Items shows the prices before it, so the rows add up.
+	 */
+	discountCents: number;
 	/** The receipt's printed total, in cents. */
 	totalPaidCents: number;
 	/**
@@ -57,13 +62,17 @@ interface TotalsSumsProps {
 }
 
 /**
- * The sums at the bottom of a receipt: the lines' sum, anything removed this
- * session, then Total paid under a dashed rule, with the verdict badge beside
- * it. The review footer adds its controls below; the read-only receipt page
- * shows the sums alone.
+ * The sums at the bottom of a receipt: the lines' printed prices, the
+ * discounts taken off them, anything removed this session, then Total paid
+ * under a dashed rule, with the verdict badge beside it. Items is
+ * `linesTotalCents + discountCents`, so Items − Discounts + Removed is exactly
+ * what the verdict compares with Total paid: a free item (6.80 + 1.20 − 1.20)
+ * reads as adding up instead of as 1.20 lost. The review footer adds its
+ * controls below; the read-only receipt page shows the sums alone.
  */
 export function TotalsSums({
 	linesTotalCents,
+	discountCents,
 	totalPaidCents,
 	excludedCents,
 	currency,
@@ -74,8 +83,14 @@ export function TotalsSums({
 		<dl className="flex flex-col gap-2 text-sm">
 			<div className="flex items-baseline justify-between gap-4">
 				<dt className="text-base-content/70">Items</dt>
-				<dd className="font-mono">{money(linesTotalCents)}</dd>
+				<dd className="font-mono">{money(linesTotalCents + discountCents)}</dd>
 			</div>
+			{discountCents > 0 && (
+				<div className="flex items-baseline justify-between gap-4">
+					<dt className="text-base-content/70">Discounts</dt>
+					<dd className="font-mono">−{money(discountCents)}</dd>
+				</div>
+			)}
 			{excludedCents > 0 && (
 				<div className="flex items-baseline justify-between gap-4">
 					<dt className="text-base-content/70">Removed by you</dt>
@@ -120,6 +135,7 @@ interface ReviewTotalsFooterProps extends TotalsSumsProps {
  */
 export function ReviewTotalsFooter({
 	linesTotalCents,
+	discountCents,
 	totalPaidCents,
 	excludedCents,
 	currency,
@@ -134,6 +150,7 @@ export function ReviewTotalsFooter({
 		<div className="flex flex-col gap-4">
 			<TotalsSums
 				linesTotalCents={linesTotalCents}
+				discountCents={discountCents}
 				totalPaidCents={totalPaidCents}
 				excludedCents={excludedCents}
 				currency={currency}

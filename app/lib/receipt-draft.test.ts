@@ -382,6 +382,21 @@ describe("addItem / removeItem", () => {
 		});
 	});
 
+	it("lets a hand-added row be weighed, keeping its typed total and deriving the unit price", () => {
+		let draft = addItem(createReceiptDraft(makeExtracted()));
+		expect(draft.items[2].item.unit).toBe("pieces");
+		draft = updateItemField(draft, 2, "unit", "kg");
+		draft = updateItemPriceInput(draft, 2, "total", "3.00");
+		draft = commitItemQuantity(updateItemQuantityInput(draft, 2, "1.5"), 2);
+		expect(draft.items[2].item).toMatchObject({
+			unit: "kg",
+			quantity: 1.5,
+			totalPriceCents: 300,
+			unitPriceCents: 200,
+		});
+		expect(missingItemFields(draft.items[2])).not.toContain("quantity");
+	});
+
 	it("leaves the totals alone when a hand-added row is removed", () => {
 		// Adding a line and taking it back out is a no-op, not a €3 exclusion
 		// the reconciliation cue keeps netting against the total.

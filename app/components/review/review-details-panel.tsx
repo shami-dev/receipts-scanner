@@ -6,7 +6,10 @@ import { Panel } from "~/components/ui/panel";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
-import { transactionDateInputBounds } from "~/lib/review-date-plausibility";
+import {
+	type SummaryDateStatus,
+	transactionDateInputBounds,
+} from "~/lib/review-date-plausibility";
 import type { TotalsStatus } from "~/lib/review-reconciliation";
 import { KNOWN_CHAIN_NAMES } from "~/lib/store-chain";
 
@@ -30,6 +33,8 @@ interface ReviewDetailsPanelProps {
 	totalFieldHint?: string;
 	/** The date-plausibility cue, rendered full-width right after the Date/Currency row. */
 	dateCue?: ReactNode;
+	/** The same cue's verdict for the summary's date (`summaryDateStatus`). */
+	dateStatus: SummaryDateStatus;
 	onStoreChange: (field: "name" | "address", value: string) => void;
 	onTransactionDateChange: (isoDate: string) => void;
 	onTotalPaidChange: (value: string) => void;
@@ -65,6 +70,7 @@ export function ReviewDetailsPanel({
 	totalPaidWarning,
 	totalFieldHint,
 	dateCue,
+	dateStatus,
 	onStoreChange,
 	onTransactionDateChange,
 	onTotalPaidChange,
@@ -103,6 +109,7 @@ export function ReviewDetailsPanel({
 					storeName={store.name}
 					address={store.address}
 					transactionDate={transactionDate}
+					dateStatus={dateStatus}
 					totalText={totalText}
 					totalsStatus={totalsStatus}
 					currency={currency}
