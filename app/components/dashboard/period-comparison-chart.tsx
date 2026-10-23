@@ -1,10 +1,9 @@
-import type { CSSProperties } from "react";
 import {
-	ArrowDownIcon,
-	ArrowUpIcon,
-	EqualsIcon,
-	InfoIcon,
-} from "~/components/icons";
+	ChartScale,
+	HATCH,
+	pct,
+	SpendingStrip,
+} from "~/components/dashboard/spending-chart-parts";
 import { describeCount } from "~/lib/format";
 import type { PeriodComparison } from "~/lib/period-comparison";
 
@@ -25,26 +24,12 @@ import type { PeriodComparison } from "~/lib/period-comparison";
  * chart takes whatever the subtitle and the strip leave.
  */
 
-const HATCH: CSSProperties = {
-	backgroundImage:
-		"repeating-linear-gradient(-45deg, transparent 0 3px, color-mix(in oklch, var(--color-base-100) 70%, transparent) 3px 5px)",
-};
-
-const pct = (fraction: number) =>
-	`${Math.max(0, Math.min(1, fraction)) * 100}%`;
-
 export function PeriodComparisonChart({
 	comparison,
 }: {
 	comparison: PeriodComparison;
 }) {
 	const { bars, ticks, strip } = comparison;
-	const Icon = {
-		above: ArrowUpIcon,
-		below: ArrowDownIcon,
-		same: EqualsIcon,
-		info: InfoIcon,
-	}[strip.kind];
 	const columns = bars.length === 1 ? "grid-cols-1" : "grid-cols-2";
 
 	return (
@@ -57,26 +42,7 @@ export function PeriodComparisonChart({
 				{/* Room above the columns for the printed figure. */}
 				<div className="ml-14 flex min-h-0 flex-1 flex-col">
 					<div className="relative mt-6 min-h-0 flex-1">
-						{/* The scale sits left of the plot (`right-full`), so it can't drift
-						 * from the gridlines however tall the label row below runs. */}
-						{ticks.map((tick) => (
-							<div key={tick.label} aria-hidden="true">
-								<span
-									className="absolute right-full mr-2 translate-y-1/2 whitespace-nowrap font-mono text-base-content/70 text-xs tabular-nums"
-									style={{ bottom: pct(tick.fraction) }}
-								>
-									{tick.label}
-								</span>
-								<div
-									className={`absolute inset-x-0 border-t ${
-										tick.fraction === 0
-											? "border-hairline"
-											: "border-hairline-soft"
-									}`}
-									style={{ bottom: pct(tick.fraction) }}
-								/>
-							</div>
-						))}
+						<ChartScale ticks={ticks} />
 						<ol
 							aria-label={comparison.chartLabel}
 							className={`relative grid h-full ${columns}`}
@@ -129,33 +95,7 @@ export function PeriodComparisonChart({
 
 				{/* Below `sm` the header carries the difference (`SpendingHeader`), so
 				 * the strip is down to the state — or gone, for a finished period. */}
-				<div
-					className={`shrink-0 items-start gap-2 rounded-field bg-primary/10 px-3 py-2 text-sm sm:flex ${
-						strip.compactSentence ? "flex" : "hidden"
-					}`}
-				>
-					<span className="flex h-5 shrink-0 items-center">
-						<Icon
-							aria-hidden
-							className="hidden h-4 w-4 text-primary sm:block"
-						/>
-						<InfoIcon aria-hidden className="h-4 w-4 text-primary sm:hidden" />
-					</span>
-					<div>
-						<p className="sm:hidden">{strip.compactSentence}</p>
-						<p className="hidden sm:block">{strip.sentence}</p>
-						{strip.detail && (
-							<p className="hidden text-base-content/70 sm:block">
-								{strip.detail}
-							</p>
-						)}
-						{strip.note && (
-							<p className="hidden text-base-content/70 sm:block">
-								{strip.note}
-							</p>
-						)}
-					</div>
-				</div>
+				<SpendingStrip strip={strip} />
 			</div>
 		</div>
 	);

@@ -32,6 +32,7 @@ import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatDateRangeCompact } from "~/lib/format";
 import { evictLoaderCache, withLoaderCache } from "~/lib/loader-cache";
 import {
+	buildMonthlyColumns,
 	buildPeriodComparison,
 	resolveComparisonPlan,
 } from "~/lib/period-comparison";
@@ -146,7 +147,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 	// "Monthly spending" sets the period against its equivalent span (see
 	// `resolveComparisonPlan`), so it queries that span's totals too — and the
-	// period's months, for presets long enough to quote a monthly average.
+	// period's months, for presets long enough to quote a monthly average and
+	// for Last 6 months, which draws them as columns instead of comparing.
 	const comparisonPlan = resolveComparisonPlan(
 		rangeParam,
 		{ from, to },
@@ -163,6 +165,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		totals,
 		comparisonTotals,
 	] = await Promise.all([
+		// Last 6 months' plan always quotes an average, so its columns come too.
 		comparisonPlan.monthlyAverage
 			? getMonthlySpendForUserInRange(user.id, from, to)
 			: [],
@@ -185,17 +188,26 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		totals.totalSpentCents,
 	);
 	const topCategory = byCategory.bars.find((bar) => !bar.hatched);
-	const periodComparison = buildPeriodComparison({
-		plan: comparisonPlan,
-		selectedTotals: totals,
-		comparisonTotals,
-		monthlyRows: monthlySpendRows,
-		topSpend: topCategory
-			? { label: topCategory.label, cents: topCategory.cents }
-			: null,
-		firstReceiptDate,
-		now,
-	});
+	const monthlySpending =
+		comparisonPlan.mode === "by-month"
+			? buildMonthlyColumns({
+					plan: comparisonPlan,
+					selectedTotals: totals,
+					monthlyRows: monthlySpendRows,
+					firstReceiptDate,
+					now,
+				})
+			: buildPeriodComparison({
+					plan: comparisonPlan,
+					selectedTotals: totals,
+					comparisonTotals,
+					monthlyRows: monthlySpendRows,
+					topSpend: topCategory
+						? { label: topCategory.label, cents: topCategory.cents }
+						: null,
+					firstReceiptDate,
+					now,
+				});
 	// By category's own denominator, so a share reads the same in both panels.
 	const bySubcategory = buildSubcategoryBreakdown(
 		subcategoryRows,
@@ -240,7 +252,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 	const payload = {
 		ready: true as const,
-		periodComparison,
+		monthlySpending,
 		byStore,
 		byCategory,
 		bySubcategory,
@@ -518,7 +530,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		rangeParam,
 		customFrom,
 		customTo,
-		periodComparison,
+		monthlySpending,
 		byStore,
 		byCategory,
 		bySubcategory,
@@ -564,7 +576,11 @@ function DashboardReady({ data }: { data: ReadyData }) {
 				totalCents={byCategory.totalCents}
 				caption={caption}
 				isReloading={isReloading}
-				headline={periodComparison?.headline ?? null}
+				headline={
+					monthlySpending?.kind === "comparison"
+						? monthlySpending.headline
+						: null
+				}
 				picker={
 					<DateRangePicker
 						activeId={rangeParam}
@@ -612,7 +628,7 @@ function DashboardReady({ data }: { data: ReadyData }) {
 				</PanelCard>
 
 				<MonthlySpendingPanel
-					comparison={periodComparison}
+					spending={monthlySpending}
 					className="lg:group-has-[[data-subs-expanded=true]]/main:col-span-2"
 				/>
 

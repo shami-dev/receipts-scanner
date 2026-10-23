@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from "~/lib/date-range";
+import { endOfDay, monthKeysInRange, startOfDay } from "~/lib/date-range";
 import {
 	describeCount,
 	formatCurrency,
@@ -43,6 +43,22 @@ export interface ComparisonTick {
 	fraction: number;
 }
 
+/** The scale down a chart's left, and the ceiling its columns are a fraction of. */
+function chartScale(maxCents: number): {
+	ticks: ComparisonTick[];
+	ceiling: number;
+} {
+	const values = axisTicks(maxCents);
+	const ceiling = values[values.length - 1];
+	return {
+		ticks: values.map((cents) => ({
+			label: formatWholeCurrency(cents),
+			fraction: cents / ceiling,
+		})),
+		ceiling,
+	};
+}
+
 interface Span {
 	from: Date;
 	to: Date;
@@ -55,6 +71,7 @@ export type ComparisonMode =
 	| "previous-days"
 	| "previous-months"
 	| "same-dates-last-year"
+	| "by-month"
 	| "none";
 
 export interface ComparisonPlan {
@@ -65,8 +82,9 @@ export interface ComparisonPlan {
 	};
 	/**
 	 * The span to set it against, or `null` with nothing to compare with: All
-	 * time, or a period whose same dates last month or year don't exist (30 Mar
-	 * against February) — an uneven pair is worse than none.
+	 * time, Last 6 months (drawn month by month instead), or a period whose same
+	 * dates last month or year don't exist (30 Mar against February) — an uneven
+	 * pair is worse than none.
 	 */
 	comparison: Span | null;
 	mode: ComparisonMode;
@@ -143,8 +161,10 @@ function previousPeriod(span: Span): Span {
  * - **This month**: the same dates last month (1-17 Sept vs 1-17 Aug).
  * - **Last month**: the whole month before it.
  * - **Last 30 days**, **custom**: the run of days of the same length just before.
- * - **Last 3 / 6 / 12 months**: the same, by day count — the window includes the
+ * - **Last 3 / 12 months**: the same, by day count — the window includes the
  *   current, part-run month, so a calendar-month pair would be uneven.
+ * - **Last 6 months**: none — one column per calendar month instead
+ *   (`buildMonthlyColumns`), the current one marked "to date".
  * - **Year to date**: the same dates last year.
  * - **All time**: none.
  */
@@ -194,8 +214,17 @@ function planFor(rangeId: string, selected: Span, now: Date): ComparisonPlan {
 				},
 				mode: "previous-month",
 			};
-		case "3months":
 		case "6months":
+			return {
+				...base,
+				// Five months have closed by the time the current one starts, so
+				// the columns can carry an average once the receipts span three.
+				monthlyAverage: true,
+				selected: { ...selected, inProgress: !isLastDayOfMonth(now) },
+				comparison: null,
+				mode: "by-month",
+			};
+		case "3months":
 		case "12months": {
 			const months = Number.parseInt(rangeId, 10);
 			return {
@@ -289,6 +318,7 @@ export interface ComparisonHeadline {
 }
 
 export interface PeriodComparison {
+	kind: "comparison";
 	/** One column with nothing to set it against, else the comparison then the selected period. */
 	bars: ComparisonBar[];
 	/** The scale down the left, zero first. */
@@ -479,6 +509,9 @@ export function buildPeriodComparison({
 	firstReceiptDate,
 	now,
 }: PeriodComparisonInput): PeriodComparison | null {
+	if (plan.mode === "by-month") {
+		throw new Error("A by-month plan is drawn by buildMonthlyColumns");
+	}
 	if (selectedTotals.receiptCount === 0) return null;
 
 	const { selected } = plan;
@@ -491,12 +524,9 @@ export function buildPeriodComparison({
 
 	const selectedCents = selectedTotals.totalSpentCents;
 	const comparisonCents = comparable ? comparisonTotals.totalSpentCents : 0;
-	const tickValues = axisTicks(Math.max(selectedCents, comparisonCents));
-	const ceiling = tickValues[tickValues.length - 1];
-	const ticks = tickValues.map((cents) => ({
-		label: formatWholeCurrency(cents),
-		fraction: cents / ceiling,
-	}));
+	const { ticks, ceiling } = chartScale(
+		Math.max(selectedCents, comparisonCents),
+	);
 
 	const singleMonth =
 		monthIndex(selected.from) === monthIndex(selected.to) &&
@@ -569,6 +599,7 @@ export function buildPeriodComparison({
 						: "Last month is shorter than this one."
 					: "Add more receipts to compare spending over time.";
 		return {
+			kind: "comparison",
 			bars: [selectedBar],
 			ticks,
 			strip: {
@@ -605,6 +636,7 @@ export function buildPeriodComparison({
 	const detail = `Compared with ${datesText(comparison)}`;
 
 	return {
+		kind: "comparison",
 		ticks,
 		bars: [
 			bar(
@@ -631,5 +663,115 @@ export function buildPeriodComparison({
 		},
 		subtitle: wording.subtitle,
 		chartLabel: `Spend, ${datesText(selected)} against ${datesText(comparison)}`,
+	};
+}
+
+export interface MonthColumn {
+	/** `YYYY-MM`. */
+	monthKey: string;
+	/** Under the column — "May". */
+	label: string;
+	/** The tooltip's heading, and the column's name for a screen reader — "May 2026". */
+	title: string;
+	/** Exact figure, with cents — the tooltip's. */
+	valueText: string;
+	/** Whole euros, printed over the column where there is room — "€303". */
+	shortValueText: string;
+	/** 0–1 of the chart's ceiling — the top tick. */
+	heightFraction: number;
+	receiptCount: number;
+	/** The current month, still running — hatched and labelled "to date". */
+	inProgress: boolean;
+}
+
+/** Last 6 months' panel content: one column per calendar month, oldest first. */
+export interface MonthlyColumns {
+	kind: "months";
+	columns: MonthColumn[];
+	/** The scale down the left, zero first. */
+	ticks: ComparisonTick[];
+	/** The month in progress and the monthly average — `null` with neither to say. */
+	strip: ComparisonStrip | null;
+	/** Names the chart for assistive tech. */
+	chartLabel: string;
+}
+
+/** What "Monthly spending" draws for a period. */
+export type MonthlySpending = PeriodComparison | MonthlyColumns;
+
+export interface MonthlyColumnsInput {
+	plan: ComparisonPlan;
+	selectedTotals: Totals;
+	/** The selected period's spend per month — the columns. */
+	monthlyRows: MonthlySpendRow[];
+	firstReceiptDate: Date;
+	now: Date;
+}
+
+/**
+ * One column per calendar month the period touches, oldest → newest, or
+ * `null` when the period has no receipts. A month with none keeps its slot —
+ * no column, its label kept — so the columns stay evenly spaced and a gap
+ * reads as a gap. The current month is hatched and labelled "to date", so a
+ * month that has barely started doesn't read as a drop.
+ */
+export function buildMonthlyColumns({
+	plan,
+	selectedTotals,
+	monthlyRows,
+	firstReceiptDate,
+	now,
+}: MonthlyColumnsInput): MonthlyColumns | null {
+	if (selectedTotals.receiptCount === 0) return null;
+
+	const { selected } = plan;
+	const byKey = new Map(monthlyRows.map((row) => [row.monthKey, row]));
+	const keys = monthKeysInRange(selected.from, selected.to);
+	const { ticks, ceiling } = chartScale(
+		Math.max(0, ...keys.map((key) => byKey.get(key)?.totalCents ?? 0)),
+	);
+
+	const columns = keys.map((monthKey): MonthColumn => {
+		const [year, month] = monthKey.split("-").map(Number);
+		const date = new Date(year, month - 1, 1);
+		const row = byKey.get(monthKey);
+		const cents = row?.totalCents ?? 0;
+		return {
+			monthKey,
+			label: monthShort(date),
+			title: `${monthLong(date)} ${year}`,
+			valueText: formatCurrency(cents),
+			shortValueText: formatWholeCurrency(cents),
+			heightFraction: Math.max(0, cents) / ceiling,
+			receiptCount: row?.receiptCount ?? 0,
+			inProgress: selected.inProgress && monthIndex(date) === monthIndex(now),
+		};
+	});
+
+	const progress = selected.inProgress
+		? `${monthLong(now)} is in progress.`
+		: null;
+	const note = plan.monthlyAverage
+		? monthlyAverageNote(selected, monthlyRows, firstReceiptDate, now)
+		: null;
+	const lines = [progress, note].filter((line) => line !== null);
+
+	return {
+		kind: "months",
+		columns,
+		ticks,
+		strip:
+			lines.length === 0
+				? null
+				: {
+						kind: "info",
+						sentence: lines[0],
+						detail: null,
+						note: lines[1] ?? null,
+						// No header box carries anything for this view, so a phone gets
+						// the average too.
+						compactSentence: lines.join(" "),
+					},
+		chartLabel: `Spend by month, ${datesText(selected)}`,
 	};
 }
