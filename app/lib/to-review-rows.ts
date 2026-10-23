@@ -4,6 +4,7 @@ import type {
 	ScanningInboundEmail,
 } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
+import { splitDepositLines } from "./receipt-deposits";
 
 export interface ToReviewRow {
 	token: string;
@@ -48,7 +49,9 @@ export function mapPendingReceiptToToReviewRow(
 		store: entry.extracted.store.name.trim() || "Unknown store",
 		totalCents: entry.extracted.receipt.totalPaidCents,
 		currency: entry.extracted.receipt.currency,
-		itemCount: entry.extracted.receipt.items.length,
+		// Without deposit lines, which a row scanned before they were kept
+		// apart still has among its items — the count review will show.
+		itemCount: splitDepositLines(entry.extracted.receipt.items).items.length,
 		totalsMismatch:
 			(entry.extracted.receipt.reconciliation?.failures.length ?? 0) > 0,
 		transactionDate: entry.extracted.receipt.transactionDate,

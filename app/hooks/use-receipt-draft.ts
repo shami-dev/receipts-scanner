@@ -5,6 +5,7 @@ import type {
 } from "~/lib/openai.server";
 import {
 	addItem,
+	commitDeposit,
 	commitItemPrice,
 	commitItemQuantity,
 	commitTotalPaid,
@@ -13,6 +14,7 @@ import {
 	type PriceField,
 	type ReceiptDraft,
 	removeItem,
+	updateDepositInput,
 	updateItemField,
 	updateItemPriceInput,
 	updateItemQuantityInput,
@@ -26,6 +28,8 @@ export type ReceiptDraftActions = {
 	setTransactionDate: (isoDate: string) => void;
 	setTotalPaidInput: (value: string) => void;
 	commitTotalPaidInput: () => void;
+	setDepositInput: (value: string) => void;
+	commitDepositInput: () => void;
 	setItemField: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -73,6 +77,13 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 
 	const commitTotalPaidInput = useCallback(() => setDraft(commitTotalPaid), []);
 
+	const setDepositInput = useCallback(
+		(value: string) => setDraft((prev) => updateDepositInput(prev, value)),
+		[],
+	);
+
+	const commitDepositInput = useCallback(() => setDraft(commitDeposit), []);
+
 	const setItemField = useCallback(
 		<Field extends EditableItemField>(
 			id: number,
@@ -119,6 +130,8 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 			setTransactionDate,
 			setTotalPaidInput,
 			commitTotalPaidInput,
+			setDepositInput,
+			commitDepositInput,
 			setItemField,
 			setItemQuantityInput,
 			commitItemQuantityInput,

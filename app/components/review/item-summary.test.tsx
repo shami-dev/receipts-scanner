@@ -143,6 +143,7 @@ describe("TotalsSums", () => {
 				<TotalsSums
 					linesTotalCents={680}
 					discountCents={120}
+					depositCents={0}
 					excludedCents={50}
 					totalPaidCents={730}
 					currency="EUR"
@@ -162,6 +163,7 @@ describe("TotalsSums", () => {
 			<TotalsSums
 				linesTotalCents={680}
 				discountCents={0}
+				depositCents={0}
 				excludedCents={0}
 				totalPaidCents={680}
 				currency="EUR"
@@ -170,5 +172,53 @@ describe("TotalsSums", () => {
 		);
 		expect(html).toContain("€6.80");
 		expect(html).not.toContain("Discounts");
+	});
+
+	it("signs the Deposits row and places it after Discounts", () => {
+		const charged = text(
+			renderToStaticMarkup(
+				<TotalsSums
+					linesTotalCents={680}
+					discountCents={120}
+					depositCents={30}
+					excludedCents={0}
+					totalPaidCents={710}
+					currency="EUR"
+					status={{ kind: "match" }}
+				/>,
+			),
+		);
+		expect(charged.indexOf("Deposits")).toBeGreaterThan(
+			charged.indexOf("Discounts"),
+		);
+		expect(charged).toContain("+€0.30");
+
+		const returned = renderToStaticMarkup(
+			<TotalsSums
+				linesTotalCents={680}
+				discountCents={0}
+				depositCents={-10}
+				excludedCents={0}
+				totalPaidCents={670}
+				currency="EUR"
+				status={{ kind: "match" }}
+			/>,
+		);
+		expect(returned).toContain("−€0.10");
+	});
+
+	it("draws no Deposits row without a deposit", () => {
+		const html = renderToStaticMarkup(
+			<TotalsSums
+				linesTotalCents={680}
+				discountCents={0}
+				depositCents={0}
+				excludedCents={0}
+				totalPaidCents={680}
+				currency="EUR"
+				status={{ kind: "match" }}
+			/>,
+		);
+		expect(html).not.toContain("Deposits");
 	});
 });

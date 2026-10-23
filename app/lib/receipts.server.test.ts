@@ -2405,6 +2405,31 @@ describe("updateReceiptForUser", () => {
 		expect(await db.select().from(schema.receiptItems)).toHaveLength(1);
 	});
 
+	it("writes the deposits, and reads them back", async () => {
+		const withDeposit = receipt(
+			"Lidl",
+			[line({ rawName: "Leite", totalPriceCents: 178 })],
+			198,
+		);
+		withDeposit.receipt.depositCents = 20;
+		await confirm(withDeposit);
+		const before = await saved();
+		expect(before.depositCents).toBe(20);
+		expect(before.items).toHaveLength(1);
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		const edited = savedReceiptToExtraction(before);
+		edited.receipt.depositCents = -10;
+		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
+		expect((await saved()).depositCents).toBe(-10);
+
+		delete edited.receipt.depositCents;
+		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
+		expect((await saved()).depositCents).toBe(0);
+	});
+
 	it("re-points an untouched line at the product it already had", async () => {
 		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
 		const [itemBefore] = await db.select().from(schema.receiptItems);

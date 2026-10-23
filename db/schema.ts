@@ -361,6 +361,18 @@ export const receipts = sqliteTable(
 		currency: text("currency").notNull().default("EUR"),
 
 		/**
+		 * The receipt's bottle/can deposits, net and signed: a charge adds, a
+		 * refund voucher subtracts. Kept apart from the lines because a deposit
+		 * is neither an item nor spend on one — `total_paid_cents` includes it,
+		 * the category and product sums (which read `receipt_items`) don't.
+		 *
+		 * 0 on a receipt saved before this column existed: its deposit lines, if
+		 * any, were saved as Not food items or removed, and nothing backfills
+		 * them.
+		 */
+		depositCents: integer("deposit_cents").notNull().default(0),
+
+		/**
 		 * Cloudinary `public_id` of the source file this receipt was extracted
 		 * from. Confirming a receipt used to drop this even though the blob
 		 * survives in Cloudinary — kept so a confirmed receipt can be traced back

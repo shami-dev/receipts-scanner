@@ -2,6 +2,7 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
+import { splitDepositLines } from "~/lib/receipt-deposits";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
 import { canonicalStoreName } from "~/lib/store-name";
 
@@ -51,6 +52,14 @@ export type ReceiptDraft = {
 	 * `total` oracle does. Usually absent.
 	 */
 	basketDiscountCents?: number;
+	/**
+	 * The receipt's deposits, net and signed (`receipt-deposits.ts`) — one
+	 * amount, not lines. Counted towards the total paid by the live
+	 * reconciliation check, never towards the items.
+	 */
+	depositCents: number;
+	/** Raw text of the Deposits field; blank for no deposit. */
+	depositInput: string;
 	items: ReceiptItemDraft[];
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
 	nextItemId: number;
@@ -206,6 +215,14 @@ export function inputToCents(value: string): number {
 	return Math.round(parseAmount(value) * 100);
 }
 
+/** What the Deposits field accepts: blank, or a signed amount with at most two decimals. */
+export const VALID_DEPOSIT_INPUT = /^(-?\d+(\.\d{1,2})?)?$/;
+
+/** The Deposits field stays blank, rather than `0.00`, on a receipt with none. */
+export function depositToInput(cents: number): string {
+	return cents === 0 ? "" : centsToInput(cents);
+}
+
 /**
  * The unit-price input needs a number, but the receipt may not have printed a
  * unit price at all. An unprinted one shows as `0.00` and only becomes a real
@@ -230,6 +247,10 @@ export function fromDateInputValue(value: string): string {
 /**
  * Builds the review form's state from an extraction.
  *
+ * Deposit lines are split off the items here as well as at ingest: a pending
+ * row extracted before ingest did it still has them among its items, and
+ * would otherwise be reviewed as a negative-priced item.
+ *
  * The per-line `pantryRelevant` flag is read defensively even though the type
  * says it is always there: a draft is stored as JSON in `pending_receipts` and
  * replayed days later, so a review opened after this shipped may be reading a
@@ -238,6 +259,10 @@ export function fromDateInputValue(value: string): string {
  * asked for.
  */
 export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
+	const { items, depositCents: lineDepositCents } = splitDepositLines(
+		extracted.receipt.items,
+	);
+	const depositCents = (extracted.receipt.depositCents ?? 0) + lineDepositCents;
 	return {
 		store: {
 			...extracted.store,
@@ -248,14 +273,16 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		totalPaidCents: extracted.receipt.totalPaidCents,
 		totalPaidInput: centsToInput(extracted.receipt.totalPaidCents),
 		basketDiscountCents: extracted.receipt.basketDiscountCents,
-		items: extracted.receipt.items.map((item, index) => ({
+		depositCents,
+		depositInput: depositToInput(depositCents),
+		items: items.map((item, index) => ({
 			id: index,
 			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
 			quantityInput: quantityInputFor(item.quantity),
 			unitInput: unitPriceToInput(item.unitPriceCents),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
-		nextItemId: extracted.receipt.items.length,
+		nextItemId: items.length,
 		excludedCents: 0,
 	};
 }
@@ -268,6 +295,8 @@ export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
 			totalPaidCents: draft.totalPaidCents,
 			currency: draft.currency,
 			basketDiscountCents: draft.basketDiscountCents,
+			// Left out at 0, like on the extraction: absent means none.
+			...(draft.depositCents !== 0 && { depositCents: draft.depositCents }),
 			items: draft.items.map((entry) => entry.item),
 		},
 	};
@@ -348,6 +377,24 @@ export function commitTotalPaid(draft: ReceiptDraft): ReceiptDraft {
 		totalPaidCents: Math.round(amount * 100),
 		excludedCents: 0,
 	};
+}
+
+/**
+ * Keystroke on the Deposits field: keep the raw text, track the parsed cents.
+ * Unlike the total it may go negative — a refund voucher larger than the
+ * charges — and blank means none.
+ */
+export function updateDepositInput(
+	draft: ReceiptDraft,
+	value: string,
+): ReceiptDraft {
+	return { ...draft, depositInput: value, depositCents: inputToCents(value) };
+}
+
+/** Blur on the Deposits field: two decimals, or blank for none. */
+export function commitDeposit(draft: ReceiptDraft): ReceiptDraft {
+	const depositCents = inputToCents(draft.depositInput);
+	return { ...draft, depositCents, depositInput: depositToInput(depositCents) };
 }
 
 function mapItem(
@@ -645,6 +692,9 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 		return `Finish item ${unfinished + 1} or remove it`;
 	}
 	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
+	if (!VALID_DEPOSIT_INPUT.test(draft.depositInput.trim())) {
+		return "Enter deposits as an amount, like 0.30 or -0.10";
+	}
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still
 	// saves — that stays advisory (`review-date-plausibility.ts`) — but one

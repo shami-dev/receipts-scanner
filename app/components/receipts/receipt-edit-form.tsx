@@ -173,6 +173,7 @@ export function ReceiptEditForm({
 							transactionDate={draft.transactionDate}
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
+							depositInput={draft.depositInput}
 							dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
@@ -193,6 +194,8 @@ export function ReceiptEditForm({
 							onTransactionDateChange={actions.setTransactionDate}
 							onTotalPaidChange={actions.setTotalPaidInput}
 							onTotalPaidBlur={actions.commitTotalPaidInput}
+							onDepositChange={actions.setDepositInput}
+							onDepositBlur={actions.commitDepositInput}
 						/>
 
 						<Panel
@@ -202,6 +205,7 @@ export function ReceiptEditForm({
 								<ReviewTotalsFooter
 									linesTotalCents={reconciliation.linesTotalCents}
 									discountCents={reconciliation.discountCents}
+									depositCents={reconciliation.depositCents}
 									totalPaidCents={draft.totalPaidCents}
 									excludedCents={draft.excludedCents}
 									currency={draft.currency}

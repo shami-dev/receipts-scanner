@@ -77,6 +77,22 @@ describe("isWritableReceiptEdit", () => {
 		expect(isWritableReceiptEdit(extracted)).toBe(false);
 	});
 
+	it("accepts a signed whole-cent deposit and refuses a fractional one", () => {
+		expect(isWritableReceiptEdit(makeExtracted({ depositCents: -10 }))).toBe(
+			true,
+		);
+		expect(isWritableReceiptEdit(makeExtracted({ depositCents: 0.5 }))).toBe(
+			false,
+		);
+	});
+
+	it("rejects a deposit sent as a line", () => {
+		const extracted = makeExtracted({
+			items: [makeItem(), makeItem({ rawName: "DEPOSITO", isDeposit: true })],
+		});
+		expect(isWritableReceiptEdit(extracted)).toBe(false);
+	});
+
 	it("rejects a negative total", () => {
 		const extracted = makeExtracted({ totalPaidCents: -1 });
 		expect(isWritableReceiptEdit(extracted)).toBe(false);

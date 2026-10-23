@@ -56,8 +56,9 @@ type UnscaledBar = Omit<CategoryBar, "sharePercent" | "widthFraction">;
  * spend, plus whatever of the receipt totals no categorised line accounts for.
  *
  * The bars have to sum to the page's total, so that remainder is a row
- * rather than a footnote — unscanned lines, discounts taken off the total and
- * cent-level rounding all live in it. It always comes last, whatever its size:
+ * rather than a footnote — unscanned lines, discounts taken off the total,
+ * bottle deposits (paid, but kept out of the items) and cent-level rounding
+ * all live in it. It always comes last, whatever its size:
  * it is not a category, so it is not ranked among them. It can only ever be a
  * *positive* remainder: line totals summing past the paid total (a
  * receipt-level discount spread across the lines) leaves nothing to show, and

@@ -105,6 +105,7 @@ export function ReceiptView({
 								<TotalsSums
 									linesTotalCents={reconciliation.linesTotalCents}
 									discountCents={reconciliation.discountCents}
+									depositCents={reconciliation.depositCents}
 									totalPaidCents={receipt.totalPaidCents}
 									excludedCents={draft.excludedCents}
 									currency={receipt.currency}

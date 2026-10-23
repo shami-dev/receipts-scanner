@@ -1,6 +1,7 @@
 import { CheckIcon } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
 import { formatCurrency } from "~/lib/format";
+import { formatDeposit } from "~/lib/receipt-deposits";
 import type { TotalsStatus } from "~/lib/review-reconciliation";
 
 /**
@@ -49,6 +50,11 @@ interface TotalsSumsProps {
 	 * `discountCents`. Items shows the prices before it, so the rows add up.
 	 */
 	discountCents: number;
+	/**
+	 * The receipt's deposits, signed, in cents — `reconcileDraft`'s
+	 * `depositCents`. Its own row, since a deposit is paid but isn't an item.
+	 */
+	depositCents: number;
 	/** The receipt's printed total, in cents. */
 	totalPaidCents: number;
 	/**
@@ -63,16 +69,19 @@ interface TotalsSumsProps {
 
 /**
  * The sums at the bottom of a receipt: the lines' printed prices, the
- * discounts taken off them, anything removed this session, then Total paid
- * under a dashed rule, with the verdict badge beside it. Items is
- * `linesTotalCents + discountCents`, so Items − Discounts + Removed is exactly
- * what the verdict compares with Total paid: a free item (6.80 + 1.20 − 1.20)
- * reads as adding up instead of as 1.20 lost. The review footer adds its
- * controls below; the read-only receipt page shows the sums alone.
+ * discounts taken off them, the deposits ("+€0.30" charged, "−€0.10"
+ * returned), anything removed this session, then Total paid under a dashed
+ * rule, with the verdict badge beside it. Items is
+ * `linesTotalCents + discountCents`, so Items − Discounts + Deposits +
+ * Removed is exactly what the verdict compares with Total paid: a free item
+ * (6.80 + 1.20 − 1.20) reads as adding up instead of as 1.20 lost. The review
+ * footer adds its controls below; the read-only receipt page shows the sums
+ * alone.
  */
 export function TotalsSums({
 	linesTotalCents,
 	discountCents,
+	depositCents,
 	totalPaidCents,
 	excludedCents,
 	currency,
@@ -89,6 +98,12 @@ export function TotalsSums({
 				<div className="flex items-baseline justify-between gap-4">
 					<dt className="text-base-content/70">Discounts</dt>
 					<dd className="font-mono">−{money(discountCents)}</dd>
+				</div>
+			)}
+			{depositCents !== 0 && (
+				<div className="flex items-baseline justify-between gap-4">
+					<dt className="text-base-content/70">Deposits</dt>
+					<dd className="font-mono">{formatDeposit(depositCents, currency)}</dd>
 				</div>
 			)}
 			{excludedCents > 0 && (
@@ -136,6 +151,7 @@ interface ReviewTotalsFooterProps extends TotalsSumsProps {
 export function ReviewTotalsFooter({
 	linesTotalCents,
 	discountCents,
+	depositCents,
 	totalPaidCents,
 	excludedCents,
 	currency,
@@ -151,6 +167,7 @@ export function ReviewTotalsFooter({
 			<TotalsSums
 				linesTotalCents={linesTotalCents}
 				discountCents={discountCents}
+				depositCents={depositCents}
 				totalPaidCents={totalPaidCents}
 				excludedCents={excludedCents}
 				currency={currency}

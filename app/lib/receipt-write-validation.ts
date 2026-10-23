@@ -10,8 +10,9 @@ import {
  * on a client-supplied payload before trusting none of it further.
  *
  * Money must arrive as integer cents and quantities as finite numbers — both
- * feed `toNetLine`'s arithmetic — and each line's category and subcategory
- * must be a pair from the fixed taxonomy: the list is closed, and
+ * feed `toNetLine`'s arithmetic. Deposits arrive as the receipt's one signed
+ * amount, never as a line (`receipt-deposits.ts`). Each line's category and
+ * subcategory must be a pair from the fixed taxonomy: the list is closed, and
  * `lineTaxonomy` (`receipts.server.ts`) refuses anything else.
  */
 export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
@@ -22,12 +23,15 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 			typeof edited.store.address === "string") &&
 		Number.isInteger(edited.receipt?.totalPaidCents) &&
 		edited.receipt.totalPaidCents >= 0 &&
+		(edited.receipt.depositCents === undefined ||
+			Number.isInteger(edited.receipt.depositCents)) &&
 		Array.isArray(edited.receipt.items) &&
 		edited.receipt.items.length > 0 &&
 		!Number.isNaN(new Date(edited.receipt.transactionDate).getTime()) &&
 		edited.receipt.items.every(
 			(item) =>
 				typeof item?.rawName === "string" &&
+				item.isDeposit !== true &&
 				typeof item.subcategory === "string" &&
 				typeof item.productType === "string" &&
 				isValidCategoryId(item.category) &&
