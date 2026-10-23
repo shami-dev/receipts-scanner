@@ -8,10 +8,15 @@ import {
 import { ItemSummary } from "~/components/review/item-summary";
 import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
-import { formatCurrency } from "~/lib/format";
+import {
+	formatLinePrice,
+	lineDiscountCents,
+	lineDiscountHint,
+} from "~/lib/line-discount";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
 	type EditableItemField,
+	inputToCents,
 	type ManualItemField,
 	missingItemFields,
 	type PriceField,
@@ -51,7 +56,7 @@ interface ReviewItemRowProps {
 	 * fields only for a flagged, empty or malformed line. Off for the saved-
 	 * receipt editor, which is all editing. */
 	collapsible?: boolean;
-	/** For the collapsed summary's price. */
+	/** For the collapsed summary's price and the discount hint. */
 	currency?: string;
 }
 
@@ -144,10 +149,12 @@ function listMissing(missing: ManualItemField[]): string {
  * with keeping it.
  *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
- * checked against a reading, so it gets a shorter form — name, quantity, line
- * total, category, subcategory — with every field starting empty. Unit is
- * never stored and unit price is derived from the total, and product type is
- * the model's own label; asking for any of them would be busywork. It stays
+ * checked against a reading, so it gets a shorter form — name, quantity and
+ * unit, line total, category, subcategory — with every field starting empty
+ * but quantity (1) and unit (pieces). The unit select is the scanned rows'
+ * own, built from `UNITS`, so a unit added there appears here too. Unit price
+ * is derived from the total, and product type is the model's own label;
+ * asking for either would be busywork. It stays
  * `warning` until a name, a positive quantity, a price, a category and a
  * subcategory are all filled (`missingItemFields`), and Save refuses it
  * until then.
@@ -261,9 +268,18 @@ export function ReviewItemRow({
 		warning: "bg-warning/5",
 	} as const;
 
-	const priceText = VALID_PRICE.test(entry.totalInput.trim())
-		? formatCurrency(Math.round(Number(entry.totalInput) * 100), currency)
-		: "—";
+	// A discount stays on the line through an edit to its total
+	// (`setPriceCents`), so the summary and the hint under the total field
+	// both show what was taken off and from what.
+	const discountCents = lineDiscountCents(item);
+	const { priceText, discountText } = VALID_PRICE.test(entry.totalInput.trim())
+		? formatLinePrice(inputToCents(entry.totalInput), discountCents, currency)
+		: { priceText: "—", discountText: undefined };
+	const discountHint = lineDiscountHint(
+		item.totalPriceCents,
+		discountCents,
+		currency,
+	);
 	const productType = item.productType.trim();
 	const printedName = item.rawName.trim();
 	const categoryPath = [
@@ -339,11 +355,16 @@ export function ReviewItemRow({
 			/>
 		</label>
 	);
+	// The hint sits outside the label, so it describes the input rather than
+	// becoming part of its name.
 	const totalField = (
-		<label className="flex flex-col gap-2">
-			<span className="text-sm font-medium text-base-content/70">
+		<div className="flex flex-col gap-2">
+			<label
+				htmlFor={`item-${index}-totalPrice`}
+				className="text-sm font-medium text-base-content/70"
+			>
 				Item total
-			</span>
+			</label>
 			<input
 				id={`item-${index}-totalPrice`}
 				type="text"
@@ -356,8 +377,19 @@ export function ReviewItemRow({
 					onPriceChange(id, "total", toDecimalText(e.target.value))
 				}
 				onBlur={() => onPriceBlur(id, "total")}
+				aria-describedby={
+					discountHint ? `item-${index}-discount-hint` : undefined
+				}
 			/>
-		</label>
+			{discountHint && (
+				<span
+					id={`item-${index}-discount-hint`}
+					className="text-xs text-base-content/70"
+				>
+					{discountHint}
+				</span>
+			)}
+		</div>
 	);
 
 	// On every line — food or not — so removing one is never buried behind a
@@ -446,6 +478,7 @@ export function ReviewItemRow({
 					<ItemSummary
 						title={productType || printedName || "New item"}
 						priceText={priceText}
+						discountText={discountText}
 						printedName={printedName}
 						categoryPath={categoryPath}
 						note={
@@ -569,10 +602,10 @@ export function ReviewItemRow({
 				<div className="flex flex-col gap-3">
 					<div className="grid grid-cols-2 gap-3">
 						{quantityField}
-						{manual ? totalField : unitField}
+						{unitField}
 					</div>
 					{!manual && unitPriceField}
-					{!manual && totalField}
+					{totalField}
 
 					{!isFlagged && removeControl}
 				</div>

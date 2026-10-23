@@ -16,6 +16,7 @@ import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	summaryDateStatus,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
@@ -82,7 +83,9 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 	},
 	receipt: {
 		transactionDate: "2026-08-27T12:00:00",
-		// 474 + 283 + 399 + 189 — the lines reconcile against the total.
+		// 474 + 283 + 399 + 189 + 0 — the lines reconcile against the total.
+		// The yoghurt is two-for-one and the bread free, so the footer shows
+		// Items €16.54 and Discounts −€3.09 above the same €13.45.
 		totalPaidCents: 1345,
 		currency: "EUR",
 		items: [
@@ -133,17 +136,32 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 			},
 			{
 				rawName: "Iogurte Grego Natural 4x",
-				quantity: 1,
+				quantity: 2,
 				unit: "pieces",
 				unitPriceCents: 189,
-				grossPriceCents: 189,
-				discountCents: 0,
+				grossPriceCents: 378,
+				discountCents: 189,
 				totalPriceCents: 189,
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "DAIRY",
 				subcategory: "Yogurt",
 				productType: "Greek Yogurt",
+				pantryRelevant: true,
+			},
+			{
+				rawName: "Pão de Forma OFERTA",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 120,
+				grossPriceCents: 120,
+				discountCents: 120,
+				totalPriceCents: 0,
+				taxClass: "B",
+				taxRatePercent: 6,
+				category: "BAKERY",
+				subcategory: "Bread & Rolls",
+				productType: "Sliced Bread",
 				pantryRelevant: true,
 			},
 		],
@@ -505,6 +523,7 @@ export default function DevFlowB() {
 									transactionDate={draft.transactionDate}
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
+									dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 									totalsStatus={totals}
 									totalPaidWarning={showCue}
 									dateCue={
@@ -552,6 +571,7 @@ export default function DevFlowB() {
 									<div className="border-t border-hairline px-5 py-4">
 										<ReviewTotalsFooter
 											linesTotalCents={reconciliation.linesTotalCents}
+											discountCents={reconciliation.discountCents}
 											totalPaidCents={draft.totalPaidCents}
 											excludedCents={draft.excludedCents}
 											currency={draft.currency}

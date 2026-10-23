@@ -3,6 +3,7 @@ import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
 	MIN_TRANSACTION_YEAR,
+	summaryDateStatus,
 	transactionDateCalendarDay,
 	transactionDateInputBounds,
 	transactionYearMessage,
@@ -177,5 +178,20 @@ describe("transactionDateInputBounds", () => {
 			min: "2000-01-01",
 			max: "2026-03-05",
 		});
+	});
+});
+
+describe("summaryDateStatus", () => {
+	const now = new Date("2026-10-23T12:00:00.000Z");
+
+	it("is an error whenever the year can't be saved", () => {
+		const check = checkTransactionYear("3016-08-30T12:00:00.000Z", now);
+		expect(summaryDateStatus(true, check)).toBe("error");
+	});
+
+	it("warns while the date cue is showing, and clears with it", () => {
+		const check = checkTransactionYear("2019-08-30T12:00:00.000Z", now);
+		expect(summaryDateStatus(true, check)).toBe("warning");
+		expect(summaryDateStatus(false, check)).toBe("ok");
 	});
 });

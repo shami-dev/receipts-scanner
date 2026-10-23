@@ -6,6 +6,7 @@ import { TotalsSums } from "~/components/review/review-totals-footer";
 import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency } from "~/lib/format";
+import { formatLinePrice, lineDiscountCents } from "~/lib/line-discount";
 import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
@@ -97,6 +98,7 @@ export function ReceiptView({
 								storeName={storeName}
 								address={store.address}
 								transactionDate={receipt.transactionDate}
+								dateStatus="ok"
 								totalText={money(receipt.totalPaidCents)}
 								totalsStatus={totals}
 								currency={receipt.currency}
@@ -111,6 +113,7 @@ export function ReceiptView({
 							<div className="flex flex-col gap-4">
 								<TotalsSums
 									linesTotalCents={reconciliation.linesTotalCents}
+									discountCents={reconciliation.discountCents}
 									totalPaidCents={receipt.totalPaidCents}
 									excludedCents={draft.excludedCents}
 									currency={receipt.currency}
@@ -142,7 +145,11 @@ export function ReceiptView({
 							>
 								<ItemSummary
 									title={item.productType.trim() || item.rawName.trim()}
-									priceText={money(item.totalPriceCents)}
+									{...formatLinePrice(
+										item.totalPriceCents,
+										lineDiscountCents(item),
+										receipt.currency,
+									)}
 									priceDetail={quantityLabel(item)}
 									printedName={item.rawName.trim()}
 									categoryPath={[

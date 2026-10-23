@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 interface ItemSummaryProps {
 	/** The product type, else the printed name, else a placeholder. */
 	title: string;
-	/** The line total as it should read, e.g. "€1.56" or "—". */
+	/** The line total as it should read, e.g. "€1.56", "Free" or "—". */
 	priceText: string;
+	/** A discounted line's amount off, e.g. "€0.40 off" (`formatLinePrice`). */
+	discountText?: string;
 	/** Small print under the price, e.g. "×2" or "1.24 kg". */
 	priceDetail?: string;
 	/** Shown only when it differs from the title. */
@@ -28,6 +30,7 @@ interface ItemSummaryProps {
 export function ItemSummary({
 	title,
 	priceText,
+	discountText,
 	priceDetail,
 	printedName,
 	categoryPath,
@@ -64,6 +67,9 @@ export function ItemSummary({
 			</span>
 			<span className="flex shrink-0 flex-col items-end font-mono">
 				<span className="font-medium text-sm leading-6">{priceText}</span>
+				{discountText && (
+					<span className="text-xs text-base-content/70">{discountText}</span>
+				)}
 				{priceDetail && (
 					<span className="text-xs text-base-content/70">{priceDetail}</span>
 				)}

@@ -42,6 +42,7 @@ import {
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	summaryDateStatus,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
 import { nextInQueue } from "~/lib/review-queue";
@@ -637,6 +638,7 @@ function ReviewReceiptForm({
 							transactionDate={draft.transactionDate}
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
+							dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
 							dateCue={
@@ -662,6 +664,7 @@ function ReviewReceiptForm({
 							footer={
 								<ReviewTotalsFooter
 									linesTotalCents={reconciliation.linesTotalCents}
+									discountCents={reconciliation.discountCents}
 									totalPaidCents={draft.totalPaidCents}
 									excludedCents={draft.excludedCents}
 									currency={draft.currency}

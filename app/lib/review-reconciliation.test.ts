@@ -55,6 +55,7 @@ describe("reconcileDraft", () => {
 		const result = reconcileDraft(draft(extracted()));
 		expect(result).toEqual({
 			linesTotalCents: 200,
+			discountCents: 0,
 			matches: true,
 			gapCents: 0,
 		});
@@ -95,6 +96,7 @@ describe("reconcileDraft", () => {
 		);
 		expect(result).toEqual({
 			linesTotalCents: 180,
+			discountCents: 20,
 			matches: true,
 			gapCents: 0,
 		});
@@ -169,6 +171,80 @@ describe("reconcileDraft", () => {
 		expect(result.gapCents).toBe(30);
 	});
 
+	it("adds up a free item: Items minus Discounts is the net line total", () => {
+		// 6.80 + 1.20 − 1.20 = 6.80: a bought item and a second one given free.
+		const result = reconcileDraft(
+			draft(
+				extracted({
+					totalPaidCents: 680,
+					items: [
+						item({ grossPriceCents: 680, totalPriceCents: 680 }),
+						item({
+							grossPriceCents: 120,
+							discountCents: 120,
+							totalPriceCents: 0,
+						}),
+					],
+				}),
+			),
+		);
+		expect(result.linesTotalCents).toBe(680);
+		expect(result.discountCents).toBe(120);
+		expect(result.linesTotalCents + result.discountCents).toBe(800);
+		expect(result.matches).toBe(true);
+	});
+
+	it("counts line and basket discounts together, and never a negative one", () => {
+		const result = reconcileDraft(
+			draft(
+				extracted({
+					totalPaidCents: 120,
+					basketDiscountCents: 20,
+					items: [
+						item({
+							grossPriceCents: 100,
+							discountCents: 40,
+							totalPriceCents: 60,
+						}),
+						item({ discountCents: -5, totalPriceCents: 80 }),
+					],
+				}),
+			),
+		);
+		expect(result.linesTotalCents).toBe(120);
+		expect(result.discountCents).toBe(60);
+	});
+
+	it("keeps Items minus Discounts equal to the net lines with a negative basket discount", () => {
+		const result = reconcileDraft(
+			draft(extracted({ totalPaidCents: 220, basketDiscountCents: -20 })),
+		);
+		expect(result.linesTotalCents).toBe(220);
+		expect(result.discountCents).toBe(0);
+		expect(result.matches).toBe(true);
+	});
+
+	it("keeps a line's discount when its total is edited", () => {
+		let d = draft(
+			extracted({
+				totalPaidCents: 160,
+				items: [
+					item({
+						grossPriceCents: 100,
+						discountCents: 40,
+						totalPriceCents: 60,
+					}),
+					item(),
+				],
+			}),
+		);
+		d = updateItemPriceInput(d, d.items[0].id, "total", "0.50");
+
+		const result = reconcileDraft(d);
+		expect(result.discountCents).toBe(40);
+		expect(result.linesTotalCents).toBe(150);
+	});
+
 	it("clears the removal's effect once the reviewer hand-edits the total", () => {
 		// Removing a line and then typing a total that already accounts for it
 		// must not double-subtract the removed amount.
@@ -183,8 +259,18 @@ describe("reconcileDraft", () => {
 });
 
 describe("totalsStatus", () => {
-	const matching = { linesTotalCents: 200, matches: true, gapCents: 0 };
-	const short = { linesTotalCents: 200, matches: false, gapCents: 120 };
+	const matching = {
+		linesTotalCents: 200,
+		discountCents: 0,
+		matches: true,
+		gapCents: 0,
+	};
+	const short = {
+		linesTotalCents: 200,
+		discountCents: 0,
+		matches: false,
+		gapCents: 120,
+	};
 
 	it("reports a match even before a total is typed", () => {
 		expect(

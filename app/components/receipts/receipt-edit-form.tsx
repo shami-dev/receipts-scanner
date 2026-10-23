@@ -22,6 +22,7 @@ import {
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	summaryDateStatus,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
@@ -172,6 +173,7 @@ export function ReceiptEditForm({
 							transactionDate={draft.transactionDate}
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
+							dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
 							dateCue={
@@ -197,6 +199,7 @@ export function ReceiptEditForm({
 							footer={
 								<ReviewTotalsFooter
 									linesTotalCents={reconciliation.linesTotalCents}
+									discountCents={reconciliation.discountCents}
 									totalPaidCents={draft.totalPaidCents}
 									excludedCents={draft.excludedCents}
 									currency={draft.currency}
@@ -221,6 +224,7 @@ export function ReceiptEditForm({
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
+									currency={draft.currency}
 								/>
 							))}
 						</Panel>
