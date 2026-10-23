@@ -1,9 +1,12 @@
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
+	Link,
 	NavLink,
 	Outlet,
 	type ShouldRevalidateFunctionArgs,
+	useLocation,
 } from "react-router";
+import { EmailArrivalNotice } from "~/components/email-arrival-notice";
 import {
 	ChartBarIcon,
 	ChartLineIcon,
@@ -14,11 +17,18 @@ import {
 } from "~/components/icons";
 import { type NavLinkEntry, NavLinks } from "~/components/nav-links";
 import { UserMenu } from "~/components/user-menu";
+import { useRefreshOnReturn } from "~/hooks/use-refresh-on-return";
+import { isTaskScreen, pagePathname } from "~/lib/app-shell";
 import { requireUserMiddleware } from "~/lib/auth-middleware.server";
 import { userContext } from "~/lib/context";
-import { countFailedInboundEmails } from "~/lib/inbound-email.server";
+import { parseEmailSeen } from "~/lib/cookies.server";
+import { emailArrivalsFrom, postEmailSeen } from "~/lib/email-arrivals";
+import { listFailedInboundEmails } from "~/lib/inbound-email.server";
 import { servedFromLoaderCache } from "~/lib/loader-cache";
-import { countPendingReceipts } from "~/lib/pending-receipt.server";
+import {
+	countPendingReceipts,
+	summarizeEmailedReceiptsSince,
+} from "~/lib/pending-receipt.server";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 
 import type { Route } from "./+types/layout";
@@ -27,8 +37,21 @@ export const middleware: Route.MiddlewareFunction[] = [requireUserMiddleware];
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
+	// /to-review shows everything that arrived by email, so a visit there is
+	// the user being told: no arrival notice on it, and the clock moves to now.
+	// Not by a `Set-Cookie` here: hovering a To review link prefetches
+	// `/to-review.data` with every route's loader, this one included, and that
+	// would mark everything seen unseen. The time goes back as
+	// `markEmailSeenAt`, and the component posts it once the page has actually
+	// rendered. Times are whole seconds, so a receipt landing in the same second as the
+	// visit (after the page read its list) goes unannounced; the To review
+	// count still has it. A failed email counts by when it was received, so
+	// one still scanning during a visit and failing after it isn't announced
+	// either — the visit showed it as scanning.
+	const onToReview = pagePathname(request.url) === "/to-review";
+	const emailSeen = onToReview ? null : await parseEmailSeen(request);
 	// Independent reads, run concurrently.
-	const [quota, pendingCount, failedEmailCount] = await Promise.all([
+	const [quota, pendingCount, failedEmails, emailedReady] = await Promise.all([
 		// The scan allowance is computed on every upload but was never shown; an
 		// exhausted limit surfaced only as a generic error on `/upload`. The
 		// chip makes it visible from anywhere in the app.
@@ -38,13 +61,26 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		countPendingReceipts(user.id),
 		// A failed email is also something waiting on the user, so it counts
 		// toward the same badge rather than being invisible until `/to-review`.
-		countFailedInboundEmails(user.id, { request }),
+		listFailedInboundEmails(user.id, { request }),
+		onToReview ? null : summarizeEmailedReceiptsSince(user.id, emailSeen),
 	]);
-	return {
+	const loaded = {
 		user,
+		markEmailSeenAt: onToReview ? Math.floor(Date.now() / 1000) : null,
 		quota: { remaining: quota.remaining, limit: quota.limit },
-		pendingCount: pendingCount + failedEmailCount,
+		pendingCount: pendingCount + failedEmails.length,
+		// What came in by email since the user was last told — the arrival
+		// notice. Failed emails count by when they were received.
+		emailArrivals: emailedReady
+			? emailArrivalsFrom(
+					emailedReady,
+					failedEmails
+						.map(({ receivedAt }) => receivedAt)
+						.filter((at) => emailSeen === null || at > emailSeen),
+				)
+			: null,
 	};
+	return loaded;
 }
 
 // Search-param-only navs on these two pathnames never change what this loader
@@ -66,7 +102,8 @@ export function shouldRevalidate({
 	// with no server request at all, as long as this loader doesn't make one.
 	// The nav badge and quota chip keep the values from the last load — every
 	// action in this tab still reloads them; a receipt that arrives by email
-	// shows on the next navigation the cache doesn't answer.
+	// shows on the next navigation the cache doesn't answer, or when the tab
+	// comes back into view (`useRefreshOnReturn`).
 	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) {
 		return false;
 	}
@@ -81,9 +118,18 @@ export function shouldRevalidate({
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
-	const { user, quota, pendingCount } = loaderData;
+	const { user, quota, pendingCount, emailArrivals, markEmailSeenAt } =
+		loaderData;
 	const menuPanelRef = useRef<HTMLDivElement>(null);
 	const menuPanelId = useId();
+	const { pathname, search } = useLocation();
+	const taskScreen = isTaskScreen(pathname, search);
+	useRefreshOnReturn(!taskScreen);
+	// See `markEmailSeenAt` in the loader. A failed post only means the notice
+	// shows these arrivals once more.
+	useEffect(() => {
+		if (markEmailSeenAt !== null) void postEmailSeen(markEmailSeenAt);
+	}, [markEmailSeenAt]);
 
 	// Ordered by the job each does: understand (Dashboard, then Prices — the
 	// same question per product), inspect (Receipts), resolve exceptions (To
@@ -192,10 +238,43 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			</nav>
 
 			{/* Horizontal inset only narrows below `sm` — a phone has less room to
-			 * give up than a tablet or desktop does. */}
-			<div className="px-3 py-4 sm:p-4">
+			 * give up than a tablet or desktop does. Where the Upload button
+			 * floats, the bottom inset grows by its 48px plus its 16px offset, so
+			 * the last row of a list can scroll out from under it. */}
+			<div className={`px-3 pt-4 sm:p-4 ${taskScreen ? "pb-4" : "pb-20"}`}>
 				<Outlet />
 			</div>
+
+			{/* Below `sm` Upload is otherwise only inside the ☰ menu, so after a
+			 * save lands on the dashboard there's no visible way to add the next
+			 * receipt. daisyUI's `fab` places it bottom-right; a single child
+			 * with no `tabindex` is a plain button, not a speed dial. Not on
+			 * task screens: the editors' sticky save bar sits in that corner,
+			 * and on `/upload` it would link to the page itself. The flash toast
+			 * lifts clear of it (`app.css`, `[data-upload-fab]`) by this
+			 * button's `btn-lg` 48px plus a gap — resize one, resize both. */}
+			{taskScreen ? null : (
+				<div
+					data-upload-fab
+					className="fab bottom-[max(1rem,env(safe-area-inset-bottom))] sm:hidden"
+				>
+					<Link
+						to="/upload"
+						prefetch="intent"
+						aria-label="Upload receipts"
+						className="btn btn-circle btn-lg btn-primary focus-ring shadow-lg"
+					>
+						<CloudArrowUpIcon aria-hidden className="h-6 w-6" />
+					</Link>
+				</div>
+			)}
+
+			{/* The loader already sends no arrivals on /to-review; checked here
+			 * too, so a cached copy of that page could never show the notice
+			 * over the list it describes. */}
+			{emailArrivals && !taskScreen && pathname !== "/to-review" ? (
+				<EmailArrivalNotice arrivals={emailArrivals} />
+			) : null}
 		</div>
 	);
 }

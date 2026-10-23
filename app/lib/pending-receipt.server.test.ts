@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
@@ -432,5 +433,56 @@ describe("listPendingReceipts", () => {
 		await expect(pendingReceipts.countPendingReceipts("nobody")).resolves.toBe(
 			0,
 		);
+	});
+});
+
+describe("summarizeEmailedReceiptsSince", () => {
+	const eqId = (id: string) => eq(schema.pendingReceipts.id, id);
+
+	async function add(
+		userId: string,
+		source: "upload" | "email",
+		createdAt: Date,
+	): Promise<void> {
+		const id = await pendingReceipts.setPendingReceipt({
+			userId,
+			filename: "r.pdf",
+			cloudinaryPublicId: `receipts/${userId}/${createdAt.getTime()}.pdf`,
+			contentType: "application/pdf",
+			extracted,
+			source,
+		});
+		await db.update(schema.pendingReceipts).set({ createdAt }).where(eqId(id));
+	}
+
+	const at = (iso: string) => new Date(iso);
+
+	it("counts only this user's emailed reviews, with the newest arrival", async () => {
+		await add(USER_ID, "email", at("2026-10-23T10:00:00Z"));
+		await add(USER_ID, "email", at("2026-10-23T11:00:00Z"));
+		await add(USER_ID, "upload", at("2026-10-23T12:00:00Z"));
+		await add(OTHER_USER_ID, "email", at("2026-10-23T13:00:00Z"));
+
+		await expect(
+			pendingReceipts.summarizeEmailedReceiptsSince(USER_ID, null),
+		).resolves.toEqual({ count: 2, latestAt: at("2026-10-23T11:00:00Z") });
+	});
+
+	it("counts only what arrived after the given time, not at it", async () => {
+		await add(USER_ID, "email", at("2026-10-23T10:00:00Z"));
+		await add(USER_ID, "email", at("2026-10-23T11:00:00Z"));
+
+		await expect(
+			pendingReceipts.summarizeEmailedReceiptsSince(
+				USER_ID,
+				at("2026-10-23T10:00:00Z"),
+			),
+		).resolves.toEqual({ count: 1, latestAt: at("2026-10-23T11:00:00Z") });
+		await expect(
+			pendingReceipts.summarizeEmailedReceiptsSince(
+				USER_ID,
+				at("2026-10-23T11:00:00Z"),
+			),
+		).resolves.toEqual({ count: 0, latestAt: null });
 	});
 });

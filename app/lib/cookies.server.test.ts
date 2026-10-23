@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { parseTheme, themeCookie } from "~/lib/cookies.server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	advanceEmailSeen,
+	emailSeenCookie,
+	parseEmailSeen,
+	parseTheme,
+	themeCookie,
+} from "~/lib/cookies.server";
 
 async function requestWithCookie(value: string): Promise<Request> {
 	const setCookie = await themeCookie.serialize(value);
@@ -39,5 +45,62 @@ describe("themeCookie", () => {
 	it("clears with Max-Age=0", async () => {
 		const header = await themeCookie.serialize("", { maxAge: 0 });
 		expect(header).toMatch(/Max-Age=0/);
+	});
+});
+
+describe("parseEmailSeen / advanceEmailSeen", () => {
+	const NOW = Date.parse("2026-10-23T12:00:00Z") / 1000;
+
+	async function withSeen(seconds: unknown): Promise<Request> {
+		const cookie = (await emailSeenCookie.serialize(seconds)).split(";")[0];
+		return new Request("https://example.test/", {
+			headers: { Cookie: cookie },
+		});
+	}
+
+	async function seenAfter(header: string): Promise<Date | null> {
+		const cookie = header.split(";")[0];
+		return parseEmailSeen(
+			new Request("https://example.test/", { headers: { Cookie: cookie } }),
+		);
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("reads whole, non-negative seconds and nothing else", async () => {
+		expect(await parseEmailSeen(await withSeen(NOW))).toEqual(
+			new Date(NOW * 1000),
+		);
+		expect(await parseEmailSeen(new Request("https://example.test/"))).toBe(
+			null,
+		);
+		for (const junk of [-1, 1.5, "123", null]) {
+			expect(await parseEmailSeen(await withSeen(junk))).toBeNull();
+		}
+	});
+
+	it("moves forward, but never past now", async () => {
+		vi.useFakeTimers({ now: NOW * 1000 });
+		expect(
+			await seenAfter(
+				await advanceEmailSeen(await withSeen(NOW - 60), NOW - 10),
+			),
+		).toEqual(new Date((NOW - 10) * 1000));
+		expect(
+			await seenAfter(
+				await advanceEmailSeen(await withSeen(NOW - 60), NOW + 99),
+			),
+		).toEqual(new Date(NOW * 1000));
+	});
+
+	it("never moves backwards", async () => {
+		vi.useFakeTimers({ now: NOW * 1000 });
+		expect(
+			await seenAfter(
+				await advanceEmailSeen(await withSeen(NOW - 10), NOW - 60),
+			),
+		).toEqual(new Date((NOW - 10) * 1000));
 	});
 });
