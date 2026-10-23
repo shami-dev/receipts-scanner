@@ -53,9 +53,8 @@ export const canonicalLineSchema = z
 		 * when true, the way `lineKind` is only written for a line that isn't a
 		 * plain product. A gold deposit line is also marked
 		 * `lineKind: "deposit"`, which is what the bench would score — no gold
-		 * receipt has one yet. Nothing in the app reads it yet: until
-		 * deposits are kept apart from items, a deposit line is reviewed like
-		 * any other and Pass 2 files it as not food.
+		 * receipt has one yet. The app takes these lines out of the items at
+		 * ingest and keeps their sum on the receipt (`receipt-deposits.ts`).
 		 */
 		isDeposit: z.literal(true).optional(),
 		/** Set when a rendered page and its own PDF text layer disagree — bench/README.md's `lidl-A` case. */

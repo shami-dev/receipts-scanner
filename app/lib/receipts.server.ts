@@ -416,6 +416,8 @@ export type ReceiptDetail = {
 	storeAddress: string | null;
 	transactionDate: Date;
 	totalPaidCents: number;
+	/** Signed; 0 for none — see `receipts.depositCents`. */
+	depositCents: number;
 	currency: string;
 	sourcePublicId: string | null;
 	sourceFilename: string | null;
@@ -460,6 +462,7 @@ export async function getReceiptForUser(
 		storeAddress: row.store.address,
 		transactionDate: row.transactionDate,
 		totalPaidCents: row.totalPaidCents,
+		depositCents: row.depositCents,
 		currency: row.currency,
 		sourcePublicId: row.sourcePublicId,
 		sourceFilename: row.sourceFilename,
@@ -1709,6 +1712,7 @@ export async function persistExtractedReceipts(
 				storeId: store.id,
 				transactionDate,
 				totalPaidCents: receiptData.receipt.totalPaidCents,
+				depositCents: receiptData.receipt.depositCents ?? 0,
 				currency: receiptData.receipt.currency,
 				sourcePublicId: source.publicId,
 				sourceFilename: source.filename,
@@ -1813,7 +1817,8 @@ export async function withLearnedClassifications(
 
 /**
  * Overwrites a saved receipt with an edited copy, in one userId-scoped atomic
- * batch: store, date and total on the `receipts` row, and every line replaced.
+ * batch: store, date, total and deposits on the `receipts` row, and every
+ * line replaced.
  * Currency and the source-file columns are left as they were — the edit form
  * cannot change either. Two round trips however many lines: the ownership
  * check and the store lookup together, then the batch (`writeAtomically`).
@@ -1919,6 +1924,7 @@ export async function updateReceiptForUser(
 				storeId: store.id,
 				transactionDate,
 				totalPaidCents: edited.receipt.totalPaidCents,
+				depositCents: edited.receipt.depositCents ?? 0,
 			})
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
 		db.delete(receiptItems).where(eq(receiptItems.receiptId, ownedReceiptId)),

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { CanonicalLine } from "./extraction-schema";
 import {
 	buildClassificationPrompt,
+	separateDeposits,
 	validateClassification,
 } from "./openai.server";
+import { NonPurchaseError } from "./receipt-purchase-check";
 import {
 	CATEGORY_IDS,
 	canonicalizeSubcategory,
@@ -120,5 +123,37 @@ describe("validateClassification", () => {
 		expect(() => validateClassification([item({})], 2)).toThrow(
 			/returned 1 items, expected 2/,
 		);
+	});
+});
+
+describe("separateDeposits", () => {
+	const line = (rawName: string, cents: number, isDeposit?: true) =>
+		({
+			rawName,
+			quantity: 1,
+			unit: "pieces",
+			unitPriceCents: cents,
+			grossPriceCents: cents,
+			discountCents: 0,
+			totalPriceCents: cents,
+			taxClass: "B",
+			taxRatePercent: 6,
+			...(isDeposit && { isDeposit }),
+		}) satisfies CanonicalLine;
+
+	it("keeps deposit lines away from Pass 2 and sums them, signed", () => {
+		const { lines, depositCents } = separateDeposits([
+			line("AGUA LUSO", 89),
+			line("DEPOSITO EMBALAGEM", 10, true),
+			line("VALE REEMBOLSO DEPOSITOS", -30, true),
+		]);
+		expect(lines.map((l) => l.rawName)).toEqual(["AGUA LUSO"]);
+		expect(depositCents).toBe(-20);
+	});
+
+	it("refuses a slip that is nothing but deposits", () => {
+		expect(() =>
+			separateDeposits([line("VALE REEMBOLSO DEPOSITOS", -30, true)]),
+		).toThrow(NonPurchaseError);
 	});
 });

@@ -7,6 +7,7 @@ import {
 	commitTotalPaid,
 	createReceiptDraft,
 	removeItem,
+	updateDepositInput,
 	updateItemPriceInput,
 	updateTotalPaidInput,
 } from "~/lib/receipt-draft";
@@ -56,9 +57,41 @@ describe("reconcileDraft", () => {
 		expect(result).toEqual({
 			linesTotalCents: 200,
 			discountCents: 0,
+			depositCents: 0,
 			matches: true,
 			gapCents: 0,
 		});
+	});
+
+	it("counts deposits towards the total paid, not the items", () => {
+		const result = reconcileDraft(
+			draft(extracted({ totalPaidCents: 220, depositCents: 20 })),
+		);
+		expect(result).toEqual({
+			linesTotalCents: 200,
+			discountCents: 0,
+			depositCents: 20,
+			matches: true,
+			gapCents: 0,
+		});
+	});
+
+	it("nets a refund voucher larger than the charges off the total", () => {
+		const result = reconcileDraft(
+			draft(extracted({ totalPaidCents: 190, depositCents: -10 })),
+		);
+		expect(result.matches).toBe(true);
+	});
+
+	it("reports a gap a missing deposit leaves", () => {
+		const result = reconcileDraft(draft(extracted({ totalPaidCents: 230 })));
+		expect(result.matches).toBe(false);
+		expect(result.gapCents).toBe(30);
+		const fixed = reconcileDraft(
+			updateDepositInput(draft(extracted({ totalPaidCents: 230 })), "0.30"),
+		);
+		expect(fixed.matches).toBe(true);
+		expect(fixed.gapCents).toBe(0);
 	});
 
 	it("reports a positive gap when a line looks missing", () => {
@@ -97,6 +130,7 @@ describe("reconcileDraft", () => {
 		expect(result).toEqual({
 			linesTotalCents: 180,
 			discountCents: 20,
+			depositCents: 0,
 			matches: true,
 			gapCents: 0,
 		});
@@ -262,12 +296,14 @@ describe("totalsStatus", () => {
 	const matching = {
 		linesTotalCents: 200,
 		discountCents: 0,
+		depositCents: 0,
 		matches: true,
 		gapCents: 0,
 	};
 	const short = {
 		linesTotalCents: 200,
 		discountCents: 0,
+		depositCents: 0,
 		matches: false,
 		gapCents: 120,
 	};

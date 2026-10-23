@@ -50,6 +50,7 @@ const STATES = [
 	{ id: "non-purchase", label: "9 · Not a purchase" },
 	{ id: "unsaved", label: "10 · Unsaved changes" },
 	{ id: "swapped-date", label: "11 · Day and year swapped" },
+	{ id: "deposits", label: "12 · Deposits" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -75,6 +76,8 @@ const NOTES: Record<StateId, string> = {
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
 	"swapped-date":
 		"The date the model read is more than a year old, but swapping its year and day gives a date in the last 60 days — what happens when a yy-mm-dd receipt is read as dd-mm-yy (or the other way round, which lands in the future). v2 of the extraction prompt reasons from the receipt's country to avoid it; this is the net under that. The amber cue names the swapped date and offers it as a button beside \"It's correct\"; the photo is still the judge. Using it fills the Date field and the cue clears.",
+	deposits:
+		"A bottle/can deposit is neither food nor spend on a product, and a refund voucher is a negative price no item row can hold. So deposit lines never become items: ingest folds them into one signed amount on the receipt, and the Items footer shows it as its own Deposits row between Discounts and Total paid — here +€0.20, for €0.30 charged and €0.10 returned, so the sums still add up. The amount is one editable field beside Total paid (blank for none; a minus sign for a refund). Category and product spend never see it; the dashboard's headline total is still what was paid.",
 	unsaved:
 		"Guards Review later, Cancel, a nav link, and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. Stay dismisses it in place; Leave lets the blocked navigation through and the edits are gone. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
@@ -286,6 +289,55 @@ const SWAPPED_DATE_FIXTURE: ExtractedReceipt = (() => {
 	};
 })();
 
+/**
+ * `GROCERY_FIXTURE` plus a bottle-deposit charge (+€0.30) and a refund voucher
+ * (−€0.10), paid €13.65. The deposit lines sit among the items, the shape a
+ * pending row extracted before ingest split them still has, so this also shows
+ * `createReceiptDraft` folding them into one Deposits amount.
+ */
+const DEPOSITS_FIXTURE: ExtractedReceipt = {
+	...GROCERY_FIXTURE,
+	receipt: {
+		...GROCERY_FIXTURE.receipt,
+		totalPaidCents: 1365,
+		items: [
+			...GROCERY_FIXTURE.receipt.items,
+			{
+				rawName: "DEPOSITO EMBALAGEM",
+				quantity: 3,
+				unit: "pieces",
+				unitPriceCents: 10,
+				grossPriceCents: 30,
+				discountCents: 0,
+				totalPriceCents: 30,
+				taxClass: "D",
+				taxRatePercent: 0,
+				isDeposit: true,
+				category: "OTHER",
+				subcategory: "Not Food",
+				productType: "Deposit",
+				pantryRelevant: false,
+			},
+			{
+				rawName: "VALE REEMBOLSO DEPOSITOS",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: -10,
+				grossPriceCents: -10,
+				discountCents: 0,
+				totalPriceCents: -10,
+				taxClass: "D",
+				taxRatePercent: 0,
+				isDeposit: true,
+				category: "OTHER",
+				subcategory: "Not Food",
+				productType: "Deposit",
+				pantryRelevant: false,
+			},
+		],
+	},
+};
+
 /** Same receipt as `GROCERY_FIXTURE` — a real total that reconciles — but Pass 2
  *  flagged it as maybe not a purchase. The corroborated case (nothing paid) is
  *  refused at ingest, so the only shape that reaches this screen is this one. */
@@ -409,6 +461,7 @@ export default function DevFlowB() {
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
 	const swappedDateDraft = useReceiptDraft(SWAPPED_DATE_FIXTURE);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
+	const depositsDraft = useReceiptDraft(DEPOSITS_FIXTURE);
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
@@ -428,7 +481,9 @@ export default function DevFlowB() {
 						? swappedDateDraft
 						: active === "non-purchase"
 							? nonPurchaseDraft
-							: groceryDraft;
+							: active === "deposits"
+								? depositsDraft
+								: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -545,6 +600,7 @@ export default function DevFlowB() {
 									transactionDate={draft.transactionDate}
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
+									depositInput={draft.depositInput}
 									dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 									totalsStatus={totals}
 									totalPaidWarning={showCue}
@@ -565,6 +621,8 @@ export default function DevFlowB() {
 									onTransactionDateChange={actions.setTransactionDate}
 									onTotalPaidChange={actions.setTotalPaidInput}
 									onTotalPaidBlur={actions.commitTotalPaidInput}
+									onDepositChange={actions.setDepositInput}
+									onDepositBlur={actions.commitDepositInput}
 								/>
 
 								<section className="rounded-box border border-hairline">
@@ -596,6 +654,7 @@ export default function DevFlowB() {
 										<ReviewTotalsFooter
 											linesTotalCents={reconciliation.linesTotalCents}
 											discountCents={reconciliation.discountCents}
+											depositCents={reconciliation.depositCents}
 											totalPaidCents={draft.totalPaidCents}
 											excludedCents={draft.excludedCents}
 											currency={draft.currency}

@@ -5,7 +5,11 @@ import { Combobox } from "~/components/ui/combobox";
 import { Panel } from "~/components/ui/panel";
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { fromDateInputValue, toDateInputValue } from "~/lib/receipt-draft";
+import {
+	fromDateInputValue,
+	toDateInputValue,
+	VALID_DEPOSIT_INPUT,
+} from "~/lib/receipt-draft";
 import {
 	type SummaryDateStatus,
 	transactionDateInputBounds,
@@ -31,6 +35,8 @@ interface ReviewDetailsPanelProps {
 	totalPaidWarning?: boolean;
 	/** Extra hint under the total field, e.g. when it disagrees with the lines. */
 	totalFieldHint?: string;
+	/** Raw text of the Deposits field: blank for none, negative for a refund. */
+	depositInput: string;
 	/** The date-plausibility cue, rendered full-width right after the Date/Currency row. */
 	dateCue?: ReactNode;
 	/** The same cue's verdict for the summary's date (`summaryDateStatus`). */
@@ -39,6 +45,8 @@ interface ReviewDetailsPanelProps {
 	onTransactionDateChange: (isoDate: string) => void;
 	onTotalPaidChange: (value: string) => void;
 	onTotalPaidBlur: () => void;
+	onDepositChange: (value: string) => void;
+	onDepositBlur: () => void;
 }
 
 /** A total the number input accepts: non-negative, at most two decimals. */
@@ -69,18 +77,22 @@ export function ReviewDetailsPanel({
 	totalsStatus,
 	totalPaidWarning,
 	totalFieldHint,
+	depositInput,
 	dateCue,
 	dateStatus,
 	onStoreChange,
 	onTransactionDateChange,
 	onTotalPaidChange,
 	onTotalPaidBlur,
+	onDepositChange,
+	onDepositBlur,
 }: ReviewDetailsPanelProps) {
 	const dateBounds = transactionDateInputBounds();
 	const fieldsValid =
 		store.name.trim() !== "" &&
 		toDateInputValue(transactionDate) !== "" &&
-		VALID_TOTAL.test(totalPaidInput.trim());
+		VALID_TOTAL.test(totalPaidInput.trim()) &&
+		VALID_DEPOSIT_INPUT.test(depositInput.trim());
 	const mustOpen = !fieldsValid || Boolean(dateCue);
 	const [open, setOpen] = useState(mustOpen);
 	// Latch: once something needs attention the panel stays open, so fixing it
@@ -219,6 +231,33 @@ export function ReviewDetailsPanel({
 							{totalFieldHint}
 						</span>
 					)}
+				</label>
+
+				{/* One amount for every bottle/can deposit on the receipt, kept
+				    out of the items: a charge is positive, a refund voucher
+				    negative. Part of what Total paid covers, so the Items
+				    footer counts it on the way there. No `inputMode="decimal"`:
+				    the iPhone's decimal pad has no minus key, and a refund needs
+				    one. */}
+				<label className="form-control flex flex-col gap-2">
+					<span className="text-sm font-medium text-base-content/70">
+						Deposits ({currency === "EUR" ? "€" : currency}, optional)
+					</span>
+					<input
+						id="deposit"
+						type="text"
+						autoComplete="off"
+						placeholder="0.00"
+						className="input input-bordered input-sm w-full font-mono"
+						value={depositInput}
+						// A pasted "−0,10" carries a typographic minus.
+						onChange={(e) =>
+							onDepositChange(
+								e.target.value.replace(",", ".").replace("\u2212", "-"),
+							)
+						}
+						onBlur={onDepositBlur}
+					/>
 				</label>
 			</div>
 		</Panel>

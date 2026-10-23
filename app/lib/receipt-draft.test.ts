@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	addItem,
+	commitDeposit,
 	commitItemPrice,
 	commitItemQuantity,
 	commitTotalPaid,
@@ -14,6 +15,7 @@ import {
 	removeItem,
 	toDateInputValue,
 	toExtractedReceipt,
+	updateDepositInput,
 	updateItemField,
 	updateItemPriceInput,
 	updateItemQuantityInput,
@@ -95,6 +97,75 @@ describe("createReceiptDraft", () => {
 	it("uppercases the store name from the scan", () => {
 		const draft = createReceiptDraft(makeExtracted());
 		expect(draft.store.name).toBe("REWE");
+	});
+});
+
+describe("deposits", () => {
+	const depositLine = (rawName: string, cents: number) => ({
+		...makeExtracted().receipt.items[0],
+		rawName,
+		quantity: 1,
+		unitPriceCents: cents,
+		grossPriceCents: cents,
+		totalPriceCents: cents,
+		isDeposit: true as const,
+	});
+
+	it("leaves the Deposits field blank on a receipt with none", () => {
+		const draft = createReceiptDraft(makeExtracted());
+		expect(draft.depositCents).toBe(0);
+		expect(draft.depositInput).toBe("");
+		expect(toExtractedReceipt(draft).receipt).not.toHaveProperty(
+			"depositCents",
+		);
+	});
+
+	it("folds deposit lines a pending row still carries into one amount", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.items.splice(
+			1,
+			0,
+			depositLine("DEPOSITO", 30),
+			depositLine("VALE REEMBOLSO DEPOSITOS", -10),
+		);
+		extracted.receipt.depositCents = 5;
+		const draft = createReceiptDraft(extracted);
+		expect(names(draft)).toEqual(["Milk", "Bread"]);
+		expect(draft.items.map((entry) => entry.id)).toEqual([0, 1]);
+		expect(draft.nextItemId).toBe(2);
+		expect(draft.depositCents).toBe(25);
+		expect(draft.depositInput).toBe("0.25");
+		expect(toExtractedReceipt(draft).receipt.depositCents).toBe(25);
+	});
+
+	it("takes a negative amount and normalises it on blur", () => {
+		let draft = updateDepositInput(createReceiptDraft(makeExtracted()), "-0.1");
+		expect(draft.depositCents).toBe(-10);
+		draft = commitDeposit(draft);
+		expect(draft.depositInput).toBe("-0.10");
+	});
+
+	it("blocks Save on a deposit the field can't read", () => {
+		const draft = updateDepositInput(
+			createReceiptDraft(makeExtracted()),
+			"12abc",
+		);
+		expect(validateDraft(draft)).toBe(
+			"Enter deposits as an amount, like 0.30 or -0.10",
+		);
+		expect(validateDraft(commitDeposit(draft))).toBeNull();
+	});
+
+	it("blanks the field again when cleared or zeroed", () => {
+		let draft = updateDepositInput(createReceiptDraft(makeExtracted()), "0.30");
+		draft = commitDeposit(updateDepositInput(draft, "0"));
+		expect(draft).toMatchObject({ depositCents: 0, depositInput: "" });
+		expect(
+			draftMatchesExtraction(
+				commitDeposit(updateDepositInput(draft, "")),
+				makeExtracted(),
+			),
+		).toBe(true);
 	});
 });
 

@@ -4,6 +4,7 @@ import {
 	addItem,
 	createReceiptDraft,
 	removeItem,
+	updateDepositInput,
 	updateItemField,
 	updateItemPriceInput,
 	updateTotalPaidInput,
@@ -20,6 +21,7 @@ const saved: ReceiptDetail = {
 	storeAddress: null,
 	transactionDate: new Date("2026-09-13T12:00:00.000Z"),
 	totalPaidCents: 3170,
+	depositCents: 0,
 	currency: "EUR",
 	sourcePublicId: null,
 	sourceFilename: null,
@@ -111,6 +113,13 @@ describe("savedReceiptToExtraction", () => {
 			"OTHER",
 		);
 	});
+
+	it("hands back the stored deposits", () => {
+		expect(
+			savedReceiptToExtraction({ ...saved, depositCents: -10 }).receipt
+				.depositCents,
+		).toBe(-10);
+	});
 });
 
 describe("describeDraftChanges", () => {
@@ -126,6 +135,13 @@ describe("describeDraftChanges", () => {
 		expect(describeDraftChanges(original, draft)).toEqual([
 			`Total ${eur(3170)} → ${eur(3420)}`,
 			"Frango: Fresh Beef, Pork & Lamb → Fresh Poultry",
+		]);
+	});
+
+	it("restates a deposit change with its sign", () => {
+		const draft = updateDepositInput(original, "-0.10");
+		expect(describeDraftChanges(original, draft)).toEqual([
+			`Deposits none → −${eur(10)}`,
 		]);
 	});
 

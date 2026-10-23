@@ -21,6 +21,7 @@ import {
 	type CanonicalReceipt,
 	toReconciliationReceipt,
 } from "./extraction-schema";
+import { splitDepositLines } from "./receipt-deposits";
 import {
 	NonPurchaseError,
 	shouldRefuseAsNonPurchase,
@@ -406,6 +407,14 @@ export type ExtractedReceipt = {
 		 */
 		basketDiscountCents?: number;
 		/**
+		 * The receipt's deposit lines, folded into one signed amount — see
+		 * `receipt-deposits.ts`. They are not in `items`. Optional: a pending row
+		 * written before deposits were kept apart has none, and may still carry
+		 * its deposit lines among the items, which `createReceiptDraft` splits
+		 * off the same way.
+		 */
+		depositCents?: number;
+		/**
 		 * The four-oracle arithmetic check over the receipt's own printed
 		 * numbers, from `reconcileReceipt`. Optional because rows persisted
 		 * before this field existed have no value here — always read with
@@ -629,6 +638,21 @@ async function classifyReceipt(
 }
 
 /**
+ * Takes a receipt's deposit lines out of its items, into one signed amount
+ * (`receipt-deposits.ts`). A slip with nothing but deposit lines — a return
+ * machine's voucher — has no purchase to review, and is refused like any
+ * other voucher.
+ */
+export function separateDeposits(items: CanonicalLine[]): {
+	lines: CanonicalLine[];
+	depositCents: number;
+} {
+	const { items: lines, depositCents } = splitDepositLines(items);
+	if (lines.length === 0) throw new NonPurchaseError();
+	return { lines, depositCents };
+}
+
+/**
  * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
  * using OpenAI. Two passes per file: Pass 1 reads the file for what's
  * literally printed (store, items, prices, date, total); Pass 2 classifies
@@ -656,11 +680,17 @@ export async function extractReceiptFromFile(
 			reconciliation,
 			output: extractionOutput,
 		} = await extractOneReceipt(client, filename, data, mimeType);
+
+		// Before Pass 2, so deposit lines are never classified. The
+		// reconciliation above already ran over every printed line, deposits
+		// included, which is what the paper adds up.
+		const { lines, depositCents } = separateDeposits(extraction.items);
+
 		const { classification, output: classificationOutput } =
 			await classifyReceipt(
 				client,
 				extraction.store.name,
-				extraction.items.map((item) => item.rawName),
+				lines.map((item) => item.rawName),
 			);
 
 		// A coupon or information slip forced through Pass 1's `.min(1)` items
@@ -678,7 +708,7 @@ export async function extractReceiptFromFile(
 			throw new NonPurchaseError();
 		}
 
-		const items: ExtractedReceiptItem[] = extraction.items.map((item, i) => ({
+		const items: ExtractedReceiptItem[] = lines.map((item, i) => ({
 			...item,
 			...classification.items[i],
 		}));
@@ -701,6 +731,7 @@ export async function extractReceiptFromFile(
 				// food-only tracker, and non-food is handled per line.
 				isPurchase: classification.isPurchase,
 				basketDiscountCents: extraction.basketDiscountCents,
+				...(depositCents !== 0 && { depositCents }),
 				items,
 				reconciliation,
 			},

@@ -38,15 +38,22 @@ export interface DraftReconciliation {
 	 */
 	discountCents: number;
 	/**
+	 * The receipt's deposits, signed (`ReceiptDraft.depositCents`). The footer
+	 * shows them as their own row after Discounts: they count towards the
+	 * total paid but are not items.
+	 */
+	depositCents: number;
+	/**
 	 * `true` when the `total` oracle passes: the lines equal the total paid, or
 	 * land within the half-cent-per-weighed-line rounding tolerance the oracle
 	 * allows. The cue is shown only when this is `false`.
 	 */
 	matches: boolean;
 	/**
-	 * `(totalPaidCents − excludedCents) − linesTotalCents` — netted against
-	 * whatever the reviewer has already removed this session, so it agrees
-	 * with `matches` even when a removal only partly explains a real gap.
+	 * `(totalPaidCents − excludedCents) − (linesTotalCents + depositCents)` —
+	 * netted against whatever the reviewer has already removed this session,
+	 * so it agrees with `matches` even when a removal only partly explains a
+	 * real gap.
 	 * Positive: the total is above the lines, so a line looks missing.
 	 * Negative: the lines overshoot it. Only meaningful when `matches` is
 	 * `false`.
@@ -78,10 +85,29 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 		items: draft.items.map((entry) => entry.item),
 	} satisfies CanonicalReceipt;
 
-	const input = toReconciliationReceipt(canonical);
+	const lineInput = toReconciliationReceipt(canonical);
+	// The deposit goes to the oracle as one more line, so `matches` covers
+	// `Items − Discounts + Deposits = Total paid` with the oracle's own
+	// tolerance; it is left out of `linesTotalCents`, which is the items alone.
+	const input = {
+		...lineInput,
+		items: [
+			...lineInput.items,
+			...(draft.depositCents !== 0
+				? [
+						{
+							rawName: "Deposits",
+							grossPriceCents: draft.depositCents,
+							discountCents: 0,
+							totalPriceCents: draft.depositCents,
+						},
+					]
+				: []),
+		],
+	};
 	const linesTotalCents =
-		input.items.reduce((sum, item) => sum + item.totalPriceCents, 0) -
-		(input.basketDiscountCents ?? 0);
+		lineInput.items.reduce((sum, item) => sum + item.totalPriceCents, 0) -
+		(lineInput.basketDiscountCents ?? 0);
 	const discountCents =
 		draft.items.reduce((sum, entry) => sum + lineDiscountCents(entry.item), 0) +
 		Math.max(0, draft.basketDiscountCents ?? 0);
@@ -103,8 +129,9 @@ export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
 	return {
 		linesTotalCents,
 		discountCents,
+		depositCents: draft.depositCents,
 		matches: !totalFailed,
-		gapCents: adjustedTotalPaidCents - linesTotalCents,
+		gapCents: adjustedTotalPaidCents - linesTotalCents - draft.depositCents,
 	};
 }
 

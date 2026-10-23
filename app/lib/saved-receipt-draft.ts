@@ -1,5 +1,6 @@
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { formatDeposit } from "~/lib/receipt-deposits";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
 	CATEGORY_DISPLAY_NAMES,
@@ -37,6 +38,7 @@ export function savedReceiptToExtraction(
 		receipt: {
 			transactionDate: receipt.transactionDate.toISOString(),
 			totalPaidCents: receipt.totalPaidCents,
+			depositCents: receipt.depositCents,
 			currency: receipt.currency,
 			items: receipt.items.map((item) => ({
 				rawName: item.rawName,
@@ -175,6 +177,14 @@ export function describeDraftChanges(
 				after.totalPaidCents,
 				currency,
 			)}`,
+		);
+	}
+
+	if (before.depositCents !== after.depositCents) {
+		const deposit = (cents: number) =>
+			cents === 0 ? "none" : formatDeposit(cents, currency);
+		changes.push(
+			`Deposits ${deposit(before.depositCents)} → ${deposit(after.depositCents)}`,
 		);
 	}
 
