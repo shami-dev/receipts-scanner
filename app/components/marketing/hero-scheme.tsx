@@ -13,8 +13,8 @@ import { formatCurrency, formatShareLabel } from "~/lib/format";
  * replaying, and `prefers-reduced-motion` never animates.
  *
  * From `lg` it is the mockup's fixed 776 × 512 diagram, connectors and all.
- * Below that it is a timeline down a left trunk, where the same cards stack
- * at full width. The two share every card, so they can't disagree.
+ * Below that the same cards stack at full width with no connectors. The two
+ * share every card, so they can't disagree.
  *
  * The whole thing is one image to a screen reader (`role="img"` plus a
  * sentence), since the cards are an illustration of the app, not data.
@@ -158,99 +158,81 @@ const STORE_PRICES: [store: string, cents: number][] = [
 	["CONTINENTE", 619],
 ];
 
-/**
- * The three answers, each handed to `place` — the diagram positions them
- * absolutely, the timeline hangs each off the trunk.
- */
-function AnswerCards({
-	className,
-	place = (card) => card,
-}: {
-	className: (n: 1 | 2 | 3) => string;
-	place?: (card: ReactNode, n: 1 | 2 | 3) => ReactNode;
-}) {
+/** The three answers; the diagram positions them absolutely, the timeline stacks them. */
+function AnswerCards({ className }: { className: (n: 1 | 2 | 3) => string }) {
 	const [, topName, topShare] = CATEGORY_SHARES[0];
 	const [cheapest, cheapestCents] = STORE_PRICES[0];
 	return (
 		<>
-			{place(
-				<AnswerCard
-					question="Where does it go?"
-					answer={`${topName} takes ${formatShareLabel(topShare)}`}
-					className={className(1)}
-				>
-					{CATEGORY_SHARES.map(([id, name, percent]) => (
-						<li
-							key={id}
-							className="grid grid-cols-[7rem_minmax(0,1fr)_2.25rem] items-center gap-2"
-						>
-							<span className="truncate">{name}</span>
-							<span className="h-2 overflow-hidden rounded-full bg-track">
-								<span
-									className="scheme-grow block h-2 rounded-full"
-									style={{
-										width: `${(percent / topShare) * 100}%`,
-										background: `var(${CATEGORY_COLOR_VAR[id]})`,
-									}}
-								/>
-							</span>
-							<span className="text-right font-mono text-base-content/70 tabular-nums">
-								{formatShareLabel(percent)}
-							</span>
-						</li>
-					))}
-				</AnswerCard>,
-				1,
-			)}
-			{place(
-				<AnswerCard
-					question="What’s gone up?"
-					answer={`${PRICE_RISES[0][0]} is up ${PRICE_RISES[0][2]}%`}
-					className={className(2)}
-				>
-					{PRICE_RISES.map(([name, since, percent]) => (
-						<li
-							key={name}
-							className="grid grid-cols-[minmax(0,1fr)_auto_3rem] items-center gap-2"
-						>
-							<span>{name}</span>
-							<span className="text-base-content/70">{since}</span>
-							<span className="flex items-center justify-end gap-1 font-medium font-mono tabular-nums">
-								<ArrowUpIcon aria-hidden className="h-3 w-3" />
-								{percent}%
-							</span>
-						</li>
-					))}
-				</AnswerCard>,
-				2,
-			)}
-			{place(
-				<AnswerCard
-					question="Where is it cheaper?"
-					answer={`Olive oil is ${formatCurrency(STORE_PRICES[1][1] - cheapestCents)} less at ${cheapest}`}
-					className={className(3)}
-				>
-					{STORE_PRICES.map(([store, cents]) => (
-						<li
-							key={store}
-							className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 ${store === cheapest ? "font-semibold" : "text-base-content/70"}`}
-						>
-							<span className="flex items-center gap-2">
-								{store === cheapest ? (
-									<CheckIcon aria-hidden className="h-3 w-3 text-primary" />
-								) : (
-									<span className="w-3" />
-								)}
-								{store}
-							</span>
-							<span className="font-mono tabular-nums">
-								{formatCurrency(cents)}
-							</span>
-						</li>
-					))}
-				</AnswerCard>,
-				3,
-			)}
+			<AnswerCard
+				question="Where does it go?"
+				answer={`${topName} takes ${formatShareLabel(topShare)}`}
+				className={className(1)}
+			>
+				{CATEGORY_SHARES.map(([id, name, percent]) => (
+					<li
+						key={id}
+						className="grid grid-cols-[7rem_minmax(0,1fr)_2.25rem] items-center gap-2"
+					>
+						<span className="truncate">{name}</span>
+						<span className="h-2 overflow-hidden rounded-full bg-track">
+							<span
+								className="scheme-grow block h-2 rounded-full"
+								style={{
+									width: `${(percent / topShare) * 100}%`,
+									background: `var(${CATEGORY_COLOR_VAR[id]})`,
+								}}
+							/>
+						</span>
+						<span className="text-right font-mono text-base-content/70 tabular-nums">
+							{formatShareLabel(percent)}
+						</span>
+					</li>
+				))}
+			</AnswerCard>
+			<AnswerCard
+				question="What’s gone up?"
+				answer={`${PRICE_RISES[0][0]} is up ${PRICE_RISES[0][2]}%`}
+				className={className(2)}
+			>
+				{PRICE_RISES.map(([name, since, percent]) => (
+					<li
+						key={name}
+						className="grid grid-cols-[minmax(0,1fr)_auto_3rem] items-center gap-2"
+					>
+						<span>{name}</span>
+						<span className="text-base-content/70">{since}</span>
+						<span className="flex items-center justify-end gap-1 font-medium font-mono tabular-nums">
+							<ArrowUpIcon aria-hidden className="h-3 w-3" />
+							{percent}%
+						</span>
+					</li>
+				))}
+			</AnswerCard>
+			<AnswerCard
+				question="Where is it cheaper?"
+				answer={`Olive oil is ${formatCurrency(STORE_PRICES[1][1] - cheapestCents)} less at ${cheapest}`}
+				className={className(3)}
+			>
+				{STORE_PRICES.map(([store, cents]) => (
+					<li
+						key={store}
+						className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 ${store === cheapest ? "font-semibold" : "text-base-content/70"}`}
+					>
+						<span className="flex items-center gap-2">
+							{store === cheapest ? (
+								<CheckIcon aria-hidden className="h-3 w-3 text-primary" />
+							) : (
+								<span className="w-3" />
+							)}
+							{store}
+						</span>
+						<span className="font-mono tabular-nums">
+							{formatCurrency(cents)}
+						</span>
+					</li>
+				))}
+			</AnswerCard>
 		</>
 	);
 }
@@ -341,55 +323,25 @@ function DiagramScheme() {
 	);
 }
 
-/** A card's tick off the trunk: a short rule and a joint, level with its middle. */
-function Branch({ children }: { children: ReactNode }) {
-	return (
-		<div className="relative">
-			<span
-				aria-hidden="true"
-				className="absolute top-1/2 -left-4.25 w-4.25 border-base-content/30 border-t-[1.5px]"
-			/>
-			<span
-				aria-hidden="true"
-				className="absolute top-1/2 -left-5 -mt-0.75 h-1.75 w-1.75 rounded-full border-[1.5px] border-base-content/45 bg-base-100"
-			/>
-			{children}
-		</div>
-	);
-}
-
 function TimelineScheme() {
 	return (
 		<div
 			role="img"
 			aria-label={ARIA_LABEL}
-			className="scheme relative flex max-w-md flex-col gap-6 pl-6 lg:hidden"
+			className="scheme flex max-w-md flex-col gap-6 lg:hidden"
 		>
-			<span
-				aria-hidden="true"
-				className="absolute top-7 bottom-19 left-1.5 w-[1.5px] overflow-hidden bg-base-content/30"
-			>
-				<span className="scheme-light scheme-drop absolute -top-10 left-0 h-10 w-[1.5px] bg-linear-to-b from-transparent via-primary to-transparent" />
-			</span>
 			<div className="flex flex-col gap-2">
 				<p className={LABEL}>{STEPS[0]}</p>
-				<Branch>
-					<ReceiptFigure className="w-full" />
-				</Branch>
+				<ReceiptFigure className="w-full" />
 			</div>
 			<div className="flex flex-col gap-2">
 				<p className={LABEL}>{STEPS[1]}</p>
-				<Branch>
-					<CheckCard className="w-full" />
-				</Branch>
+				<CheckCard className="w-full" />
 			</div>
 			<div className="flex flex-col gap-2">
 				<p className={LABEL}>{STEPS[2]}</p>
 				<div className="flex flex-col gap-3">
-					<AnswerCards
-						className={() => "w-full"}
-						place={(card, n) => <Branch key={n}>{card}</Branch>}
-					/>
+					<AnswerCards className={() => "w-full"} />
 				</div>
 			</div>
 		</div>

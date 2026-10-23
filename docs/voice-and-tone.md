@@ -176,7 +176,8 @@ A **field-level validation** message names the field and the fix in a fragment, 
 stop: "Enter a store name", "Password needs at least 8 characters".
 
 A **404** is one message, and every "not found" route uses it: "Page not found" plus "Check
-the address, or go back to your dashboard."
+the address, or go back to your dashboard." Signed out, there is no dashboard to offer, so the
+public 404 says "go back to the home page." and its button is "Go to home page".
 
 ### Empty state
 

@@ -754,14 +754,6 @@ input[type="number"]::-webkit-outer-spin-button {
 		box-shadow: var(--shadow-sm);
 	}
 }
-@keyframes scheme-drop {
-	from {
-		top: -40px;
-	}
-	to {
-		top: 100%;
-	}
-}
 @keyframes scheme-pop {
 	from {
 		opacity: 0;
@@ -816,9 +808,5 @@ input[type="number"]::-webkit-outer-spin-button {
 	.scheme:hover .scheme-grow {
 		transform-origin: left center;
 		animation: scheme-grow 0.8s cubic-bezier(0.4, 0, 0.2, 1) 3s both;
-	}
-	/* The phone timeline has no connectors; one light runs the trunk instead. */
-	.scheme:hover .scheme-drop {
-		animation: scheme-drop 4.2s linear 0s both;
 	}
 }
