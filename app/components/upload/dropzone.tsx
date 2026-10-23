@@ -47,6 +47,8 @@ export function Dropzone({
 			id={inputId}
 			ref={inputRef}
 			type="file"
+			// Blank, so the browser doesn't show its own "No file chosen" tooltip.
+			title=""
 			multiple
 			accept={accept}
 			className="absolute inset-0 h-full w-full cursor-pointer opacity-0"

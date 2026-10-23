@@ -4,6 +4,7 @@ import { Form } from "react-router";
 import { CaretLeftIcon } from "~/components/icons";
 import { toDateParam } from "~/lib/date-range";
 import { formatDate } from "~/lib/format";
+import { MIN_TRANSACTION_YEAR } from "~/lib/review-date-plausibility";
 
 /**
  * The second view of the date-range popover: a `react-day-picker` range
@@ -111,6 +112,8 @@ export function CustomRangePanel({
 				selected={range}
 				onSelect={setRange}
 				disabled={{ after: new Date() }}
+				startMonth={new Date(MIN_TRANSACTION_YEAR, 0)}
+				endMonth={new Date()}
 			/>
 
 			<p className="text-base-content/70 text-xs">

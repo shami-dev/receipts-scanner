@@ -4,6 +4,7 @@ import {
 	checkTransactionYear,
 	MIN_TRANSACTION_YEAR,
 	transactionDateCalendarDay,
+	transactionDateInputBounds,
 	transactionYearMessage,
 } from "./review-date-plausibility";
 
@@ -167,5 +168,14 @@ describe("checkTransactionYear", () => {
 		expect(
 			transactionYearMessage(checkTransactionYear("0309-03-26", NOW)),
 		).toBe("Enter a transaction date between 2000 and 2026");
+	});
+});
+
+describe("transactionDateInputBounds", () => {
+	it("runs from 1 Jan of the floor year to the local day", () => {
+		expect(transactionDateInputBounds(new Date(2026, 2, 5))).toEqual({
+			min: "2000-01-01",
+			max: "2026-03-05",
+		});
 	});
 });
