@@ -83,6 +83,24 @@ export function transactionDateCalendarDay(isoDate: string): Date | null {
  */
 export const MIN_TRANSACTION_YEAR = 2000;
 
+/**
+ * The `min` / `max` for the review Date input: 1 Jan of the floor year to
+ * today, as local `YYYY-MM-DD`. Narrower than {@link checkTransactionYear}'s
+ * ceiling (which carries the future grace) on purpose: the picker only offers
+ * days that can already have happened, while the save-time check stays the
+ * authority.
+ */
+export function transactionDateInputBounds(now: Date = new Date()): {
+	min: string;
+	max: string;
+} {
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return {
+		min: `${MIN_TRANSACTION_YEAR}-01-01`,
+		max: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+	};
+}
+
 export interface TransactionYearCheck {
 	inRange: boolean;
 	minYear: number;
