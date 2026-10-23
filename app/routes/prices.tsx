@@ -52,7 +52,7 @@ export function meta() {
  * a line per store by month. Built from the `/prices` Figma mockups.
  */
 export default function Prices({ loaderData }: Route.ComponentProps) {
-	const { months, cards, omittedNote } = loaderData;
+	const { cards, omittedNote } = loaderData;
 	return (
 		<>
 			{/* Full-bleed rule, like the dashboard's header: the negative margins
@@ -99,7 +99,6 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 							<PriceHistoryCard
 								key={`${card.productId}:${card.unitLabel}`}
 								card={card}
-								months={months}
 							/>
 						))}
 					</div>

@@ -22,8 +22,15 @@ const STACKED_CAP = 3;
 /** A fixed width, so the figures beside it keep theirs — narrower where a card is. */
 const SPARKLINE_WIDTH = "w-28 shrink-0 self-center sm:w-40 lg:w-28 xl:w-40";
 
+/**
+ * End to end, so the first and last points sit over the labels at the
+ * sparkline's two ends; a single month sits mid-line.
+ */
 const xPercent = (monthIndex: number, monthCount: number) =>
-	((monthIndex + 0.5) / monthCount) * 100;
+	monthCount === 1 ? 50 : (monthIndex / (monthCount - 1)) * 100;
+
+/** Under the header, so the panel says what its lines are before a card does. */
+const DESCRIPTION = "Price per kg or per item at your main store, by month";
 
 function svgPoint(point: PriceChartPoint, monthCount: number) {
 	return {
@@ -33,18 +40,13 @@ function svgPoint(point: PriceChartPoint, monthCount: number) {
 }
 
 /**
- * The headline store's line, on the panel's shared month axis — the same
+ * The headline store's line, from its first month to its last — the same
  * solid/dotted and hollow-offer rules as `/prices`'s chart, without its
- * scale: the figures sit beside it, and the card is a way into `/prices`.
+ * scale. Each end is labelled with its month and the price plotted there, so
+ * the line reads as "from this to this" without a y-axis.
  */
-function Sparkline({
-	card,
-	panel,
-}: {
-	card: PricePanelCard;
-	panel: PricePanel;
-}) {
-	const { monthCount } = panel;
+function Sparkline({ card }: { card: PricePanelCard }) {
+	const { monthCount } = card;
 	return (
 		<div aria-hidden="true" className={SPARKLINE_WIDTH}>
 			<div className="relative h-10 border-hairline border-b">
@@ -91,9 +93,22 @@ function Sparkline({
 					</span>
 				))}
 			</div>
-			<div className="mt-1 flex justify-between text-base-content/70 text-xs leading-4">
-				<span>{panel.firstMonthLabel}</span>
-				<span>{panel.lastMonthLabel}</span>
+			<div
+				className={`mt-1 flex text-xs leading-4 ${
+					card.ends.length > 1 ? "justify-between" : "justify-center"
+				}`}
+			>
+				{card.ends.map((end) => (
+					<span
+						key={end.monthLabel}
+						className={card.ends.length > 1 ? "last:text-right" : "text-center"}
+					>
+						<span className="block font-mono tabular-nums">
+							{end.priceText}
+						</span>
+						<span className="block text-base-content/70">{end.monthLabel}</span>
+					</span>
+				))}
 			</div>
 		</div>
 	);
@@ -107,9 +122,16 @@ function Summary({ card }: { card: PricePanelCard }) {
 		];
 	return (
 		<p aria-hidden="true" className="mt-1 text-base-content/70 text-sm">
-			<span className="flex items-center gap-1 whitespace-nowrap tabular-nums">
-				{Icon && <Icon className="h-4 w-4 shrink-0" />}
-				{card.summary}
+			{/* Wraps rather than running under the sparkline: "since September
+			 * 2025" is wider than a phone's figure column. The icon stays level
+			 * with the first line. */}
+			<span className="flex items-start gap-1 tabular-nums">
+				{Icon && (
+					<span className="flex h-5 shrink-0 items-center">
+						<Icon className="h-4 w-4" />
+					</span>
+				)}
+				<span className="text-pretty">{card.summary}</span>
 			</span>
 			<span className="block truncate">{card.storeText}</span>
 		</p>
@@ -118,11 +140,9 @@ function Summary({ card }: { card: PricePanelCard }) {
 
 function PriceCard({
 	card,
-	panel,
 	desktopOnly,
 }: {
 	card: PricePanelCard;
-	panel: PricePanel;
 	/** Past `STACKED_CAP`: hidden until the cards sit in rows. */
 	desktopOnly: boolean;
 }) {
@@ -141,7 +161,7 @@ function PriceCard({
 				<Summary card={card} />
 				<p className="sr-only">{card.sentence}</p>
 			</div>
-			<Sparkline card={card} panel={panel} />
+			<Sparkline card={card} />
 		</li>
 	);
 }
@@ -158,7 +178,11 @@ const SEE_ALL = (
 /** The mockup's loading state: the frame and three card outlines, no "View all prices" yet. */
 function PricePanelSkeleton() {
 	return (
-		<PanelCard title="Prices" className="lg:col-span-2">
+		<PanelCard
+			title="Prices"
+			description={DESCRIPTION}
+			className="lg:col-span-2"
+		>
 			<ul aria-busy="true" aria-label="Loading prices" className={GRID}>
 				{[0, 1, 2].map((i) => (
 					<li key={i} className={`flex ${CARD}`}>
@@ -167,7 +191,7 @@ function PricePanelSkeleton() {
 							<div className="skeleton h-6 w-20" />
 							<div className="skeleton h-3 w-24" />
 						</div>
-						<div className={`skeleton h-14 ${SPARKLINE_WIDTH}`} />
+						<div className={`skeleton h-19 ${SPARKLINE_WIDTH}`} />
 					</li>
 				))}
 			</ul>
@@ -182,13 +206,17 @@ function PricePanelSkeleton() {
  */
 export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
 	return (
-		<PanelCard title="Prices" meta={SEE_ALL} className="lg:col-span-2">
+		<PanelCard
+			title="Prices"
+			description={DESCRIPTION}
+			meta={SEE_ALL}
+			className="lg:col-span-2"
+		>
 			<ul className={GRID}>
 				{panel.cards.map((card, index) => (
 					<PriceCard
 						key={`${card.productId}:${card.unitLabel}`}
 						card={card}
-						panel={panel}
 						desktopOnly={index >= STACKED_CAP}
 					/>
 				))}

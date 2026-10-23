@@ -2,13 +2,12 @@ import { type KeyboardEvent, type PointerEvent, useState } from "react";
 import type {
 	PriceCard,
 	PriceChartPoint,
-	PriceMonth,
 	StoreMarker,
 } from "~/lib/price-history-cards";
 
 /**
- * One product's monthly prices: a line per store over the page's shared
- * month axis, drawn the way the `/prices` mockup has it.
+ * One product's monthly prices: a line per store over the card's own month
+ * axis (`priceMonths`), drawn the way the `/prices` mockup has it.
  *
  * - The headline store (the one the card's figure is about) is the one
  *   coloured line, with circles. Other stores are grey, with squares and
@@ -94,13 +93,8 @@ function nearestTooltip(card: PriceCard, monthIndex: number): number {
 	return best;
 }
 
-export function PriceHistoryChart({
-	card,
-	months,
-}: {
-	card: PriceCard;
-	months: PriceMonth[];
-}) {
+export function PriceHistoryChart({ card }: { card: PriceCard }) {
+	const { months } = card;
 	const monthCount = months.length;
 	/** Index into `card.tooltips`, or `null` with no tooltip open. */
 	const [active, setActive] = useState<number | null>(null);
