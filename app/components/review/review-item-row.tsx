@@ -529,9 +529,12 @@ export function ReviewItemRow({
 						<span className="text-sm font-medium text-base-content/70">
 							Product type
 						</span>
+						{/* Left blank, Save files the line under its own name
+						    (`lineTaxonomy`), so the placeholder shows that name. */}
 						<Combobox
 							id={`item-${index}-productType`}
 							value={item.productType}
+							placeholder={printedName}
 							options={productTypeOptions}
 							onChange={(value) => onFieldChange(id, "productType", value)}
 							emptyMessage="No product types saved for this subcategory yet"
