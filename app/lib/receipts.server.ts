@@ -1085,6 +1085,11 @@ type LineTaxonomy = {
  * display name and later ones resolve onto it (`taxonomyInserts` never
  * overwrites a row); keying still collapses the spellings that carry no
  * identity.
+ *
+ * A blank product type — a hand-added line left without one, or a scanned
+ * line the user cleared — is filed under the line's own name. Kept blank, it
+ * keyed to `${subcategoryId}:` and every such line in the subcategory became
+ * one unnamed product type on the dashboard.
  */
 function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 	const categoryId = item.category;
@@ -1099,13 +1104,15 @@ function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 		);
 	}
 	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory)}`;
+	const productType =
+		item.productType.trim() === "" ? item.rawName.trim() : item.productType;
 
 	return {
 		category: { id: categoryId, name: categoryId },
 		subcategory: { id: subcategoryId, name: subcategory, categoryId },
 		productType: {
-			id: `${subcategoryId}:${subcategoryKey(item.productType)}`,
-			name: item.productType,
+			id: `${subcategoryId}:${subcategoryKey(productType)}`,
+			name: productType,
 			subcategoryId,
 		},
 	};
@@ -1898,7 +1905,14 @@ export async function updateReceiptForUser(
 	for (const item of edited.receipt.items) {
 		const taxonomy = lineTaxonomy(item);
 		const productTypeId = taxonomy.productType.id;
-		if (!unchanged.has(lineKey(item.rawName, productTypeId))) {
+		// A line saved before a blank product type fell back to the name sits
+		// under the unnamed `${subcategoryId}:` type, and reloads blank. Left as
+		// it was, it is still unchanged — it moves to its named type here, but
+		// is not replayed through `lineWrites` as a fix the user never made.
+		const savedBlank =
+			item.productType.trim() === "" &&
+			unchanged.has(lineKey(item.rawName, `${taxonomy.subcategory.id}:`));
+		if (!savedBlank && !unchanged.has(lineKey(item.rawName, productTypeId))) {
 			writes.push(
 				...lineWrites(item, ownedReceiptId, userId, targets, taxonomies),
 			);

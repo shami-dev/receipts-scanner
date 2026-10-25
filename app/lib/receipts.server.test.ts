@@ -288,6 +288,38 @@ describe("product type canonicalisation", () => {
 			name: "Whole Milk",
 		});
 	});
+
+	it("files a blank product type under the line's own name", async () => {
+		// Kept blank, both lines keyed to `BEVERAGES:water:` — one unnamed
+		// product type for every such line in the subcategory.
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: " Still water ",
+					category: "BEVERAGES",
+					subcategory: "Water",
+					productType: "",
+				}),
+				line({
+					rawName: "Sparkling water",
+					category: "BEVERAGES",
+					subcategory: "Water",
+					productType: "  ",
+				}),
+			]),
+		);
+
+		const rows = await db
+			.select({ id: schema.productTypes.id, name: schema.productTypes.name })
+			.from(schema.productTypes);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				{ id: "BEVERAGES:water:still-water", name: "Still water" },
+				{ id: "BEVERAGES:water:sparkling-water", name: "Sparkling water" },
+			]),
+		);
+		expect(rows).toHaveLength(2);
+	});
 });
 
 describe("known product type names", () => {
@@ -2447,6 +2479,39 @@ describe("updateReceiptForUser", () => {
 		const [itemAfter] = await db.select().from(schema.receiptItems);
 		expect(itemAfter.productId).toBe(itemBefore.productId);
 		expect(await db.select().from(schema.products)).toHaveLength(1);
+	});
+
+	it("names a line saved with a blank product type on resave, without writing an alias fix", async () => {
+		// Saves no longer write a blank type, so the old shape is seeded: the
+		// line's product moved onto the unnamed `${subcategoryId}:` type.
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		await db.insert(schema.productTypes).values({
+			id: "PRODUCE:fresh-fruit:",
+			name: "",
+			subcategoryId: "PRODUCE:fresh-fruit",
+		});
+		await db
+			.update(schema.products)
+			.set({ productTypeId: "PRODUCE:fresh-fruit:" });
+		const before = await saved();
+		expect(before.items[0].productTypeName).toBe("");
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			before.id,
+			savedReceiptToExtraction(before),
+		);
+
+		expect((await saved()).items[0].productTypeName).toBe("Leite");
+		expect(
+			await db
+				.select()
+				.from(schema.productAliases)
+				.where(eq(schema.productAliases.userId, USER_ID)),
+		).toEqual([]);
 	});
 
 	it("keeps a kg line's unprinted weight null through a resave, rather than fabricating one from the net quantity", async () => {
