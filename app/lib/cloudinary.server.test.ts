@@ -87,6 +87,28 @@ describe("receiptPreviewUrl", () => {
 	});
 });
 
+describe("storedReceiptPreviewUrl", () => {
+	// A saved receipt only has its original's id. For a PDF that is the raw
+	// resource; an image URL built from it (`abc123.pdf.jpg`) names nothing.
+	it("points a PDF at its image-type preview copy", () => {
+		const url = cloudinary.storedReceiptPreviewUrl(
+			"receipts/user-1/abc123.pdf",
+			"pdf",
+		);
+
+		expect(url).toBe(
+			cloudinary.receiptPreviewUrl("receipts/user-1/abc123_preview", "pdf"),
+		);
+		expect(url).not.toContain(".pdf");
+	});
+
+	it("leaves an image on its stored id", () => {
+		expect(
+			cloudinary.storedReceiptPreviewUrl("receipts/user-1/abc123", "jpeg"),
+		).toBe(cloudinary.receiptPreviewUrl("receipts/user-1/abc123", "jpeg"));
+	});
+});
+
 describe("receiptThumbnailUrl", () => {
 	it("crops a stored image to a small square, at the same safe quality as the preview", () => {
 		const url = cloudinary.receiptThumbnailUrl(
