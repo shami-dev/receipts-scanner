@@ -9,11 +9,13 @@ import {
 } from "react-router";
 import { XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { auth } from "~/lib/auth.server";
+import { auth, withResetOrigin } from "~/lib/auth.server";
 import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
+import { resetOrigin } from "~/lib/env.server";
+import { RESET_PASSWORD_PATH } from "~/lib/reset-link";
 
 import type { Route } from "./+types/forgot-password";
 
@@ -34,11 +36,24 @@ export async function action({ request }: Route.ActionArgs) {
 		return authRateLimitedResponse(attempt);
 	}
 
+	// Same answer whether or not an account exists, so a deployment with no
+	// trustworthy origin logs it and sends nothing rather than telling the
+	// visitor.
+	const origin = resetOrigin(request);
+	if (!origin) {
+		console.error(
+			"Password reset not sent: set BETTER_AUTH_URL to this deployment's origin.",
+		);
+		return redirect("/forgot-password?submitted=1");
+	}
+
 	try {
-		await auth.api.requestPasswordReset({
-			body: { email, redirectTo: "/reset-password" },
-			headers: request.headers,
-		});
+		await withResetOrigin(origin, () =>
+			auth.api.requestPasswordReset({
+				body: { email, redirectTo: RESET_PASSWORD_PATH },
+				headers: request.headers,
+			}),
+		);
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(
