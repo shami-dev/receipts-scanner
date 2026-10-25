@@ -50,6 +50,12 @@ interface BannerProps {
 	 * good landmark name on its own (e.g. it restates a count that changes).
 	 */
 	ariaLabel?: string;
+	/**
+	 * `div` drops the banner's own live region, for a banner rendered inside
+	 * one that is already mounted (a region has to exist before its content
+	 * does, or some screen readers never announce it).
+	 */
+	as?: "output" | "div";
 	className?: string;
 }
 
@@ -61,10 +67,11 @@ export function Banner({
 	actions,
 	onDismiss,
 	ariaLabel,
+	as: Tag = "output",
 	className,
 }: BannerProps) {
 	return (
-		<output
+		<Tag
 			aria-label={ariaLabel}
 			className={`block rounded-box border px-5 py-4 ${TONE_CLASS[tone]} ${className ?? ""}`}
 		>
@@ -99,6 +106,6 @@ export function Banner({
 					</button>
 				)}
 			</div>
-		</output>
+		</Tag>
 	);
 }

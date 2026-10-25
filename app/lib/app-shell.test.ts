@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	isTaskScreen,
+	pageChangeTarget,
 	pagePathname,
 	RETURN_REFRESH_MS,
 	shouldRefreshOnReturn,
@@ -65,5 +66,53 @@ describe("pagePathname", () => {
 			"/to-review",
 		);
 		expect(pagePathname("http://x.test/_root.data")).toBe("/");
+	});
+});
+
+describe("pageChangeTarget", () => {
+	const loading = (pathname: string, formMethod?: string) => ({
+		state: "loading" as const,
+		location: { pathname },
+		formMethod,
+	});
+
+	it("is the destination of a move to another page", () => {
+		expect(pageChangeTarget(loading("/prices"), "/dashboard")).toBe("/prices");
+		expect(pageChangeTarget(loading("/receipts/r2"), "/receipts/r1")).toBe(
+			"/receipts/r2",
+		);
+		// A GET form that lands on another page is a move too.
+		expect(pageChangeTarget(loading("/receipts", "GET"), "/dashboard")).toBe(
+			"/receipts",
+		);
+	});
+
+	it("is nothing while idle", () => {
+		expect(pageChangeTarget({ state: "idle" }, "/dashboard")).toBeNull();
+	});
+
+	it("is nothing for a reload of the same page", () => {
+		// A new period, a search, or Load more: the page shows its own state.
+		expect(pageChangeTarget(loading("/dashboard"), "/dashboard")).toBeNull();
+		expect(
+			pageChangeTarget(loading("/receipts", "GET"), "/receipts"),
+		).toBeNull();
+	});
+
+	it("is nothing for a form submission, through its redirect", () => {
+		expect(
+			pageChangeTarget(
+				{
+					state: "submitting",
+					location: { pathname: "/upload" },
+					formMethod: "POST",
+				},
+				"/upload",
+			),
+		).toBeNull();
+		// The scan's redirect to the review: the Upload button is still busy.
+		expect(
+			pageChangeTarget(loading("/to-review/receipt", "POST"), "/upload"),
+		).toBeNull();
 	});
 });

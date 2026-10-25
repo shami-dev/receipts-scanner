@@ -1,7 +1,6 @@
 import { APIError } from "better-auth/api";
-import { data, Form, Link, useNavigation, useSearchParams } from "react-router";
-import { XCircleIcon } from "~/components/icons";
-import { Banner } from "~/components/ui/banner";
+import { data, Link, useSearchParams } from "react-router";
+import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { auth } from "~/lib/auth.server";
 import { redirectWithToast } from "~/lib/flash.server";
 
@@ -60,12 +59,14 @@ export async function action({ request }: Route.ActionArgs) {
 	});
 }
 
+/** Both emptied after a failed attempt, so neither is left half-typed. */
+const CLEAR_ON_FAILURE = ["newPassword", "confirmPassword"] as const;
+
 export default function ResetPassword({ actionData }: Route.ComponentProps) {
 	const [searchParams] = useSearchParams();
 	const token = searchParams.get("token");
 	const errorParam = searchParams.get("error");
-	const navigation = useNavigation();
-	const isSubmitting = navigation.state === "submitting";
+	const isSubmitting = useAuthPending();
 
 	if (errorParam === "INVALID_TOKEN") {
 		return (
@@ -101,17 +102,13 @@ export default function ResetPassword({ actionData }: Route.ComponentProps) {
 					<h1 className="card-title text-2xl">Set new password</h1>
 					<p className="text-base-content/70">Enter your new password below.</p>
 
-					<Form method="post" className="space-y-4">
+					<AuthForm
+						result={actionData}
+						pending={isSubmitting}
+						clearFields={CLEAR_ON_FAILURE}
+						focusField="newPassword"
+					>
 						<input type="hidden" name="token" value={token ?? ""} />
-
-						{actionData?.error && (
-							<Banner
-								tone="danger"
-								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={actionData.error}
-								className="w-fit max-w-full"
-							/>
-						)}
 
 						<div className="flex flex-col gap-2">
 							<label
@@ -167,7 +164,7 @@ export default function ResetPassword({ actionData }: Route.ComponentProps) {
 								Back to sign in
 							</Link>
 						</div>
-					</Form>
+					</AuthForm>
 				</div>
 			</div>
 		</div>

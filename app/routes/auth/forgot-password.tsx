@@ -1,14 +1,6 @@
 import { APIError } from "better-auth/api";
-import {
-	data,
-	Form,
-	Link,
-	redirect,
-	useNavigation,
-	useSearchParams,
-} from "react-router";
-import { XCircleIcon } from "~/components/icons";
-import { Banner } from "~/components/ui/banner";
+import { data, Link, redirect, useSearchParams } from "react-router";
+import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { auth, withResetOrigin } from "~/lib/auth.server";
 import {
 	authRateLimitedResponse,
@@ -69,8 +61,7 @@ export async function action({ request }: Route.ActionArgs) {
 
 export default function ForgotPassword({ actionData }: Route.ComponentProps) {
 	const [searchParams] = useSearchParams();
-	const navigation = useNavigation();
-	const isSubmitting = navigation.state === "submitting";
+	const isSubmitting = useAuthPending();
 
 	if (searchParams.get("submitted") === "1") {
 		return (
@@ -103,16 +94,11 @@ export default function ForgotPassword({ actionData }: Route.ComponentProps) {
 						password.
 					</p>
 
-					<Form method="post" className="space-y-4">
-						{actionData?.error && (
-							<Banner
-								tone="danger"
-								icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-								title={actionData.error}
-								className="w-fit max-w-full"
-							/>
-						)}
-
+					<AuthForm
+						result={actionData}
+						pending={isSubmitting}
+						focusField="email"
+					>
 						<div className="flex flex-col gap-2">
 							<label
 								className="font-medium text-sm text-base-content"
@@ -147,7 +133,7 @@ export default function ForgotPassword({ actionData }: Route.ComponentProps) {
 								Back to sign in
 							</Link>
 						</div>
-					</Form>
+					</AuthForm>
 				</div>
 			</div>
 		</div>
