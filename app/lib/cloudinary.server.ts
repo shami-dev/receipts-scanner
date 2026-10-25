@@ -160,6 +160,22 @@ export function receiptPreviewUrl(
 }
 
 /**
+ * {@link receiptPreviewUrl} for a saved receipt, known only by the id its
+ * original is stored at. A PDF's original is the `raw` resource, which takes
+ * no transformations, so its preview is the image-type copy beside it — an
+ * image URL built from the raw id names a resource that was never uploaded.
+ */
+export function storedReceiptPreviewUrl(
+	storedPublicId: string,
+	fileType: DetectableFileType,
+): string {
+	return receiptPreviewUrl(
+		fileType === "pdf" ? pdfPreviewPublicId(storedPublicId) : storedPublicId,
+		fileType,
+	);
+}
+
+/**
  * The tile the selected-files list shows next to a filename.
  *
  * Square and cropped rather than fitted: the list is a column of identical

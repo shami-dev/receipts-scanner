@@ -5,7 +5,7 @@ import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
-import { receiptPreviewUrl } from "~/lib/cloudinary.server";
+import { storedReceiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
@@ -71,7 +71,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 			extracted: savedReceiptToExtraction(receipt),
 			previewUrl:
 				receipt.sourcePublicId && fileType
-					? receiptPreviewUrl(receipt.sourcePublicId, fileType)
+					? storedReceiptPreviewUrl(receipt.sourcePublicId, fileType)
 					: null,
 			editing,
 			knownProductTypes: knownProductTypes ?? {},
