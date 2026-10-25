@@ -1,9 +1,9 @@
 import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
-import { ReceiptIcon } from "~/components/icons";
+import { PlusIcon, ReceiptIcon } from "~/components/icons";
 
 /**
  * The file picker. `hero` is the loudest thing on the landing screen, and only
- * there; `compact` is the dashed "drop more" strip for every state that has
+ * there; `compact` is the dashed "add more" strip for every state that has
  * something of its own above or below it (`/upload`'s `dropzoneVariant`).
  *
  * `isDragging` is a prop, not internal state, so a gallery can render both
@@ -23,9 +23,15 @@ interface DropzoneProps {
 	onDrop?: (e: DragEvent<HTMLLabelElement>) => void;
 	/** Overrides the default icon in the hero variant. */
 	icon?: ReactNode;
+	/** Set while a batch uploads or scans, so nothing is added mid-flight. */
+	disabled?: boolean;
 }
 
 const FORMATS = "JPG · PNG · HEIC · PDF";
+
+/** The input is invisible, so its focus ring is drawn on the button instead. */
+const FOCUS_RING =
+	"group-has-focus-visible:outline-1 group-has-focus-visible:outline-base-content group-has-focus-visible:outline-offset-1";
 
 export function Dropzone({
 	variant = "hero",
@@ -39,8 +45,10 @@ export function Dropzone({
 	onDragLeave,
 	onDrop,
 	icon,
+	disabled,
 }: DropzoneProps) {
 	const dragged = isDragging ? "border-primary bg-wash" : "border-hairline";
+	const pointer = disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer";
 
 	const input = (
 		<input
@@ -49,30 +57,45 @@ export function Dropzone({
 			type="file"
 			// Blank, so the browser doesn't show its own "No file chosen" tooltip.
 			title=""
+			// Short, so a screen reader doesn't read the whole label's text —
+			// formats and all — as the control's name.
+			aria-label={variant === "compact" ? "Add more receipts" : "Choose files"}
 			multiple
 			accept={accept}
-			className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+			disabled={disabled}
+			className={`absolute inset-0 h-full w-full opacity-0 ${pointer}`}
 			onChange={onFilesSelected}
 		/>
 	);
 
 	if (variant === "compact") {
+		// A visible button, not just "drop more" text: on a phone there is
+		// nothing to drop, and a dashed strip alone didn't read as something
+		// that could take more files once a selection sat under it.
 		return (
 			<label
 				htmlFor={inputId}
-				className={`relative block cursor-pointer rounded-box border border-dashed px-6 py-8 text-center ${dragged}`}
+				className={`group relative flex flex-col items-center gap-4 rounded-box border border-dashed px-6 py-6 text-center sm:flex-row sm:justify-between sm:text-left ${pointer} ${dragged}`}
 				onDragOver={onDragOver}
 				onDragLeave={onDragLeave}
 				onDrop={onDrop}
 			>
 				{input}
-				<p className="text-sm text-base-content/80">Drop more receipts here</p>
-				<p className="mt-1 font-mono text-xs text-base-content/80">
-					{FORMATS} — up to {maxFiles} files
-				</p>
-				<p className="mt-1 text-xs text-base-content/70">
-					One receipt per photo — scan each separately.
-				</p>
+				<div className="pointer-events-none text-pretty">
+					<p className="text-sm font-medium">Have more receipts?</p>
+					<p className="mt-1 font-mono text-xs text-base-content/80">
+						{FORMATS} — up to {maxFiles} files
+					</p>
+					<p className="mt-1 text-xs text-base-content/70">
+						One receipt per photo — scan each separately.
+					</p>
+				</div>
+				<span
+					className={`btn btn-outline btn-sm pointer-events-none shrink-0 ${FOCUS_RING}`}
+				>
+					<PlusIcon aria-hidden className="h-4 w-4" />
+					Add more
+				</span>
 			</label>
 		);
 	}
@@ -80,7 +103,7 @@ export function Dropzone({
 	return (
 		<label
 			htmlFor={inputId}
-			className={`relative flex cursor-pointer flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${dragged}`}
+			className={`group relative flex flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${pointer} ${dragged}`}
 			onDragOver={onDragOver}
 			onDragLeave={onDragLeave}
 			onDrop={onDrop}
@@ -98,7 +121,9 @@ export function Dropzone({
 				<p className="text-sm text-base-content/80">
 					Drag receipts in, or select them below
 				</p>
-				<span className="btn btn-primary btn-sm">Choose files</span>
+				<span className={`btn btn-primary btn-sm ${FOCUS_RING}`}>
+					Choose files
+				</span>
 				<div className="flex flex-col items-center gap-1">
 					<p className="font-mono text-xs text-base-content/80">
 						{FORMATS} — up to {maxFiles} files

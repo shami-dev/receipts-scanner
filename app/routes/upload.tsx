@@ -498,7 +498,7 @@ export default function Upload({
 		failedBatch !== null && dismissLastBatch.state === "idle";
 
 	// The hero dropzone is the landing screen's one affordance. Under anything
-	// else it is a second, louder copy of "drop more" — so the failure panel,
+	// else it is a second, louder copy of "add more" — so the failure panel,
 	// a selection or an in-flight scan all drop it to the compact strip.
 	const dropzoneVariant =
 		showFailures || selected.length > 0 || scanning ? "compact" : "hero";
@@ -1094,6 +1094,7 @@ export default function Upload({
 						maxFiles={MAX_BATCH_FILES}
 						inputRef={fileInputRef}
 						onFilesSelected={handleFilesSelected}
+						disabled={isBusy}
 						{...dragProps}
 					/>
 
