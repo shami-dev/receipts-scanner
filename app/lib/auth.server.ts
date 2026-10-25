@@ -1,8 +1,22 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db } from "../../db";
 import "./env.server";
 import { sendResetEmail } from "./email.server";
+import { resetPasswordLink } from "./reset-link";
+
+// The origin to put in a reset email, handed from the route that asked for it
+// to `sendResetPassword` below: Better Auth calls that back with no request to
+// read an origin from, since the route calls `auth.api.*` directly.
+const resetOrigin = new AsyncLocalStorage<string>();
+
+export function withResetOrigin<T>(
+	origin: string,
+	run: () => Promise<T>,
+): Promise<T> {
+	return resetOrigin.run(origin, run);
+}
 
 export const auth = betterAuth({
 	basePath: "/api/auth",
@@ -25,8 +39,15 @@ export const auth = betterAuth({
 	database: drizzleAdapter(db, { provider: "sqlite" }),
 	emailAndPassword: {
 		enabled: true,
-		sendResetPassword: async ({ user, url }) => {
-			await sendResetEmail({ to: user.email, url });
+		sendResetPassword: async ({ user, token }) => {
+			const origin = resetOrigin.getStore();
+			if (!origin) {
+				throw new Error("Reset email requested outside withResetOrigin");
+			}
+			await sendResetEmail({
+				to: user.email,
+				url: resetPasswordLink(origin, token),
+			});
 		},
 		onPasswordReset: async () => {
 			// Hook point for post-reset side effects (audit log, notification).

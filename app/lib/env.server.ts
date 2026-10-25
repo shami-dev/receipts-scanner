@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resetLinkOrigin } from "./reset-link";
 
 /**
  * Environment validation, scoped by blast radius.
@@ -165,4 +166,14 @@ export function selfOrigin(request: Request): string {
 	return configured && URL.canParse(configured)
 		? new URL(configured).origin
 		: new URL(request.url).origin;
+}
+
+/** The origin for a link in a password-reset email; see `resetLinkOrigin`. */
+export function resetOrigin(request: Request): string | null {
+	return resetLinkOrigin({
+		configured: env.BETTER_AUTH_URL,
+		vercelEnv: process.env.VERCEL_ENV,
+		vercelProductionHost: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+		requestUrl: request.url,
+	});
 }
