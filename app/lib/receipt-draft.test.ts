@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	addItem,
+	commitBasketDiscount,
 	commitDeposit,
 	commitItemPrice,
 	commitItemQuantity,
@@ -13,8 +14,10 @@ import {
 	missingItemFields,
 	type ReceiptDraft,
 	removeItem,
+	removeItemDiscount,
 	toDateInputValue,
 	toExtractedReceipt,
+	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
 	updateItemPriceInput,
@@ -166,6 +169,149 @@ describe("deposits", () => {
 				makeExtracted(),
 			),
 		).toBe(true);
+	});
+});
+
+describe("receipt discount", () => {
+	const withBasketDiscount = (cents: number) => {
+		const extracted = makeExtracted();
+		extracted.receipt.basketDiscountCents = cents;
+		return extracted;
+	};
+
+	it("offers the field only when the scan read a receipt discount", () => {
+		expect(createReceiptDraft(makeExtracted())).not.toHaveProperty(
+			"basketDiscountInput",
+		);
+		expect(createReceiptDraft(withBasketDiscount(0))).not.toHaveProperty(
+			"basketDiscountInput",
+		);
+		expect(createReceiptDraft(withBasketDiscount(99)).basketDiscountInput).toBe(
+			"0.99",
+		);
+	});
+
+	it("tracks the typed amount and normalises it on commit", () => {
+		const typed = updateBasketDiscountInput(
+			createReceiptDraft(withBasketDiscount(99)),
+			"0.5",
+		);
+		expect(typed.basketDiscountCents).toBe(50);
+		const committed = commitBasketDiscount(typed);
+		expect(committed.basketDiscountInput).toBe("0.50");
+		expect(toExtractedReceipt(committed).receipt.basketDiscountCents).toBe(50);
+	});
+
+	it("reads a cleared field as no discount, and keeps the field", () => {
+		const extracted = withBasketDiscount(99);
+		const cleared = commitBasketDiscount(
+			updateBasketDiscountInput(createReceiptDraft(extracted), ""),
+		);
+		expect(cleared.basketDiscountCents).toBeUndefined();
+		expect(cleared.basketDiscountInput).toBe("");
+		expect(toExtractedReceipt(cleared).receipt.basketDiscountCents).toBe(
+			undefined,
+		);
+		expect(draftMatchesExtraction(cleared, extracted)).toBe(false);
+	});
+
+	it("lets Save through with the field blank or holding an amount", () => {
+		const draft = createReceiptDraft(withBasketDiscount(99));
+		expect(validateDraft(draft)).toBeNull();
+		expect(validateDraft(updateBasketDiscountInput(draft, ""))).toBeNull();
+	});
+
+	it("never holds a negative or unreadable amount", () => {
+		const draft = createReceiptDraft(withBasketDiscount(99));
+		expect(
+			updateBasketDiscountInput(draft, "-0.10").basketDiscountCents,
+		).toBeUndefined();
+		const junk = commitBasketDiscount(updateBasketDiscountInput(draft, "abc"));
+		expect(junk.basketDiscountCents).toBeUndefined();
+		expect(junk.basketDiscountInput).toBe("");
+	});
+
+	it("blocks Save on an amount it can't read", () => {
+		const draft = updateBasketDiscountInput(
+			createReceiptDraft(withBasketDiscount(99)),
+			"-0.10",
+		);
+		expect(validateDraft(draft)).toBe(
+			"Enter the receipt discount as an amount, like 0.50",
+		);
+	});
+});
+
+describe("removeItemDiscount", () => {
+	it("puts a discounted line back at its gross price", () => {
+		const draft = removeItemDiscount(createReceiptDraft(makeExtracted()), 1);
+		const bread = draft.items[1];
+		expect(bread.item).toMatchObject({
+			grossPriceCents: 900,
+			discountCents: 0,
+			loyaltyDiscountCents: 0,
+			totalPriceCents: 900,
+			unitPriceCents: 900,
+		});
+		expect(bread.totalInput).toBe("9.00");
+		expect(bread.unitInput).toBe("9.00");
+	});
+
+	it("keeps the gross as the total when the unit price rounds", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.items[1] = {
+			...extracted.receipt.items[1],
+			quantity: 3,
+			unitPriceCents: 333,
+			grossPriceCents: 1000,
+			discountCents: 100,
+			totalPriceCents: 900,
+		};
+		const { item } = removeItemDiscount(createReceiptDraft(extracted), 1)
+			.items[1];
+		expect(item.totalPriceCents).toBe(1000);
+		expect(item.grossPriceCents - item.discountCents).toBe(
+			item.totalPriceCents,
+		);
+		expect(item.unitPriceCents).toBe(333);
+	});
+
+	it("keeps a printed unit price that already prices the gross", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.items[1] = {
+			...extracted.receipt.items[1],
+			quantity: 0.5,
+			unit: "kg",
+			unitPriceCents: 1299,
+			grossPriceCents: 650,
+			discountCents: 50,
+			totalPriceCents: 600,
+		};
+		const { item } = removeItemDiscount(createReceiptDraft(extracted), 1)
+			.items[1];
+		expect(item).toMatchObject({
+			unitPriceCents: 1299,
+			totalPriceCents: 650,
+			discountCents: 0,
+		});
+	});
+
+	it("works out a unit price the receipt didn't print", () => {
+		const extracted = makeExtracted();
+		extracted.receipt.items[1] = {
+			...extracted.receipt.items[1],
+			quantity: null,
+			unitPriceCents: null,
+		};
+		const { item } = removeItemDiscount(createReceiptDraft(extracted), 1)
+			.items[1];
+		expect(item).toMatchObject({ unitPriceCents: 900, totalPriceCents: 900 });
+	});
+
+	it("leaves the other lines alone", () => {
+		const before = createReceiptDraft(makeExtracted());
+		const after = removeItemDiscount(before, 1);
+		expect(after.items[0]).toBe(before.items[0]);
 	});
 });
 

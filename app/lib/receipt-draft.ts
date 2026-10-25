@@ -46,12 +46,21 @@ export type ReceiptDraft = {
 	totalPaidCents: number;
 	totalPaidInput: string;
 	/**
-	 * A basket-level discount with no line to attribute it to. Carried through
-	 * untouched — there is no editor for it — so the live reconciliation check
-	 * can net it out of the lines-versus-total comparison the same way the
-	 * `total` oracle does. Usually absent.
+	 * A basket-level discount with no line to attribute it to, netted out of
+	 * the lines-versus-total comparison by the live reconciliation check the
+	 * same way the `total` oracle does. Usually absent. Editable only through
+	 * `basketDiscountInput`, so a misread one (store-card balance spent at the
+	 * till, read as a discount) can be corrected or cleared.
 	 */
 	basketDiscountCents?: number;
+	/**
+	 * Raw text of the Receipt discount field. Set only when the scan read a
+	 * basket discount, and kept once set, so the field shows on those receipts
+	 * alone and doesn't vanish while being cleared. It isn't offered anywhere
+	 * else because nothing stores it: Save keeps the total paid, not the
+	 * discount.
+	 */
+	basketDiscountInput?: string;
 	/**
 	 * The receipt's deposits, net and signed (`receipt-deposits.ts`) — one
 	 * amount, not lines. Counted towards the total paid by the live
@@ -218,6 +227,9 @@ export function inputToCents(value: string): number {
 /** What the Deposits field accepts: blank, or a signed amount with at most two decimals. */
 export const VALID_DEPOSIT_INPUT = /^(-?\d+(\.\d{1,2})?)?$/;
 
+/** What the Receipt discount field accepts: blank, or an amount with at most two decimals. */
+export const VALID_DISCOUNT_INPUT = /^(\d+(\.\d{1,2})?)?$/;
+
 /** The Deposits field stays blank, rather than `0.00`, on a receipt with none. */
 export function depositToInput(cents: number): string {
 	return cents === 0 ? "" : centsToInput(cents);
@@ -263,6 +275,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		extracted.receipt.items,
 	);
 	const depositCents = (extracted.receipt.depositCents ?? 0) + lineDepositCents;
+	const basketDiscountCents = extracted.receipt.basketDiscountCents ?? 0;
 	return {
 		store: {
 			...extracted.store,
@@ -273,6 +286,9 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		totalPaidCents: extracted.receipt.totalPaidCents,
 		totalPaidInput: centsToInput(extracted.receipt.totalPaidCents),
 		basketDiscountCents: extracted.receipt.basketDiscountCents,
+		...(basketDiscountCents > 0 && {
+			basketDiscountInput: centsToInput(basketDiscountCents),
+		}),
 		depositCents,
 		depositInput: depositToInput(depositCents),
 		items: items.map((item, index) => ({
@@ -395,6 +411,44 @@ export function updateDepositInput(
 export function commitDeposit(draft: ReceiptDraft): ReceiptDraft {
 	const depositCents = inputToCents(draft.depositInput);
 	return { ...draft, depositCents, depositInput: depositToInput(depositCents) };
+}
+
+/**
+ * Keystroke on the Receipt discount field: keep the raw text, track the parsed
+ * cents. Blank means none — `undefined`, as on an extraction that read none,
+ * so `draftMatchesExtraction` sees a cleared discount as absent.
+ */
+export function updateBasketDiscountInput(
+	draft: ReceiptDraft,
+	value: string,
+): ReceiptDraft {
+	return {
+		...draft,
+		basketDiscountInput: value,
+		basketDiscountCents: basketDiscountFromInput(value),
+	};
+}
+
+/** Blur on the Receipt discount field: two decimals, or blank for none. */
+export function commitBasketDiscount(draft: ReceiptDraft): ReceiptDraft {
+	const basketDiscountCents = basketDiscountFromInput(
+		draft.basketDiscountInput ?? "",
+	);
+	return {
+		...draft,
+		basketDiscountCents,
+		basketDiscountInput:
+			basketDiscountCents === undefined
+				? ""
+				: centsToInput(basketDiscountCents),
+	};
+}
+
+/** Blank, unreadable or negative is no discount; `validateDraft` flags the
+ * last two, so a typed minus never reaches the footer's sums. */
+function basketDiscountFromInput(value: string): number | undefined {
+	const cents = inputToCents(value);
+	return cents > 0 ? cents : undefined;
 }
 
 function mapItem(
@@ -580,6 +634,48 @@ export function commitItemPrice(
 	});
 }
 
+/**
+ * "Remove discount" on a line: the line's price goes back to its gross,
+ * undiscounted amount. For a saving the scan read as taken off at the till
+ * when the receipt only reported it (Continente's POUPANCA, under a line
+ * already at its shelf-tag price). Goes through `setPriceCents` on the unit
+ * field, which zeroes both discounts and keeps `gross - discount === total`.
+ */
+export function removeItemDiscount(
+	draft: ReceiptDraft,
+	id: number,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => {
+		const { quantity, grossPriceCents, unitPriceCents } = entry.item;
+		const units = quantity ?? 1;
+		// A unit price that already prices the gross (the printed 12.99/kg on
+		// 0.5 kg = 6.50) stays as printed; re-deriving it would read 13.00.
+		// Otherwise — none printed, or a net one an Item total edit derived —
+		// it is worked out from the gross.
+		const keepsUnit =
+			unitPriceCents !== null &&
+			Math.round(units * unitPriceCents) === grossPriceCents;
+		const unitCents = keepsUnit
+			? unitPriceCents
+			: units > 0
+				? Math.round(grossPriceCents / units)
+				: grossPriceCents;
+		const item = {
+			...setPriceCents(entry.item, "unit", unitCents),
+			// Rounding the unit price can land the total a cent off the gross;
+			// the gross is what the line cost before the discount, so it wins.
+			grossPriceCents,
+			totalPriceCents: grossPriceCents,
+		};
+		return {
+			...entry,
+			unitInput: priceInputFor("unit", item),
+			totalInput: priceInputFor("total", item),
+			item,
+		};
+	});
+}
+
 /** Every field starts empty except quantity, which starts at a real 1. */
 export function addItem(draft: ReceiptDraft): ReceiptDraft {
 	return {
@@ -694,6 +790,9 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
 	if (!VALID_DEPOSIT_INPUT.test(draft.depositInput.trim())) {
 		return "Enter deposits as an amount, like 0.30 or -0.10";
+	}
+	if (!VALID_DISCOUNT_INPUT.test((draft.basketDiscountInput ?? "").trim())) {
+		return "Enter the receipt discount as an amount, like 0.50";
 	}
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still

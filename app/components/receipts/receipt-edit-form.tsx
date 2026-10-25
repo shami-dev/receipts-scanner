@@ -174,6 +174,7 @@ export function ReceiptEditForm({
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
 							depositInput={draft.depositInput}
+							basketDiscountInput={draft.basketDiscountInput}
 							dateStatus={summaryDateStatus(showDateCue, yearCheck)}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
@@ -196,6 +197,8 @@ export function ReceiptEditForm({
 							onTotalPaidBlur={actions.commitTotalPaidInput}
 							onDepositChange={actions.setDepositInput}
 							onDepositBlur={actions.commitDepositInput}
+							onBasketDiscountChange={actions.setBasketDiscountInput}
+							onBasketDiscountBlur={actions.commitBasketDiscountInput}
 						/>
 
 						<Panel
@@ -230,6 +233,7 @@ export function ReceiptEditForm({
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
+									onRemoveDiscount={actions.removeItemDiscount}
 									currency={draft.currency}
 								/>
 							))}

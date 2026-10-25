@@ -660,6 +660,7 @@ function ReviewReceiptForm({
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
 							depositInput={draft.depositInput}
+							basketDiscountInput={draft.basketDiscountInput}
 							dateStatus={summaryDateStatus(
 								showDateCue || showSwapCue,
 								yearCheck,
@@ -697,6 +698,8 @@ function ReviewReceiptForm({
 							onTotalPaidBlur={actions.commitTotalPaidInput}
 							onDepositChange={actions.setDepositInput}
 							onDepositBlur={actions.commitDepositInput}
+							onBasketDiscountChange={actions.setBasketDiscountInput}
+							onBasketDiscountBlur={actions.commitBasketDiscountInput}
 						/>
 
 						<Panel
@@ -731,6 +734,7 @@ function ReviewReceiptForm({
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
+									onRemoveDiscount={actions.removeItemDiscount}
 									collapsible
 									currency={draft.currency}
 								/>

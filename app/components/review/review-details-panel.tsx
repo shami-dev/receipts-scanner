@@ -9,6 +9,7 @@ import {
 	fromDateInputValue,
 	toDateInputValue,
 	VALID_DEPOSIT_INPUT,
+	VALID_DISCOUNT_INPUT,
 } from "~/lib/receipt-draft";
 import {
 	type SummaryDateStatus,
@@ -37,6 +38,12 @@ interface ReviewDetailsPanelProps {
 	totalFieldHint?: string;
 	/** Raw text of the Deposits field: blank for none, negative for a refund. */
 	depositInput: string;
+	/**
+	 * Raw text of the Receipt discount field, or `undefined` to leave the
+	 * field out — it shows only when the scan read a whole-receipt discount
+	 * (`ReceiptDraft.basketDiscountInput`).
+	 */
+	basketDiscountInput?: string;
 	/** The date-plausibility cue, rendered full-width right after the Date/Currency row. */
 	dateCue?: ReactNode;
 	/** The same cue's verdict for the summary's date (`summaryDateStatus`). */
@@ -47,6 +54,8 @@ interface ReviewDetailsPanelProps {
 	onTotalPaidBlur: () => void;
 	onDepositChange: (value: string) => void;
 	onDepositBlur: () => void;
+	onBasketDiscountChange: (value: string) => void;
+	onBasketDiscountBlur: () => void;
 }
 
 /** A total the number input accepts: non-negative, at most two decimals. */
@@ -78,6 +87,7 @@ export function ReviewDetailsPanel({
 	totalPaidWarning,
 	totalFieldHint,
 	depositInput,
+	basketDiscountInput,
 	dateCue,
 	dateStatus,
 	onStoreChange,
@@ -86,13 +96,16 @@ export function ReviewDetailsPanel({
 	onTotalPaidBlur,
 	onDepositChange,
 	onDepositBlur,
+	onBasketDiscountChange,
+	onBasketDiscountBlur,
 }: ReviewDetailsPanelProps) {
 	const dateBounds = transactionDateInputBounds();
 	const fieldsValid =
 		store.name.trim() !== "" &&
 		toDateInputValue(transactionDate) !== "" &&
 		VALID_TOTAL.test(totalPaidInput.trim()) &&
-		VALID_DEPOSIT_INPUT.test(depositInput.trim());
+		VALID_DEPOSIT_INPUT.test(depositInput.trim()) &&
+		VALID_DISCOUNT_INPUT.test((basketDiscountInput ?? "").trim());
 	const mustOpen = !fieldsValid || Boolean(dateCue);
 	const [open, setOpen] = useState(mustOpen);
 	// Latch: once something needs attention the panel stays open, so fixing it
@@ -259,6 +272,44 @@ export function ReviewDetailsPanel({
 						onBlur={onDepositBlur}
 					/>
 				</label>
+
+				{/* A discount on the whole receipt rather than on one item —
+				    and, as often as not, store-card balance spent at the till
+				    that the scan read as one. Only on receipts where the scan
+				    read such a discount, so a misread one can be corrected or
+				    cleared; blank means none. */}
+				{basketDiscountInput !== undefined && (
+					<label className="form-control flex flex-col gap-2">
+						<span className="text-sm font-medium text-base-content/70">
+							Receipt discount ({currency === "EUR" ? "€" : currency}, optional)
+						</span>
+						<input
+							id="receipt-discount"
+							type="text"
+							inputMode="decimal"
+							autoComplete="off"
+							placeholder="0.00"
+							className={`input input-sm w-full font-mono ${
+								VALID_DISCOUNT_INPUT.test(basketDiscountInput.trim())
+									? "input-bordered"
+									: "input-warning"
+							}`}
+							value={basketDiscountInput}
+							onChange={(e) =>
+								onBasketDiscountChange(e.target.value.replace(",", "."))
+							}
+							onBlur={onBasketDiscountBlur}
+							aria-describedby="receipt-discount-hint"
+						/>
+						<span
+							id="receipt-discount-hint"
+							className="text-xs text-pretty text-base-content/70"
+						>
+							Store-card balance used to pay isn't a discount. Clear it if
+							that's what this is.
+						</span>
+					</label>
+				)}
 			</div>
 		</Panel>
 	);
