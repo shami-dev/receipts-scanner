@@ -192,11 +192,16 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
+ *
+ * It reports no intrinsic width of its own (`contain-inline-size`), so its
+ * parent must give it one — a grid cell or a block, not a flex row or an
+ * inline-block, where it would collapse to nothing.
  */
 export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 	if (!previewUrl) {
 		return (
-			<div className="flex flex-col gap-3">
+			// `contain-inline-size` for the filename, as in `ZoomablePreview`.
+			<div className="flex flex-col gap-3 contain-inline-size">
 				<div className="rounded-box border border-base-content/20 bg-wash px-4 py-6 text-sm text-base-content/70">
 					No preview for this file.
 				</div>
@@ -489,12 +494,14 @@ function ZoomablePreview({
 	const showToggle = !geometry || fillWidth >= TOGGLE_MIN_FILL;
 
 	return (
-		<div className="flex flex-col gap-3">
-			{/* `contain-inline-size`: the zoomed photo is sized in px, and under
-			    `lg` the page grid's single column is `auto` — without it, the
-			    photo's own width would feed back into the column's and widen
-			    the panel it's measured against on every zoom step. */}
-			<div className="relative contain-inline-size">
+		// `contain-inline-size`: under `lg` the page grid's single column is
+		// `auto`, so anything with a wide intrinsic size widens it past the
+		// screen. Here that's the zoomed photo, which is sized in px and would
+		// otherwise feed back into the panel it's measured against on every
+		// zoom step, and a long filename (a PDF's often is), which `truncate`
+		// clips but still counts at its full width.
+		<div className="flex flex-col gap-3 contain-inline-size">
+			<div className="relative">
 				<div
 					ref={containerRef}
 					className="h-[45vh] min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]"
