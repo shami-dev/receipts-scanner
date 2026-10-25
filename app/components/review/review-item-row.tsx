@@ -149,12 +149,13 @@ function listMissing(missing: ManualItemField[]): string {
  * with keeping it.
  *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
- * checked against a reading, so it gets a shorter form — name, quantity and
- * unit, line total, category, subcategory — with every field starting empty
- * but quantity (1) and unit (pieces). The unit select is the scanned rows'
- * own, built from `UNITS`, so a unit added there appears here too. Unit price
- * is derived from the total, and product type is the model's own label;
- * asking for either would be busywork. It stays
+ * checked against a reading, so it gets a shorter form — name, product type,
+ * quantity and unit, line total, category, subcategory — with every field
+ * starting empty but quantity (1) and unit (pieces). The unit select is the
+ * scanned rows' own, built from `UNITS`, so a unit added there appears here
+ * too. Product type is the same combobox a scanned row has: with no model to
+ * label the line, only the user can name what it is. Unit price is derived
+ * from the total; asking for it would be busywork. It stays
  * `warning` until a name, a positive quantity, a price, a category and a
  * subcategory are all filled (`missingItemFields`), and Save refuses it
  * until then.
@@ -521,23 +522,21 @@ export function ReviewItemRow({
 						/>
 					</label>
 
-					{!manual && (
-						<label
-							className="flex flex-col gap-2"
-							htmlFor={`item-${index}-productType`}
-						>
-							<span className="text-sm font-medium text-base-content/70">
-								Product type
-							</span>
-							<Combobox
-								id={`item-${index}-productType`}
-								value={item.productType}
-								options={productTypeOptions}
-								onChange={(value) => onFieldChange(id, "productType", value)}
-								emptyMessage="No product types saved for this subcategory yet"
-							/>
-						</label>
-					)}
+					<label
+						className="flex flex-col gap-2"
+						htmlFor={`item-${index}-productType`}
+					>
+						<span className="text-sm font-medium text-base-content/70">
+							Product type
+						</span>
+						<Combobox
+							id={`item-${index}-productType`}
+							value={item.productType}
+							options={productTypeOptions}
+							onChange={(value) => onFieldChange(id, "productType", value)}
+							emptyMessage="No product types saved for this subcategory yet"
+						/>
+					</label>
 
 					<label
 						className="flex flex-col gap-2"
