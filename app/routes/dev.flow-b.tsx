@@ -56,6 +56,7 @@ const STATES = [
 	{ id: "unsaved", label: "10 · Unsaved changes" },
 	{ id: "swapped-date", label: "11 · Day and year swapped" },
 	{ id: "deposits", label: "12 · Deposits" },
+	{ id: "card-balance", label: "13 · Paid with card balance" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
@@ -83,6 +84,8 @@ const NOTES: Record<StateId, string> = {
 		'The date the model read is more than a year old, but swapping its year and day gives a date in the last 60 days — what happens when a yy-mm-dd receipt is read as dd-mm-yy (or the other way round, which lands in the future). v2 of the extraction prompt reasons from the receipt\'s country to avoid it; this is the net under that. That swapped reading is nearly always the printed date, so the form starts on it: the amber cue names the date as read and the one now in the field, and the usual click is "It\'s correct". "Use" puts the read date back (and counts as answering the cue that date would raise); the photo is still the judge. Editing the field to another day clears the cue too.',
 	deposits:
 		"A bottle/can deposit is neither food nor spend on a product, and a refund voucher is a negative price no item row can hold. So deposit lines never become items: ingest folds them into one signed amount on the receipt, and the Items footer shows it as its own Deposits row between Discounts and Total paid — here +€0.20, for €0.30 charged and €0.10 returned, so the sums still add up. The amount is one editable field beside Total paid (blank for none; a minus sign for a refund). Category and product spend never see it; the dashboard's headline total is still what was paid.",
+	"card-balance":
+		"A Continente receipt paid with store-card balance: 'Desconto Cartao Utilizado 0,99' took the whole 0,99 subtotal, so TOTAL A PAGAR is 0,00. The scan read the card balance as a −€0.99 receipt discount, the 0,44 POUPANCA (a shelf-tag saving the till never took off: water 0,89 + deposit 0,10 = SUBTOTAL 0,99) as a discount on the water, and the total as €0.00. Receipt discount appears in Details only on receipts where the scan read one, so it can be cleared; Remove discount under the water's Item total puts the line back at €0.89. With Total paid set to 0.99, the footer adds up.",
 	unsaved:
 		"Guards Review later, Cancel, a nav link, and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. Stay dismisses it in place; Leave lets the blocked navigation through and the edits are gone. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
@@ -343,6 +346,43 @@ const DEPOSITS_FIXTURE: ExtractedReceipt = {
 	},
 };
 
+/**
+ * A Continente receipt paid with store-card balance, as the scan misread it:
+ * the card balance as a 99c receipt discount, the reported-only POUPANCA as a
+ * 44c discount on the water, and TOTAL A PAGAR 0,00 as the total. Read right,
+ * it is water 89c + deposit 10c = 99c paid.
+ */
+const CARD_BALANCE_FIXTURE: ExtractedReceipt = {
+	store: {
+		name: "CBD BOM SUCESSO",
+		address: "Rua Joao Mendonca, 505 4464-503 Senhora da Hora",
+	},
+	receipt: {
+		transactionDate: "2026-10-25T11:47:00",
+		totalPaidCents: 0,
+		currency: "EUR",
+		basketDiscountCents: 99,
+		depositCents: 10,
+		items: [
+			{
+				rawName: "AGUA C/G.NAT.PEDRAS SALG.PET 1",
+				quantity: 1,
+				unit: "pieces",
+				unitPriceCents: 89,
+				grossPriceCents: 89,
+				discountCents: 44,
+				totalPriceCents: 45,
+				taxClass: "B",
+				taxRatePercent: 13,
+				category: "BEVERAGES",
+				subcategory: "Water",
+				productType: "Sparkling Water",
+				pantryRelevant: true,
+			},
+		],
+	},
+};
+
 /** Same receipt as `GROCERY_FIXTURE` — a real total that reconciles — but Pass 2
  *  flagged it as maybe not a purchase. The corroborated case (nothing paid) is
  *  refused at ingest, so the only shape that reaches this screen is this one. */
@@ -472,6 +512,7 @@ export default function DevFlowB() {
 	const [swapConfirmed, setSwapConfirmed] = useState(false);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
 	const depositsDraft = useReceiptDraft(DEPOSITS_FIXTURE);
+	const cardBalanceDraft = useReceiptDraft(CARD_BALANCE_FIXTURE);
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
@@ -493,7 +534,9 @@ export default function DevFlowB() {
 							? nonPurchaseDraft
 							: active === "deposits"
 								? depositsDraft
-								: groceryDraft;
+								: active === "card-balance"
+									? cardBalanceDraft
+									: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -508,7 +551,7 @@ export default function DevFlowB() {
 	// see `to-review.receipt.tsx`.
 	const gapKey = `${reconciliation.gapCents}:${draft.items.map((entry) => entry.id).join(",")}`;
 	const showCue =
-		active === "reconcile" &&
+		(active === "reconcile" || active === "card-balance") &&
 		!reconciliation.matches &&
 		gapKey !== dismissedGapKey;
 
@@ -617,6 +660,7 @@ export default function DevFlowB() {
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
 									depositInput={draft.depositInput}
+									basketDiscountInput={draft.basketDiscountInput}
 									dateStatus={summaryDateStatus(
 										showDateCue || showSwapCue,
 										yearCheck,
@@ -652,6 +696,8 @@ export default function DevFlowB() {
 									onTotalPaidBlur={actions.commitTotalPaidInput}
 									onDepositChange={actions.setDepositInput}
 									onDepositBlur={actions.commitDepositInput}
+									onBasketDiscountChange={actions.setBasketDiscountInput}
+									onBasketDiscountBlur={actions.commitBasketDiscountInput}
 								/>
 
 								<section className="rounded-box border border-hairline">
@@ -674,6 +720,7 @@ export default function DevFlowB() {
 												onPriceChange={actions.setItemPriceInput}
 												onPriceBlur={actions.commitItemPriceInput}
 												onRemove={actions.removeItem}
+												onRemoveDiscount={actions.removeItemDiscount}
 												collapsible
 												currency={draft.currency}
 											/>

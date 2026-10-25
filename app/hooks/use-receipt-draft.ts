@@ -5,6 +5,7 @@ import type {
 } from "~/lib/openai.server";
 import {
 	addItem,
+	commitBasketDiscount,
 	commitDeposit,
 	commitItemPrice,
 	commitItemQuantity,
@@ -14,6 +15,8 @@ import {
 	type PriceField,
 	type ReceiptDraft,
 	removeItem,
+	removeItemDiscount,
+	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
 	updateItemPriceInput,
@@ -30,6 +33,8 @@ export type ReceiptDraftActions = {
 	commitTotalPaidInput: () => void;
 	setDepositInput: (value: string) => void;
 	commitDepositInput: () => void;
+	setBasketDiscountInput: (value: string) => void;
+	commitBasketDiscountInput: () => void;
 	setItemField: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -41,6 +46,7 @@ export type ReceiptDraftActions = {
 	commitItemPriceInput: (id: number, field: PriceField) => void;
 	addItem: () => void;
 	removeItem: (id: number) => void;
+	removeItemDiscount: (id: number) => void;
 };
 
 export type UseReceiptDraft = {
@@ -84,6 +90,17 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 
 	const commitDepositInput = useCallback(() => setDraft(commitDeposit), []);
 
+	const setBasketDiscountInput = useCallback(
+		(value: string) =>
+			setDraft((prev) => updateBasketDiscountInput(prev, value)),
+		[],
+	);
+
+	const commitBasketDiscountInput = useCallback(
+		() => setDraft(commitBasketDiscount),
+		[],
+	);
+
 	const setItemField = useCallback(
 		<Field extends EditableItemField>(
 			id: number,
@@ -123,6 +140,11 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 		[],
 	);
 
+	const dropItemDiscount = useCallback(
+		(id: number) => setDraft((prev) => removeItemDiscount(prev, id)),
+		[],
+	);
+
 	return {
 		draft,
 		actions: {
@@ -132,6 +154,8 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 			commitTotalPaidInput,
 			setDepositInput,
 			commitDepositInput,
+			setBasketDiscountInput,
+			commitBasketDiscountInput,
 			setItemField,
 			setItemQuantityInput,
 			commitItemQuantityInput,
@@ -139,6 +163,7 @@ export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
 			commitItemPriceInput,
 			addItem: appendItem,
 			removeItem: dropItem,
+			removeItemDiscount: dropItemDiscount,
 		},
 	};
 }

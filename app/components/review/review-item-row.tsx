@@ -52,6 +52,8 @@ interface ReviewItemRowProps {
 	onPriceChange: (id: number, field: PriceField, value: string) => void;
 	onPriceBlur: (id: number, field: PriceField) => void;
 	onRemove: (id: number) => void;
+	/** Puts the line back at its undiscounted price (`removeItemDiscount`). */
+	onRemoveDiscount: (id: number) => void;
 	/** Progressive disclosure: collapse to a one-glance summary and open the
 	 * fields only for a flagged, empty or malformed line. Off for the saved-
 	 * receipt editor, which is all editing. */
@@ -178,6 +180,7 @@ export function ReviewItemRow({
 	onPriceChange,
 	onPriceBlur,
 	onRemove,
+	onRemoveDiscount,
 	collapsible = false,
 	currency = "EUR",
 }: ReviewItemRowProps) {
@@ -382,13 +385,26 @@ export function ReviewItemRow({
 					discountHint ? `item-${index}-discount-hint` : undefined
 				}
 			/>
+			{/* "Remove discount" for a saving the scan read as taken off at the
+			    till when the receipt only reported it (Continente's
+			    POUPANCA): no other field can clear a line's discount. */}
 			{discountHint && (
-				<span
-					id={`item-${index}-discount-hint`}
-					className="text-xs text-base-content/70"
-				>
-					{discountHint}
-				</span>
+				<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+					<span
+						id={`item-${index}-discount-hint`}
+						className="text-xs text-base-content/70"
+					>
+						{discountHint}
+					</span>
+					<button
+						type="button"
+						aria-label={`Remove discount from item ${index + 1}`}
+						className="text-link focus-ring text-xs"
+						onClick={() => onRemoveDiscount(id)}
+					>
+						Remove discount
+					</button>
+				</div>
 			)}
 		</div>
 	);

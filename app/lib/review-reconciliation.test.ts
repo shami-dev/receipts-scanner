@@ -4,9 +4,12 @@ import type {
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
 import {
+	commitBasketDiscount,
 	commitTotalPaid,
 	createReceiptDraft,
 	removeItem,
+	removeItemDiscount,
+	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemPriceInput,
 	updateTotalPaidInput,
@@ -289,6 +292,47 @@ describe("reconcileDraft", () => {
 		const result = reconcileDraft(d);
 		expect(result.linesTotalCents).toBe(100);
 		expect(result.matches).toBe(true);
+	});
+});
+
+describe("a receipt paid with store-card balance", () => {
+	// Continente: water 0,89 with a reported-only POUPANCA 0,44 under it, a
+	// 0,10 deposit, and the 0,99 subtotal paid from card balance. The scan
+	// read the balance as a receipt discount and TOTAL A PAGAR 0,00 as the
+	// total.
+	const misread = extracted({
+		totalPaidCents: 0,
+		basketDiscountCents: 99,
+		depositCents: 10,
+		items: [
+			item({
+				unitPriceCents: 89,
+				grossPriceCents: 89,
+				discountCents: 44,
+				totalPriceCents: 45,
+			}),
+		],
+	});
+
+	it("doesn't add up as scanned", () => {
+		const result = reconcileDraft(draft(misread));
+		expect(result.discountCents).toBe(143);
+		expect(result.matches).toBe(false);
+	});
+
+	it("adds up once both discounts are cleared and the total corrected", () => {
+		let corrected = draft(misread);
+		corrected = commitBasketDiscount(updateBasketDiscountInput(corrected, ""));
+		corrected = removeItemDiscount(corrected, 0);
+		corrected = commitTotalPaid(updateTotalPaidInput(corrected, "0.99"));
+		const result = reconcileDraft(corrected);
+		expect(result).toMatchObject({
+			linesTotalCents: 89,
+			discountCents: 0,
+			depositCents: 10,
+			matches: true,
+			gapCents: 0,
+		});
 	});
 });
 
