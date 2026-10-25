@@ -375,6 +375,30 @@ describe("known product type names", () => {
 
 		expect(bySubcategory["DAIRY:milk-cream"]).toEqual(["Whole Milk"]);
 	});
+
+	it("leaves out a blank name left by an older save", async () => {
+		// Saves no longer write one, so the unnamed row is seeded directly.
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Café Delta",
+					category: "BEVERAGES",
+					subcategory: "Coffee & Tea",
+					productType: "Coffee",
+				}),
+			]),
+		);
+		await db.insert(schema.productTypes).values({
+			id: "BEVERAGES:coffee-tea:",
+			name: "",
+			subcategoryId: "BEVERAGES:coffee-tea",
+		});
+
+		const bySubcategory =
+			await receiptsServer.listProductTypeNamesBySubcategory();
+
+		expect(bySubcategory["BEVERAGES:coffee-tea"]).toEqual(["Coffee"]);
+	});
 });
 
 describe("product resolution", () => {

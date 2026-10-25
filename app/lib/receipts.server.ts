@@ -1392,6 +1392,10 @@ function lineWrites(
  * only offers reuse of spellings already invented for a subcategory, so
  * "Whole Milk" typed once doesn't drift into "whole milk" next time.
  *
+ * A blank name is left out: lines saved before a blank product type fell back
+ * to the line's name (`lineTaxonomy`) left unnamed rows behind, and offered
+ * here one shows as an empty pick in the list.
+ *
  * Not scoped by `userId`, and deliberately so: `product_types` is a global
  * taxonomy table alongside `subcategories`, `categories`, `stores` and
  * `products` — a property of the retail world, not of a household, carrying
@@ -1409,6 +1413,7 @@ export async function listProductTypeNamesBySubcategory(): Promise<
 
 	const bySubcategory: Record<string, string[]> = {};
 	for (const row of rows) {
+		if (row.name.trim() === "") continue;
 		const names = bySubcategory[row.subcategoryId] ?? [];
 		names.push(row.name);
 		bySubcategory[row.subcategoryId] = names;
