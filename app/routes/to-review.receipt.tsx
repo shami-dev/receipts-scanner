@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { data, Form, redirect, useNavigation, useSubmit } from "react-router";
-import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
+import {
+	DatePlausibilityCue,
+	SwappedDateCue,
+} from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
@@ -42,6 +45,8 @@ import {
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	onSameDay,
+	seedWithDateSwap,
 	summaryDateStatus,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
@@ -173,6 +178,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		return missingReview();
 	}
 
+	// A date that looks read with its year and day the wrong way round starts
+	// the form out swapped — see `seedWithDateSwap`. Decided here, once, on one
+	// clock, rather than in the component, where the server render and
+	// hydration would each judge it against their own; and before the
+	// duplicate check below, so that compares the date the form shows.
+	const { seed, swap: dateSwap } = seedWithDateSwap(pending.extracted);
+
 	// None of these depends on another, so they all run concurrently.
 	//
 	// The queue (only ids, not every row's `extracted` JSON) says whether
@@ -199,12 +211,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		await Promise.all([
 			listPendingReceiptIds(user.id),
 			listProductTypeNamesBySubcategory(),
-			findPossibleDuplicateReceipt(
-				user.id,
-				duplicateCriteria(pending.extracted),
-			),
+			findPossibleDuplicateReceipt(user.id, duplicateCriteria(seed)),
 			readFlash(request),
-			withLearnedClassifications(pending.extracted, user.id),
+			withLearnedClassifications(seed, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 
@@ -219,6 +228,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			// component could not compose this URL even if it wanted to.
 			previewUrl: pending.previewUrl,
 			extracted,
+			// The read date `extracted` was moved off, or null — for the cue that
+			// says so and offers it back.
+			dateSwap,
 			// A saved receipt this one looks like a second copy of, or null. Re-checked
 			// authoritatively in the action against the edited draft.
 			possibleDuplicate: possibleDuplicate ?? null,
@@ -389,6 +401,7 @@ function ReviewReceiptForm({
 		extracted,
 		knownProductTypes,
 		possibleDuplicate,
+		dateSwap,
 		toast,
 	} = loaderData;
 	const { draft, actions } = useReceiptDraft(extracted);
@@ -494,6 +507,14 @@ function ReviewReceiptForm({
 	const showDateCue =
 		!datePlausibility.plausible &&
 		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
+	// The swap the form started on, until "It's correct" or the field moves
+	// off its day. Its own cue rather than the one above: the swapped date is
+	// plausible, so that one has nothing to say about it.
+	const [swapConfirmed, setSwapConfirmed] = useState(false);
+	const showSwapCue =
+		dateSwap !== null &&
+		!swapConfirmed &&
+		onSameDay(draft.transactionDate, dateSwap.suggested);
 
 	// Pass 2 read this as maybe not a purchase receipt at all — a coupon or
 	// information slip. The corroborated case (nothing was paid) is refused at
@@ -639,11 +660,26 @@ function ReviewReceiptForm({
 							currency={draft.currency}
 							totalPaidInput={draft.totalPaidInput}
 							depositInput={draft.depositInput}
-							dateStatus={summaryDateStatus(showDateCue, yearCheck)}
+							dateStatus={summaryDateStatus(
+								showDateCue || showSwapCue,
+								yearCheck,
+							)}
 							totalsStatus={totals}
 							totalPaidWarning={totals.kind === "gap"}
 							dateCue={
-								showDateCue ? (
+								showSwapCue ? (
+									<SwappedDateCue
+										swap={dateSwap}
+										canUseRead={checkTransactionYear(dateSwap.read).inRange}
+										onConfirm={() => setSwapConfirmed(true)}
+										onUseRead={() => {
+											// Chosen over the swap, so the cue that would greet it
+											// is already answered.
+											setDismissedImplausibleDate(dateSwap.read);
+											actions.setTransactionDate(dateSwap.read);
+										}}
+									/>
+								) : showDateCue ? (
 									<DatePlausibilityCue
 										transactionDate={draft.transactionDate}
 										yearCheck={yearCheck}
