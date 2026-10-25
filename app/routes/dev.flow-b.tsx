@@ -1,5 +1,8 @@
 import { type ReactNode, useId, useState } from "react";
-import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
+import {
+	DatePlausibilityCue,
+	SwappedDateCue,
+} from "~/components/review/date-plausibility-cue";
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
@@ -16,6 +19,8 @@ import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	onSameDay,
+	seedWithDateSwap,
 	summaryDateStatus,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
@@ -75,7 +80,7 @@ const NOTES: Record<StateId, string> = {
 	"non-purchase":
 		"Pass 2 judges whether a scan is a purchase receipt at all, or a coupon / loyalty slip / marketing insert printed on the same paper. The clear case — not a purchase and nothing paid — is refused at upload and never reaches this screen. What lands here is the model's unaided suspicion about a receipt that does have a total, where a wrong call would otherwise be an unrecoverable loss: so it offers a way out (Discard) and a way past (Keep it), and never blocks Save. Same footing as the duplicate notice.",
 	"swapped-date":
-		"The date the model read is more than a year old, but swapping its year and day gives a date in the last 60 days — what happens when a yy-mm-dd receipt is read as dd-mm-yy (or the other way round, which lands in the future). v2 of the extraction prompt reasons from the receipt's country to avoid it; this is the net under that. The amber cue names the swapped date and offers it as a button beside \"It's correct\"; the photo is still the judge. Using it fills the Date field and the cue clears.",
+		'The date the model read is more than a year old, but swapping its year and day gives a date in the last 60 days — what happens when a yy-mm-dd receipt is read as dd-mm-yy (or the other way round, which lands in the future). v2 of the extraction prompt reasons from the receipt\'s country to avoid it; this is the net under that. That swapped reading is nearly always the printed date, so the form starts on it: the amber cue names the date as read and the one now in the field, and the usual click is "It\'s correct". "Use" puts the read date back (and counts as answering the cue that date would raise); the photo is still the judge. Editing the field to another day clears the cue too.',
 	deposits:
 		"A bottle/can deposit is neither food nor spend on a product, and a refund voucher is a negative price no item row can hold. So deposit lines never become items: ingest folds them into one signed amount on the receipt, and the Items footer shows it as its own Deposits row between Discounts and Total paid — here +€0.20, for €0.30 charged and €0.10 returned, so the sums still add up. The amount is one editable field beside Total paid (blank for none; a minus sign for a refund). Category and product spend never see it; the dashboard's headline total is still what was paid.",
 	unsaved:
@@ -459,7 +464,12 @@ export default function DevFlowB() {
 	const nonFoodDraft = useReceiptDraft(NON_FOOD_FIXTURE);
 	const reconcileDraftState = useReceiptDraft(RECONCILE_FIXTURE);
 	const implausibleDateDraft = useReceiptDraft(IMPLAUSIBLE_DATE_FIXTURE);
-	const swappedDateDraft = useReceiptDraft(SWAPPED_DATE_FIXTURE);
+	// Seeded the way the route seeds it — see `seedWithDateSwap`.
+	const [swappedDateSeed] = useState(() =>
+		seedWithDateSwap(SWAPPED_DATE_FIXTURE),
+	);
+	const swappedDateDraft = useReceiptDraft(swappedDateSeed.seed);
+	const [swapConfirmed, setSwapConfirmed] = useState(false);
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
 	const depositsDraft = useReceiptDraft(DEPOSITS_FIXTURE);
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
@@ -510,6 +520,12 @@ export default function DevFlowB() {
 		(active === "implausible-date" || active === "swapped-date") &&
 		!datePlausibility.plausible &&
 		(!yearCheck.inRange || draft.transactionDate !== dismissedImplausibleDate);
+	const dateSwap = swappedDateSeed.swap;
+	const showSwapCue =
+		active === "swapped-date" &&
+		dateSwap !== null &&
+		!swapConfirmed &&
+		onSameDay(draft.transactionDate, dateSwap.suggested);
 
 	const showNonPurchaseCue =
 		active === "non-purchase" &&
@@ -601,11 +617,24 @@ export default function DevFlowB() {
 									currency={draft.currency}
 									totalPaidInput={draft.totalPaidInput}
 									depositInput={draft.depositInput}
-									dateStatus={summaryDateStatus(showDateCue, yearCheck)}
+									dateStatus={summaryDateStatus(
+										showDateCue || showSwapCue,
+										yearCheck,
+									)}
 									totalsStatus={totals}
 									totalPaidWarning={showCue}
 									dateCue={
-										showDateCue ? (
+										showSwapCue ? (
+											<SwappedDateCue
+												swap={dateSwap}
+												canUseRead={checkTransactionYear(dateSwap.read).inRange}
+												onConfirm={() => setSwapConfirmed(true)}
+												onUseRead={() => {
+													setDismissedImplausibleDate(dateSwap.read);
+													actions.setTransactionDate(dateSwap.read);
+												}}
+											/>
+										) : showDateCue ? (
 											<DatePlausibilityCue
 												transactionDate={draft.transactionDate}
 												yearCheck={yearCheck}

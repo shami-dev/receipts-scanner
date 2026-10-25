@@ -2,6 +2,7 @@ import { WarningIcon, XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { toDateInputValue } from "~/lib/receipt-draft";
 import {
+	type DateSwap,
 	type TransactionYearCheck,
 	transactionDateCalendarDay,
 } from "~/lib/review-date-plausibility";
@@ -134,6 +135,68 @@ export function DatePlausibilityCue({
 					>
 						It's correct
 					</button>
+				</>
+			}
+		/>
+	);
+}
+
+interface SwappedDateCueProps {
+	swap: DateSwap;
+	/**
+	 * Whether the read date could be saved at all. When it couldn't (a future
+	 * year, say) there's nothing to go back to, so only "It's correct" shows.
+	 */
+	canUseRead: boolean;
+	onConfirm: () => void;
+	/** Puts `swap.read` back in the Date field. */
+	onUseRead: () => void;
+}
+
+/**
+ * Shown when the review form started on the swapped reading rather than the
+ * date as read — see `seedWithDateSwap`. The same amber "check this" as
+ * {@link DatePlausibilityCue}, but the other way round: the likelier date is
+ * already in the field, so the usual click is "It's correct", and the read
+ * date is the one offered back.
+ */
+export function SwappedDateCue({
+	swap,
+	canUseRead,
+	onConfirm,
+	onUseRead,
+}: SwappedDateCueProps) {
+	const read = numericDate(swap.read);
+	return (
+		<Banner
+			tone="warning"
+			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
+			title="Check this date"
+			detail={
+				<>
+					We read the transaction date as {read}. That looked like the day and
+					year the wrong way round, so we changed it to{" "}
+					{numericDate(swap.suggested)} — check it against the photo.
+				</>
+			}
+			actions={
+				<>
+					<button
+						type="button"
+						className="btn btn-outline btn-sm"
+						onClick={onConfirm}
+					>
+						It's correct
+					</button>
+					{canUseRead && (
+						<button
+							type="button"
+							className="btn btn-outline btn-sm"
+							onClick={onUseRead}
+						>
+							Use {read}
+						</button>
+					)}
 				</>
 			}
 		/>

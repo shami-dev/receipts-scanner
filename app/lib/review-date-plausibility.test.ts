@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { ExtractedReceipt } from "./openai.server";
+import { createReceiptDraft, draftMatchesExtraction } from "./receipt-draft";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
 	MIN_TRANSACTION_YEAR,
+	onSameDay,
+	seedWithDateSwap,
 	summaryDateStatus,
 	swappedYearAndDay,
 	transactionDateCalendarDay,
@@ -155,6 +159,66 @@ describe("the year-and-day swap", () => {
 
 	it("returns null for a string with no date in it", () => {
 		expect(swappedYearAndDay("not-a-date", NOW)).toBeNull();
+	});
+});
+
+describe("seedWithDateSwap", () => {
+	function extractedOn(transactionDate: string): ExtractedReceipt {
+		return {
+			store: { name: "MERCADONA", address: null },
+			receipt: {
+				transactionDate,
+				totalPaidCents: 1943,
+				currency: "EUR",
+				items: [],
+			},
+		};
+	}
+
+	it("starts the form on the swapped reading and remembers the read one", () => {
+		// Printed 26-08-20 for 20 Aug 2026; read as 26 Aug 2020.
+		const extracted = extractedOn("2020-08-26T10:15:00");
+		const { seed, swap } = seedWithDateSwap(extracted, NOW);
+		expect(seed.receipt.transactionDate).toBe("2026-08-20T10:15:00");
+		expect(swap).toEqual({
+			read: "2020-08-26T10:15:00",
+			suggested: "2026-08-20T10:15:00",
+		});
+		// The rest of the extraction is untouched, and so is the original.
+		expect(seed.receipt.totalPaidCents).toBe(1943);
+		expect(extracted.receipt.transactionDate).toBe("2020-08-26T10:15:00");
+	});
+
+	it("seeds a draft that reads as untouched", () => {
+		// The unsaved-changes guard compares against the seed, so a review left
+		// alone on the swapped date must not ask before leaving.
+		const { seed } = seedWithDateSwap(extractedOn("2020-08-26T10:15:00"), NOW);
+		expect(draftMatchesExtraction(createReceiptDraft(seed), seed)).toBe(true);
+	});
+
+	it("leaves a plausible date alone", () => {
+		const extracted = extractedOn("2026-09-01T10:15:00");
+		expect(seedWithDateSwap(extracted, NOW)).toEqual({
+			seed: extracted,
+			swap: null,
+		});
+	});
+
+	it("leaves an implausible date with no swap to offer alone", () => {
+		const extracted = extractedOn("0309-08-27T12:00:00");
+		expect(seedWithDateSwap(extracted, NOW).swap).toBeNull();
+	});
+});
+
+describe("onSameDay", () => {
+	it("matches a re-picked day whatever time it carries", () => {
+		expect(onSameDay("2026-08-20T10:15:00", "2026-08-20T12:00:00.000Z")).toBe(
+			true,
+		);
+	});
+
+	it("tells different days apart", () => {
+		expect(onSameDay("2026-08-20T10:15:00", "2026-08-21T10:15:00")).toBe(false);
 	});
 });
 

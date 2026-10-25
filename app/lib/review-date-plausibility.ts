@@ -1,3 +1,4 @@
+import type { ExtractedReceipt } from "~/lib/openai.server";
 import { toDateInputValue } from "~/lib/receipt-draft";
 
 /**
@@ -144,6 +145,54 @@ export function swappedYearAndDay(
 	return suggestion;
 }
 
+/** A date read one way and put in the field the other way round. */
+export interface DateSwap {
+	/** The date as it was read. */
+	read: string;
+	/** The swapped reading the review form starts on. */
+	suggested: string;
+}
+
+/**
+ * The extraction to seed the review form with: the read date swapped for
+ * {@link swappedYearAndDay}'s reading when there is one, and the swap itself
+ * so the form can say what changed and offer the read date back.
+ *
+ * When the swap is on offer at all it is nearly always the printed date — a
+ * year-old read beside a weeks-old reading — so the form starts on it and
+ * the likely answer is "It's correct", not a correction. Seeding rather than
+ * editing after mount keeps the draft clean: leaving untouched asks nothing.
+ *
+ * The cost, accepted: the rare genuine year-old receipt this misjudges (see
+ * {@link swappedYearAndDay}) now saves the swapped date if the cue is
+ * ignored, where it used to save the read one. The cue stays amber and
+ * offers the read date back.
+ */
+export function seedWithDateSwap(
+	extracted: ExtractedReceipt,
+	now: Date = new Date(),
+): { seed: ExtractedReceipt; swap: DateSwap | null } {
+	const read = extracted.receipt.transactionDate;
+	const { suggestion } = checkTransactionDatePlausibility(read, now);
+	if (suggestion === null) return { seed: extracted, swap: null };
+	return {
+		seed: {
+			...extracted,
+			receipt: { ...extracted.receipt, transactionDate: suggestion },
+		},
+		swap: { read, suggested: suggestion },
+	};
+}
+
+/**
+ * Whether two transaction dates name the same calendar day. A pick in the
+ * Date field comes back as noon UTC (`fromDateInputValue`), so the same day
+ * re-picked is not the same string as the one read.
+ */
+export function onSameDay(a: string, b: string): boolean {
+	return toDateInputValue(a) === toDateInputValue(b);
+}
+
 /**
  * The calendar day a transaction-date ISO string names, as a plain local
  * `Date` — or `null` when the string doesn't even have a `YYYY-MM-DD` prefix.
@@ -262,6 +311,7 @@ export function transactionYearMessage(check: TransactionYearCheck): string {
 export type SummaryDateStatus = "ok" | "warning" | "error";
 
 export function summaryDateStatus(
+	/** Either date cue — the plausibility one or the swap one. */
 	showDateCue: boolean,
 	yearCheck: TransactionYearCheck,
 ): SummaryDateStatus {
