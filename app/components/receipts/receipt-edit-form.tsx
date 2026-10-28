@@ -2,9 +2,12 @@ import { useMemo, useState } from "react";
 import { useNavigation, useSubmit } from "react-router";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
+import {
+	belowPinnedPhoto,
+	PinnedReceiptPhoto,
+} from "~/components/review/pinned-receipt-photo";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewItemRow } from "~/components/review/review-item-row";
-import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
@@ -160,14 +163,14 @@ export function ReceiptEditForm({
 				/>
 
 				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-					<div className="lg:sticky lg:top-4">
-						<ReviewPreview
-							previewUrl={previewUrl}
-							filename={filename ?? "receipt"}
-						/>
-					</div>
+					<PinnedReceiptPhoto
+						previewUrl={previewUrl}
+						filename={filename ?? "receipt"}
+					/>
 
-					<div className="flex min-w-0 flex-col gap-6">
+					<div
+						className={`flex min-w-0 flex-col gap-6 ${belowPinnedPhoto(previewUrl)}`}
+					>
 						<ReviewDetailsPanel
 							store={draft.store}
 							transactionDate={draft.transactionDate}

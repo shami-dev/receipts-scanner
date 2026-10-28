@@ -122,6 +122,8 @@ export function ReviewSaveBar({
 		// phone grid above aside); the status line, when there is one, takes the
 		// row above.
 		<div
+			// Read by `belowPinnedPhoto`, which leaves these buttons out.
+			data-save-bar
 			className={`sticky bottom-0 z-20 items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 py-3 sm:flex sm:flex-wrap sm:gap-x-4 sm:px-4 ${grid ? "grid grid-cols-2" : "flex flex-wrap"}`}
 		>
 			{(headline || detail) && (

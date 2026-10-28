@@ -9,6 +9,9 @@ interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
 	previewUrl: string | null;
 	filename: string;
+	/** Pinned to the top of the screen below `lg` (see `PinnedReceiptPhoto`),
+	 * where it gets a shorter panel so the fields keep room beneath it. */
+	pinned?: boolean;
 }
 
 /** Every zoom is a percentage of the *whole-photo* size — 100% is the entire
@@ -188,7 +191,10 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  *
  * The panel is a fixed `h-`/`lg:h-`, not a `max-h-`, so nothing below it
  * moves when the photo loads or zooms — and a long receipt can't push the
- * fields below it (on a phone) thousands of pixels down the page.
+ * fields below it (on a phone) thousands of pixels down the page. Pinned, it
+ * is a third of the screen in `svh`, so the phone's collapsing toolbar never
+ * resizes it (and re-fits the photo) mid-scroll. The pinning itself is
+ * `PinnedReceiptPhoto`'s.
  *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
@@ -197,7 +203,11 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  * parent must give it one — a grid cell or a block, not a flex row or an
  * inline-block, where it would collapse to nothing.
  */
-export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
+export function ReviewPreview({
+	previewUrl,
+	filename,
+	pinned = false,
+}: ReviewPreviewProps) {
 	if (!previewUrl) {
 		return (
 			// `contain-inline-size` for the filename, as in `ZoomablePreview`.
@@ -218,6 +228,7 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 			key={previewUrl}
 			previewUrl={previewUrl}
 			filename={filename}
+			pinned={pinned}
 		/>
 	);
 }
@@ -225,9 +236,11 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 function ZoomablePreview({
 	previewUrl,
 	filename,
+	pinned,
 }: {
 	previewUrl: string;
 	filename: string;
+	pinned: boolean;
 }) {
 	// `null` is "fit width" — the default — kept symbolic rather than as a
 	// number so it follows the panel through a rotation or resize.
@@ -504,7 +517,7 @@ function ZoomablePreview({
 			<div className="relative">
 				<div
 					ref={containerRef}
-					className="h-[45vh] min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]"
+					className={`${pinned ? "h-[33svh]" : "h-[45vh]"} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
 				>
 					<button
 						type="button"
