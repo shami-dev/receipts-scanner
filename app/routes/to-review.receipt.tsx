@@ -1,5 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { data, Form, redirect, useNavigation, useSubmit } from "react-router";
+import {
+	data,
+	Form,
+	Link,
+	redirect,
+	useNavigation,
+	useSubmit,
+} from "react-router";
 import {
 	DatePlausibilityCue,
 	SwappedDateCue,
@@ -83,6 +90,14 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
 
 /** How a review was finished — the toast wherever it goes next says which. */
 type ReviewOutcome = "saved" | "discarded";
+
+/**
+ * Said when a discard's answer never arrived (see `clientAction`). Shown in the
+ * discard dialog, which is still open. Discarding again is safe either way: a
+ * receipt that is already gone sends the retry to To review.
+ */
+const DISCARD_UNCONFIRMED_MESSAGE =
+	"Couldn't confirm the discard — this receipt may already be gone. Discarding it again is safe.";
 
 /**
  * What the page a finished review lands on says about it. Landing on the next
@@ -368,6 +383,40 @@ export async function action({ request, context }: Route.ActionArgs) {
 		: afterSave(queue, token);
 }
 
+/** The two things this page submits. */
+type ReviewIntent = "save" | "discard";
+
+/**
+ * A Save or Discard whose answer never arrived. iOS Safari drops an in-flight
+ * request when the user switches apps, and the server finishes it anyway — so
+ * the page used to land on the error boundary saying nothing was saved while
+ * the receipt sat in the library.
+ *
+ * The browser can't tell a dropped connection from the server failing midway,
+ * so any failure that isn't the server's own answer — a redirect or a thrown
+ * `data()`, neither of which is an `Error` — becomes "result unknown" instead
+ * of a claim about what was written. The router still revalidates afterwards:
+ * if the save or discard did go through, the loader no longer finds the
+ * receipt and sends the page to To review.
+ */
+export async function clientAction({
+	request,
+	serverAction,
+}: Route.ClientActionArgs) {
+	// Read from a clone up front: `serverAction` sends the original's body.
+	const intent = (await request.clone().formData()).get("intent");
+	try {
+		return await serverAction();
+	} catch (error) {
+		// A navigation away aborts the request; the router drops its result.
+		if (request.signal.aborted) throw error;
+		if (!(error instanceof Error)) throw error;
+		// Save sends no `intent`; Discard is the only other submission here.
+		const unconfirmed: ReviewIntent = intent === "discard" ? "discard" : "save";
+		return { unconfirmed };
+	}
+}
+
 /**
  * Working the To review list advances by redirecting to `/to-review/receipt?token=<next>`, which
  * changes a search param without unmounting the route — so React keeps the same
@@ -435,6 +484,22 @@ function ReviewReceiptForm({
 	const showServerError =
 		!isSaving && serverError != null && !serverErrorDismissed;
 	const errorMessage = clientError ?? (showServerError ? serverError : null);
+	// Set by `clientAction` when a submission's answer never arrived. Re-armed
+	// with each attempt, like the server error above.
+	const unconfirmed =
+		!isSaving && actionData && "unconfirmed" in actionData
+			? actionData.unconfirmed
+			: null;
+	const [unconfirmedDismissed, setUnconfirmedDismissed] = useState(false);
+	useEffect(() => {
+		if (isSaving) setUnconfirmedDismissed(false);
+	}, [isSaving]);
+	// Behind any error toast: a failed check on the next Save is the newer news.
+	const showSaveUnconfirmed =
+		unconfirmed === "save" && !unconfirmedDismissed && !errorMessage;
+	// Only for the dialog it happened in — closing that one dismisses it.
+	const showDiscardUnconfirmed =
+		unconfirmed === "discard" && !unconfirmedDismissed;
 
 	// The receipt looks like one already saved: the loader's hit, or a fresher
 	// one the action found against the edited draft. The notice is purely
@@ -601,7 +666,7 @@ function ReviewReceiptForm({
 				</div>
 
 				{/* The review before this one just ended (see `nextReview`). */}
-				{!errorMessage && <FlashToast toast={toast} />}
+				{!errorMessage && !showSaveUnconfirmed && <FlashToast toast={toast} />}
 
 				{errorMessage && (
 					<Toast
@@ -612,6 +677,17 @@ function ReviewReceiptForm({
 						}}
 					>
 						{errorMessage}
+					</Toast>
+				)}
+
+				{showSaveUnconfirmed && (
+					<Toast tone="warning" onDismiss={() => setUnconfirmedDismissed(true)}>
+						Couldn&apos;t confirm the save — this receipt may already be saved.
+						Check{" "}
+						<Link to="/receipts" className="link">
+							your receipts
+						</Link>{" "}
+						before saving it again.
 					</Toast>
 				)}
 
@@ -767,9 +843,14 @@ function ReviewReceiptForm({
 				currency={draft.currency}
 				itemCount={draft.items.length}
 				previewUrl={previewUrl}
-				onCancel={() => setDiscardOpen(false)}
+				onCancel={() => {
+					setDiscardOpen(false);
+					setUnconfirmedDismissed(true);
+				}}
 				formId={discardFormId}
 				isSaving={isSaving}
+				error={showDiscardUnconfirmed ? DISCARD_UNCONFIRMED_MESSAGE : null}
+				errorTone="warning"
 			/>
 			<UnsavedChangesDialog {...unsavedChangesGuard} />
 		</main>

@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { XCircleIcon } from "~/components/icons";
+import { WarningIcon, XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
 import { ModalDialog } from "~/components/ui/modal-dialog";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -28,6 +28,11 @@ interface DiscardDialogProps {
 	 * the user can retry — a page toast would sit behind its backdrop.
 	 */
 	error?: string | null;
+	/**
+	 * `warning` when the last attempt's outcome is unknown rather than failed —
+	 * the answer never arrived, and the receipt may already be gone.
+	 */
+	errorTone?: "danger" | "warning";
 }
 
 /**
@@ -50,6 +55,7 @@ export function DiscardDialog({
 	formId,
 	isSaving,
 	error,
+	errorTone = "danger",
 }: DiscardDialogProps) {
 	const cancelButtonRef = useRef<HTMLButtonElement>(null);
 	const headingId = useId();
@@ -124,8 +130,14 @@ export function DiscardDialog({
 			</div>
 			{error && (
 				<Banner
-					tone="danger"
-					icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
+					tone={errorTone}
+					icon={
+						errorTone === "warning" ? (
+							<WarningIcon aria-hidden className="h-5 w-5" />
+						) : (
+							<XCircleIcon aria-hidden className="h-5 w-5" />
+						)
+					}
 					title={error}
 				/>
 			)}
