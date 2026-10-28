@@ -192,7 +192,7 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  * The panel is a fixed `h-`/`lg:h-`, not a `max-h-`, so nothing below it
  * moves when the photo loads or zooms — and a long receipt can't push the
  * fields below it (on a phone) thousands of pixels down the page. Pinned, it
- * is a third of the screen in `svh`, so the phone's collapsing toolbar never
+ * is a quarter of the screen in `svh`, so the phone's collapsing toolbar never
  * resizes it (and re-fits the photo) mid-scroll. The pinning itself is
  * `PinnedReceiptPhoto`'s.
  *
@@ -517,7 +517,7 @@ function ZoomablePreview({
 			<div className="relative">
 				<div
 					ref={containerRef}
-					className={`${pinned ? "h-[33svh]" : "h-[45vh]"} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
+					className={`${pinned ? "h-[25svh]" : "h-[45vh]"} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
 				>
 					<button
 						type="button"

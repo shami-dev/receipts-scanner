@@ -10,7 +10,7 @@ interface PinnedReceiptPhotoProps {
 /**
  * For the fields column beside a `PinnedReceiptPhoto`: while the photo is
  * pinned, a focused field (a tap, or Tab) scrolls clear of the strip rather
- * than under it. The strip is the panel's 33svh (never under its `min-h-40`)
+ * than under it. The strip is the panel's 25svh (never under its `min-h-40`)
  * plus its controls row, insets and hairline (about 5rem), plus room for the
  * field's own label above it. The save bar is left out: it is pinned to the
  * bottom, so its buttons never need to clear the top. Nothing when there is no
@@ -18,7 +18,7 @@ interface PinnedReceiptPhotoProps {
  */
 export function belowPinnedPhoto(previewUrl: string | null): string {
 	return previewUrl
-		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(33svh,10rem)+7.5rem)]"
+		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(25svh,10rem)+7.5rem)]"
 		: "";
 }
 
@@ -27,7 +27,7 @@ export function belowPinnedPhoto(previewUrl: string | null): string {
  * so a price can be checked against the paper without scrolling back up.
  *
  * Beside the fields from `lg`, it sticks just below the top. Under `lg` it sits
- * above them, so it pins to the screen's top edge at a third of its height
+ * above them, so it pins to the screen's top edge at a quarter of its height
  * (`ReviewPreview`'s `pinned`) on a solid strip that bleeds out to the page's
  * own inset (`px-3`, `sm:px-4` in the app layout), with a hairline underneath —
  * the fields pass cleanly beneath it instead of showing through the gaps
