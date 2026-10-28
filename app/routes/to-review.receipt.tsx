@@ -14,10 +14,13 @@ import {
 import { DiscardDialog } from "~/components/review/discard-dialog";
 import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
+import {
+	belowPinnedPhoto,
+	PinnedReceiptPhoto,
+} from "~/components/review/pinned-receipt-photo";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
-import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
@@ -724,12 +727,15 @@ function ReviewReceiptForm({
 				)}
 
 				<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-					{/* Sticky so the paper stays in view while the fields scroll past it. */}
-					<div id="receipt-photo" className="lg:sticky lg:top-4">
-						<ReviewPreview previewUrl={previewUrl} filename={filename} />
-					</div>
+					<PinnedReceiptPhoto
+						id="receipt-photo"
+						previewUrl={previewUrl}
+						filename={filename}
+					/>
 
-					<div className="flex min-w-0 flex-col gap-6">
+					<div
+						className={`flex min-w-0 flex-col gap-6 ${belowPinnedPhoto(previewUrl)}`}
+					>
 						<ReviewDetailsPanel
 							store={draft.store}
 							transactionDate={draft.transactionDate}
