@@ -75,16 +75,17 @@ import type { Route } from "./+types/upload";
  * Router already revalidates after every action on this page. What scanned
  * went to the To review list, so all that comes back of it is the count for the toast.
  */
-function actionResult(
-	body: {
-		error?: string;
-		/** The daily cap refused the batch — the quota panel, not an alert. */
-		quotaExhausted?: boolean;
-		/** A partial success: this many scanned and are waiting in the To review list. */
-		scannedCount?: number;
-	},
-	status: number,
-) {
+type UploadActionData = {
+	error?: string;
+	/** The daily cap refused the batch — the quota panel, not an alert. */
+	quotaExhausted?: boolean;
+	/** A partial success: this many scanned and are waiting in the To review list. */
+	scannedCount?: number;
+	/** Client-only: the scan's answer never arrived (see `clientAction`). */
+	scanResultUnknown?: boolean;
+};
+
+function actionResult(body: UploadActionData, status: number) {
 	return data(body, { status });
 }
 
@@ -260,6 +261,37 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// A partial failure stays here, where the failures can be replaced or
 	// retried; what did scan is announced and waits in the To review list.
 	return actionResult({ scannedCount: ok.length }, 200);
+}
+
+/**
+ * A scan is one long request — up to a minute for a full batch — and the
+ * server finishes it whether or not the browser is still listening. iOS Safari
+ * drops an in-flight request when the user switches apps, so the page used to
+ * land on the error boundary saying nothing was saved while every receipt sat
+ * in To review.
+ *
+ * The browser can't tell a dropped connection from the server failing midway,
+ * and in both cases some receipts may already be in To review. So any failure
+ * that isn't the server's own answer — a redirect or a thrown `data()`, neither
+ * of which is an `Error` — becomes "result unknown, look in To review" instead
+ * of a claim about what was saved. Scoped to the scan: the dismiss fetchers
+ * keep their usual error handling.
+ */
+export async function clientAction({
+	request,
+	serverAction,
+}: Route.ClientActionArgs) {
+	// Read from a clone up front: `serverAction` sends the original's body.
+	const intent = (await request.clone().formData()).get("intent");
+	try {
+		return await serverAction();
+	} catch (error) {
+		// A navigation away aborts the request; the router drops its result.
+		if (request.signal.aborted) throw error;
+		if (intent !== "scan" || !(error instanceof Error)) throw error;
+		const result: UploadActionData = { scanResultUnknown: true };
+		return result;
+	}
 }
 
 /** One file the user has picked, and what the pre-flight said about it. */
@@ -512,10 +544,12 @@ export default function Upload({
 	// `handleSubmit`. The partial-success toast is re-armed the same way.
 	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
 	const [scannedToastDismissed, setScannedToastDismissed] = useState(false);
+	const [resultUnknownDismissed, setResultUnknownDismissed] = useState(false);
 	useEffect(() => {
 		if (navigation.state !== "idle") {
 			setServerErrorDismissed(false);
 			setScannedToastDismissed(false);
+			setResultUnknownDismissed(false);
 		}
 	}, [navigation.state]);
 	const showServerError =
@@ -524,6 +558,11 @@ export default function Upload({
 	const scannedCount = actionData?.scannedCount ?? 0;
 	const showScannedToast =
 		navigation.state === "idle" && scannedCount > 0 && !scannedToastDismissed;
+	// Set by `clientAction` when the scan's answer never arrived.
+	const showResultUnknown =
+		navigation.state === "idle" &&
+		actionData?.scanResultUnknown === true &&
+		!resultUnknownDismissed;
 
 	// An object URL is a document-lifetime reference to the file's bytes, so
 	// the rows that own one have to give it back. Removing a row revokes its
@@ -933,6 +972,16 @@ export default function Upload({
 				</Toast>
 			)}
 
+			{showResultUnknown && (
+				<Toast tone="warning" onDismiss={() => setResultUnknownDismissed(true)}>
+					Couldn't confirm which receipts we read. Any we did are in{" "}
+					<Link to="/to-review" className="link">
+						To review
+					</Link>{" "}
+					— check there before scanning them again.
+				</Toast>
+			)}
+
 			{activeError && (
 				<Toast
 					tone="error"
@@ -1272,10 +1321,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
 		<RouteErrorBoundary
 			error={error}
-			title="Upload failed"
-			description="Your receipt wasn't processed and nothing was saved. Try uploading it again."
+			title="Couldn't load Upload"
+			description="Receipts you've already scanned are safe in To review. Try again in a moment."
 			to="/upload"
-			label="Back to upload"
+			label="Back to Upload"
 		/>
 	);
 }

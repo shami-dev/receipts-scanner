@@ -781,7 +781,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 		<RouteErrorBoundary
 			error={error}
 			title="Couldn't load this review"
-			description="Nothing was saved. Try opening it again from To review."
+			description="If you were saving this receipt, it may already be saved — check your receipts first. Otherwise, open it again from To review."
 			to="/to-review"
 			label="Back to To review"
 		/>
