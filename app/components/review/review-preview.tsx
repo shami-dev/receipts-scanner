@@ -9,10 +9,28 @@ interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
 	previewUrl: string | null;
 	filename: string;
-	/** Pinned to the top of the screen below `lg` (see `PinnedReceiptPhoto`),
-	 * where it gets a shorter panel so the fields keep room beneath it. */
-	pinned?: boolean;
+	/** Below `lg`, as the photo `PinnedReceiptPhoto` pins: a third of the
+	 * screen at rest, a quarter once pinned to its top, so the fields keep room
+	 * beneath it. Left out, the panel is its plain `45vh`. */
+	pinned?: PinnedSize;
 }
+
+/** See `ReviewPreviewProps.pinned`. */
+export type PinnedSize = "rest" | "shrunk";
+
+/** The panel's height below `lg`. The pinned sizes are in `svh`, so the
+ * phone's collapsing toolbar never resizes them mid-scroll; only they ease,
+ * so a window resize anywhere else re-fits at once, as it always did. */
+const PANEL_HEIGHT: Record<PinnedSize | "plain", string> = {
+	plain: "h-[45vh]",
+	rest: "h-[33svh] max-lg:transition-[height] max-lg:duration-200 motion-reduce:transition-none",
+	shrunk:
+		"h-[25svh] max-lg:transition-[height] max-lg:duration-200 motion-reduce:transition-none",
+};
+
+/** How far apart, in px, two measured widths may be and still count as the
+ * same — the fractional rect can jitter mid-transition. */
+const SAME_WIDTH_PX = 0.5;
 
 /** Every zoom is a percentage of the *whole-photo* size — 100% is the entire
  * photo inside the panel, 200% is twice that — so a pinch reads continuously
@@ -137,6 +155,33 @@ export function snapsTo(zoom: number, target: number): boolean {
 }
 
 /**
+ * The zoom that keeps a zoomed-in photo the same size on screen when only the
+ * panel's height changes — the pinned strip shrinking or growing back — so
+ * just the window onto it moves. Whole and fit-width (`null`) stay what they
+ * are and re-fit; anything else is rescaled, since every zoom is a share of
+ * the whole-photo size and that follows the panel's height. Growing back
+ * never goes below whole, so a photo zoomed only a little past whole in the
+ * shrunk panel comes back at whole, not its old size. A width change
+ * (a rotation) re-fits as before.
+ */
+export function heldZoom(
+	setting: number | null,
+	previous: Geometry,
+	next: Geometry,
+): number | null {
+	if (setting === null || setting === WHOLE) return setting;
+	if (
+		Math.abs(previous.panelWidth - next.panelWidth) > SAME_WIDTH_PX ||
+		previous.panelHeight === next.panelHeight
+	) {
+		return setting;
+	}
+	const before = renderedSize(previous, setting).width;
+	const atWhole = renderedSize(next, WHOLE).width;
+	return atWhole > 0 ? Math.max(WHOLE, (WHOLE * before) / atWhole) : setting;
+}
+
+/**
  * Where the receipt sits inside the loaded photo, read off a small downscaled
  * copy — see `detectPaperBounds`. `null` when there is no clear paper to fit
  * to, or when the canvas can't be read (a photo served without CORS taints
@@ -192,9 +237,9 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
  * The panel is a fixed `h-`/`lg:h-`, not a `max-h-`, so nothing below it
  * moves when the photo loads or zooms — and a long receipt can't push the
  * fields below it (on a phone) thousands of pixels down the page. Pinned, it
- * is a quarter of the screen in `svh`, so the phone's collapsing toolbar never
- * resizes it (and re-fits the photo) mid-scroll. The pinning itself is
- * `PinnedReceiptPhoto`'s.
+ * shrinks from a third of the screen to a quarter with an ease, and a
+ * zoomed-in photo keeps its size through it (see `heldZoom`). The pinning
+ * itself is `PinnedReceiptPhoto`'s.
  *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
@@ -206,7 +251,7 @@ function touchMidpoint(touches: TouchList): { x: number; y: number } {
 export function ReviewPreview({
 	previewUrl,
 	filename,
-	pinned = false,
+	pinned,
 }: ReviewPreviewProps) {
 	if (!previewUrl) {
 		return (
@@ -240,7 +285,7 @@ function ZoomablePreview({
 }: {
 	previewUrl: string;
 	filename: string;
-	pinned: boolean;
+	pinned: PinnedSize | undefined;
 }) {
 	// `null` is "fit width" — the default — kept symbolic rather than as a
 	// number so it follows the panel through a rotation or resize.
@@ -258,6 +303,11 @@ function ZoomablePreview({
 	const fillWidthRef = useRef(WHOLE);
 	const pinchRef = useRef<Pinch | null>(null);
 	const pinchEndedAt = useRef(0);
+	// The last measurement, for `heldZoom` — `measure` runs from a
+	// `ResizeObserver` set up once, so it reads these through refs. Only a
+	// pinned panel holds its zoom; any other re-fits on resize, as before.
+	const geometryRef = useRef<Geometry | null>(null);
+	const pinnedRef = useRef(pinned);
 	// The first fitted view scrolls to the paper's top; later fit-width
 	// changes (a rotation, the toggle) only line its left edge up again.
 	const openedOnPaper = useRef(false);
@@ -285,12 +335,18 @@ function ZoomablePreview({
 		const rect = container.getBoundingClientRect();
 		const border = container.clientLeft;
 		const gutter = container.offsetWidth - container.clientWidth - 2 * border;
-		setGeometry({
+		const next = {
 			naturalWidth: img.naturalWidth,
 			naturalHeight: img.naturalHeight,
 			panelWidth: rect.width - 2 * border - gutter,
 			panelHeight: rect.height - 2 * container.clientTop,
-		});
+		};
+		const previous = geometryRef.current;
+		geometryRef.current = next;
+		setGeometry(next);
+		if (previous && pinnedRef.current) {
+			setZoomSetting((setting) => heldZoom(setting, previous, next));
+		}
 	}
 
 	function handleLoad() {
@@ -323,6 +379,7 @@ function ZoomablePreview({
 	useLayoutEffect(() => {
 		zoomRef.current = zoom;
 		fillWidthRef.current = fillWidth;
+		pinnedRef.current = pinned;
 	});
 
 	/** Scrolls so the anchored image point lands back on its viewport point.
@@ -517,7 +574,7 @@ function ZoomablePreview({
 			<div className="relative">
 				<div
 					ref={containerRef}
-					className={`${pinned ? "h-[25svh]" : "h-[45vh]"} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
+					className={`${PANEL_HEIGHT[pinned ?? "plain"]} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
 				>
 					<button
 						type="button"

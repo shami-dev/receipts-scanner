@@ -4,6 +4,7 @@ import {
 	clamp,
 	fillWidthZoom,
 	fractionAlong,
+	heldZoom,
 	renderedSize,
 	snapsTo,
 } from "./review-preview";
@@ -193,5 +194,58 @@ describe("snapsTo", () => {
 	it("leaves a release clearly away from the target alone", () => {
 		expect(snapsTo(110, 100)).toBe(false);
 		expect(snapsTo(900, 1025.6)).toBe(false);
+	});
+});
+
+describe("heldZoom", () => {
+	const shrunk = { ...tallReceipt, panelHeight: tallReceipt.panelHeight / 2 };
+
+	it("keeps a zoomed-in photo the same size when only the height changes", () => {
+		const held = heldZoom(437, tallReceipt, shrunk);
+		expect(held).not.toBeNull();
+		expect(renderedSize(shrunk, held ?? 0).width).toBeCloseTo(
+			renderedSize(tallReceipt, 437).width,
+		);
+	});
+
+	it("leaves fit width and whole to re-fit", () => {
+		expect(heldZoom(null, tallReceipt, shrunk)).toBeNull();
+		expect(heldZoom(100, tallReceipt, shrunk)).toBe(100);
+	});
+
+	it("never goes below whole when the panel grows back", () => {
+		expect(heldZoom(110, shrunk, tallReceipt)).toBe(100);
+	});
+
+	it("leaves an unchanged height alone", () => {
+		expect(heldZoom(437, tallReceipt, { ...tallReceipt })).toBe(437);
+	});
+
+	it("holds the size across a width jitter well under a pixel", () => {
+		const jittered = { ...shrunk, panelWidth: shrunk.panelWidth + 0.01 };
+		const held = heldZoom(437, tallReceipt, jittered) ?? 0;
+		expect(renderedSize(jittered, held).width).toBeCloseTo(
+			renderedSize(tallReceipt, 437).width,
+		);
+	});
+
+	it("holds the size when the photo goes from height- to width-bound", () => {
+		// Short enough to be height-bound, then tall enough to be width-bound.
+		const wide = {
+			naturalWidth: 1600,
+			naturalHeight: 1200,
+			panelWidth: 600,
+			panelHeight: 300,
+		};
+		const tall = { ...wide, panelHeight: 800 };
+		const held = heldZoom(250, wide, tall) ?? 0;
+		expect(renderedSize(tall, held).width).toBeCloseTo(
+			renderedSize(wide, 250).width,
+		);
+	});
+
+	it("leaves a width change (a rotation) alone", () => {
+		const rotated = { ...tallReceipt, panelWidth: 400, panelHeight: 300 };
+		expect(heldZoom(437, tallReceipt, rotated)).toBe(437);
 	});
 });
