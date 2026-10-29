@@ -640,6 +640,15 @@ export const pendingReceipts = sqliteTable(
 		extractionRecord: text("extraction_record", { mode: "json" }),
 
 		/**
+		 * A review left part-way through with "Review later" — the form's whole
+		 * state (`ReceiptDraft` in `receipt-draft.ts`), raw inputs and
+		 * hand-added rows included, so reopening it picks up exactly where it
+		 * stopped. Kept apart from `extracted`, which stays the models' answer.
+		 * Null until a review is first parked.
+		 */
+		draft: text("draft", { mode: "json" }),
+
+		/**
 		 * Delivery URL of a browser-renderable, screen-sized JPEG of the
 		 * receipt, shown beside the fields during review.
 		 *

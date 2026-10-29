@@ -3,6 +3,12 @@ import type { FailedInboundEmail } from "./inbound-email.server";
 import type { ExtractedReceiptItem } from "./openai.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 import {
+	commitTotalPaid,
+	createReceiptDraft,
+	updateStore,
+	updateTotalPaidInput,
+} from "./receipt-draft";
+import {
 	mapInboundEmailToFailedRow,
 	mapInboundEmailToScanningRow,
 	mapPendingReceiptToToReviewRow,
@@ -49,6 +55,7 @@ function entry(
 			},
 		},
 		extractionRecord: null,
+		draft: null,
 		...overrides,
 	};
 }
@@ -120,6 +127,39 @@ describe("mapPendingReceiptToToReviewRow", () => {
 		expect(row.source).toBe("email");
 		expect(row.sourceFrom).toBe("shop@example.com");
 		expect(row.sourceSubject).toBe("Your receipt");
+	});
+
+	it("is not in progress until it has been parked", () => {
+		expect(mapPendingReceiptToToReviewRow(entry()).inProgress).toBe(false);
+	});
+
+	it("shows a parked review's edits rather than the scan", () => {
+		const base = entry();
+		// The scan's total was misread; the parked draft corrects it to what
+		// the one line adds up to, and renames the store.
+		const draft = commitTotalPaid(
+			updateTotalPaidInput(
+				updateStore(createReceiptDraft(base.extracted), "name", "Pingo Doce"),
+				"0.99",
+			),
+		);
+		const row = mapPendingReceiptToToReviewRow({ ...base, draft });
+		expect(row.inProgress).toBe(true);
+		expect(row.store).toBe("Pingo Doce");
+		expect(row.totalCents).toBe(99);
+		expect(row.itemCount).toBe(1);
+		expect(row.totalsMismatch).toBe(false);
+		expect(row.token).toBe("token-1");
+	});
+
+	it("flags a parked review whose items still don't add up", () => {
+		const base = entry();
+		const row = mapPendingReceiptToToReviewRow({
+			...base,
+			draft: createReceiptDraft(base.extracted),
+		});
+		// 4599 paid against one 99 line.
+		expect(row.totalsMismatch).toBe(true);
 	});
 });
 

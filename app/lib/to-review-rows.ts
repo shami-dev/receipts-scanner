@@ -5,6 +5,7 @@ import type {
 } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
 import { splitDepositLines } from "./receipt-deposits";
+import { reconcileDraft } from "./review-reconciliation";
 
 export interface ToReviewRow {
 	token: string;
@@ -19,6 +20,8 @@ export interface ToReviewRow {
 	itemCount: number;
 	/** The reconciliation checks failed — items, subtotal and total paid disagree. */
 	totalsMismatch: boolean;
+	/** Parked part-way with "Review later": the row shows the edits, not the scan. */
+	inProgress: boolean;
 	/** ISO 8601, from the pending row's `transactionDate`. */
 	transactionDate: string;
 	/** ISO 8601, when the scan happened. */
@@ -41,11 +44,23 @@ function fileLabel(name: string): string {
 export function mapPendingReceiptToToReviewRow(
 	entry: PendingReceiptEntry,
 ): ToReviewRow {
+	const { draft } = entry;
+	if (draft) {
+		return {
+			...rowBase(entry),
+			store: draft.store.name.trim() || "Unknown store",
+			totalCents: draft.totalPaidCents,
+			currency: draft.currency,
+			itemCount: draft.items.length,
+			// The review page's own live check, over the edits — the scan's
+			// stored verdict says nothing about lines the user has since fixed.
+			totalsMismatch: !reconcileDraft(draft).matches,
+			inProgress: true,
+			transactionDate: draft.transactionDate,
+		};
+	}
 	return {
-		token: entry.id,
-		filename: entry.filename,
-		previewUrl: entry.previewUrl,
-		fileLabel: fileLabel(entry.filename),
+		...rowBase(entry),
 		store: entry.extracted.store.name.trim() || "Unknown store",
 		totalCents: entry.extracted.receipt.totalPaidCents,
 		currency: entry.extracted.receipt.currency,
@@ -54,7 +69,18 @@ export function mapPendingReceiptToToReviewRow(
 		itemCount: splitDepositLines(entry.extracted.receipt.items).items.length,
 		totalsMismatch:
 			(entry.extracted.receipt.reconciliation?.failures.length ?? 0) > 0,
+		inProgress: false,
 		transactionDate: entry.extracted.receipt.transactionDate,
+	};
+}
+
+/** The fields a row takes from the pending row itself, parked or not. */
+function rowBase(entry: PendingReceiptEntry) {
+	return {
+		token: entry.id,
+		filename: entry.filename,
+		previewUrl: entry.previewUrl,
+		fileLabel: fileLabel(entry.filename),
 		createdAt: entry.createdAt.toISOString(),
 		source: entry.source,
 		sourceFrom: entry.sourceFrom,

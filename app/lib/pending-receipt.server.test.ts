@@ -15,6 +15,7 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
+import { createReceiptDraft, updateStore } from "~/lib/receipt-draft";
 
 /**
  * These run against a real (temporary, local) libSQL database rather than a
@@ -238,6 +239,29 @@ describe("pending receipts", () => {
 		).resolves.toMatchObject({ id: "old-token" });
 
 		expect(deleteReceiptFile).not.toHaveBeenCalled();
+	});
+
+	it("parks a draft on the user's own review only", async () => {
+		const token = await pendingReceipts.setPendingReceipt({
+			userId: USER_ID,
+			filename: "receipt.pdf",
+			cloudinaryPublicId: "receipts/user-1/parked.pdf",
+			contentType: "application/pdf",
+			extracted,
+		});
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toMatchObject({ draft: null });
+
+		const draft = updateStore(createReceiptDraft(extracted), "name", "LIDL");
+		await pendingReceipts.savePendingReceiptDraft(token, OTHER_USER_ID, draft);
+		await expect(
+			pendingReceipts.getPendingReceipt(token, USER_ID),
+		).resolves.toMatchObject({ draft: null });
+
+		await pendingReceipts.savePendingReceiptDraft(token, USER_ID, draft);
+		const parked = await pendingReceipts.getPendingReceipt(token, USER_ID);
+		expect(parked?.draft).toEqual(draft);
 	});
 
 	it("keeps the stored PDF when a review ends in a saved receipt", async () => {

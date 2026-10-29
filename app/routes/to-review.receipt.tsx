@@ -32,18 +32,22 @@ import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import { LATER_FALLBACK, laterDestination } from "~/lib/later-destination";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
 	discardPendingReceipt,
 	getPendingReceipt,
 	listPendingReceiptIds,
+	savePendingReceiptDraft,
 } from "~/lib/pending-receipt.server";
 import {
 	draftMatchesExtraction,
+	draftsMatch,
 	toExtractedReceipt,
 	validateDraft,
 } from "~/lib/receipt-draft";
+import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
@@ -101,6 +105,15 @@ type ReviewOutcome = "saved" | "discarded";
  */
 const DISCARD_UNCONFIRMED_MESSAGE =
 	"Couldn't confirm the discard — this receipt may already be gone. Discarding it again is safe.";
+
+/**
+ * Where "Review later" lands, and what it says there. Not "saved": that word
+ * belongs to Save, which makes the receipt count — this only parks the review.
+ */
+const LATER_TOAST = {
+	tone: "neutral",
+	message: "Changes kept. This receipt is waiting in To review.",
+} as const satisfies { tone: ToastTone; message: string };
 
 /**
  * What the page a finished review lands on says about it. Landing on the next
@@ -202,6 +215,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// hydration would each judge it against their own; and before the
 	// duplicate check below, so that compares the date the form shows.
 	const { seed, swap: dateSwap } = seedWithDateSwap(pending.extracted);
+	// A review parked with "Review later" reopens as it was left. Its own
+	// choices stand: no date swap rewrites it and no learned alias overrides
+	// it. The swap is still worked out from the read date above, so its cue
+	// shows while the draft is on the swapped day — again even if "It's
+	// correct" was ticked before parking, since the draft doesn't carry that.
+	const { draft } = pending;
 
 	// None of these depends on another, so they all run concurrently.
 	//
@@ -229,9 +248,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		await Promise.all([
 			listPendingReceiptIds(user.id),
 			listProductTypeNamesBySubcategory(),
-			findPossibleDuplicateReceipt(user.id, duplicateCriteria(seed)),
+			findPossibleDuplicateReceipt(
+				user.id,
+				duplicateCriteria(draft ? toExtractedReceipt(draft) : seed),
+			),
 			readFlash(request),
-			withLearnedClassifications(seed, user.id),
+			draft ? seed : withLearnedClassifications(seed, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 
@@ -246,6 +268,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			// component could not compose this URL even if it wanted to.
 			previewUrl: pending.previewUrl,
 			extracted,
+			// What the form reopens with when the review was parked, or null.
+			draft,
 			// The read date `extracted` was moved off, or null — for the cue that
 			// says so and offers it back.
 			dateSwap,
@@ -292,6 +316,30 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return redirect("/to-review");
 		}
 		return nextReview(queue, token, "discarded");
+	}
+
+	// "Keep changes" in the leave dialog — after Review later, a nav link or
+	// Back: park the form's state on the row and go where it was heading.
+	// Nothing is checked beyond its shape — an unfinished review is the point —
+	// and Save checks everything when it is finally pressed. Only To review
+	// says so: it is where the receipt now waits, and most other pages show no
+	// toast at all.
+	if (intent === "later") {
+		const payload = formData.get("draft");
+		const draft =
+			typeof payload === "string" ? parseReceiptDraftJson(payload) : null;
+		if (!draft) {
+			return actionError(400);
+		}
+		try {
+			await savePendingReceiptDraft(token, user.id, draft);
+		} catch {
+			return actionError(500);
+		}
+		const destination = laterDestination(formData.get("to"));
+		return destination === LATER_FALLBACK
+			? redirectWithToast(LATER_FALLBACK, LATER_TOAST)
+			: redirect(destination);
 	}
 
 	const payloadStr = formData.get("payload");
@@ -386,8 +434,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 		: afterSave(queue, token);
 }
 
-/** The two things this page submits. */
-type ReviewIntent = "save" | "discard";
+/** The three things this page submits. */
+type ReviewIntent = "save" | "discard" | "later";
 
 /**
  * A Save or Discard whose answer never arrived. iOS Safari drops an in-flight
@@ -414,8 +462,9 @@ export async function clientAction({
 		// A navigation away aborts the request; the router drops its result.
 		if (request.signal.aborted) throw error;
 		if (!(error instanceof Error)) throw error;
-		// Save sends no `intent`; Discard is the only other submission here.
-		const unconfirmed: ReviewIntent = intent === "discard" ? "discard" : "save";
+		// Save sends no `intent`.
+		const unconfirmed: ReviewIntent =
+			intent === "discard" || intent === "later" ? intent : "save";
 		return { unconfirmed };
 	}
 }
@@ -451,12 +500,13 @@ function ReviewReceiptForm({
 		filename,
 		previewUrl,
 		extracted,
+		draft: parked,
 		knownProductTypes,
 		possibleDuplicate,
 		dateSwap,
 		toast,
 	} = loaderData;
-	const { draft, actions } = useReceiptDraft(extracted);
+	const { draft, actions } = useReceiptDraft(extracted, parked);
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [discardOpen, setDiscardOpen] = useState(false);
 	const [discardOnMobile, setDiscardOnMobile] = useState(false);
@@ -469,7 +519,11 @@ function ReviewReceiptForm({
 	const saveAndNext = useRef(false);
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
-	const isDirty = !draftMatchesExtraction(draft, extracted);
+	// Measured from where the form started: a reopened parked review is
+	// clean until it changes again.
+	const isDirty = parked
+		? !draftsMatch(draft, parked)
+		: !draftMatchesExtraction(draft, extracted);
 	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
@@ -503,6 +557,8 @@ function ReviewReceiptForm({
 	// Only for the dialog it happened in — closing that one dismisses it.
 	const showDiscardUnconfirmed =
 		unconfirmed === "discard" && !unconfirmedDismissed;
+	const showLaterUnconfirmed =
+		unconfirmed === "later" && !unconfirmedDismissed && !errorMessage;
 
 	// The receipt looks like one already saved: the loader's hit, or a fresher
 	// one the action found against the edited draft. The notice is purely
@@ -622,6 +678,20 @@ function ReviewReceiptForm({
 		submit(fd, { method: "post" });
 	}
 
+	/**
+	 * "Keep changes" in the leave dialog: parks the review with its edits,
+	 * then goes to `to`, the page the blocked navigation was heading for. A
+	 * submission to this page's own URL, so the guard never fires for it.
+	 */
+	function keepForLater(to: string | null) {
+		const fd = new FormData();
+		fd.set("intent", "later");
+		fd.set("token", token);
+		fd.set("draft", JSON.stringify(draft));
+		if (to != null) fd.set("to", to);
+		submit(fd, { method: "post" });
+	}
+
 	/** "Save and next": the same save, then on to the next receipt waiting. */
 	function handleSaveAndNext() {
 		saveAndNext.current = true;
@@ -669,7 +739,9 @@ function ReviewReceiptForm({
 				</div>
 
 				{/* The review before this one just ended (see `nextReview`). */}
-				{!errorMessage && !showSaveUnconfirmed && <FlashToast toast={toast} />}
+				{!errorMessage && !showSaveUnconfirmed && !showLaterUnconfirmed && (
+					<FlashToast toast={toast} />
+				)}
 
 				{errorMessage && (
 					<Toast
@@ -691,6 +763,13 @@ function ReviewReceiptForm({
 							your receipts
 						</Link>{" "}
 						before saving it again.
+					</Toast>
+				)}
+
+				{showLaterUnconfirmed && (
+					<Toast tone="warning" onDismiss={() => setUnconfirmedDismissed(true)}>
+						Couldn&apos;t confirm your changes were kept. Keeping them again is
+						safe.
 					</Toast>
 				)}
 
@@ -827,6 +906,8 @@ function ReviewReceiptForm({
 							saveLabel="Save"
 							isSaving={isSaving}
 							onDiscard={handleDiscard}
+							// A plain link: with edits made, the unsaved-changes guard
+							// stops it and asks whether to keep them.
 							laterHref="/to-review"
 							onSaveAndNext={hasNext ? handleSaveAndNext : undefined}
 							savingNext={savingNext}
@@ -858,7 +939,14 @@ function ReviewReceiptForm({
 				error={showDiscardUnconfirmed ? DISCARD_UNCONFIRMED_MESSAGE : null}
 				errorTone="warning"
 			/>
-			<UnsavedChangesDialog {...unsavedChangesGuard} />
+			<UnsavedChangesDialog
+				{...unsavedChangesGuard}
+				onKeep={() => {
+					const to = unsavedChangesGuard.destination;
+					unsavedChangesGuard.onStay();
+					keepForLater(to);
+				}}
+			/>
 		</main>
 	);
 }

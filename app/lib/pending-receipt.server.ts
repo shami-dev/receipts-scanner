@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, asc, count, eq, gt, inArray, max } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
+import type { ReceiptDraft } from "~/lib/receipt-draft";
+import { parseReceiptDraft } from "~/lib/receipt-draft-schema.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
@@ -24,6 +26,12 @@ export type PendingReceiptEntry = {
 	 * recorded. Server-only: the review page never sends it to the browser.
 	 */
 	extractionRecord: ExtractionRecord | null;
+	/**
+	 * The review form's state when it was parked with "Review later", or
+	 * `null` for one never parked — or parked in a shape that no longer parses,
+	 * which then simply reopens fresh.
+	 */
+	draft: ReceiptDraft | null;
 	/** How this row came to exist. */
 	source: "upload" | "email";
 	/** The sender's address, for an `"email"`-sourced row. */
@@ -62,11 +70,25 @@ function toEntry(row: PendingRow): PendingReceiptEntry {
 		extracted: row.extracted as ExtractedReceipt,
 		// Same: written by `setPendingReceipt` from `extractReceiptFromFile`.
 		extractionRecord: row.extractionRecord as ExtractionRecord | null,
+		draft: row.draft == null ? null : parsedDraft(row.id, row.draft),
 		source: row.source,
 		sourceFrom: row.sourceFrom,
 		sourceSubject: row.sourceSubject,
 		createdAt: row.createdAt,
 	};
+}
+
+/**
+ * A stored draft, or `null` when it no longer fits today's shape — the
+ * review then reopens fresh rather than breaking. Warned about (by row id,
+ * never the payload) so a change that strands parked reviews shows up.
+ */
+function parsedDraft(id: string, stored: unknown): ReceiptDraft | null {
+	const draft = parseReceiptDraft(stored);
+	if (!draft) {
+		console.warn(`Couldn't read the parked draft of pending receipt ${id}.`);
+	}
+	return draft;
 }
 
 /**
@@ -125,6 +147,25 @@ export async function getPendingReceipt(
 		),
 	});
 	return row ? toEntry(row) : undefined;
+}
+
+/**
+ * Parks a review part-way through: keeps the form's state on the row, for
+ * the review page to reopen with. Overwrites any earlier draft — the newest
+ * is the one the user left. A token that is gone or someone else's changes
+ * nothing.
+ */
+export async function savePendingReceiptDraft(
+	token: string,
+	userId: string,
+	draft: ReceiptDraft,
+): Promise<void> {
+	await db
+		.update(pendingReceipts)
+		.set({ draft })
+		.where(
+			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
+		);
 }
 
 /**

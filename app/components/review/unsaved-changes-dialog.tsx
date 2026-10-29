@@ -1,12 +1,19 @@
 import { useId, useRef } from "react";
+import { XIcon } from "~/components/icons";
 import { ModalDialog } from "~/components/ui/modal-dialog";
 
 interface UnsavedChangesDialogProps {
 	open: boolean;
-	/** Stay on the page — Escape, backdrop, or the Keep editing button. */
+	/** Stay on the page — Escape, backdrop, or the Keep editing / close button. */
 	onStay: () => void;
 	/** Leave anyway, discarding the in-progress edits. */
 	onLeave: () => void;
+	/**
+	 * Keep the edits and then leave — the review page parks the receipt in To
+	 * review. Omit where there is nowhere to keep them (a saved receipt's
+	 * edit), and the dialog asks only Leave or Keep editing.
+	 */
+	onKeep?: () => void;
 }
 
 /**
@@ -15,15 +22,78 @@ interface UnsavedChangesDialogProps {
  * decision `DiscardDialog` asks before a real discard, but here the leave
  * itself carries no request: `onLeave` just lets the blocked navigation
  * through. The only dialog with no submission in flight to freeze against.
+ *
+ * With `onKeep` the question becomes keep-or-not, and staying moves to a
+ * close button in the corner: a review left part-way is far more often one to
+ * finish later than one to throw away, so those are the two answers on offer.
+ * "Don't keep", not "Discard": Discard throws away the whole receipt, and here
+ * the receipt stays in To review — only the edits go.
  */
 export function UnsavedChangesDialog({
 	open,
 	onStay,
 	onLeave,
+	onKeep,
 }: UnsavedChangesDialogProps) {
 	const stayButtonRef = useRef<HTMLButtonElement>(null);
 	const headingId = useId();
 	const descriptionId = useId();
+
+	if (onKeep) {
+		return (
+			<ModalDialog
+				open={open}
+				headingId={headingId}
+				descriptionId={descriptionId}
+				onCancel={onStay}
+				busy={false}
+				initialFocusRef={stayButtonRef}
+				bodyClassName="relative flex flex-col gap-2 px-6 pt-6 pb-5"
+				footer={
+					<>
+						<button
+							type="button"
+							className="btn btn-ghost btn-sm mr-auto text-error"
+							onClick={onLeave}
+						>
+							Don&apos;t keep
+						</button>
+						<button
+							type="button"
+							className="btn btn-primary btn-sm"
+							onClick={onKeep}
+						>
+							Keep changes
+						</button>
+					</>
+				}
+			>
+				{/* Focused first, so a stray Enter stays on the page. */}
+				<button
+					ref={stayButtonRef}
+					type="button"
+					className="btn btn-square btn-ghost btn-sm absolute top-4 right-4"
+					onClick={onStay}
+					aria-label="Close"
+				>
+					<XIcon aria-hidden className="h-4 w-4" />
+				</button>
+				<h2
+					id={headingId}
+					className="pr-8 text-lg font-semibold tracking-tight"
+				>
+					Keep your changes?
+				</h2>
+				<p
+					id={descriptionId}
+					className="text-pretty text-sm text-base-content/80"
+				>
+					This receipt isn&apos;t saved yet. Keep your changes to finish it
+					later from To review.
+				</p>
+			</ModalDialog>
+		);
+	}
 
 	return (
 		<ModalDialog

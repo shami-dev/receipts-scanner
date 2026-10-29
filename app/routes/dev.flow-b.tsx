@@ -87,7 +87,7 @@ const NOTES: Record<StateId, string> = {
 	"card-balance":
 		"A Continente receipt paid with store-card balance: 'Desconto Cartao Utilizado 0,99' took the whole 0,99 subtotal, so TOTAL A PAGAR is 0,00. The scan read the card balance as a −€0.99 receipt discount, the 0,44 POUPANCA (a shelf-tag saving the till never took off: water 0,89 + deposit 0,10 = SUBTOTAL 0,99) as a discount on the water, and the total as €0.00. Receipt discount appears in Details only on receipts where the scan read one, so it can be cleared; Remove discount under the water's Item total puts the line back at €0.89. With Total paid set to 0.99, the footer adds up.",
 	unsaved:
-		"Guards Review later, Cancel, a nav link, and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. Stay dismisses it in place; Leave lets the blocked navigation through and the edits are gone. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
+		"Guards a nav link and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. On review, Review later is a plain link to To review, so it lands here too. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. On review the question is keep-or-not: Keep changes parks the receipt on its To review row and goes where the navigation was heading, Don't keep lets it through and the edits are gone (the receipt stays — so not Discard, which removes it), and the corner close button, Escape or the backdrop stay put. Editing a saved receipt has nowhere to park them, so there it asks only Leave or Keep editing. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
 
 const GROCERY_FIXTURE: ExtractedReceipt = {
@@ -776,11 +776,12 @@ export default function DevFlowB() {
 					formId={discardFormId}
 					isSaving={false}
 				/>
-				{/* The gallery has no real navigation to block, so both buttons just close it. */}
+				{/* The gallery has no real navigation to block, so every button just closes it. */}
 				<UnsavedChangesDialog
 					open={active === "unsaved"}
 					onStay={() => setActive("review")}
 					onLeave={() => setActive("review")}
+					onKeep={() => setActive("review")}
 				/>
 
 				<aside className="flex gap-4 rounded-box border border-hairline bg-base-100 px-5 py-4">
