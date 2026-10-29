@@ -207,6 +207,7 @@ repeat the first-run pitch.
 | **Delete this receipt?** It leaves your dashboard totals, and the photo is deleted too. This can't be undone. [Delete receipt] | **Are you sure?** [OK] |
 | **Discard this receipt?** Its items and photo are removed for good. [Discard receipt] [Keep reviewing] | [Discard this scan] → **Discard this receipt?** |
 | **Leave without saving?** Your changes to this receipt haven't been saved. [Leave] [Keep editing] | Unsaved changes will be lost! |
+| **Keep your changes?** This receipt isn't saved yet. Keep your changes to finish it later from To review. [Keep changes] [Don't keep] ✕ | Save draft? [Yes] [No] [Cancel] |
 
 ### Toast
 

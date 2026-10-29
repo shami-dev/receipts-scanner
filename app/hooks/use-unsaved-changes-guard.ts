@@ -5,6 +5,12 @@ interface UnsavedChangesGuard {
 	open: boolean;
 	onStay: () => void;
 	onLeave: () => void;
+	/**
+	 * Where the blocked navigation was heading (path, query and hash), or
+	 * `null` when nothing is blocked — for a page that can keep the edits and
+	 * then go there itself.
+	 */
+	destination: string | null;
 }
 
 /**
@@ -43,5 +49,11 @@ export function useUnsavedChangesGuard(isDirty: boolean): UnsavedChangesGuard {
 		open: blocker.state === "blocked",
 		onStay: () => blocker.reset?.(),
 		onLeave: () => blocker.proceed?.(),
+		destination:
+			blocker.state === "blocked"
+				? blocker.location.pathname +
+					blocker.location.search +
+					blocker.location.hash
+				: null,
 	};
 }

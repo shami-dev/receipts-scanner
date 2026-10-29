@@ -9,6 +9,7 @@ import {
 	commitTotalPaid,
 	createReceiptDraft,
 	draftMatchesExtraction,
+	draftsMatch,
 	fromDateInputValue,
 	inputToCents,
 	missingItemFields,
@@ -312,6 +313,25 @@ describe("removeItemDiscount", () => {
 		const before = createReceiptDraft(makeExtracted());
 		const after = removeItemDiscount(before, 1);
 		expect(after.items[0]).toBe(before.items[0]);
+	});
+});
+
+describe("draftsMatch", () => {
+	it("matches a draft against itself and its own copy", () => {
+		const draft = createReceiptDraft(makeExtracted());
+		expect(draftsMatch(draft, structuredClone(draft))).toBe(true);
+	});
+
+	it("reports an edit made after a parked draft was reopened", () => {
+		const parked = updateStore(
+			createReceiptDraft(makeExtracted()),
+			"name",
+			"Lidl",
+		);
+		expect(draftsMatch(updateStore(parked, "name", "Aldi"), parked)).toBe(
+			false,
+		);
+		expect(draftsMatch(addItem(parked), parked)).toBe(false);
 	});
 });
 

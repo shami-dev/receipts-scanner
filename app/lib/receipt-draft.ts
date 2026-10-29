@@ -340,8 +340,19 @@ export function draftMatchesExtraction(
 	draft: ReceiptDraft,
 	extracted: ExtractedReceipt,
 ): boolean {
-	const pristine = toExtractedReceipt(createReceiptDraft(extracted));
-	return JSON.stringify(toExtractedReceipt(draft)) === JSON.stringify(pristine);
+	return draftsMatch(draft, createReceiptDraft(extracted));
+}
+
+/**
+ * Whether two drafts hold the same receipt — the same projection
+ * `draftMatchesExtraction` compares, for a review reopened from a parked
+ * draft rather than from the extraction.
+ */
+export function draftsMatch(a: ReceiptDraft, b: ReceiptDraft): boolean {
+	return (
+		JSON.stringify(toExtractedReceipt(a)) ===
+		JSON.stringify(toExtractedReceipt(b))
+	);
 }
 
 /* ---------- Transitions (each returns a new draft) ---------- */

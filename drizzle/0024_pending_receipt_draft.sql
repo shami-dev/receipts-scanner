@@ -1,0 +1,1 @@
+ALTER TABLE `pending_receipts` ADD `draft` text;

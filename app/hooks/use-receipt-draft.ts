@@ -58,10 +58,16 @@ export type UseReceiptDraft = {
  * Owns the review page's editable state: the receipt itself, and the raw text
  * of its quantity and money inputs. Every transition lives in
  * `~/lib/receipt-draft` as a pure function, so this hook is only wiring.
+ *
+ * `resumeFrom` is a review parked with "Review later": when given, the form
+ * starts from it instead of from `extracted`.
  */
-export function useReceiptDraft(extracted: ExtractedReceipt): UseReceiptDraft {
-	const [draft, setDraft] = useState<ReceiptDraft>(() =>
-		createReceiptDraft(extracted),
+export function useReceiptDraft(
+	extracted: ExtractedReceipt,
+	resumeFrom?: ReceiptDraft | null,
+): UseReceiptDraft {
+	const [draft, setDraft] = useState<ReceiptDraft>(
+		() => resumeFrom ?? createReceiptDraft(extracted),
 	);
 
 	const setStoreField = useCallback(

@@ -314,8 +314,13 @@ function ToReviewRowItem({
 			}
 			title={title}
 			badges={
-				row.totalsMismatch ? (
-					<Badge tone="warning">Totals don&apos;t match</Badge>
+				row.inProgress || row.totalsMismatch ? (
+					<>
+						{row.inProgress && <Badge tone="info">In progress</Badge>}
+						{row.totalsMismatch && (
+							<Badge tone="warning">Totals don&apos;t match</Badge>
+						)}
+					</>
 				) : undefined
 			}
 			detail={

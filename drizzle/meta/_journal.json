@@ -169,6 +169,13 @@
 			"when": 1792768873243,
 			"tag": "0023_receipt_deposit_cents",
 			"breakpoints": true
+		},
+		{
+			"idx": 24,
+			"version": "6",
+			"when": 1793223480241,
+			"tag": "0024_pending_receipt_draft",
+			"breakpoints": true
 		}
 	]
 }
