@@ -19,8 +19,8 @@ const CARD = "gap-4 rounded-box border border-hairline p-4";
  * sixth card completes a second row of three.
  */
 const STACKED_CAP = 3;
-/** A fixed width, so the figures beside it keep theirs — narrower where a card is. */
-const SPARKLINE_WIDTH = "w-28 shrink-0 self-center sm:w-40 lg:w-28 xl:w-40";
+/** A fixed width, so the figures beside it keep theirs. */
+const SPARKLINE_WIDTH = "w-32 shrink-0 self-center";
 
 /**
  * End to end, so the first and last points sit over the labels at the
@@ -29,8 +29,8 @@ const SPARKLINE_WIDTH = "w-28 shrink-0 self-center sm:w-40 lg:w-28 xl:w-40";
 const xPercent = (monthIndex: number, monthCount: number) =>
 	monthCount === 1 ? 50 : (monthIndex / (monthCount - 1)) * 100;
 
-/** Under the header, so the panel says what its lines are before a card does. */
-const DESCRIPTION = "Price per kg or per item at your main store, by month";
+/** Says which products are here and what their lines are, before a card does. */
+const DESCRIPTION = "Price changes first, at your main store, by month";
 
 function svgPoint(point: PriceChartPoint, monthCount: number) {
 	return {
@@ -43,7 +43,8 @@ function svgPoint(point: PriceChartPoint, monthCount: number) {
  * The headline store's line, from its first month to its last — the same
  * solid/dotted and hollow-offer rules as `/prices`'s chart, without its
  * scale. Each end is labelled with its month and the price plotted there, so
- * the line reads as "from this to this" without a y-axis.
+ * the line reads as "from this to this" without a y-axis. Packs of varying
+ * weight are dots with no line, and only months under them.
  */
 function Sparkline({ card }: { card: PricePanelCard }) {
 	const { monthCount } = card;
@@ -75,9 +76,10 @@ function Sparkline({ card }: { card: PricePanelCard }) {
 						);
 					})}
 				</svg>
-				{card.points.map((point) => (
+				{card.points.map((point, index) => (
 					<span
-						key={point.monthIndex}
+						// biome-ignore lint/suspicious/noArrayIndexKey: several packs can share a month and a price, and the points never reorder
+						key={index}
 						className="absolute -translate-x-1/2 translate-y-1/2"
 						style={{
 							left: `${xPercent(point.monthIndex, monthCount)}%`,
@@ -103,9 +105,11 @@ function Sparkline({ card }: { card: PricePanelCard }) {
 						key={end.monthLabel}
 						className={card.ends.length > 1 ? "last:text-right" : "text-center"}
 					>
-						<span className="block font-mono tabular-nums">
-							{end.priceText}
-						</span>
+						{end.priceText && (
+							<span className="block font-mono tabular-nums">
+								{end.priceText}
+							</span>
+						)}
 						<span className="block text-base-content/70">{end.monthLabel}</span>
 					</span>
 				))}
@@ -133,7 +137,7 @@ function Summary({ card }: { card: PricePanelCard }) {
 				)}
 				<span className="text-pretty">{card.summary}</span>
 			</span>
-			<span className="block truncate">{card.storeText}</span>
+			<span className="wrap-anywhere block">{card.storeText}</span>
 		</p>
 	);
 }
@@ -149,15 +153,30 @@ function PriceCard({
 	return (
 		<li className={`${desktopOnly ? "hidden lg:flex" : "flex"} ${CARD}`}>
 			<div className="min-w-0 flex-1">
-				<h3 className="truncate font-medium text-sm">{card.title}</h3>
-				<p className="mt-1 flex items-baseline gap-1">
-					<span className="font-mono font-semibold text-xl tabular-nums">
+				<h3 className="wrap-anywhere font-medium text-sm">{card.title}</h3>
+				{card.printedName && (
+					<p className="wrap-anywhere text-base-content/70 text-xs">
+						{card.printedName}
+					</p>
+				)}
+				{/* The unit drops below a price too wide to share the line with it. A
+				 * range is a size smaller on the same line height, so prices stay
+				 * level across a row. */}
+				<p className="mt-1 flex flex-wrap items-baseline gap-x-1">
+					<span
+						className={`font-mono font-semibold tabular-nums ${
+							card.isRange ? "text-lg/[1.9375rem]" : "text-xl"
+						}`}
+					>
 						{card.priceText}
 					</span>
 					<span className="whitespace-nowrap text-base-content/70 text-xs">
 						{card.unitLabel}
 					</span>
 				</p>
+				{card.priceBySizeText && (
+					<p className="text-base-content/70 text-xs">{card.priceBySizeText}</p>
+				)}
 				<Summary card={card} />
 				<p className="sr-only">{card.sentence}</p>
 			</div>
@@ -186,10 +205,14 @@ function PricePanelSkeleton() {
 			<ul aria-busy="true" aria-label="Loading prices" className={GRID}>
 				{[0, 1, 2].map((i) => (
 					<li key={i} className={`flex ${CARD}`}>
-						<div className="flex-1 space-y-2">
+						{/* A loaded card's height with every line on it, each one line long. */}
+						<div className="flex h-35 min-w-0 flex-1 flex-col justify-between">
 							<div className="skeleton h-3 w-16" />
-							<div className="skeleton h-6 w-20" />
 							<div className="skeleton h-3 w-24" />
+							<div className="skeleton h-6 w-20" />
+							<div className="skeleton h-3 w-16" />
+							<div className="skeleton h-3 w-24" />
+							<div className="skeleton h-3 w-20" />
 						</div>
 						<div className={`skeleton h-19 ${SPARKLINE_WIDTH}`} />
 					</li>
@@ -200,8 +223,8 @@ function PricePanelSkeleton() {
 }
 
 /**
- * "Prices" on the dashboard: the highest-spend products with a price
- * history, compact, with "View all prices" to `/prices`. Not drawn at all when no
+ * "Prices" on the dashboard: the first few products of `/prices`, compact and
+ * in its order, with "View all prices" to the rest. Not drawn at all when no
  * product qualifies.
  */
 export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
