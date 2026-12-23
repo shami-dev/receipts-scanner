@@ -49,6 +49,13 @@ interface PanelCardProps {
 	description?: ReactNode;
 	/** Right side of the header row — a caption, a badge, or a control. */
 	meta?: ReactNode;
+	/**
+	 * Keeps `meta` beside the title however long the title and description
+	 * are: they wrap instead of pushing it onto a line below.
+	 */
+	metaBeside?: boolean;
+	/** `h3` for a panel inside a section that has its own `h2`. */
+	titleAs?: "h2" | "h3";
 	/** Rendered in a bordered footer row when present. */
 	footer?: ReactNode;
 	/** The header's and footer's horizontal inset. The caller's body must match
@@ -64,6 +71,8 @@ export function PanelCard({
 	title,
 	description,
 	meta,
+	metaBeside = false,
+	titleAs: Title = "h2",
 	footer,
 	insetX = "px-4",
 	className,
@@ -79,11 +88,11 @@ export function PanelCard({
 			 * title-only header beside it. */}
 			{(title || meta) && (
 				<header
-					className={`flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b py-2 ${insetX} ${t.edge}`}
+					className={`flex min-h-14 ${metaBeside ? "" : "flex-wrap"} items-center justify-between gap-x-4 gap-y-2 border-b py-2 ${insetX} ${t.edge}`}
 				>
 					{title ? (
-						<div>
-							<h2 className="font-medium text-base">{title}</h2>
+						<div className="min-w-0">
+							<Title className="font-medium text-base">{title}</Title>
 							{description && (
 								<p className="text-pretty text-base-content/70 text-sm">
 									{description}

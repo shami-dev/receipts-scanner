@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { PriceHistoryCard } from "~/components/prices/price-history-card";
+import { PriceRowPanel } from "~/components/prices/price-row-panel";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { userContext } from "~/lib/context";
 import { describeCount } from "~/lib/format";
@@ -47,12 +48,16 @@ export function meta() {
 }
 
 /**
- * "Prices": a card per product bought in two or more months, most
- * spent first — its latest in-store price, the change at its main store, and
- * a line per store by month. Built from the `/prices` Figma mockups.
+ * "Prices": every product bought in two or more months, in four groups —
+ * price changes first, as full cards, then the products with no change to
+ * show, as panels of rows that open into the same chart. Most spent first
+ * inside each group.
  */
 export default function Prices({ loaderData }: Route.ComponentProps) {
-	const { cards, omittedNote } = loaderData;
+	const { productCount, changed, pack, noComparison, same, omittedNote } =
+		loaderData;
+	/** The row panels share a line only when there's one for each column. */
+	const twoColumns = (pack || noComparison) && same;
 	return (
 		<>
 			{/* Full-bleed rule, like the dashboard's header: the negative margins
@@ -61,9 +66,9 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 				<div className="mx-auto max-w-7xl py-3">
 					<div className="flex items-baseline justify-between gap-x-4">
 						<h1 className="font-semibold text-xl tracking-tight">Prices</h1>
-						{cards.length > 0 && (
+						{productCount > 0 && (
 							<p className="shrink-0 text-base-content/70 text-sm">
-								{describeCount(cards.length, "product")}
+								{describeCount(productCount, "product")}
 							</p>
 						)}
 					</div>
@@ -79,8 +84,8 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 				</div>
 			</header>
 
-			<main className="mx-auto max-w-7xl">
-				{cards.length === 0 ? (
+			<main className="mx-auto flex max-w-7xl flex-col gap-5">
+				{productCount === 0 ? (
 					<PanelCard>
 						<div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
 							<h2 className="font-medium text-base">Nothing to compare yet</h2>
@@ -94,14 +99,39 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 						</div>
 					</PanelCard>
 				) : (
-					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-						{cards.map((card) => (
-							<PriceHistoryCard
-								key={`${card.productId}:${card.unitLabel}`}
-								card={card}
-							/>
-						))}
-					</div>
+					<>
+						{changed.length > 0 && (
+							<section>
+								<div className="flex items-baseline justify-between gap-4">
+									<h2 className="font-medium text-base">Price changed</h2>
+									<p className="shrink-0 text-base-content/70 text-sm">
+										{describeCount(changed.length, "product")}
+									</p>
+								</div>
+								<div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+									{changed.map((card) => (
+										<PriceHistoryCard
+											key={`${card.productId}:${card.unitLabel}`}
+											card={card}
+										/>
+									))}
+								</div>
+							</section>
+						)}
+						{(pack || noComparison || same) && (
+							<div
+								className={`grid grid-cols-1 items-start gap-5 ${twoColumns ? "lg:grid-cols-2" : ""}`}
+							>
+								{(pack || noComparison) && (
+									<div className="flex min-w-0 flex-col gap-5">
+										{pack && <PriceRowPanel group={pack} />}
+										{noComparison && <PriceRowPanel group={noComparison} />}
+									</div>
+								)}
+								{same && <PriceRowPanel group={same} />}
+							</div>
+						)}
+					</>
 				)}
 			</main>
 		</>
