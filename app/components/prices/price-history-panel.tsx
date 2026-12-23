@@ -102,7 +102,7 @@ function Sparkline({ card }: { card: PricePanelCard }) {
 			>
 				{card.ends.map((end) => (
 					<span
-						key={end.monthLabel}
+						key={end.monthKey}
 						className={card.ends.length > 1 ? "last:text-right" : "text-center"}
 					>
 						{end.priceText && (

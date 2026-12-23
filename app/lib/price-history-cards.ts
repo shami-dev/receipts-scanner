@@ -220,6 +220,20 @@ function latestYear(histories: ProductPriceHistory[]): number {
 }
 
 /**
+ * Whether a span of months has to name its years: it crosses one, or lies
+ * wholly before `pageLatestYear`.
+ */
+const spanNamesYears = (first: Date, last: Date, pageLatestYear: number) =>
+	first.getFullYear() !== last.getFullYear() ||
+	last.getFullYear() !== pageLatestYear;
+
+/** "Apr", or "Apr 25". */
+function shortMonth(date: Date, withYear: boolean): string {
+	const short = formatDate(date, LOCALE, { month: "short" });
+	return withYear ? `${short} ${String(date.getFullYear()).slice(2)}` : short;
+}
+
+/**
  * A card's month axis: every month from the earliest of `stores`' points to
  * the latest. Where the axis crosses a year, or lies wholly before
  * `pageLatestYear`, the first label shown in each year names it — so a
@@ -236,9 +250,7 @@ export function priceMonths(
 	keys.sort();
 	const first = monthDate(keys[0]);
 	const last = monthDate(keys[keys.length - 1]);
-	const namesYears =
-		first.getFullYear() !== last.getFullYear() ||
-		last.getFullYear() !== pageLatestYear;
+	const namesYears = spanNamesYears(first, last, pageLatestYear);
 
 	const months: Date[] = [];
 	for (
@@ -252,16 +264,13 @@ export function priceMonths(
 	const every = Math.ceil(months.length / 7);
 	let yearNamed: number | null = null;
 	return months.map((date, index) => {
-		const short = formatDate(date, LOCALE, { month: "short" });
 		const showLabel = (months.length - 1 - index) % every === 0;
 		const withYear =
 			namesYears && showLabel && date.getFullYear() !== yearNamed;
 		if (withYear) yearNamed = date.getFullYear();
 		return {
 			key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
-			label: withYear
-				? `${short} ${String(date.getFullYear()).slice(2)}`
-				: short,
+			label: shortMonth(date, withYear),
 			showLabel,
 			longLabel: formatDate(date, LOCALE, { month: "long", year: "numeric" }),
 		};
@@ -712,7 +721,13 @@ export interface PricePanelCard {
 
 /** Under one end of a sparkline: the month, and the price plotted there. */
 export interface PricePanelEnd {
-	/** "Apr", or "Nov 25" — the axis label, year rules and all. */
+	/** "2026-04" — tells the two ends apart, whatever their labels say. */
+	monthKey: string;
+	/**
+	 * "Apr", or "Nov 25" where the line crosses a year or lies wholly before
+	 * the page's latest one. Both ends name it, unlike `/prices`'s axis: with no
+	 * months between them, "Apr" to "May" would read as one month apart.
+	 */
 	monthLabel: string;
 	/** `null` where packs vary in weight: a price at each end would read as a change. */
 	priceText: string | null;
@@ -780,19 +795,20 @@ function buildPanelCard(
 		plottedPrices(store),
 		new Map(months.map((m, i) => [m.key, i])),
 	);
-	const endOf = (
-		month: PriceMonth,
-		point: PriceHistoryPoint,
-	): PricePanelEnd => ({
-		monthLabel: month.label,
-		priceText: store.packRange ? null : formatCurrency(point.unitPriceCents),
-	});
-	const ends = [endOf(months[0], store.points[0])];
-	if (months.length > 1) {
-		ends.push(
-			endOf(months[months.length - 1], store.points[store.points.length - 1]),
-		);
-	}
+	const first = store.points[0];
+	const last = store.points[store.points.length - 1];
+	const namesYears = spanNamesYears(
+		monthDate(first.monthKey),
+		monthDate(last.monthKey),
+		lastYear,
+	);
+	const ends = (months.length > 1 ? [first, last] : [first]).map(
+		(point): PricePanelEnd => ({
+			monthKey: point.monthKey,
+			monthLabel: shortMonth(monthDate(point.monthKey), namesYears),
+			priceText: store.packRange ? null : formatCurrency(point.unitPriceCents),
+		}),
+	);
 	return {
 		productId: history.productId,
 		...titlesOf(history),
