@@ -12,6 +12,13 @@
  */
 
 import { monthKeyOf } from "~/lib/date-range";
+import { type PackSize, readPackSize } from "~/lib/product-name";
+import {
+	type CategoryId,
+	NOT_FOOD_SUBCATEGORY,
+	type SUBCATEGORIES_BY_CATEGORY,
+	subcategoryIdFor,
+} from "~/lib/receipt-taxonomy";
 import type { ReconciliationUnit } from "~/lib/reconciliation";
 import { chainOf } from "~/lib/store-chain";
 
@@ -35,6 +42,12 @@ export interface PriceHistoryPurchase {
 	productId: string;
 	/** The printed name behind `productId` — the card's title. */
 	productName: string;
+	/** What the product is ("Olive oil"), as review and receipt pages title it. */
+	productTypeName: string;
+	/** `subcategories.id` — says whether this is fresh food sold in packs of varying weight. */
+	subcategoryId: string;
+	/** Two prices for one product on one receipt are two packs, not a price change. */
+	receiptId: string;
 	/** The store name as confirmed at review — folded onto its chain here, the same way "By store" does. */
 	storeName: string;
 	transactionDate: Date;
@@ -72,6 +85,26 @@ export interface PriceHistoryPoint {
 	offerOnly: boolean;
 }
 
+/** One line of packs bought at one price — a dot on the chart, never joined to the next. */
+export interface PackPrice {
+	monthKey: string;
+	unitPriceCents: number;
+}
+
+/**
+ * The prices paid for packs whose weight varies and isn't on the receipt.
+ * With no weight to divide by, a dearer pack may only be a bigger one, so
+ * these are a range and not a trend.
+ */
+export interface PackPriceRange {
+	minCents: number;
+	maxCents: number;
+	/** Packs behind the range, regular-price ones only. */
+	packCount: number;
+	/** In the order they were bought. */
+	prices: PackPrice[];
+}
+
 export interface StorePriceHistory {
 	/** A canonical chain name or a lone store's own confirmed name — `chainOf`'s output. */
 	storeName: string;
@@ -84,11 +117,25 @@ export interface StorePriceHistory {
 	 * or a store only ever seen on offer, says nothing about a trend.
 	 */
 	changePercent: number | null;
+	/**
+	 * Set when this store's packs look to vary in weight — see
+	 * `packPriceRange`. `changePercent` is then likely to be pack size rather
+	 * than price, and shouldn't be shown.
+	 */
+	packRange: PackPriceRange | null;
 }
 
 export interface ProductPriceHistory {
 	productId: string;
 	productName: string;
+	productTypeName: string;
+	/**
+	 * The size in the printed name, for quoting a price per kg or per litre
+	 * beside the price per item. `null` when the name gives none, for anything
+	 * already sold by weight or volume, and for a multipack whose receipts may
+	 * be counting single bottles.
+	 */
+	packSize: PackSize | null;
 	/** Shared by every purchase folded into this history — see `PriceHistoryPurchase.productId`'s doc for why a product's unit never varies within one of these. */
 	unit: PriceHistoryUnit;
 	/** Ranked by total spend at that store on this product, largest first — the first entry is the chart's headline line. */
@@ -127,6 +174,109 @@ function cardUnitPriceCentsOf(p: PriceHistoryPurchase): number {
 
 function mean(values: number[]): number {
 	return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+}
+
+/** `subcategories` ids for a category's names — a misspelt name fails to compile. */
+const subcategoryIds = <C extends CategoryId>(
+	category: C,
+	names: readonly (typeof SUBCATEGORIES_BY_CATEGORY)[C][number][],
+) => names.map((name) => subcategoryIdFor(category, name));
+
+/**
+ * Fresh food that stores pack by weight and price by the pack. A `kg` line
+ * already carries its weight; it's the same food sold per piece that hides it.
+ */
+const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
+	...subcategoryIds("MEAT_SEAFOOD", [
+		"Fresh Beef, Pork & Lamb",
+		"Fresh Poultry",
+		"Fresh Fish & Seafood",
+		"Cured & Smoked Meat",
+	]),
+	...subcategoryIds("PRODUCE", ["Fresh Fruit", "Fresh Vegetables"]),
+	...subcategoryIds("DAIRY", ["Cheese"]),
+	...subcategoryIds("DELI", ["Sliced Meats & Cheeses"]),
+]);
+
+const NOT_FOOD_ID = subcategoryIdFor("OTHER", NOT_FOOD_SUBCATEGORY);
+
+/**
+ * Whether two purchases were at one shelf price. Dividing a multi-pack line
+ * can land a cent away from the single price, so those get a cent's grace.
+ */
+function samePrice(a: PriceHistoryPurchase, b: PriceHistoryPurchase): boolean {
+	const apart = Math.abs(unitPriceCentsOf(a) - unitPriceCentsOf(b));
+	return apart === 0 || (apart === 1 && (a.quantity > 1 || b.quantity > 1));
+}
+
+/**
+ * One store's prices as a range, when its packs look to vary in weight —
+ * `null` when they don't, or when nothing says so.
+ *
+ * Only for items sold per piece with no size in the name: a printed size is a
+ * fixed pack, whatever its price does. Of those, packs vary when either
+ *
+ * - one receipt has the product at two regular prices, whatever it is; or
+ * - it's fresh food (`VARYING_PACK_SUBCATEGORY_IDS`) and fewer than half its
+ *   purchases share a price with another. A fixed pack keeps its shelf price
+ *   for a while; packs priced by weight almost never repeat one to the cent.
+ *   Two packs bought together at one price count as a repeat.
+ *
+ * The second test errs towards the range: a fixed pack bought twice, either
+ * side of a real price rise, reads as varying until a price repeats. That's
+ * the cheaper mistake — a range is still true of it, a percentage on a
+ * varying pack isn't.
+ */
+function packPriceRange(
+	purchases: PriceHistoryPurchase[],
+): PackPriceRange | null {
+	const regular = purchases
+		.filter((p) => !isOffer(p))
+		.sort((a, b) => a.transactionDate.getTime() - b.transactionDate.getTime());
+	const [first] = regular;
+	if (first === undefined || first.unit !== "pieces") return null;
+	if (readPackSize(first.productName) !== null) return null;
+	if (regular.every((p) => samePrice(p, first))) return null;
+
+	const twoPricesOnOneReceipt = regular.some((p, i) =>
+		regular
+			.slice(i + 1)
+			.some((q) => q.receiptId === p.receiptId && !samePrice(p, q)),
+	);
+	const repeats = regular.filter(
+		(p) => p.quantity > 1 || regular.some((q) => q !== p && samePrice(p, q)),
+	).length;
+	const freshAndNeverSettles =
+		VARYING_PACK_SUBCATEGORY_IDS.has(first.subcategoryId) &&
+		repeats * 2 < regular.length;
+	if (!twoPricesOnOneReceipt && !freshAndNeverSettles) return null;
+
+	const prices = regular.map((p) => ({
+		monthKey: monthKeyOf(p.transactionDate),
+		unitPriceCents: unitPriceCentsOf(p),
+	}));
+	const cents = prices.map((p) => p.unitPriceCents);
+	return {
+		minCents: Math.min(...cents),
+		maxCents: Math.max(...cents),
+		packCount: regular.reduce((sum, p) => sum + p.quantity, 0),
+		prices,
+	};
+}
+
+/**
+ * The size to quote a product's price per kg or per litre by. A receipt that
+ * counts six of a `6X1.5L` may be charging per bottle rather than per
+ * six-pack, and nothing on it says which, so then there's no size to use.
+ * Nor for anything but food: a `SACOS LIXO 30L` is what the bag holds.
+ */
+function pricedPackSize(purchases: PriceHistoryPurchase[]): PackSize | null {
+	const [{ unit, subcategoryId, productName }] = purchases;
+	if (unit !== "pieces" || subcategoryId === NOT_FOOD_ID) return null;
+	const size = readPackSize(productName);
+	if (size === null || size.count === 1) return size;
+	const mayCountSingles = purchases.some((p) => p.quantity % size.count === 0);
+	return mayCountSingles ? null : size;
 }
 
 /** Ascending `monthKey`, ties broken by nothing further — `monthKeyOf` is already unique per bucket. */
@@ -185,7 +335,12 @@ function buildStoreHistory(
 				)
 			: null;
 
-	return { storeName, points, changePercent };
+	return {
+		storeName,
+		points,
+		changePercent,
+		packRange: packPriceRange(purchases),
+	};
 }
 
 /** A store's total spend on this product, across every purchase — how `buildPriceHistory` ranks its lines. */
@@ -250,6 +405,8 @@ export function buildPriceHistory(
 		result.push({
 			productId,
 			productName: productPurchases[0].productName,
+			productTypeName: productPurchases[0].productTypeName,
+			packSize: pricedPackSize(productPurchases),
 			unit: productPurchases[0].unit,
 			stores,
 			purchaseCount: productPurchases.length,

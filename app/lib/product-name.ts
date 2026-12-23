@@ -201,3 +201,200 @@ function canonicalPackSize(
 function collapse(value: string): string {
 	return value.replace(PUNCTUATION, " ").trim().replace(/\s+/g, " ");
 }
+
+/** What a pack holds, read off its printed name — see `readPackSize`. */
+export interface PackSize {
+	/** The measure a price per unit is quoted in: weights per kg, volumes per litre. */
+	per: "kg" | "l";
+	/**
+	 * Everything in the pack, all `count` of them, in the smallest unit —
+	 * milligrams for `kg`, millilitres for `l` — so it is always an integer.
+	 */
+	totalInBaseUnit: number;
+	/** How many a multipack holds: 6 for `6X1.5L`, otherwise 1. */
+	count: number;
+	/** True for `670/370G`: the size is the drained weight, not the jar's gross one. */
+	drained: boolean;
+	/** The size as a person reads it — "320 ml", "6 × 1.5 l", "370 g of 670 g". */
+	label: string;
+}
+
+/** The unit spellings that name a pack's contents, and how each is written out. */
+const PACK_UNIT_LABEL: Record<string, string> = {
+	KG: "kg",
+	KGS: "kg",
+	G: "g",
+	GR: "g",
+	GRS: "g",
+	GRAMAS: "g",
+	L: "l",
+	LT: "l",
+	LTS: "l",
+	DL: "dl",
+	CL: "cl",
+	ML: "ml",
+	CC: "ml",
+};
+
+const PACK_UNITS = Object.keys(PACK_UNIT_LABEL).join("|");
+
+/**
+ * A weight or volume, with the multiplier of a multipack on either side
+ * (`6X33CL`, `33CL X6`). Bounded the way `PACK_SIZE` is, for its reasons.
+ */
+const READABLE_SIZE = new RegExp(
+	String.raw`(?:(?<!\d)(\d{1,3})\s*X\s*)?(?<=^|[^\p{L}\p{N}]|\d\s*X\s*)(?<!\d[.,])${QUANTITY}\s*(${PACK_UNITS})(?=$|[^\p{L}\p{N}]|X\s*\d)(?:\s*X\s*(\d{1,3})(?!\d|[.,]\d|\s*(?:${PACK_UNITS})(?![\p{L}\p{N}])))?`,
+	"gu",
+);
+
+/**
+ * A size run into the letters before it, as in `PD200G` or `GF75CL`. Only a
+ * whole number of two to four digits in a small unit: `AGUA1,5L` read from
+ * the wrong digit would be a five-litre bottle, and `S/SAL250` names no unit.
+ * The `X` of `6X33CL` is a multiplier, not a word, and `READABLE_SIZE` has it.
+ */
+const GLUED_SIZE =
+	/(?<=\p{L})(?<!\d\s*X)(\d{2,4})\s*(GRS|GR|G|ML|CL)(?![\p{L}\p{N}])/gu;
+
+/** A multipack's sign printed as `*` or `×`; a promo marker (`1L*`) has no digit after it. */
+const MULTIPLIER_SIGN = /(?<=\d\s*)[*×](?=\s*\d)/gu;
+
+/**
+ * Anything in the rest of the name that leaves the size in doubt — tested
+ * with the size itself cut out and a `|` in its place.
+ */
+const DOUBTFUL_REST = [
+	// A count the size doesn't account for: `X4`, `4X`, `33CL*6`.
+	/(?<![\p{L}\p{N}])(?:X\s*\d+|\d+\s*X)(?![\p{L}\p{N}])|[*×]\s*\d/u,
+	// `6 UN`, `4UNX`, `4 UNIDS`, `4UDS`, `PACK6`, `6PK`.
+	/\d\s*(?:UN\p{L}*|UDS?|U|PCS?)(?!\p{L})|(?<!\p{L})(?:PACK|PK)S?(?!\p{L})/u,
+	// A number right before it: `1 1/2 L`, `1 500 G`, `4 125G`.
+	/\d\s+\|/u,
+	// The top of a range: `9-14KG` on nappies, `10 A 25KG` on pet food.
+	/\d\s*(?:-|A|ATE)\s*\|/u,
+	// The rest of a decimal with nothing before its point: `.33L`.
+	/(?<![\p{L}\p{N}\s])\s*[.,]\s*\||\s[.,]\s*\|/u,
+	// More on top: `100G+20%`, `+20% GRATIS`.
+	/\|\s*\+\s*\d|\d\s*%?\s*\+\s*\||\+\s*\d+\s*%/u,
+	// Protein content, not what the pack weighs: `20G PROTEINA`, `PROT. 20G`.
+	/PROT\p{L}*[^\p{L}\p{N}|]*\||\|[^\p{L}\p{N}]*(?:DE\s+)?PROT/u,
+	// Only roughly this much, so packs do vary: `APROX 1KG`, `+-1.2KG`.
+	/APROX|±|\+\s*\/?\s*-/u,
+];
+
+/** The fractions a pack is sold in. Anything else over a slash is a size range (`60/80`). */
+const PACK_FRACTIONS = new Set(["1/2", "1/3", "1/4", "3/4"]);
+
+/**
+ * The size of the pack a printed name describes, for quoting its price per kg
+ * or per litre — `null` whenever the name leaves any doubt, because a wrong
+ * price per kg is worse than none.
+ *
+ * Separate from `normalizeProductName` on purpose. That one builds a stored
+ * lookup key, so what it recognises can never change; this one is worked out
+ * afresh on every read and stores nothing, so it can be stricter in some
+ * places and looser in others:
+ *
+ * - `670/370G` is a jar's gross and drained weight. The key keeps the first;
+ *   a price per kg is about the food, so this takes the drained one.
+ * - `PD200G`, a size run into a word, is read here and not there.
+ * - Milligrams are skipped (`MAGNESIO 500MG` is a dose), and so are grams of
+ *   protein (`20G PROTEINA`).
+ * - Two sizes, or anything beside the size that puts it in doubt
+ *   (`DOUBTFUL_REST`), read as `null`.
+ */
+export function readPackSize(rawName: string): PackSize | null {
+	const name = rawName
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.normalize("NFC")
+		.toUpperCase()
+		.replace(MULTIPLIER_SIGN, "X");
+
+	const sizes = [...name.matchAll(READABLE_SIZE)];
+	const glued = [...name.matchAll(GLUED_SIZE)];
+	if (sizes.length + glued.length !== 1) return null;
+
+	const match = sizes[0] ?? glued[0];
+	const rest = `${name.slice(0, match.index)}|${name.slice(match.index + match[0].length)}`;
+	if (DOUBTFUL_REST.some((pattern) => pattern.test(rest))) return null;
+
+	if (sizes.length === 0) {
+		const [, amount, unit] = match;
+		return packSizeOf({ amount: Number(amount), unit });
+	}
+	const [, leading, first, second, unit, trailing] = match;
+	// `2X33CLX6` counts twice; which one the price covers is anyone's guess.
+	if (leading !== undefined && trailing !== undefined) return null;
+	// `1.000G` is a kilo with a thousands separator, or a gram; `1.500 KG` is clear.
+	if (/[.,]\d{3}$/.test(first) && !/^(?:KG|L)/.test(unit)) return null;
+	const count = Number(leading ?? trailing ?? 1);
+	const amount = toNumber(first);
+	if (second === undefined) return packSizeOf({ amount, unit, count });
+
+	const other = toNumber(second);
+	if (other > amount) {
+		return PACK_FRACTIONS.has(`${first}/${second}`)
+			? packSizeOf({
+					amount: amount / other,
+					unit,
+					count,
+					written: `${first}/${second}`,
+				})
+			: null;
+	}
+	return packSizeOf({
+		amount: other,
+		unit,
+		count,
+		gross: other < amount ? amount : undefined,
+	});
+}
+
+const toNumber = (printed: string) => Number(printed.replace(",", "."));
+
+function packSizeOf({
+	amount,
+	unit,
+	count = 1,
+	gross,
+	written = String(amount),
+}: {
+	amount: number;
+	unit: string;
+	count?: number;
+	/** The pack's gross weight, when `amount` is its drained one. */
+	gross?: number;
+	/** How `amount` was printed, when that isn't its decimal form. */
+	written?: string;
+}): PackSize | null {
+	const { base, factor } = UNITS[unit];
+	const totalInBaseUnit = Math.round(amount * factor * count);
+	if (!Number.isSafeInteger(totalInBaseUnit) || totalInBaseUnit <= 0) {
+		return null;
+	}
+	const unitLabel = PACK_UNIT_LABEL[unit];
+	const each = `${written} ${unitLabel}`;
+	const one = gross === undefined ? each : `${each} of ${gross} ${unitLabel}`;
+	return {
+		per: base === "MG" ? "kg" : "l",
+		totalInBaseUnit,
+		count,
+		drained: gross !== undefined,
+		label: count > 1 ? `${count} × ${one}` : one,
+	};
+}
+
+/**
+ * What a pack's price comes to per kg or per litre, in whole cents. The one
+ * rounding happens here, on the figure that is shown.
+ */
+export function pricePerMeasureCents(
+	packPriceCents: number,
+	size: PackSize,
+): number {
+	const baseUnitsPerMeasure = size.per === "kg" ? 1_000_000 : 1_000;
+	return Math.round(
+		(packPriceCents * baseUnitsPerMeasure) / size.totalInBaseUnit,
+	);
+}

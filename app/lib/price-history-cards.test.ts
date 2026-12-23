@@ -35,7 +35,7 @@ function store(
 	points: PriceHistoryPoint[],
 	changePercent: number | null = null,
 ): StorePriceHistory {
-	return { storeName, points, changePercent };
+	return { storeName, points, changePercent, packRange: null };
 }
 
 function history(
@@ -45,6 +45,8 @@ function history(
 	return {
 		productId: "banana",
 		productName: "BANANA",
+		productTypeName: "Banana",
+		packSize: null,
 		unit: "kg",
 		stores,
 		purchaseCount: 14,

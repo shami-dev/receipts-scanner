@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeProductName } from "~/lib/product-name";
+import {
+	normalizeProductName,
+	pricePerMeasureCents,
+	readPackSize,
+} from "~/lib/product-name";
 
 /**
  * The strings here are written to exercise a rule, not copied from the gold
@@ -188,5 +192,143 @@ describe("normalizeProductName", () => {
 			const once = normalizeProductName(name);
 			expect(normalizeProductName(once)).toBe(once);
 		}
+	});
+});
+
+describe("readPackSize", () => {
+	it.each([
+		["CHA CAMOMILA 25GRS", "kg", 25_000, "25 g"],
+		["OVO CLARA LIQ. PASTEURIZ. 320ML", "l", 320, "320 ml"],
+		["OVO CLARA PASTEURIZ.320ML", "l", 320, "320 ml"],
+		["BETERRABA EMB. 500 G", "kg", 500_000, "500 g"],
+		["AZEITE 75CL", "l", 750, "75 cl"],
+		["Água 1,5L", "l", 1_500, "1.5 l"],
+		["MACA 1 KG", "kg", 1_000_000, "1 kg"],
+		["QUEIJO 45% GORDO 275G", "kg", 275_000, "275 g"],
+		["SUMO 1/2 L", "l", 500, "1/2 l"],
+	])("reads %s", (name, per, totalInBaseUnit, label) => {
+		expect(readPackSize(name)).toEqual({
+			per,
+			totalInBaseUnit,
+			count: 1,
+			drained: false,
+			label,
+		});
+	});
+
+	it.each([
+		["AGUA 6X1.5L", 9_000, "6 × 1.5 l"],
+		["AGUA 6 x 1,5 L", 9_000, "6 × 1.5 l"],
+		["AGUA 1,5L X6", 9_000, "6 × 1.5 l"],
+		["CERVEJA 33CLX6", 1_980, "6 × 33 cl"],
+		["CERVEJA 6X33CL", 1_980, "6 × 33 cl"],
+		["CERVEJA 6*33CL", 1_980, "6 × 33 cl"],
+		["CERVEJA 6×33CL", 1_980, "6 × 33 cl"],
+	])("counts the whole multipack in %s", (name, totalInBaseUnit, label) => {
+		expect(readPackSize(name)).toMatchObject({
+			per: "l",
+			totalInBaseUnit,
+			count: 6,
+			label,
+		});
+	});
+
+	it.each([
+		["IOGURTE 4X125G", 500_000],
+		["LEITE 1.500 KG", 1_500_000],
+		["MANT.250G", 250_000],
+		["AZEITONAS 250G*", 250_000],
+		["CHOCOLATE MAX500G", 500_000],
+	])("still reads %s", (name, totalInBaseUnit) => {
+		expect(readPackSize(name)).toMatchObject({ per: "kg", totalInBaseUnit });
+	});
+
+	it("takes the drained weight of a jar printed with both", () => {
+		expect(readPackSize("PICKLES, 670/370G")).toEqual({
+			per: "kg",
+			totalInBaseUnit: 370_000,
+			count: 1,
+			drained: true,
+			label: "370 g of 670 g",
+		});
+	});
+
+	it("reads a size run into the word before it", () => {
+		expect(readPackSize("AMENDOA PD200G")).toMatchObject({
+			totalInBaseUnit: 200_000,
+			label: "200 g",
+		});
+		expect(readPackSize("VINHO GF75CL")).toMatchObject({
+			totalInBaseUnit: 750,
+		});
+	});
+
+	it("leaves the matching key of a glued size alone", () => {
+		// The key is stored: what it recognises can't change.
+		expect(normalizeProductName("AMENDOA PD200G")).toBe("AMENDOA PD200G");
+	});
+
+	it.each([
+		"BANANA",
+		"ATUM NATURAL X4",
+		"12 OVOS CLASSE L",
+		"CHOCOLATE 58%",
+		"QUEIJO 45% MG",
+		"FRANGO 1/4",
+		"MANT S/SAL250",
+		"AGUA MIN. 0,5",
+		// Read from the wrong digit, this would be a five-litre bottle.
+		"AGUA1,5L",
+		// A shrimp size, not a fraction of a gram.
+		"CAMARAO 60/80 G",
+		// Doses and protein content, not what the pack weighs.
+		"MAGNESIO 500MG",
+		"IOGURTE 20G PROTEINA",
+		"BARRA PROT. 20G",
+		// The price may cover one size or the other, or all of the count.
+		"CHOCOLATE 100G + 20G",
+		"CERVEJA 6 UN 33CL",
+		"ATUM X3 80G",
+		"CERVEJA 33CL*6",
+		"AGUA PACK6 1.5L",
+		"AGUA PACK 6 1.5L",
+		"AGUA 6PK 1.5L",
+		"IOGURTE 4UNX125G",
+		"IOGURTE 4 UNIDS 125G",
+		"IOGURTE 125G 4UDS",
+		"IOGURTE 125G 4 U",
+		"IOGURTE 4 125G",
+		"SUMO 0 L",
+		// One and a half litres, not half; a kilo, not a gram; 330 ml, not 33 l.
+		"SUMO 1 1/2 L",
+		"ARROZ 1 500 G",
+		"ARROZ 1.000G",
+		"AGUA .33L",
+		"AGUA ,5L",
+		// The top of a range: a baby's weight, an egg class, a dog's.
+		"FRALDAS T4 9-14KG",
+		"OVOS M 53-63G",
+		"RACAO CAO 10 A 25KG",
+		// There's more in the pack than this.
+		"CHOCOLATE 100G+20% GRATIS",
+		// Roughly a kilo: the packs vary.
+		"FRANGO APROX 1KG",
+		"FRANGO +-1.2KG",
+	])("reads no size in %s", (name) => {
+		expect(readPackSize(name)).toBeNull();
+	});
+});
+
+describe("pricePerMeasureCents", () => {
+	it.each([
+		["CHA CAMOMILA 25GRS", 150, 6_000],
+		["OVO CLARA 320ML", 127, 397],
+		["AZEITE 75CL", 749, 999],
+		["AGUA 6X1.5L", 234, 26],
+		["PICKLES 670/370G", 189, 511],
+	])("prices %s at %i cents", (name, packPriceCents, expected) => {
+		const size = readPackSize(name);
+		if (size === null) throw new Error(`no size read in ${name}`);
+		expect(pricePerMeasureCents(packPriceCents, size)).toBe(expected);
 	});
 });

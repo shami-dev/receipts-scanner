@@ -1823,6 +1823,32 @@ describe("getPriceHistoryPurchasesForUser", () => {
 		expect(purchases).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
 	});
 
+	it("says what each purchase is, and which receipt it was on", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Coxas de frango",
+					productType: "Chicken Thighs",
+					category: "MEAT_SEAFOOD",
+					subcategory: "Fresh Poultry",
+				}),
+				line({ rawName: "Leite" }),
+			]),
+		);
+		const [saved] = await db.select().from(schema.receipts);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toHaveLength(2);
+		expect(purchases.map((p) => p.receiptId)).toEqual([saved.id, saved.id]);
+		expect(
+			purchases.find((p) => p.productName === "Coxas de frango"),
+		).toMatchObject({
+			productTypeName: "Chicken Thighs",
+			subcategoryId: "MEAT_SEAFOOD:fresh-poultry",
+		});
+	});
+
 	it("keeps two pack sizes of the same product type as distinct products", async () => {
 		await confirm(
 			receipt("Lidl", [

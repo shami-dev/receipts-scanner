@@ -890,6 +890,9 @@ export async function getPriceHistoryPurchasesForUser(
 		.select({
 			productId: products.id,
 			productName: products.rawName,
+			productTypeName: productTypes.name,
+			subcategoryId: productTypes.subcategoryId,
+			receiptId: receipts.id,
 			storeName: stores.name,
 			transactionDate: receipts.transactionDate,
 			unit: receiptItems.unit,
@@ -902,6 +905,7 @@ export async function getPriceHistoryPurchasesForUser(
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
 		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
 		.innerJoin(stores, eq(receipts.storeId, stores.id))
 		.where(
 			and(
@@ -935,6 +939,9 @@ export async function getPriceHistoryPurchasesForUser(
 		purchases.push({
 			productId: row.productId,
 			productName: row.productName,
+			productTypeName: row.productTypeName,
+			subcategoryId: row.subcategoryId,
+			receiptId: row.receiptId,
 			storeName: row.storeName,
 			transactionDate: row.transactionDate,
 			unit: row.unit,

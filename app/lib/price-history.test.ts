@@ -11,6 +11,9 @@ function purchase(
 	return {
 		productId: "banana",
 		productName: "Bananas",
+		productTypeName: "Banana",
+		subcategoryId: "PRODUCE:fresh-fruit",
+		receiptId: overrides.transactionDate.toISOString(),
 		storeName: "LIDL",
 		unit: "kg",
 		quantity: 1,
@@ -428,5 +431,220 @@ describe("rankPriceHistoryBySpend", () => {
 			"BANANA",
 			"PEPINO",
 		]);
+	});
+});
+
+describe("packs of varying weight", () => {
+	/** Packs of chicken at one store, one receipt per date unless told otherwise. */
+	const packs = (
+		prices: [iso: string, cents: number][],
+		overrides: Partial<PriceHistoryPurchase> = {},
+	) =>
+		prices.map(([iso, grossPriceCents]) =>
+			purchase({
+				transactionDate: d(iso),
+				productId: "thighs",
+				productName: "COXAS DE FRANGO",
+				productTypeName: "Chicken thighs",
+				subcategoryId: "MEAT_SEAFOOD:fresh-poultry",
+				unit: "pieces",
+				grossPriceCents,
+				...overrides,
+			}),
+		);
+	const rangeOf = (purchases: PriceHistoryPurchase[]) =>
+		buildPriceHistory(purchases)[0].stores[0].packRange;
+
+	it("gives fresh packs whose price never settles a range", () => {
+		expect(
+			rangeOf(
+				packs([
+					["2026-07-04", 318],
+					["2026-09-20", 361],
+					["2026-09-02", 294],
+				]),
+			),
+		).toEqual({
+			minCents: 294,
+			maxCents: 361,
+			packCount: 3,
+			prices: [
+				{ monthKey: "2026-07", unitPriceCents: 318 },
+				{ monthKey: "2026-09", unitPriceCents: 294 },
+				{ monthKey: "2026-09", unitPriceCents: 361 },
+			],
+		});
+	});
+
+	it("keeps a fixed pack a fixed pack through a price rise", () => {
+		expect(
+			rangeOf(
+				packs([
+					["2026-07-04", 240],
+					["2026-08-02", 240],
+					["2026-09-20", 260],
+				]),
+			),
+		).toBeNull();
+	});
+
+	it("counts two packs bought together at one price as a repeat", () => {
+		const purchases = packs([
+			["2026-07-04", 480],
+			["2026-09-20", 260],
+		]);
+		purchases[0].quantity = 2;
+		expect(rangeOf(purchases)).toBeNull();
+	});
+
+	it("gives no range when the price never moved", () => {
+		expect(
+			rangeOf(
+				packs([
+					["2026-07-04", 240],
+					["2026-09-20", 240],
+				]),
+			),
+		).toBeNull();
+	});
+
+	it("trusts a size in the name over the price", () => {
+		expect(
+			rangeOf(
+				packs(
+					[
+						["2026-07-04", 240],
+						["2026-09-20", 260],
+					],
+					{ productName: "PEITO FRANGO 500G" },
+				),
+			),
+		).toBeNull();
+	});
+
+	it("leaves food sold by weight alone: its price per kg is real", () => {
+		expect(
+			rangeOf(
+				packs(
+					[
+						["2026-07-04", 240],
+						["2026-09-20", 260],
+					],
+					{ unit: "kg" },
+				),
+			),
+		).toBeNull();
+	});
+
+	it("reads two prices on one receipt as varying, whatever the product", () => {
+		const twoPrices = packs(
+			[
+				["2026-07-04", 193],
+				["2026-07-04", 209],
+				["2026-09-20", 209],
+			],
+			{ subcategoryId: "PANTRY:spices-herbs" },
+		);
+		expect(rangeOf(twoPrices)).toMatchObject({ minCents: 193, maxCents: 209 });
+	});
+
+	it("still reads a shelf price that moved between receipts as a change", () => {
+		const [history] = buildPriceHistory(
+			packs(
+				[
+					["2026-07-04", 200],
+					["2026-09-20", 220],
+				],
+				{ subcategoryId: "PANTRY:spices-herbs" },
+			),
+		);
+		expect(history.stores[0]).toMatchObject({
+			packRange: null,
+			changePercent: 10,
+		});
+	});
+
+	it("doesn't mistake a rounded multi-pack line for a second price", () => {
+		// 3 for €1.00 divides to 33 cents; the same pack alone rang up at 34.
+		const purchases = packs(
+			[
+				["2026-07-04", 100],
+				["2026-07-04", 34],
+				["2026-09-20", 34],
+			],
+			{ subcategoryId: "BAKERY:bread-rolls" },
+		);
+		purchases[0].quantity = 3;
+		expect(rangeOf(purchases)).toBeNull();
+	});
+
+	it("leaves offers out of the range", () => {
+		const purchases = packs([
+			["2026-07-04", 318],
+			["2026-08-04", 350],
+			["2026-09-20", 294],
+		]);
+		purchases[1].discountCents = 200;
+		expect(rangeOf(purchases)).toMatchObject({
+			minCents: 294,
+			maxCents: 318,
+			packCount: 2,
+		});
+	});
+
+	it("judges each store on its own purchases", () => {
+		const [history] = buildPriceHistory([
+			...packs([
+				["2026-07-04", 318],
+				["2026-09-20", 361],
+			]),
+			...packs([["2026-08-01", 299]], { storeName: "MERCADONA" }),
+		]);
+		expect(
+			history.stores.map((s) => [s.storeName, s.packRange !== null]),
+		).toEqual([
+			["LIDL", true],
+			["MERCADONA", false],
+		]);
+	});
+});
+
+describe("packSize", () => {
+	const bought = (
+		productName: string,
+		quantities: number[],
+		overrides: Partial<PriceHistoryPurchase> = {},
+	) =>
+		buildPriceHistory(
+			quantities.map((quantity, i) =>
+				purchase({
+					transactionDate: d(`2026-0${i + 6}-01`),
+					productName,
+					quantity,
+					unit: "pieces",
+					...overrides,
+				}),
+			),
+		)[0].packSize;
+
+	it("carries the size in the name", () => {
+		expect(bought("CHA CAMOMILA 25GRS", [1, 2])).toMatchObject({
+			label: "25 g",
+		});
+	});
+
+	it("is empty for food already sold by weight", () => {
+		expect(bought("COUVE A PESO 1KG", [0.4, 1], { unit: "kg" })).toBeNull();
+	});
+
+	it("is empty for anything but food: the size may be what a bag holds", () => {
+		expect(
+			bought("SACOS LIXO 30L", [1, 1], { subcategoryId: "OTHER:not-food" }),
+		).toBeNull();
+	});
+
+	it("is empty when a receipt may be counting a multipack's bottles", () => {
+		expect(bought("AGUA 6X1.5L", [1, 2])).toMatchObject({ count: 6 });
+		expect(bought("AGUA 6X1.5L", [1, 6])).toBeNull();
 	});
 });
