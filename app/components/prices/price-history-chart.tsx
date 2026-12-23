@@ -1,4 +1,9 @@
-import { type KeyboardEvent, type PointerEvent, useState } from "react";
+import {
+	type CSSProperties,
+	type KeyboardEvent,
+	type PointerEvent,
+	useState,
+} from "react";
 import type {
 	PriceCard,
 	PriceChartPoint,
@@ -16,6 +21,8 @@ import type {
  *   the line, so an offer can't pass for the regular price.
  * - The headline line runs solid between neighbouring months and dotted
  *   across months with no regular price. Other stores are always dotted.
+ * - A store whose packs vary in weight gets a marker per pack and no line at
+ *   all: with no weight to divide by, a line would draw pack sizes as a trend.
  * - From `sm` each line is labelled at the right edge; on a phone the
  *   legend below the chart carries the names instead.
  *
@@ -207,9 +214,10 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 
 				{/* Secondary stores first, so the headline's markers sit on top. */}
 				{[...card.series].reverse().map((series) =>
-					series.points.map((point) => (
+					series.points.map((point, index) => (
 						<span
-							key={`${series.storeName}:${point.monthIndex}`}
+							// Two packs can share a month, and a price.
+							key={`${series.storeName}:${index}`}
 							className="absolute -translate-x-1/2 translate-y-1/2"
 							style={{
 								left: `${xPercent(point.monthIndex, monthCount)}%`,
@@ -241,12 +249,15 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 				{tooltip && (
 					<div
 						aria-hidden="true"
-						className="pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-field bg-base-content px-3 py-2 text-base-100"
-						style={
+						// Beside its month from `sm`. A phone's plot has no room there, so
+						// it sits above, sliding from the plot's left edge to its right as
+						// the month does — never past either, and never over the markers.
+						className={`pointer-events-none absolute z-10 rounded-field bg-base-content px-3 py-2 text-base-100 max-sm:bottom-full max-sm:left-(--month-x) max-sm:mb-2 max-sm:w-max max-sm:max-w-full max-sm:-translate-x-(--month-x) sm:top-0 sm:whitespace-nowrap ${
 							tooltipX < 55
-								? { left: `calc(${tooltipX}% + 0.75rem)` }
-								: { right: `calc(${100 - tooltipX}% + 0.75rem)` }
-						}
+								? "sm:left-[calc(var(--month-x)+0.75rem)]"
+								: "sm:right-[calc(100%-var(--month-x)+0.75rem)]"
+						}`}
+						style={{ "--month-x": `${tooltipX}%` } as CSSProperties}
 					>
 						<span className="block text-base-100/80 text-xs">
 							{tooltip.title}
@@ -277,7 +288,7 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 				<div
 					role="slider"
 					tabIndex={0}
-					aria-label={`${card.title}, price by month`}
+					aria-label={`${card.fullName}, price by month`}
 					aria-valuemin={0}
 					aria-valuemax={lastTooltip}
 					aria-valuenow={active ?? lastTooltip}
@@ -285,7 +296,12 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 					className="focus-ring absolute inset-0 z-20 rounded-field"
 					onPointerDown={handlePointer}
 					onPointerMove={handlePointer}
-					onPointerLeave={() => setActive(null)}
+					// Lifting a finger counts as leaving; the tapped month stays open
+					// until the focus moves on. A scroll that began here cancels instead.
+					onPointerLeave={(event) => {
+						if (event.pointerType !== "touch") setActive(null);
+					}}
+					onPointerCancel={() => setActive(null)}
 					// A tap focuses the slider after `pointerdown` has picked its month;
 					// only a keyboard focus, with nothing picked, starts at the latest.
 					onFocus={() => setActive((current) => current ?? lastTooltip)}

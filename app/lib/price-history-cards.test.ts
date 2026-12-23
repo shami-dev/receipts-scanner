@@ -7,11 +7,14 @@ import type {
 import {
 	buildPricePanel,
 	buildPricesPage,
+	type PriceCard,
+	type PricesPage,
 	priceMonths,
 	pricePanelCardCount,
 	priceTicks,
 	spreadLabels,
 } from "~/lib/price-history-cards";
+import { readPackSize } from "~/lib/product-name";
 
 function point(
 	monthKey: string,
@@ -38,6 +41,42 @@ function store(
 	return { storeName, points, changePercent, packRange: null };
 }
 
+/** A store whose packs vary in weight: a price per pack, and the monthly points they fold into. */
+function packStore(
+	storeName: string,
+	packs: [monthKey: string, unitPriceCents: number][],
+	offers: PriceHistoryPoint[] = [],
+): StorePriceHistory {
+	const months = [...new Set(packs.map(([monthKey]) => monthKey))];
+	const cents = packs.map(([, price]) => price);
+	const points = months.map((monthKey) => {
+		const inMonth = packs.filter(([m]) => m === monthKey).map(([, p]) => p);
+		const mean = inMonth.reduce((sum, p) => sum + p, 0) / inMonth.length;
+		return point(monthKey, Math.round(mean), {
+			purchaseCount: inMonth.length,
+			minUnitPriceCents: Math.min(...inMonth),
+			maxUnitPriceCents: Math.max(...inMonth),
+		});
+	});
+	return {
+		storeName,
+		points: [...points, ...offers].sort((a, b) =>
+			a.monthKey.localeCompare(b.monthKey),
+		),
+		// Still worked out for varying packs, so the page has to leave it out.
+		changePercent: -14,
+		packRange: {
+			minCents: Math.min(...cents),
+			maxCents: Math.max(...cents),
+			packCount: packs.length,
+			prices: packs.map(([monthKey, unitPriceCents]) => ({
+				monthKey,
+				unitPriceCents,
+			})),
+		},
+	};
+}
+
 function history(
 	stores: StorePriceHistory[],
 	overrides: Partial<ProductPriceHistory> = {},
@@ -54,6 +93,14 @@ function history(
 		...overrides,
 	};
 }
+
+/** Every card on the page, in the order its groups are shown. */
+const allCards = (page: PricesPage): PriceCard[] => [
+	...page.changed,
+	...(page.pack?.cards ?? []),
+	...(page.noComparison?.cards ?? []),
+	...(page.same?.cards ?? []),
+];
 
 describe("priceTicks", () => {
 	it("spans every price with three evenly spaced ticks", () => {
@@ -168,8 +215,10 @@ describe("spreadLabels", () => {
 });
 
 describe("buildPricesPage", () => {
-	const page = (histories: ProductPriceHistory[], omitted = 0) =>
-		buildPricesPage(histories, omitted);
+	const page = (histories: ProductPriceHistory[], omitted = 0) => {
+		const built = buildPricesPage(histories, omitted);
+		return { ...built, cards: allCards(built) };
+	};
 
 	it("says how much the headline store's price moved, and since when", () => {
 		const { cards } = page([
@@ -324,6 +373,7 @@ describe("buildPricesPage", () => {
 					marker: "circle",
 					headline: true,
 					valueText: "€1.22 per kg",
+					eachPriceText: null,
 					details: ["3 purchases · €1.19–€1.25"],
 				},
 			],
@@ -415,6 +465,350 @@ describe("buildPricesPage", () => {
 	});
 });
 
+describe("buildPricesPage groups", () => {
+	const changedStore = () =>
+		store("LIDL", [point("2026-04", 100), point("2026-05", 110)], 10);
+	const sameStore = () =>
+		store("LIDL", [point("2026-04", 100), point("2026-05", 100)], 0);
+	const oneMonthStore = () => store("LIDL", [point("2026-04", 100)]);
+	const varyingStore = () =>
+		packStore("LIDL", [
+			["2026-04", 361],
+			["2026-05", 294],
+		]);
+	const product = (id: string, s: StorePriceHistory[]) =>
+		history(s, { productId: id });
+	const ids = (cards: PriceCard[] | undefined) =>
+		cards?.map((c) => c.productId);
+
+	it("sorts products by their headline store, keeping the ranked order", () => {
+		const page = buildPricesPage(
+			[
+				product("same-1", [sameStore()]),
+				product("pack-1", [varyingStore()]),
+				product("changed-1", [changedStore()]),
+				product("one-1", [oneMonthStore()]),
+				product("changed-2", [changedStore()]),
+				product("same-2", [sameStore()]),
+				product("pack-2", [varyingStore()]),
+			],
+			0,
+		);
+		expect(page.productCount).toBe(7);
+		expect(ids(page.changed)).toEqual(["changed-1", "changed-2"]);
+		expect(ids(page.pack?.cards)).toEqual(["pack-1", "pack-2"]);
+		expect(ids(page.noComparison?.cards)).toEqual(["one-1"]);
+		expect(ids(page.same?.cards)).toEqual(["same-1", "same-2"]);
+	});
+
+	it("leaves out a group with no products", () => {
+		const page = buildPricesPage([product("changed", [changedStore()])], 0);
+		expect(page).toMatchObject({ pack: null, noComparison: null, same: null });
+	});
+
+	it("lets only the headline store decide", () => {
+		const page = buildPricesPage(
+			[
+				product("fixed", [changedStore(), varyingStore()]),
+				product("varying", [varyingStore(), changedStore()]),
+			],
+			0,
+		);
+		expect(ids(page.changed)).toEqual(["fixed"]);
+		expect(ids(page.pack?.cards)).toEqual(["varying"]);
+	});
+
+	it("counts a move too small for a whole percent as a change", () => {
+		const nudged = (from: number, to: number) =>
+			buildPricesPage(
+				[
+					product("wine", [
+						store("LIDL", [point("2026-04", from), point("2026-05", to)], 0),
+					]),
+				],
+				0,
+			);
+		const up = nudged(999, 1002);
+		expect(up.same).toBeNull();
+		expect(up.changed[0]).toMatchObject({
+			sentence: "Up less than 1% at LIDL since April, from €9.99.",
+			change: { direction: "up", text: "<1%" },
+		});
+		expect(nudged(1002, 999).changed[0].change?.direction).toBe("down");
+	});
+
+	it("says the regular price is the one that stayed, with a later offer", () => {
+		const page = buildPricesPage(
+			[
+				product("same", [
+					store(
+						"LIDL",
+						[
+							point("2026-04", 100),
+							point("2026-05", 100),
+							point("2026-06", 70, { offerOnly: true }),
+						],
+						0,
+					),
+				]),
+			],
+			0,
+		);
+		expect(page.same?.note).toBe(
+			"The latest regular price is the same as the first.",
+		);
+		expect(page.same?.cards[0].priceText).toBe("€1.00");
+	});
+
+	it("doesn't claim a regular month for a product only bought on offer", () => {
+		const offerOnly = store("LIDL", [
+			point("2026-04", 90, { offerOnly: true }),
+			point("2026-05", 80, { offerOnly: true }),
+		]);
+		const one = buildPricesPage([product("one", [oneMonthStore()])], 0);
+		const both = buildPricesPage(
+			[product("one", [oneMonthStore()]), product("offer", [offerOnly])],
+			0,
+		);
+		expect(one.noComparison?.note).toBe(
+			"One month at the regular price so far.",
+		);
+		expect(both.noComparison?.note).toBe(
+			"Fewer than two months at the regular price so far.",
+		);
+		expect(both.noComparison?.cards.map((c) => c.offers)).toEqual([
+			null,
+			"always",
+		]);
+	});
+});
+
+describe("packs of varying weight", () => {
+	it("doesn't promise a dot per pack when packs share one", () => {
+		const twoAtOnePrice = thighs();
+		if (twoAtOnePrice.packRange) twoAtOnePrice.packRange.packCount = 6;
+		const c = card([twoAtOnePrice]);
+		expect(c.sentence).toMatch(/^6 packs at MERCADONA/);
+		expect(c.series[0].dotsText).toBe("one dot per price");
+	});
+
+	it("names the year of a first pack bought in an earlier one", () => {
+		const c = card([
+			packStore("LIDL", [
+				["2025-11", 235],
+				["2026-02", 206],
+			]),
+		]);
+		expect(c.sentence).toMatch(/^2 packs at LIDL since November 2025\./);
+	});
+
+	const card = (
+		stores: StorePriceHistory[],
+		overrides: Partial<ProductPriceHistory> = {},
+	) =>
+		allCards(
+			buildPricesPage([history(stores, { unit: "pieces", ...overrides })], 0),
+		)[0];
+	const thighs = () =>
+		packStore("MERCADONA", [
+			["2026-07", 318],
+			["2026-09", 294],
+			["2026-09", 361],
+			["2026-11", 307],
+			["2026-12", 342],
+		]);
+
+	it("gives a range and a reason, and never a percentage", () => {
+		const c = card([thighs()]);
+		expect(c).toMatchObject({
+			priceText: "€2.94–€3.61",
+			unitLabel: "per pack",
+			change: null,
+			sentence:
+				"5 packs at MERCADONA since July. The receipts don't include the weight, so a higher price may just be a bigger pack.",
+		});
+		expect(JSON.stringify(c)).not.toContain("%");
+	});
+
+	it("says in, not since, when every pack was bought in one month", () => {
+		const c = card([
+			packStore("LIDL", [
+				["2026-09", 235],
+				["2026-09", 206],
+			]),
+		]);
+		expect(c.sentence).toMatch(/^2 packs at LIDL in September\./);
+	});
+
+	it("draws one point per pack and joins none of them", () => {
+		const [series] = card([thighs()]).series;
+		expect(series.dotsText).toBe("one dot per pack");
+		expect(series.points.map((p) => p.monthIndex)).toEqual([0, 2, 2, 4, 5]);
+		expect(series.segments).toEqual([]);
+	});
+
+	it("scales to the packs, not to their monthly average", () => {
+		const { series, ticks } = card([
+			packStore("LIDL", [
+				["2026-08", 300],
+				["2026-09", 100],
+				["2026-09", 500],
+			]),
+		]);
+		expect(ticks.map((t) => t.label)).toEqual(["€0.00", "€2.50", "€5.00"]);
+		expect(series[0].points.map((p) => p.yFraction)).toEqual([0.6, 0.2, 1]);
+	});
+
+	it("keeps a month bought only on offer as a hollow point", () => {
+		const c = card([
+			packStore(
+				"LIDL",
+				[
+					["2026-07", 318],
+					["2026-09", 294],
+				],
+				[point("2026-08", 199, { offerOnly: true })],
+			),
+		]);
+		expect(c.series[0].points.map((p) => [p.monthIndex, p.offerOnly])).toEqual([
+			[0, false],
+			[1, true],
+			[2, false],
+		]);
+		expect(c.hasOfferOnly).toBe(true);
+		expect(c.priceText).toBe("€2.94–€3.18");
+	});
+
+	it("gives a month's packs as a range in its tooltip", () => {
+		const { tooltips } = card([thighs()]);
+		expect(tooltips.map((t) => t.rows[0].valueText)).toEqual([
+			"€3.18 per pack",
+			"€2.94–€3.61 per pack",
+			"€3.07 per pack",
+			"€3.42 per pack",
+		]);
+		expect(tooltips[1].rows[0]).toMatchObject({
+			details: ["2 purchases"],
+			eachPriceText: null,
+		});
+	});
+
+	it("lists every pack for the table when a range leaves some out", () => {
+		const { tooltips } = card([
+			packStore("LIDL", [
+				["2026-08", 300],
+				["2026-09", 100],
+				["2026-09", 250],
+				["2026-09", 500],
+			]),
+		]);
+		expect(tooltips[1].rows[0].eachPriceText).toBe("€1.00, €2.50, €5.00");
+	});
+
+	it("says a card price over several packs is an average", () => {
+		const s = thighs();
+		s.points[0].cardUnitPriceCents = 300;
+		s.points[1].cardUnitPriceCents = 310;
+		const { tooltips } = card([s]);
+		expect(tooltips[0].rows[0].details[1]).toBe(
+			"You paid €3.00 with your card",
+		);
+		expect(tooltips[1].rows[0].details[1]).toBe(
+			"You paid €3.10 on average with your card",
+		);
+	});
+
+	it("judges each store by itself", () => {
+		const c = card([
+			store("LIDL", [point("2026-07", 300), point("2026-08", 330)], 10),
+			thighs(),
+		]);
+		expect(c.unitLabel).toBe("per item");
+		expect(c.series.map((s) => [s.dotsText, s.segments.length])).toEqual([
+			[null, 1],
+			["one dot per pack", 0],
+		]);
+		expect(c.tooltips[0].rows.map((r) => r.valueText)).toEqual([
+			"€3.00 per item",
+			"€3.18 per pack",
+		]);
+	});
+});
+
+describe("card titles and prices by size", () => {
+	const card = (overrides: Partial<ProductPriceHistory>, cents = 127) =>
+		allCards(
+			buildPricesPage(
+				[
+					history(
+						[
+							store(
+								"LIDL",
+								[point("2026-04", 99), point("2026-05", cents)],
+								28,
+							),
+						],
+						{ unit: "pieces", ...overrides },
+					),
+				],
+				0,
+			),
+		)[0];
+
+	it("titles a card by product type, with the printed name under it", () => {
+		expect(
+			card({ productTypeName: "Olive oil", productName: "AZEITE 75CL" }),
+		).toMatchObject({
+			title: "Olive oil",
+			printedName: "AZEITE 75CL",
+			fullName: "Olive oil, AZEITE 75CL",
+		});
+	});
+
+	it("drops the printed name when it's the same as the title", () => {
+		expect(
+			card({ productTypeName: "KEFIR", productName: "KEFIR" }),
+		).toMatchObject({ title: "KEFIR", printedName: null, fullName: "KEFIR" });
+	});
+
+	it.each([
+		["OVO 320ML", 127, ["€3.97", "per l", "320 ml pack"]],
+		["AGUA 6X1.5L", 234, ["€0.26", "per l", "6 × 1.5 l pack"]],
+		["PEPINOS 670/370G", 189, ["€5.11", "per kg drained", "370 g of 670 g"]],
+	])("works out %s by its size, leaving the price charged", (name, cents, [
+		priceText,
+		unitText,
+		packText,
+	]) => {
+		const c = card({ productName: name, packSize: readPackSize(name) }, cents);
+		expect(c.priceBySize).toEqual({ priceText, unitText, packText });
+		expect(c.unitLabel).toBe("per item");
+		expect(c.priceText).toBe(`€${(cents / 100).toFixed(2)}`);
+	});
+
+	it("works from the regular price, or an offer when that's all there is", () => {
+		const sized = (points: PriceHistoryPoint[]) =>
+			allCards(
+				buildPricesPage(
+					[
+						history([store("LIDL", points)], {
+							unit: "pieces",
+							packSize: readPackSize("CHA 100G"),
+						}),
+					],
+					0,
+				),
+			)[0].priceBySize?.priceText;
+		const offer = point("2026-06", 70, { offerOnly: true });
+		expect(sized([point("2026-04", 100), offer])).toBe("€10.00");
+		expect(sized([offer])).toBe("€7.00");
+	});
+
+	it("has no price by size without one in the name", () => {
+		expect(card({ packSize: null }).priceBySize).toBeNull();
+	});
+});
+
 describe("pricePanelCardCount", () => {
 	it("shows three cards, or six once there are six", () => {
 		expect([0, 1, 2, 3, 5, 6, 9].map(pricePanelCardCount)).toEqual([
@@ -467,6 +861,27 @@ describe("buildPricePanel", () => {
 			"Latest price",
 			"Offer price",
 		]);
+	});
+
+	it("keeps the printed name and the change the page's groups leave out", () => {
+		const panel = buildPricePanel([
+			history(
+				[
+					packStore("LIDL", [
+						["2026-04", 361],
+						["2026-05", 310],
+					]),
+				],
+				{ productName: "COXAS", productTypeName: "Chicken", unit: "pieces" },
+			),
+		]);
+		expect(panel?.cards[0]).toMatchObject({
+			title: "COXAS",
+			unitLabel: "per item",
+			priceText: "€3.10",
+			change: { direction: "down", text: "14%" },
+			summary: "14% since April",
+		});
 	});
 
 	it("plots only the headline store, scaled to its own prices", () => {

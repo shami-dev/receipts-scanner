@@ -8,6 +8,10 @@
  * bought the product to the last. A month inside that span with no purchase
  * still takes its place, so a gap keeps its real width; months before or
  * after it aren't drawn.
+ *
+ * The page sorts its products into four groups by what their headline store's
+ * prices say (`buildPricesPage`). The dashboard's panel (`buildPricePanel`)
+ * shares the axis, scale and sentences, but not the groups.
  */
 
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
@@ -17,6 +21,7 @@ import type {
 	ProductPriceHistory,
 	StorePriceHistory,
 } from "~/lib/price-history";
+import { pricePerMeasureCents } from "~/lib/product-name";
 
 /** Lines drawn per card: the headline store and the next two by spend. */
 export const MAX_CHART_STORES = 3;
@@ -61,6 +66,12 @@ export interface PriceChartSeries {
 	marker: StoreMarker;
 	/** The store the card's headline figure is about — the one coloured line. */
 	headline: boolean;
+	/**
+	 * Packs of varying weight: a point per pack, so several can share a month,
+	 * and no line. Says what a dot stands for — "one dot per pack", or "one dot
+	 * per price" when packs at one price share a dot. `null` for a line.
+	 */
+	dotsText: string | null;
 	points: PriceChartPoint[];
 	segments: PriceChartSegment[];
 	/** Where the store's direct label sits at the right edge — its latest point, nudged clear of the others. */
@@ -71,8 +82,10 @@ export interface PriceTooltipRow {
 	storeName: string;
 	marker: StoreMarker;
 	headline: boolean;
-	/** "€1.22 per kg". */
+	/** "€1.22 per kg", or "€2.94–€3.61 per pack" for packs of varying weight. */
 	valueText: string;
+	/** Every pack's price, when the range above leaves some out — for the screen-reader table. */
+	eachPriceText: string | null;
 	/** "3 purchases · €1.19–€1.25", "Offer price only", "You paid €0.79 with your card". */
 	details: string[];
 }
@@ -84,18 +97,43 @@ export interface PriceTooltip {
 	rows: PriceTooltipRow[];
 }
 
+/** A pack's price worked out per kg or per litre, from the size in its printed name. */
+export interface PriceBySize {
+	/** "€3.97". */
+	priceText: string;
+	/** "per l", "per kg drained". */
+	unitText: string;
+	/** "320 ml pack", "370 g of 670 g". */
+	packText: string;
+}
+
 export interface PriceCard {
 	productId: string;
+	/** What the product is — "Olive oil". */
 	title: string;
+	/** The name on the receipt, or `null` when it's the same as the title. */
+	printedName: string | null;
+	/** Both names, for a label read out of context: two products can share a title. */
+	fullName: string;
 	/** The card's month axis — see `priceMonths`. */
 	months: PriceMonth[];
-	/** "per kg" / "per l" / "per item". */
+	/** "per kg" / "per l" / "per item", or "per pack" where packs vary in weight. */
 	unitLabel: string;
-	/** The headline store's latest regular price. */
+	/** The headline store's latest regular price, or its range where packs vary in weight. */
 	priceText: string;
+	/**
+	 * Whether the headline store's latest purchase was on offer, and whether
+	 * every one was. `priceText` is an offer price only with "always".
+	 */
+	offers: "always" | "latest" | null;
+	/** `null` for anything with no size to work from — see `ProductPriceHistory.packSize`. */
+	priceBySize: PriceBySize | null;
 	/** "Up 4% at MERCADONA since May, from €1.20." */
 	sentence: string;
-	/** The header's figure; `null` until the headline store has two regular months. */
+	/**
+	 * The header's figure; `null` until the headline store has two regular
+	 * months, and always where packs vary in weight.
+	 */
 	change: { direction: "up" | "down" | "same"; text: string } | null;
 	/** "14 purchases · €21.40 spent". */
 	footer: string;
@@ -107,8 +145,28 @@ export interface PriceCard {
 	tooltips: PriceTooltip[];
 }
 
-export interface PricesPage {
+/** A panel of rows that each open into their chart. */
+export interface PriceRowGroup {
+	title: string;
+	/** The line under the title, saying what puts a product here. */
+	note: string;
 	cards: PriceCard[];
+}
+
+/**
+ * The page's groups, in the order it shows them and each most spent first.
+ * Which one a product is in depends on its headline store alone. A row group
+ * is `null` when nothing falls in it.
+ */
+export interface PricesPage {
+	productCount: number;
+	/** Drawn as full cards. */
+	changed: PriceCard[];
+	/** Packs of varying weight, so a different price may only be a different pack. */
+	pack: PriceRowGroup | null;
+	/** Fewer than two months at the regular price. */
+	noComparison: PriceRowGroup | null;
+	same: PriceRowGroup | null;
 	/** "3 purchases aren't shown because their receipts don't include the weight or volume.", or `null`. */
 	omittedNote: string | null;
 }
@@ -269,6 +327,66 @@ function headlineOf(
 	};
 }
 
+/** "€2.94–€3.61", or the one price when both ends are the same. */
+const formatPriceRange = (minCents: number, maxCents: number) =>
+	minCents === maxCents
+		? formatCurrency(minCents)
+		: `${formatCurrency(minCents)}–${formatCurrency(maxCents)}`;
+
+/**
+ * `/prices`'s headline: `headlineOf`, except where that would mislead there.
+ *
+ * - Packs of varying weight get their range and no percentage: a dearer pack
+ *   may only be a bigger one.
+ * - A move that rounds to 0% is still a move. The page has a group for prices
+ *   that stayed the same, and this isn't one.
+ */
+function pageHeadlineOf(
+	store: StorePriceHistory,
+	lastYear: number,
+): Pick<PriceCard, "priceText" | "sentence" | "change"> {
+	const { packRange, storeName } = store;
+	if (packRange) {
+		const { prices } = packRange;
+		const first = prices[0].monthKey;
+		const oneMonth = first === prices[prices.length - 1].monthKey;
+		return {
+			priceText: formatPriceRange(packRange.minCents, packRange.maxCents),
+			sentence: `${describeCount(packRange.packCount, "pack")} at ${storeName} ${oneMonth ? "in" : "since"} ${sentenceMonth(first, lastYear)}. The receipts don't include the weight, so a higher price may just be a bigger pack.`,
+			change: null,
+		};
+	}
+
+	const headline = headlineOf(store, lastYear);
+	if (headline.change?.direction !== "same") return headline;
+	const solid = solidPoints(store);
+	const from = solid[0].unitPriceCents;
+	const to = solid[solid.length - 1].unitPriceCents;
+	if (from === to) return headline;
+	const up = to > from;
+	return {
+		...headline,
+		sentence: `${up ? "Up" : "Down"} less than 1% at ${storeName} since ${sentenceMonth(solid[0].monthKey, lastYear)}, from ${formatCurrency(from)}.`,
+		change: { direction: up ? "up" : "down", text: "<1%" },
+	};
+}
+
+/** The headline price per kg or per litre, for a product whose name gives its size. */
+function priceBySizeOf(history: ProductPriceHistory): PriceBySize | null {
+	const { packSize, stores } = history;
+	if (packSize === null) return null;
+	const { points } = stores[0];
+	const solid = solidPoints(stores[0]);
+	const latest = solid[solid.length - 1] ?? points[points.length - 1];
+	return {
+		priceText: formatCurrency(
+			pricePerMeasureCents(latest.unitPriceCents, packSize),
+		),
+		unitText: `per ${packSize.per}${packSize.drained ? " drained" : ""}`,
+		packText: packSize.drained ? packSize.label : `${packSize.label} pack`,
+	};
+}
+
 /**
  * Right-edge label positions: each store's latest point, pushed apart until
  * no two sit closer than `minGap` (a label's height, as a fraction of the
@@ -315,11 +433,80 @@ function segmentsOf(
 /** A label's height over the `h-36` plot: 16px of 144. */
 const LABEL_GAP = 16 / 144;
 
+/** What the chart draws at one price in one month. */
+interface PlottedPrice {
+	monthKey: string;
+	unitPriceCents: number;
+	offerOnly: boolean;
+}
+
+/**
+ * A store's points in month order: its monthly prices, or — where its packs
+ * vary in weight and a monthly average would mean nothing — each pack's own.
+ * Months bought only on offer keep their one hollow point either way.
+ */
+function plottedPrices(store: StorePriceHistory): PlottedPrice[] {
+	if (!store.packRange) return store.points;
+	return [
+		...store.packRange.prices.map((p) => ({ ...p, offerOnly: false })),
+		...store.points.filter((p) => p.offerOnly),
+	].sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+}
+
+function dotsTextOf({ packRange }: StorePriceHistory): string | null {
+	if (!packRange) return null;
+	const dots = new Set(
+		packRange.prices.map((p) => `${p.monthKey}:${p.unitPriceCents}`),
+	);
+	return dots.size === packRange.packCount
+		? "one dot per pack"
+		: "one dot per price";
+}
+
+function tooltipRow(
+	store: StorePriceHistory,
+	storeIndex: number,
+	point: PriceHistoryPoint,
+	unit: PriceHistoryUnit,
+): PriceTooltipRow {
+	const { minUnitPriceCents: min, maxUnitPriceCents: max } = point;
+	const perPack = store.packRange !== null;
+	const count = describeCount(point.purchaseCount, "purchase");
+	const range = formatPriceRange(min, max);
+	const details = [perPack || min === max ? count : `${count} · ${range}`];
+	if (point.offerOnly) details.push("Offer price only");
+	if (point.cardUnitPriceCents !== null) {
+		const paid = formatCurrency(point.cardUnitPriceCents);
+		details.push(
+			perPack && point.purchaseCount > 1
+				? `You paid ${paid} on average with your card`
+				: `You paid ${paid} with your card`,
+		);
+	}
+	const packPrices = perPack
+		? plottedPrices(store).filter((p) => p.monthKey === point.monthKey)
+		: [];
+	return {
+		storeName: store.storeName,
+		marker: MARKERS[storeIndex],
+		headline: storeIndex === 0,
+		valueText: perPack
+			? `${range} per pack`
+			: `${formatCurrency(point.unitPriceCents)} ${unitLabelOf(unit)}`,
+		eachPriceText:
+			packPrices.length > 2
+				? packPrices.map((p) => formatCurrency(p.unitPriceCents)).join(", ")
+				: null,
+		details,
+	};
+}
+
 function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 	const shown = history.stores.slice(0, MAX_CHART_STORES);
+	const plotted = shown.map(plottedPrices);
 	const months = priceMonths(shown, lastYear);
 	const monthIndexOf = new Map(months.map((m, i) => [m.key, i]));
-	const prices = shown.flatMap((s) => s.points.map((p) => p.unitPriceCents));
+	const prices = plotted.flat().map((p) => p.unitPriceCents);
 	// `reduce`, not `Math.min(...prices)`: a spread of a long history can hit the argument limit.
 	const ticks = priceTicks(
 		prices.reduce((min, p) => Math.min(min, p)),
@@ -328,24 +515,23 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 	const lo = ticks[0];
 	const span = ticks[2] - ticks[0];
 	const yOf = (cents: number) => (cents - lo) / span;
-	const unitLabel = unitLabelOf(history.unit);
 
 	const series = shown.map((store, storeIndex): PriceChartSeries => {
 		const headline = storeIndex === 0;
-		const points = store.points.map(
+		const points = plotted[storeIndex].map(
 			(p): PriceChartPoint => ({
 				monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
 				yFraction: yOf(p.unitPriceCents),
 				offerOnly: p.offerOnly,
 			}),
 		);
-		const segments = segmentsOf(points, !headline);
 		return {
 			storeName: store.storeName,
 			marker: MARKERS[storeIndex],
 			headline,
+			dotsText: dotsTextOf(store),
 			points,
-			segments,
+			segments: store.packRange ? [] : segmentsOf(points, !headline),
 			labelFraction: points[points.length - 1].yFraction,
 		};
 	});
@@ -359,28 +545,7 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 	for (const [monthIndex, month] of months.entries()) {
 		const rows = shown.flatMap((store, storeIndex): PriceTooltipRow[] => {
 			const point = store.points.find((p) => p.monthKey === month.key);
-			if (!point) return [];
-			const count = describeCount(point.purchaseCount, "purchase");
-			const range =
-				point.minUnitPriceCents === point.maxUnitPriceCents
-					? count
-					: `${count} · ${formatCurrency(point.minUnitPriceCents)}–${formatCurrency(point.maxUnitPriceCents)}`;
-			const details = [range];
-			if (point.offerOnly) details.push("Offer price only");
-			if (point.cardUnitPriceCents !== null) {
-				details.push(
-					`You paid ${formatCurrency(point.cardUnitPriceCents)} with your card`,
-				);
-			}
-			return [
-				{
-					storeName: store.storeName,
-					marker: MARKERS[storeIndex],
-					headline: storeIndex === 0,
-					valueText: `${formatCurrency(point.unitPriceCents)} ${unitLabel}`,
-					details,
-				},
-			];
+			return point ? [tooltipRow(store, storeIndex, point, history.unit)] : [];
 		});
 		if (rows.length === 0) continue;
 		tooltips.push({
@@ -393,12 +558,24 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 		});
 	}
 
+	const [headlineStore] = history.stores;
+	const title = history.productTypeName || history.productName;
+	const printedName =
+		history.productName === title ? null : history.productName;
 	return {
 		productId: history.productId,
-		title: history.productName,
+		title,
+		printedName,
+		fullName: printedName ? `${title}, ${printedName}` : title,
 		months,
-		unitLabel,
-		...headlineOf(history.stores[0], lastYear),
+		unitLabel: headlineStore.packRange ? "per pack" : unitLabelOf(history.unit),
+		offers: headlineStore.points.every((p) => p.offerOnly)
+			? "always"
+			: headlineStore.points[headlineStore.points.length - 1].offerOnly
+				? "latest"
+				: null,
+		priceBySize: priceBySizeOf(history),
+		...pageHeadlineOf(headlineStore, lastYear),
 		footer: `${describeCount(history.purchaseCount, "purchase")} · ${formatCurrency(history.spentCents)} spent`,
 		ticks: ticks.map((cents) => ({
 			label: formatCurrency(cents),
@@ -411,18 +588,57 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 	};
 }
 
+const rowGroup = (
+	title: string,
+	note: string,
+	cards: PriceCard[],
+): PriceRowGroup | null => (cards.length > 0 ? { title, note, cards } : null);
+
 /**
- * The whole page: `ranked` in card order (`rankPriceHistoryBySpend`), and
- * the count of purchases the query left out for want of a printed weight or
- * volume.
+ * The whole page: `ranked` in card order (`rankPriceHistoryBySpend`), which
+ * each group keeps, and the count of purchases the query left out for want of
+ * a printed weight or volume.
  */
 export function buildPricesPage(
 	ranked: ProductPriceHistory[],
 	omittedForNoPrintedAmount: number,
 ): PricesPage {
 	const lastYear = latestYear(ranked);
+	const changed: PriceCard[] = [];
+	const pack: PriceCard[] = [];
+	const noComparison: PriceCard[] = [];
+	const same: PriceCard[] = [];
+	for (const history of ranked) {
+		const card = buildCard(history, lastYear);
+		if (history.stores[0].packRange) pack.push(card);
+		else if (card.change === null) noComparison.push(card);
+		else if (card.change.direction === "same") same.push(card);
+		else changed.push(card);
+	}
 	return {
-		cards: ranked.map((h) => buildCard(h, lastYear)),
+		productCount: ranked.length,
+		changed,
+		pack: rowGroup(
+			"Price depends on the pack",
+			"These packs can differ in weight and the receipts don't include it, so there's no percentage.",
+			pack,
+		),
+		noComparison: rowGroup(
+			"No comparison yet",
+			// A product only ever bought on offer has no month at the regular price.
+			noComparison.some((c) => c.offers === "always")
+				? "Fewer than two months at the regular price so far."
+				: "One month at the regular price so far.",
+			noComparison,
+		),
+		same: rowGroup(
+			"Same price",
+			// The price shown is the regular one, so a later offer isn't the latest price.
+			same.some((c) => c.offers === "latest")
+				? "The latest regular price is the same as the first."
+				: "The latest price is the same as the first.",
+			same,
+		),
 		omittedNote:
 			omittedForNoPrintedAmount === 0
 				? null
@@ -441,7 +657,7 @@ export interface PricePanelCard {
 	productId: string;
 	title: string;
 	unitLabel: string;
-	/** The headline store's latest regular price, as on `/prices`. */
+	/** The headline store's latest regular price. */
 	priceText: string;
 	change: PriceCard["change"];
 	/**
@@ -451,7 +667,7 @@ export interface PricePanelCard {
 	summary: string;
 	/** "at MERCADONA". */
 	storeText: string;
-	/** `/prices`'s full sentence, for a screen reader. */
+	/** The change in full, for a screen reader. */
 	sentence: string;
 	/**
 	 * Months from the headline store's first purchase to its last; a point's
@@ -524,15 +740,15 @@ export function buildPricePanel(
 	const lastYear = latestYear(ranked);
 
 	const cards = shown.map((history): PricePanelCard => {
-		const card = buildCard(history, lastYear);
 		const store = history.stores[0];
+		const headline = headlineOf(store, lastYear);
 		const solid = solidPoints(store);
 		const summary =
-			card.change === null
+			headline.change === null
 				? solid.length === 0
 					? "Offer price"
 					: "Latest price"
-				: `${card.change.text} since ${sentenceMonth(solid[0].monthKey, lastYear)}`;
+				: `${headline.change.text} since ${sentenceMonth(solid[0].monthKey, lastYear)}`;
 		const months = priceMonths([store], lastYear);
 		const monthIndexOf = new Map(months.map((m, i) => [m.key, i]));
 		const points = sparklinePoints(store, monthIndexOf);
@@ -551,14 +767,14 @@ export function buildPricePanel(
 			});
 		}
 		return {
-			productId: card.productId,
-			title: card.title,
-			unitLabel: card.unitLabel,
-			priceText: card.priceText,
-			change: card.change,
+			productId: history.productId,
+			title: history.productName,
+			unitLabel: unitLabelOf(history.unit),
+			priceText: headline.priceText,
+			change: headline.change,
 			summary,
 			storeText: `at ${store.storeName}`,
-			sentence: card.sentence,
+			sentence: headline.sentence,
 			monthCount: months.length,
 			ends,
 			points,

@@ -12,7 +12,7 @@ function ChangeMeta({ change }: { change: NonNullable<PriceCard["change"]> }) {
 		change.direction
 	];
 	return (
-		<span className="flex items-center gap-1 font-medium text-sm tabular-nums">
+		<span className="flex shrink-0 items-center gap-1 font-medium text-sm tabular-nums">
 			<Icon aria-hidden className="h-4 w-4" />
 			<span className="sr-only">{words} </span>
 			{change.text}
@@ -28,8 +28,13 @@ function ChangeMeta({ change }: { change: NonNullable<PriceCard["change"]> }) {
  */
 function Legend({ card }: { card: PriceCard }) {
 	const storesEverywhere = card.series.length > 1;
+	/** Said beside its store's name, or by itself where the name isn't shown. */
+	const onlyStoreDots = storesEverywhere ? null : card.series[0].dotsText;
 	const showOnDesktop =
-		storesEverywhere || card.hasOfferOnly || card.hiddenStoreCount > 0;
+		storesEverywhere ||
+		onlyStoreDots !== null ||
+		card.hasOfferOnly ||
+		card.hiddenStoreCount > 0;
 	return (
 		<ul
 			className={`mt-4 flex-wrap items-center gap-x-4 gap-y-1 text-base-content/80 text-xs ${
@@ -42,9 +47,16 @@ function Legend({ card }: { card: PriceCard }) {
 					className={`items-center gap-2 ${storesEverywhere ? "flex" : "flex sm:hidden"}`}
 				>
 					<Marker marker={series.marker} headline={series.headline} />
-					{series.storeName}
+					{series.dotsText
+						? `${series.storeName}, ${series.dotsText}`
+						: series.storeName}
 				</li>
 			))}
+			{onlyStoreDots && (
+				<li className="hidden first-letter:uppercase sm:block">
+					{onlyStoreDots}
+				</li>
+			)}
 			{card.hasOfferOnly && (
 				<li className="flex items-center gap-2">
 					<Marker marker="circle" headline={false} hollow />
@@ -67,9 +79,7 @@ function PriceTable({ card }: { card: PriceCard }) {
 		// 1px box — so its rows pushed the page wider. The wrapper clips instead.
 		<div className="sr-only">
 			<table>
-				<caption>
-					{card.title}, price {card.unitLabel} by month
-				</caption>
+				<caption>{card.fullName}, price by month</caption>
 				<thead>
 					<tr>
 						<th scope="col">Month</th>
@@ -91,7 +101,9 @@ function PriceTable({ card }: { card: PriceCard }) {
 								return (
 									<td key={series.storeName}>
 										{row
-											? [row.valueText, ...row.details].join(", ")
+											? [row.valueText, row.eachPriceText, ...row.details]
+													.filter(Boolean)
+													.join(", ")
 											: "Not bought"}
 									</td>
 								);
@@ -104,11 +116,51 @@ function PriceTable({ card }: { card: PriceCard }) {
 	);
 }
 
+/**
+ * Everything under a product's price: what it comes to per kg or per litre
+ * when the name gives a size, the sentence, and the chart with its legend. A
+ * full card and an opened row (`PriceRowPanel`) show the same one.
+ */
+export function PriceDetails({ card }: { card: PriceCard }) {
+	const { priceBySize } = card;
+	return (
+		<>
+			{priceBySize && (
+				<p className="mt-1 text-sm">
+					<span className="font-medium font-mono tabular-nums">
+						{priceBySize.priceText}
+					</span>{" "}
+					{priceBySize.unitText}{" "}
+					<span className="text-base-content/70">({priceBySize.packText})</span>
+				</p>
+			)}
+			<p className="mt-1 text-pretty text-base-content/70 text-sm">
+				{card.sentence}
+			</p>
+			<div className="mt-6">
+				<PriceHistoryChart card={card} />
+			</div>
+			<Legend card={card} />
+			<PriceTable card={card} />
+		</>
+	);
+}
+
+/** A product whose price changed, drawn in full. */
 export function PriceHistoryCard({ card }: { card: PriceCard }) {
 	return (
 		<PanelCard
-			title={card.title}
+			title={<span className="wrap-anywhere">{card.title}</span>}
+			titleAs="h3"
+			description={
+				card.printedName && (
+					<span className="wrap-anywhere block text-xs">
+						{card.printedName}
+					</span>
+				)
+			}
 			meta={card.change && <ChangeMeta change={card.change} />}
+			metaBeside
 			footer={<p className="text-base-content/70 text-sm">{card.footer}</p>}
 		>
 			<div className="flex-1 px-4 py-4">
@@ -118,14 +170,7 @@ export function PriceHistoryCard({ card }: { card: PriceCard }) {
 					</span>
 					<span className="text-base-content/70 text-sm">{card.unitLabel}</span>
 				</p>
-				<p className="mt-1 text-pretty text-base-content/70 text-sm">
-					{card.sentence}
-				</p>
-				<div className="mt-6">
-					<PriceHistoryChart card={card} />
-				</div>
-				<Legend card={card} />
-				<PriceTable card={card} />
+				<PriceDetails card={card} />
 			</div>
 		</PanelCard>
 	);
