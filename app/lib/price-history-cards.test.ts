@@ -825,7 +825,7 @@ describe("buildPricePanel", () => {
 		expect(buildPricePanel([])).toBeNull();
 	});
 
-	it("keeps the ranked order and caps at an even row", () => {
+	it("keeps the ranked order inside a group and caps at an even row", () => {
 		const ranked = ["a", "b", "c", "d", "e"].map((id) =>
 			product(id, [
 				store("LIDL", [point("2026-04", 100), point("2026-05", 110)], 10),
@@ -863,25 +863,108 @@ describe("buildPricePanel", () => {
 		]);
 	});
 
-	it("keeps the printed name and the change the page's groups leave out", () => {
+	it("fills up in the page's group order, whatever was spent most on", () => {
+		const months = (from: number, to: number) => [
+			point("2026-04", from),
+			point("2026-05", to),
+		];
+		const ranked = [
+			product("same", [store("LIDL", months(100, 100), 0)]),
+			product("once", [store("LIDL", [point("2026-04", 100)])]),
+			product("pack", [
+				packStore("LIDL", [
+					["2026-04", 361],
+					["2026-05", 310],
+				]),
+			]),
+			product("up", [store("LIDL", months(100, 110), 10)]),
+			product("down", [store("LIDL", months(100, 90), -10)]),
+			product("tiny", [store("LIDL", months(999, 1002), 0)]),
+		];
+		const ids = buildPricePanel(ranked)?.cards.map((c) => c.productId);
+		expect(ids).toEqual(["up", "down", "tiny", "pack", "once", "same"]);
+		expect(ids).toEqual(
+			allCards(buildPricesPage(ranked, 0)).map((c) => c.productId),
+		);
+		// Grouped before it's cut, so a change low in the ranking still gets in.
+		expect(
+			buildPricePanel(ranked.slice(0, 5))?.cards.map((c) => c.productId),
+		).toEqual(["up", "down", "pack"]);
+	});
+
+	it("titles a card as the page does", () => {
+		const stores = [store("LIDL", [point("2026-04", 100)])];
 		const panel = buildPricePanel([
-			history(
-				[
-					packStore("LIDL", [
+			history(stores, { productName: "PEPINO", productTypeName: "Cucumber" }),
+			history(stores, { productName: "Kefir", productTypeName: "Kefir" }),
+		]);
+		expect(panel?.cards.map((c) => [c.title, c.printedName])).toEqual([
+			["Cucumber", "PEPINO"],
+			["Kefir", null],
+		]);
+	});
+
+	it("gives packs of varying weight a range, and never a percentage", () => {
+		const panel = buildPricePanel([
+			product("chicken", [
+				packStore(
+					"LIDL",
+					[
 						["2026-04", 361],
-						["2026-05", 310],
-					]),
-				],
-				{ productName: "COXAS", productTypeName: "Chicken", unit: "pieces" },
-			),
+						["2026-06", 294],
+						["2026-06", 310],
+					],
+					[point("2026-05", 250, { offerOnly: true })],
+				),
+			]),
+		]);
+		const card = panel?.cards[0];
+		expect(card).toMatchObject({
+			unitLabel: "per pack",
+			priceText: "€2.94–€3.61",
+			isRange: true,
+			change: null,
+			summary: "Depends on the pack",
+			segments: [],
+			ends: [
+				{ monthLabel: "Apr", priceText: null },
+				{ monthLabel: "Jun", priceText: null },
+			],
+		});
+		expect(card?.points.map((p) => [p.monthIndex, p.offerOnly])).toEqual([
+			[0, false],
+			[1, true],
+			[2, false],
+			[2, false],
+		]);
+		expect(JSON.stringify(card)).not.toContain("%");
+	});
+
+	it("says less than 1% where a move rounds to nothing", () => {
+		const panel = buildPricePanel([
+			product("wine", [
+				store("LIDL", [point("2026-04", 1002), point("2026-05", 999)], 0),
+			]),
 		]);
 		expect(panel?.cards[0]).toMatchObject({
-			title: "COXAS",
-			unitLabel: "per item",
-			priceText: "€3.10",
-			change: { direction: "down", text: "14%" },
-			summary: "14% since April",
+			change: { direction: "down", text: "<1%" },
+			summary: "<1% since April",
 		});
+	});
+
+	it("adds the price per kg or per litre when the name gives a size", () => {
+		const stores = [store("LIDL", [point("2026-04", 749)])];
+		const panel = buildPricePanel([
+			history(stores, {
+				unit: "pieces",
+				packSize: readPackSize("AZEITE 75CL"),
+			}),
+			history(stores, { unit: "pieces" }),
+		]);
+		expect(panel?.cards.map((c) => c.priceBySizeText)).toEqual([
+			"€9.99 per l",
+			null,
+		]);
 	});
 
 	it("plots only the headline store, scaled to its own prices", () => {
