@@ -1028,6 +1028,43 @@ describe("buildPricePanel", () => {
 		});
 	});
 
+	/** The end labels of a line between two months, on a page whose latest year is 2026. */
+	const endLabels = (first: string, last: string) => {
+		const panel = buildPricePanel([
+			product("banana", [
+				store("LIDL", [point(first, 100), point(last, 110)], 10),
+			]),
+			product("latest", [store("LIDL", [point("2026-06", 100)])]),
+		]);
+		const ends = panel?.cards[0].ends ?? [];
+		expect(ends.map((e) => e.monthKey)).toEqual([first, last]);
+		return ends.map((e) => e.monthLabel);
+	};
+
+	it("names the year at both ends of a line that crosses one", () => {
+		expect(endLabels("2025-02", "2026-01")).toEqual(["Feb 25", "Jan 26"]);
+		expect(endLabels("2025-04", "2026-05")).toEqual(["Apr 25", "May 26"]);
+		expect(endLabels("2025-12", "2026-01")).toEqual(["Dec 25", "Jan 26"]);
+	});
+
+	it("names both years on a line of several years, even between the same months", () => {
+		expect(endLabels("2023-04", "2026-05")).toEqual(["Apr 23", "May 26"]);
+		expect(endLabels("2024-05", "2026-05")).toEqual(["May 24", "May 26"]);
+	});
+
+	it("names no year on a line inside the page's latest year, however long", () => {
+		expect(endLabels("2026-01", "2026-12")).toEqual(["Jan", "Dec"]);
+	});
+
+	it("names the year on a line wholly before the page's latest year", () => {
+		expect(endLabels("2025-02", "2025-11")).toEqual(["Feb 25", "Nov 25"]);
+		const panel = buildPricePanel([
+			product("once", [store("LIDL", [point("2025-04", 100)])]),
+			product("latest", [store("LIDL", [point("2026-06", 100)])]),
+		]);
+		expect(panel?.cards[0].ends.map((e) => e.monthLabel)).toEqual(["Apr 25"]);
+	});
+
 	it("runs each sparkline over its own headline store's months", () => {
 		const panel = buildPricePanel([
 			product("a", [
