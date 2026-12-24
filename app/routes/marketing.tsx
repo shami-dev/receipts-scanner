@@ -25,8 +25,9 @@ export function meta(_: Route.MetaArgs) {
 
 /**
  * Public, so no `requireUserMiddleware`: a session only swaps the header's
- * Sign in / Create account for Open dashboard. The scan allowance comes from
- * the limiter itself, so the page can't promise a number the app doesn't keep.
+ * Sign in / Create account for Open dashboard, and leaves the demo out. The
+ * scan allowance comes from the limiter itself, so the page can't promise a
+ * number the app doesn't keep.
  */
 export async function loader({ request }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
@@ -106,7 +107,13 @@ function Header({ signedIn }: { signedIn: boolean }) {
 	);
 }
 
-function Hero({ dailyScans }: { dailyScans: number }) {
+function Hero({
+	signedIn,
+	dailyScans,
+}: {
+	signedIn: boolean;
+	dailyScans: number;
+}) {
 	return (
 		<section id="hero" className="pt-12 pb-16 sm:pt-18 sm:pb-24">
 			<Container>
@@ -126,6 +133,17 @@ function Hero({ dailyScans }: { dailyScans: number }) {
 							>
 								Create account
 							</Link>
+							{signedIn ? null : (
+								// A full page load, never prefetched: the GET sets the demo cookie.
+								<Link
+									to="/demo"
+									reloadDocument
+									prefetch="none"
+									className="btn btn-outline h-12 border-base-content/60 px-5 text-sm"
+								>
+									Try the demo
+								</Link>
+							)}
 							<a
 								href="#add-receipts"
 								className="btn btn-outline h-12 border-base-content/60 px-5 text-sm"
@@ -135,6 +153,9 @@ function Hero({ dailyScans }: { dailyScans: number }) {
 						</div>
 						<p className="text-pretty text-base-content/70 text-sm">
 							It’s free, with up to {dailyScans} scans a day.
+							{signedIn
+								? null
+								: " The demo uses sample receipts and needs no account."}
 						</p>
 					</div>
 					<HeroScheme />
@@ -300,7 +321,7 @@ export default function Marketing({ loaderData }: Route.ComponentProps) {
 		<div className="flex min-h-screen flex-col bg-base-100">
 			<Header signedIn={signedIn} />
 			<main className="flex flex-1 flex-col">
-				<Hero dailyScans={dailyScans} />
+				<Hero signedIn={signedIn} dailyScans={dailyScans} />
 				<AddReceipts />
 				<UnderTheHood />
 			</main>
