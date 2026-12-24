@@ -37,6 +37,30 @@ interface ReviewSaveBarBaseProps {
 
 type ReviewSaveBarProps = ReviewSaveBarBaseProps & DiscardSlot & LaterSlot;
 
+/**
+ * Flush to the bottom edge (no gap under it for content to show through),
+ * opaque, and as wide as the column it sits in.
+ */
+const BAR =
+	"sticky bottom-0 z-20 items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 py-3 sm:flex sm:flex-wrap sm:gap-x-4 sm:px-4";
+
+/**
+ * Stands where the save bar does while reviewing in the demo: the fields can
+ * be tried, but there is no account to save the receipt to.
+ */
+export function DemoSaveBar() {
+	return (
+		<div data-save-bar className={`flex justify-between ${BAR}`}>
+			<p className="min-w-0 flex-1 text-pretty text-sm">
+				Try out any field. Saving a receipt needs an account.
+			</p>
+			<Link to="/register" className="btn btn-primary btn-sm">
+				Create account
+			</Link>
+		</div>
+	);
+}
+
 interface ExitActionProps {
 	label: string;
 	isSaving: boolean;
@@ -117,14 +141,12 @@ export function ReviewSaveBar({
 	const grid = (onLater != null || laterHref != null) && onSaveAndNext != null;
 	const cell = grid ? "max-sm:w-full" : "";
 	return (
-		// Flush to the bottom edge (no gap under it for content to show through),
-		// opaque, and as wide as the column it sits in. One row of buttons (the
-		// phone grid above aside); the status line, when there is one, takes the
-		// row above.
+		// One row of buttons (the phone grid above aside); the status line, when
+		// there is one, takes the row above.
 		<div
 			// Read by `belowPinnedPhoto`, which leaves these buttons out.
 			data-save-bar
-			className={`sticky bottom-0 z-20 items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 py-3 sm:flex sm:flex-wrap sm:gap-x-4 sm:px-4 ${grid ? "grid grid-cols-2" : "flex flex-wrap"}`}
+			className={`${BAR} ${grid ? "grid grid-cols-2" : "flex flex-wrap"}`}
 		>
 			{(headline || detail) && (
 				<div className="col-span-2 min-w-0 basis-full text-sm">

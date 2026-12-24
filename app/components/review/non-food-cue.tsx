@@ -52,8 +52,8 @@ export function NonFoodReceiptRollup({
 }
 
 interface NonFoodReceiptCueProps {
-	/** Throw this scan away — the page's existing discard flow. */
-	onDiscard: () => void;
+	/** Throw this scan away — the page's existing discard flow. Omitted in the demo. */
+	onDiscard?: () => void;
 	/** The scan is fine: dismiss the cue and carry on reviewing. */
 	onKeepReviewing: () => void;
 }

@@ -10,8 +10,8 @@ interface ReviewDuplicateNoticeProps {
 	transactionDate: Date;
 	totalPaidCents: number;
 	currency: string;
-	/** Throw this scan away — the page's existing discard flow. */
-	onDiscard: () => void;
+	/** Throw this scan away — the page's existing discard flow. Omitted in the demo. */
+	onDiscard?: () => void;
 	/** Not a duplicate: dismiss the notice and carry on reviewing. */
 	onKeepReviewing: () => void;
 	/** A save (or a discard) is already in flight; freeze both actions. */

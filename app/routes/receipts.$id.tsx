@@ -5,6 +5,7 @@ import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
+import { useIsDemo } from "~/hooks/use-is-demo";
 import { storedReceiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
@@ -42,7 +43,9 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
-	const editing = new URL(request.url).searchParams.has("edit");
+	const demo = isDemoUser(user);
+	// The demo can't save an edit, so a typed `?edit` shows the plain receipt.
+	const editing = !demo && new URL(request.url).searchParams.has("edit");
 
 	// The edit form's suggestion lists are only worth fetching when it's open.
 	// Global taxonomy tables, no user scoping — see the queries' own comments.
@@ -50,11 +53,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	// here.
 	const [receipt, knownProductTypes, flash] = await Promise.all([
 		getReceiptForUser(user.id, params.id),
-		editing
-			? listProductTypeNamesBySubcategory(
-					isDemoUser(user) ? user.id : undefined,
-				)
-			: null,
+		editing ? listProductTypeNamesBySubcategory() : null,
 		readFlash(request),
 	]);
 	if (!receipt) {
@@ -168,6 +167,7 @@ export default function ReceiptDetail({
 		knownProductTypes,
 		toast,
 	} = loaderData;
+	const demo = useIsDemo();
 	const viewHref = `/receipts/${encodeURIComponent(id)}`;
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const deleteFormId = useId();
@@ -217,28 +217,38 @@ export default function ReceiptDetail({
 						storeName={storeName}
 						previewUrl={previewUrl}
 						filename={filename}
-						editHref={`${viewHref}?edit`}
-						onDelete={() => setDeleteOpen(true)}
+						manage={
+							demo
+								? undefined
+								: {
+										editHref: `${viewHref}?edit`,
+										onDelete: () => setDeleteOpen(true),
+									}
+						}
 					/>
 				</>
 			)}
 
-			{/* A plain navigation: the delete redirects to /receipts, so there's
+			{!demo && (
+				<>
+					{/* A plain navigation: the delete redirects to /receipts, so there's
 			    nothing to come back to here. */}
-			<Form id={deleteFormId} method="post" hidden>
-				<input type="hidden" name="intent" value="delete" />
-			</Form>
-			<DeleteReceiptDialog
-				open={deleteOpen}
-				storeName={storeName}
-				transactionDate={transactionDate}
-				totalPaidCents={totalPaidCents}
-				currency={currency}
-				itemCount={extracted.receipt.items.length}
-				onCancel={() => setDeleteOpen(false)}
-				formId={deleteFormId}
-				isDeleting={isDeleting}
-			/>
+					<Form id={deleteFormId} method="post" hidden>
+						<input type="hidden" name="intent" value="delete" />
+					</Form>
+					<DeleteReceiptDialog
+						open={deleteOpen}
+						storeName={storeName}
+						transactionDate={transactionDate}
+						totalPaidCents={totalPaidCents}
+						currency={currency}
+						itemCount={extracted.receipt.items.length}
+						onCancel={() => setDeleteOpen(false)}
+						formId={deleteFormId}
+						isDeleting={isDeleting}
+					/>
+				</>
+			)}
 		</main>
 	);
 }

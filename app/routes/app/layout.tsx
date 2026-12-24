@@ -6,6 +6,7 @@ import {
 	type ShouldRevalidateFunctionArgs,
 	useLocation,
 } from "react-router";
+import { DemoBar } from "~/components/demo/demo-bar";
 import { EmailArrivalNotice } from "~/components/email-arrival-notice";
 import {
 	ChartBarIcon,
@@ -39,6 +40,7 @@ export const middleware: Route.MiddlewareFunction[] = [requireUserMiddleware];
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
+	const demo = isDemoUser(user);
 	// /to-review shows everything that arrived by email, so a visit there is
 	// the user being told: no arrival notice on it, and the clock moves to now.
 	// Not by a `Set-Cookie` here: hovering a To review link prefetches
@@ -64,14 +66,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// A failed email is also something waiting on the user, so it counts
 		// toward the same badge rather than being invisible until `/to-review`.
 		listFailedInboundEmails(user.id, { request }),
-		onToReview ? null : summarizeEmailedReceiptsSince(user.id, emailSeen),
+		// Not in the demo either: closing the notice moves this browser's own
+		// clock (see `markEmailSeenAt` below).
+		onToReview || demo
+			? null
+			: summarizeEmailedReceiptsSince(user.id, emailSeen),
 	]);
 	const loaded = {
 		user,
+		// Read through `useIsDemo`.
+		demo,
 		// Not in the demo: the cookie is this browser's, and moving it would
 		// hide arrivals from the visitor's own account.
-		markEmailSeenAt:
-			onToReview && !isDemoUser(user) ? Math.floor(Date.now() / 1000) : null,
+		markEmailSeenAt: onToReview && !demo ? Math.floor(Date.now() / 1000) : null,
 		quota: { remaining: quota.remaining, limit: quota.limit },
 		pendingCount: pendingCount + failedEmails.length,
 		// What came in by email since the user was last told — the arrival
@@ -123,7 +130,7 @@ export function shouldRevalidate({
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
-	const { user, quota, pendingCount, emailArrivals, markEmailSeenAt } =
+	const { user, demo, quota, pendingCount, emailArrivals, markEmailSeenAt } =
 		loaderData;
 	const menuPanelRef = useRef<HTMLDivElement>(null);
 	const menuPanelId = useId();
@@ -156,6 +163,8 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 
 	return (
 		<div className="min-h-screen">
+			{demo && <DemoBar />}
+
 			{/* One fixed-height row at every width; it scrolls away with the page
 			 * (only the dashboard header below it is sticky). Below
 			 * `md` the links collapse into a hamburger menu (same daisyUI
@@ -240,7 +249,12 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					</div>
 
 					<div className="col-start-3 flex min-w-0 max-w-full items-center justify-self-end">
-						<UserMenu name={user?.name} email={user?.email} quota={quota} />
+						<UserMenu
+							name={user?.name}
+							email={user?.email}
+							quota={quota}
+							demo={demo}
+						/>
 					</div>
 				</div>
 			</nav>

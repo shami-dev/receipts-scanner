@@ -5,7 +5,9 @@ import { createClient } from "@libsql/client";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { RouterContextProvider } from "react-router";
+import { type ComponentType, createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub, RouterContextProvider } from "react-router";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import routes from "~/routes";
@@ -42,6 +44,7 @@ type RouteModule = {
 	loader?: (args: unknown) => Promise<unknown>;
 	action?: (args: unknown) => Promise<unknown>;
 	middleware?: unknown[];
+	default?: ComponentType;
 };
 
 const modules = import.meta.glob<RouteModule>("../routes/**/*.{ts,tsx}");
@@ -367,12 +370,37 @@ describe("what the demo pages load", () => {
 			contentType: "image/jpeg",
 			extracted: receiptFor("BANANA", "Banana"),
 		});
+		// Two receipts to review and two failed emails, so To review has
+		// everything it can offer: bulk discard, Dismiss all and Retry.
+		await setPendingReceipt({
+			userId: demo.DEMO_USER.id,
+			filename: "apple.jpg",
+			cloudinaryPublicId: "receipts/demo/w.jpg",
+			contentType: "image/jpeg",
+			extracted: receiptFor("APPLE", "Apple"),
+		});
+		await db.insert(schema.inboundEmails).values(
+			[demo.DEMO_USER.id, "other"].flatMap((userId) =>
+				["1", "2"].map((n) => ({
+					id: `${userId}-${n}`,
+					userId,
+					providerEmailId: `${userId}-${n}`,
+					from: "store@example.test",
+					status: "failed" as const,
+				})),
+			),
+		);
 	});
 
 	/** Runs a page's loader as the demo visitor; a throw or redirect fails. */
-	async function open(file: string, search = "", cookie = demoCookie) {
+	async function open(
+		file: string,
+		search = "",
+		cookie = demoCookie,
+		user = demo.DEMO_USER,
+	) {
 		const context = new RouterContextProvider();
-		context.set(userContext, demo.DEMO_USER);
+		context.set(userContext, user);
 		const result = await (await load(file)).loader?.({
 			request: request(`/to-review${search}`, {}, cookie),
 			params: { id: receiptId },
@@ -405,6 +433,131 @@ describe("what the demo pages load", () => {
 				extracted: { receipt: { items: [{ productType: "Banana" }] } },
 			},
 		});
+	});
+
+	/** A page inside the app layout as `user` sees it, from its real loaders. */
+	async function render(file: string, user = demo.DEMO_USER) {
+		const { db, schema } = await import("../../db");
+		const pending = await db.query.pendingReceipts.findFirst({
+			where: eq(schema.pendingReceipts.userId, user.id),
+		});
+		const search = `?token=${pending?.id}&edit`;
+		const loaderData: Record<string, unknown> = {};
+		const routeId = (name: string) => name.replace(/\.tsx$/, "");
+		for (const name of [APP_LAYOUT, file]) {
+			const loaded = await open(name, search, demoCookie, user);
+			// `data()` wraps the payload; a plain return is the payload.
+			loaderData[routeId(name)] =
+				loaded && typeof loaded === "object" && "init" in loaded
+					? (loaded as unknown as { data: unknown }).data
+					: loaded;
+		}
+		const Stub = createRoutesStub([
+			{
+				id: routeId(APP_LAYOUT),
+				Component: (await load(APP_LAYOUT)).default,
+				children: [
+					{
+						id: routeId(file),
+						path: "*",
+						Component: (await load(file)).default,
+					},
+				],
+			},
+		]);
+		return renderToStaticMarkup(
+			createElement(Stub, {
+				initialEntries: [`/page${search}`],
+				hydrationData: { loaderData },
+			}),
+		);
+	}
+
+	/** Where each POST form on the page goes; one with no action is the page's own. */
+	function postTargets(html: string): string[] {
+		return [...html.matchAll(/<form\b[^>]*>/g)]
+			.map(([tag]) => tag)
+			.filter((tag) => /method="post"/i.test(tag))
+			.map((tag) => /action="([^"]*)"/.exec(tag)?.[1] ?? "");
+	}
+
+	const REFUSED =
+		/>(?:Edit|Delete|Discard|Discard receipt|Discard selected|Save|Save and next|Save changes|Review later|Dismiss|Dismiss all|Retry|Replace address|Sign out)</g;
+
+	it.each(appPages)("%s shows no control the demo refuses", async (file) => {
+		const html = await render(file);
+		expect(html).toContain("You&#x27;re viewing sample receipts");
+		expect(html.match(REFUSED)).toBeNull();
+		expect([...new Set(postTargets(html))].sort()).toEqual([
+			"/demo",
+			"/resources/theme",
+		]);
+		// The sample account's address and scan allowance.
+		expect(html).not.toContain(demo.DEMO_USER.email);
+		expect(html).not.toMatch(/scans left/);
+		if (file === "routes/upload.tsx") expect(html).not.toContain("<input");
+	});
+
+	it("still shows those controls to someone signed in", async () => {
+		const { db, schema } = await import("../../db");
+		const { setPendingReceipt } = await import("~/lib/pending-receipt.server");
+		const other = { ...demo.DEMO_USER, id: "other", email: "o@example.test" };
+		for (const name of ["a", "b"]) {
+			await setPendingReceipt({
+				userId: other.id,
+				filename: `${name}.jpg`,
+				cloudinaryPublicId: `receipts/other/${name}.jpg`,
+				contentType: "image/jpeg",
+				extracted: receiptFor("APPLE", "Apple"),
+			});
+		}
+		const saved = await db.query.receipts.findFirst({
+			where: eq(schema.receipts.userId, other.id),
+		});
+		const demoReceiptId = receiptId;
+		receiptId = saved?.id ?? "";
+		try {
+			for (const [file, label] of [
+				["routes/to-review.tsx", "Discard selected"],
+				["routes/to-review.tsx", "Dismiss all"],
+				["routes/to-review.tsx", ">Retry<"],
+				["routes/to-review.receipt.tsx", "Review later"],
+				["routes/receipts.$id.tsx", "Delete receipt"],
+				["routes/upload.tsx", 'type="file"'],
+			]) {
+				const html = await render(file, other);
+				expect(html).toContain(label);
+				expect(html).not.toContain("viewing sample receipts");
+				expect(html).not.toContain("Exit demo");
+				expect(postTargets(html)).toContain("/logout");
+			}
+		} finally {
+			receiptId = demoReceiptId;
+		}
+	});
+
+	it("shows the plain receipt when ?edit is typed", async () => {
+		expect(await open("routes/receipts.$id.tsx", "?edit")).toMatchObject({
+			data: { editing: false },
+		});
+	});
+
+	it("never announces emailed receipts, whose notice moves this browser's clock", async () => {
+		const { setPendingReceipt } = await import("~/lib/pending-receipt.server");
+		await setPendingReceipt({
+			userId: demo.DEMO_USER.id,
+			filename: "emailed.jpg",
+			cloudinaryPublicId: "receipts/demo/emailed.jpg",
+			contentType: "image/jpeg",
+			source: "email",
+			extracted: receiptFor("APPLE", "Apple"),
+		});
+		const context = new RouterContextProvider();
+		context.set(userContext, demo.DEMO_USER);
+		const { loader } = await load(APP_LAYOUT);
+		expect(
+			await loader?.({ request: request("/dashboard"), params: {}, context }),
+		).toMatchObject({ demo: true, emailArrivals: null });
 	});
 
 	it("leaves this browser's dashboard period and email notice alone", async () => {

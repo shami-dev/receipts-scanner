@@ -18,8 +18,8 @@ interface ReceiptViewProps {
 	storeName: string;
 	previewUrl: string | null;
 	filename: string | null;
-	editHref: string;
-	onDelete: () => void;
+	/** Edit and Delete. Omit where the receipt can't be changed (the demo). */
+	manage?: { editHref: string; onDelete: () => void };
 }
 
 /**
@@ -37,8 +37,7 @@ export function ReceiptView({
 	storeName,
 	previewUrl,
 	filename,
-	editHref,
-	onDelete,
+	manage,
 }: ReceiptViewProps) {
 	const { receipt, store } = extracted;
 	const draft = createReceiptDraft(extracted);
@@ -59,19 +58,21 @@ export function ReceiptView({
 				<h1 className="font-semibold text-2xl tracking-tight">
 					Receipt<span className="sr-only"> from {storeName}</span>
 				</h1>
-				<div className="flex items-center gap-2">
-					{/* Quieter than Edit and set apart from it; it always confirms. */}
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm text-error"
-						onClick={onDelete}
-					>
-						Delete
-					</button>
-					<Link to={editHref} className="btn btn-primary btn-sm">
-						Edit
-					</Link>
-				</div>
+				{manage && (
+					<div className="flex items-center gap-2">
+						{/* Quieter than Edit and set apart from it; it always confirms. */}
+						<button
+							type="button"
+							className="btn btn-ghost btn-sm text-error"
+							onClick={manage.onDelete}
+						>
+							Delete
+						</button>
+						<Link to={manage.editHref} className="btn btn-primary btn-sm">
+							Edit
+						</Link>
+					</div>
+				)}
 			</div>
 
 			<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
@@ -113,11 +114,11 @@ export function ReceiptView({
 								/>
 								{/* Where the review footer has "It's correct": here the
 								    fix is in the editor. */}
-								{totals.kind === "gap" && (
+								{totals.kind === "gap" && manage && (
 									<p className="border-t border-hairline pt-4 text-sm text-base-content/70">
 										Items don't match the total.{" "}
 										<Link
-											to={editHref}
+											to={manage.editHref}
 											className="text-link focus-ring font-medium"
 										>
 											Edit to fix

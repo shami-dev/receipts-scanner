@@ -13,6 +13,7 @@ import {
 	useNavigation,
 	useSubmit,
 } from "react-router";
+import { DemoUpload } from "~/components/demo/demo-upload";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { Badge } from "~/components/ui/badge";
 import { Panel } from "~/components/ui/panel";
@@ -22,6 +23,7 @@ import { Dropzone } from "~/components/upload/dropzone";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { QuotaFacts, scansLeftLabel } from "~/components/upload/quota";
+import { useIsDemo } from "~/hooks/use-is-demo";
 import {
 	preflightReceipt,
 	readReceiptFile,
@@ -484,6 +486,17 @@ export default function Upload({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
+	return useIsDemo() ? (
+		<DemoUpload dailyScans={loaderData.quota.limit} />
+	) : (
+		<UploadForm loaderData={loaderData} actionData={actionData} />
+	);
+}
+
+function UploadForm({
+	loaderData,
+	actionData,
+}: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
 	const { quota, failedBatch } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);

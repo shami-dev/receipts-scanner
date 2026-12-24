@@ -3,8 +3,8 @@ import { Banner } from "~/components/ui/banner";
 import { DiscardOrKeepActions } from "./discard-or-keep-actions";
 
 interface NonPurchaseCueProps {
-	/** Throw this scan away — the page's existing discard flow. */
-	onDiscard: () => void;
+	/** Throw this scan away — the page's existing discard flow. Omitted in the demo. */
+	onDiscard?: () => void;
 	/** Dismiss the cue for this review — nothing is persisted. */
 	onLeaveAsIs: () => void;
 }
