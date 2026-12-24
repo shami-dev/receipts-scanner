@@ -11,24 +11,27 @@
  * disk (`bench/src/prompt.ts`), and both send the request text that goes with
  * it — so going back to v1 is a one-line change that takes both with it.
  *
- * The switch picks the words, not the JSON schema. The fields v2 added to the
- * shared contract (`isDeposit`, the `l` unit) stay either way: v1 just never
- * tells the model about them, so it answers them unprompted.
+ * The switch picks the words, not the JSON schema. The fields v2 and v3 added
+ * to the shared contract (`isDeposit`, the `l` unit, `cardBalanceUsedCents`)
+ * stay either way: an older version just never tells the model about them, so
+ * it answers them unprompted.
  *
  * Plain TS with no imports: the bench runs under `tsx` and cannot load the
  * app's `?raw` imports, so this is the part of the choice both can share.
  */
 
-export const EXTRACTION_PROMPT_VERSIONS = ["v1", "v2"] as const;
+export const EXTRACTION_PROMPT_VERSIONS = ["v1", "v2", "v3"] as const;
 
 export type ExtractionPromptVersion =
 	(typeof EXTRACTION_PROMPT_VERSIONS)[number];
 
 /**
- * v2 adds the date, unit (`l`) and deposit rules. It has not been through a
- * bench run yet; v1 is the version every stored run was scored under.
+ * v2 added the date, unit (`l`) and deposit rules. v3 stops assuming that a
+ * discount printed under an item comes off its price — the receipt's own sum
+ * decides — and reads spent card balance as payment. Neither has been through
+ * a bench run yet; v1 is the version every stored run was scored under.
  */
-export const EXTRACTION_PROMPT_VERSION: ExtractionPromptVersion = "v2";
+export const EXTRACTION_PROMPT_VERSION: ExtractionPromptVersion = "v3";
 
 /** Repo-relative — what every bench manifest records as its `promptFile`. */
 export function extractionPromptFile(version: ExtractionPromptVersion): string {
@@ -38,7 +41,7 @@ export function extractionPromptFile(version: ExtractionPromptVersion): string {
 /**
  * The text sent with the receipt itself.
  *
- * v2's date rule rules a reading out when it would put the receipt after
+ * The date rule, from v2 on, rules a reading out when it would put the receipt after
  * today, which a fixed prompt can't know, so today's date travels here
  * instead. It is the UTC date; the prompt allows a day either way for that.
  * v1 never mentions today, and keeps the exact message its runs were sent.

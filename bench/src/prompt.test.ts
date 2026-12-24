@@ -17,14 +17,15 @@ import { EXTRACT_PROMPT_FILE, loadExtractPrompt } from "./prompt";
  * than quietly reinterpret the runs stored under it. v1 is what all 34 stored
  * labelled runs were scored under.
  *
- * v2 has no bench run yet, but it is what the app sends, and every
- * `receipt_extractions` row records its hash — so it is frozen the same way.
+ * v2 and v3 have no bench run yet, but every `receipt_extractions` row records
+ * the hash it was read under — so they are frozen the same way.
  * If a prompt genuinely needs to change, that is a new version
- * (`extract.v3.md`) and a re-run, not a new value on one of these lines.
+ * (`extract.v4.md`) and a re-run, not a new value on one of these lines.
  */
 const FROZEN_PROMPT_HASHES: Record<ExtractionPromptVersion, string> = {
 	v1: "c94cac838173",
 	v2: "fd7b85de4a8f",
+	v3: "3b006e16926f",
 };
 
 function readVersion(version: ExtractionPromptVersion): string {

@@ -24,11 +24,13 @@ import {
 } from "./extraction-prompt-version";
 import extractPromptV1 from "./prompts/extract.v1.md?raw";
 import extractPromptV2 from "./prompts/extract.v2.md?raw";
+import extractPromptV3 from "./prompts/extract.v3.md?raw";
 
 /** Static imports, one per version: `?raw` can't take a path built at runtime. */
 const EXTRACTION_PROMPTS: Record<ExtractionPromptVersion, string> = {
 	v1: extractPromptV1,
 	v2: extractPromptV2,
+	v3: extractPromptV3,
 };
 
 export const EXTRACTION_PROMPT = EXTRACTION_PROMPTS[EXTRACTION_PROMPT_VERSION];

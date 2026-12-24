@@ -26,6 +26,7 @@ import {
 	NonPurchaseError,
 	shouldRefuseAsNonPurchase,
 } from "./receipt-purchase-check";
+import { settleReceipt } from "./receipt-settlement";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
@@ -433,8 +434,8 @@ export type ExtractedReceipt = {
  * The outputs are the models' answers as parsed from their structured output,
  * before this app does anything to them: Pass 1's in the wire schema (not yet
  * mapped to the canonical one), Pass 2's before `validateClassification`
- * re-files or blanks anything. That is what makes the record a fair
- * comparison with what the user saved.
+ * re-files or blanks anything. A saved receipt can differ from it through the
+ * app's own checks (`settleReceipt`) as well as through the user's edits.
  */
 export type ExtractionRecord = {
 	extractionModel: string;
@@ -458,7 +459,7 @@ export type ExtractionResult = {
  * `bench/results/dev-shortlist.md`: 97.7% `lineF1` (mean of 3) against
  * `gpt-4o`'s 71.0%, at $0.0250 a receipt instead of $0.0101.
  *
- * They were measured with prompt v1. The live prompt is v2
+ * They were measured with prompt v1. The live prompt is v3
  * (`extraction-prompt-version.ts`), which has no bench run yet.
  *
  * Those are **dev** numbers, on 13 receipts. This config has never been sent to
@@ -576,9 +577,13 @@ async function extractOneReceipt(
 	// Re-validates against the canonical schema, which is what the bench
 	// scored — a wire-schema-shaped answer that the canonical schema rejects
 	// is a failed extraction here too.
-	const receipt = await withReadableSchemaError(filename, async () =>
+	const read = await withReadableSchemaError(filename, async () =>
 		mapOpenAiReceipt(parsed),
 	);
+
+	// Everything below works on the settled receipt; `output` keeps the
+	// model's own answer, which is what `receipt_extractions` records.
+	const receipt = settleReceipt(read);
 
 	if (receipt.currency !== APP_CURRENCY) {
 		// The dashboard sums every receipt as euros (`app/lib/format.ts`), so a

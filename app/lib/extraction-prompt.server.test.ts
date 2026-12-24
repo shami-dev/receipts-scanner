@@ -14,6 +14,7 @@ import {
 const FROZEN_PROMPT_HASHES: Record<ExtractionPromptVersion, string> = {
 	v1: "c94cac838173",
 	v2: "fd7b85de4a8f",
+	v3: "3b006e16926f",
 };
 
 describe("the extraction prompt hash", () => {
@@ -42,8 +43,11 @@ describe("extractionRequestText", () => {
 		expect(extractionRequestText("v1", now)).toBe("Extract this receipt.");
 	});
 
-	it("gives v2 today's UTC date for its date rule", () => {
-		expect(extractionRequestText("v2", now)).toBe(
+	it.each([
+		"v2",
+		"v3",
+	] as const)("gives %s today's UTC date for its date rule", (version) => {
+		expect(extractionRequestText(version, now)).toBe(
 			"Extract this receipt. Today's date is 2026-10-23.",
 		);
 	});

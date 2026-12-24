@@ -144,11 +144,15 @@ describe("mergeTiledReceipts", () => {
 
 	it("takes the last defined optional footer field across more than two tiles", () => {
 		const t1 = receipt([line()], { totalSavingsCents: undefined });
-		const t2 = receipt([line()], { totalSavingsCents: 10 });
+		const t2 = receipt([line()], {
+			totalSavingsCents: 10,
+			cardBalanceUsedCents: 80,
+		});
 		const t3 = receipt([line()], { totalSavingsCents: undefined });
 
 		const merged = mergeTiledReceipts([t1, t2, t3], convention);
 		expect(merged.totalSavingsCents).toBe(10);
+		expect(merged.cardBalanceUsedCents).toBe(80);
 	});
 
 	it("merges lines across all tiles in order, deduped", () => {
