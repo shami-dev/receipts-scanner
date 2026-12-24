@@ -21,6 +21,11 @@ export default [
 	route("logout", "routes/logout.ts"),
 	// No page: a GET opens the read-only demo, a POST leaves it.
 	route("demo", "routes/demo.ts"),
+	// The demo's receipt pictures, drawn from its sample data.
+	route(
+		"resources/demo-receipt/:anchor/:id",
+		"routes/resources.demo-receipt.ts",
+	),
 	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
 	// loads a row's products here when it is expanded.
 	route(

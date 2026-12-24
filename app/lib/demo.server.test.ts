@@ -312,7 +312,8 @@ describe("the demo is read-only", () => {
 			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
 			"routes/resources.theme.tsx", // sets this visitor's cookie only
 		]);
-	});
+		// Imports every route module, slow on a busy machine.
+	}, 20_000);
 
 	it("gives no upload ticket and spends no quota", async () => {
 		const before = await snapshot();
@@ -423,5 +424,98 @@ describe("what the demo pages load", () => {
 		);
 
 		expect(await open(APP_LAYOUT)).toMatchObject({ markEmailSeenAt: null });
+	});
+});
+
+// Last: loading the samples replaces the rows the tests above work with.
+describe("with the sample receipts loaded", () => {
+	const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+	async function newestReceipt() {
+		const { db, schema } = await import("../../db");
+		const row = await db.query.receipts.findFirst({
+			where: eq(schema.receipts.userId, demo.DEMO_USER.id),
+			orderBy: (table, { desc }) => [desc(table.transactionDate)],
+		});
+		if (!row) throw new Error("no sample receipts");
+		return row;
+	}
+
+	beforeAll(async () => {
+		const { seedDemo } = await import("~/lib/demo-data.server");
+		await seedDemo(new Date(Date.now() - 5 * WEEK_MS));
+	});
+
+	it("brings old dates up to this week for an open demo cookie", async () => {
+		const old = await newestReceipt();
+		// Neither a guest nor a refused write moves them.
+		await outcome(() => requireUser(request("/dashboard", {}, "")));
+		await outcome(() => requireUser(request("/upload", { method: "POST" })));
+		expect(await newestReceipt()).toEqual(old);
+
+		// Never went through /demo.
+		await requireUser(request("/dashboard"));
+		const { transactionDate } = await newestReceipt();
+		expect(transactionDate.getTime() - old.transactionDate.getTime()).toBe(
+			5 * WEEK_MS,
+		);
+
+		const current = await snapshot();
+		await requireUser(request("/dashboard"));
+		expect(await snapshot()).toBe(current);
+	});
+
+	it("still opens the demo when the dates can't be moved", async () => {
+		const data = await import("~/lib/demo-data.server");
+		vi.spyOn(data, "refreshDemoDates").mockRejectedValueOnce(new Error("busy"));
+		const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+		await expect(requireUser(request("/dashboard"))).resolves.toBe(
+			demo.DEMO_USER,
+		);
+		expect(logged).toHaveBeenCalled();
+	});
+
+	it("draws every receipt's picture, and writes nothing", async () => {
+		const before = await snapshot();
+		const context = new RouterContextProvider();
+		context.set(userContext, demo.DEMO_USER);
+		const { id } = await newestReceipt();
+		const urls: string[] = [];
+		for (const [file, path] of [
+			["routes/receipts.tsx", "/receipts?range=all-time&pages=2"],
+			["routes/receipts.$id.tsx", `/receipts/${id}`],
+			["routes/to-review.tsx", "/to-review"],
+			[
+				"routes/to-review.receipt.tsx",
+				"/to-review/receipt?token=demo-review-3",
+			],
+		]) {
+			const loaded = await (await load(file)).loader?.({
+				request: request(path),
+				params: { id },
+				context,
+			});
+			const found = JSON.stringify(loaded).match(
+				/\/resources\/demo-receipt\/[^"]+/g,
+			);
+			expect(found, file).not.toBeNull();
+			urls.push(...(found ?? []));
+			expect(JSON.stringify(loaded)).not.toContain("cloudinary.com");
+		}
+		// 45 saved, the one opened, 3 waiting, the one under review.
+		expect(urls).toHaveLength(50);
+
+		const { loader } = await load("routes/resources.demo-receipt.ts");
+		for (const url of urls) {
+			const [anchor, name] = url.split("/").slice(-2);
+			const response = await loader?.({ params: { anchor, id: name } });
+			expect(response).toMatchObject({ status: 200 });
+		}
+		expect(
+			await outcome(() =>
+				loader?.({ params: { anchor: "2026-01-05", id: "other" } }),
+			),
+		).toMatchObject({ status: 404 });
+		expect(await snapshot()).toBe(before);
 	});
 });

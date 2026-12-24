@@ -997,7 +997,7 @@ type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];
 /**
  * One statement of a save's write batch — see `writeAtomically`.
  */
-type WriteStatement = Parameters<typeof db.batch>[0][number];
+export type WriteStatement = Parameters<typeof db.batch>[0][number];
 
 /**
  * Runs a save's statements as one libSQL batch: a single round trip, applied
@@ -1022,7 +1022,9 @@ type WriteStatement = Parameters<typeof db.batch>[0][number];
  * per-line `onConflictDoNothing` + re-lookup handled cannot happen inside one.
  * Keep a write first when adding a caller.
  */
-async function writeAtomically(statements: WriteStatement[]): Promise<void> {
+export async function writeAtomically(
+	statements: WriteStatement[],
+): Promise<void> {
 	const [first, ...rest] = statements;
 	if (first === undefined) return;
 	await db.batch([first, ...rest]);
@@ -1040,7 +1042,7 @@ function columnList(...columns: { name: string }[]): SQL {
  * The store row a receipt's shop resolves to: an existing row's id, or a fresh
  * id with the row to write for it in the save's batch.
  */
-async function resolveStore(
+export async function resolveStore(
 	store: ExtractedReceipt["store"],
 ): Promise<{ id: string; insert: typeof stores.$inferInsert | null }> {
 	const existing = await findStore(store);
@@ -1136,7 +1138,7 @@ type LineTaxonomy = {
  * keyed to `${subcategoryId}:` and every such line in the subcategory became
  * one unnamed product type on the dashboard.
  */
-function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
+export function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 	const categoryId = item.category;
 
 	// Re-resolved here rather than trusted: a draft is stored as JSON and
@@ -1177,7 +1179,7 @@ function firstById<T extends { id: string }>(rows: T[]): T[] {
  * Find-or-create only: an existing row at any level is left exactly as it is,
  * display name included.
  */
-function taxonomyInserts(lines: LineTaxonomy[]): WriteStatement[] {
+export function taxonomyInserts(lines: LineTaxonomy[]): WriteStatement[] {
 	const statements: WriteStatement[] = [];
 	const categoryRows = firstById(lines.map((line) => line.category));
 	if (categoryRows.length > 0) {
@@ -1201,7 +1203,7 @@ function taxonomyInserts(lines: LineTaxonomy[]): WriteStatement[] {
 }
 
 /** The product row for a printed name under a product type, as a subquery — null until one exists. */
-function productIdFor(productTypeId: string, rawName: string): SQL {
+export function productIdFor(productTypeId: string, rawName: string): SQL {
 	return sql`(select ${products.id} from ${products} where ${products.rawName} = ${rawName} and ${products.productTypeId} = ${productTypeId} limit 1)`;
 }
 
@@ -1209,7 +1211,7 @@ function productIdFor(productTypeId: string, rawName: string): SQL {
  * Creates the product row for a printed name under a product type, unless it
  * already exists.
  */
-function insertProductIfMissing(
+export function insertProductIfMissing(
 	productTypeId: string,
 	rawName: string,
 ): WriteStatement {
@@ -1682,7 +1684,7 @@ function persistableTransactionDate(raw: string): Date {
 }
 
 /** Writes one `receipt_items` row for a line whose product (and, on an edit, receipt) a subquery resolves. */
-function insertReceiptItem(
+export function insertReceiptItem(
 	receiptId: string | SQL,
 	productId: string | SQL,
 	item: ReceiptLine,
