@@ -154,15 +154,15 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 		<div className="min-h-screen">
 			{/* One fixed-height row at every width; it scrolls away with the page
 			 * (only the dashboard header below it is sticky). Below
-			 * `sm` the links collapse into a hamburger menu (same daisyUI
+			 * `md` the links collapse into a hamburger menu (same daisyUI
 			 * Popover-API pattern as `UserMenu`) instead of the inline tab row —
-			 * four full-width labels plus the wordmark and user menu don't fit
-			 * one line on a phone, and shaving space off individual labels (as
+			 * five full-width labels plus the wordmark and user menu don't fit
+			 * one line there, and shaving space off individual labels (as
 			 * a previous version of this nav did) just breaks again with the
-			 * next link. The quota chip and theme toggle are `md`+-only in the
-			 * bar; below that they're reachable inside the user menu instead
-			 * (see `UserMenu`). `ml-auto` keeps the identity group
-			 * right-aligned.
+			 * next link. From `md` to `lg` the row fits only without the link
+			 * icons. The user menu is the one part that gives way: it takes the
+			 * space the rest leaves and truncates the name to it, so a long
+			 * name or a big To review count never widens the page.
 			 *
 			 * The bar and its border span the viewport; its content sits in the
 			 * dashboard's centred `max-w-7xl` column, so on a wide screen the
@@ -171,19 +171,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * `max-w-6xl`) sit just inside the nav's edges. */}
 			<nav className="h-14 border-hairline border-b bg-base-100 px-4">
 				<div className="mx-auto grid h-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-x-4">
-					<div className="col-start-1 flex items-center gap-4 justify-self-start sm:gap-8">
-						<NavLink
-							to="/dashboard"
-							prefetch="intent"
-							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
-						>
-							Receipts Scanner
-						</NavLink>
-
+					<div className="col-start-1 flex items-center gap-4 justify-self-start">
 						<button
 							type="button"
 							popoverTarget={menuPanelId}
-							className="btn btn-square btn-ghost focus-ring h-11 min-h-11 w-11 sm:hidden [anchor-name:--nav-menu]"
+							className="btn btn-square btn-ghost focus-ring h-11 min-h-11 w-11 md:hidden [anchor-name:--nav-menu]"
 							aria-label="Open navigation menu"
 						>
 							<ListIcon aria-hidden className="h-4 w-4" />
@@ -192,7 +184,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 							ref={menuPanelRef}
 							id={menuPanelId}
 							popover="auto"
-							className="dropdown dropdown-start mt-2 min-w-48 rounded-box border border-hairline bg-base-100 p-2 shadow-lg [position-anchor:--nav-menu] sm:hidden"
+							className="dropdown dropdown-start mt-2 min-w-48 rounded-box border border-hairline bg-base-100 p-2 shadow-lg [position-anchor:--nav-menu] md:hidden"
 						>
 							<ul>
 								<NavLinks
@@ -209,12 +201,20 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 								/>
 							</ul>
 						</div>
+
+						<NavLink
+							to="/dashboard"
+							prefetch="intent"
+							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
+						>
+							Receipts Scanner
+						</NavLink>
 					</div>
 
 					{/* Centred in the bar independently of the wordmark and user menu
 					 * widths (a grid column, not just flexed leftover space).
 					 * Explicit `col-start-2` because a `display:none` grid item is
-					 * skipped by auto-placement below `sm` — without it the user menu
+					 * skipped by auto-placement below `md` — without it the user menu
 					 * would slide into this column instead of its own. Centre-aligned
 					 * (not baseline) so each link's icon lines up with its label
 					 * instead of sitting off the text baseline. Both link states
@@ -223,19 +223,19 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 					 * gets the active underline at 40% straight away, so the click
 					 * shows before the bar does. `tabular-nums` keeps To review's
 					 * digits from nudging its width as the count changes. */}
-					<div className="col-start-2 hidden h-full items-stretch text-sm sm:flex">
+					<div className="col-start-2 hidden h-full items-stretch text-sm md:flex">
 						<NavLinks
 							links={navLinks}
 							className="focus-ring -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 tabular-nums"
 							activeClassName="border-primary font-medium"
 							pendingClassName="border-primary/40"
 							inactiveClassName="relative border-transparent after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:origin-left after:scale-x-0 after:bg-base-content/30 after:transition-transform after:duration-250 hover:after:scale-x-100 data-[active-side=left]:after:origin-right motion-reduce:after:transition-none"
-							iconClassName="h-4 w-4"
+							iconClassName="hidden h-4 w-4 lg:block"
 							primaryClassName="btn btn-outline btn-sm focus-ring ml-3 self-center whitespace-nowrap font-normal"
 						/>
 					</div>
 
-					<div className="col-start-3 flex flex-none items-center justify-self-end">
+					<div className="col-start-3 flex min-w-0 max-w-full items-center justify-self-end">
 						<UserMenu name={user?.name} email={user?.email} quota={quota} />
 					</div>
 				</div>
@@ -252,11 +252,13 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * give up than a tablet or desktop does. Where the Upload button
 			 * floats, the bottom inset grows by its 48px plus its 16px offset, so
 			 * the last row of a list can scroll out from under it. */}
-			<div className={`px-3 pt-4 sm:p-4 ${taskScreen ? "pb-4" : "pb-20"}`}>
+			<div
+				className={`px-3 pt-4 sm:px-4 ${taskScreen ? "pb-4" : "pb-20 md:pb-4"}`}
+			>
 				<Outlet />
 			</div>
 
-			{/* Below `sm` Upload is otherwise only inside the ☰ menu, so after a
+			{/* Below `md` Upload is otherwise only inside the ☰ menu, so after a
 			 * save lands on the dashboard there's no visible way to add the next
 			 * receipt. daisyUI's `fab` places it bottom-right; a single child
 			 * with no `tabindex` is a plain button, not a speed dial. Not on
@@ -267,7 +269,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			{taskScreen ? null : (
 				<div
 					data-upload-fab
-					className="fab bottom-[max(1rem,env(safe-area-inset-bottom))] sm:hidden"
+					className="fab bottom-[max(1rem,env(safe-area-inset-bottom))] md:hidden"
 				>
 					<Link
 						to="/upload"

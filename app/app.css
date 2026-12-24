@@ -305,13 +305,13 @@
 	}
 }
 
-/* Below `sm` the app layout's floating Upload button (`[data-upload-fab]`)
+/* Below `md` the app layout's floating Upload button (`[data-upload-fab]`)
  * sits in the toast's corner, and a phone-wide toast would cover it for the
  * toast's whole life — right after a save, when the next upload is likeliest.
  * The toast lifts clear instead: the button's own offset, its 48px, and a
  * 16px gap. Same outer-layer precedence as above. */
 @layer utilities {
-	@media (width < 40rem) {
+	@media (width < 48rem) {
 		:where(body:has([data-upload-fab])) :where(.toast) {
 			bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4rem);
 		}
