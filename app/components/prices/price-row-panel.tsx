@@ -47,10 +47,7 @@ function PriceRow({ card }: { card: PriceCard }) {
 						)}
 					</span>
 					<span className="flex h-5 shrink-0 items-center">
-						<CaretDownIcon
-							aria-hidden="true"
-							className="h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out group-open/details:rotate-180 motion-reduce:transition-none"
-						/>
+						<Caret className="group-open/details:rotate-180" />
 					</span>
 				</summary>
 				<div className="px-4 pb-4">
@@ -62,27 +59,70 @@ function PriceRow({ card }: { card: PriceCard }) {
 	);
 }
 
+/** The arrow on whatever opens; the caller turns it, since each has its own `group`. */
+function Caret({ className }: { className: string }) {
+	return (
+		<CaretDownIcon
+			aria-hidden="true"
+			className={`h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${className}`}
+		/>
+	);
+}
+
 /**
  * A group whose products have no change to lead with — see `PricesPage`. A
  * row each rather than a card, so the page stays short however many there are.
+ *
+ * `collapsed` starts it as its header alone, which opens into the rows: a
+ * `<details>` for the same reasons as `PriceRow`.
  */
-export function PriceRowPanel({ group }: { group: PriceRowGroup }) {
+export function PriceRowPanel({
+	group,
+	collapsed = false,
+}: {
+	group: PriceRowGroup;
+	collapsed?: boolean;
+}) {
+	// Spans, not blocks: a `<summary>` can't hold a `<div>` or a `<p>`.
+	const heading = (
+		<>
+			<span className="flex items-baseline justify-between gap-4">
+				<h2 className="font-medium text-base">{group.title}</h2>
+				<span className="shrink-0 text-base-content/70 text-sm">
+					{describeCount(group.cards.length, "product")}
+				</span>
+			</span>
+			<span className="block text-pretty text-base-content/70 text-sm">
+				{group.note}
+			</span>
+		</>
+	);
+	const rows = (
+		<ul>
+			{group.cards.map((card) => (
+				<PriceRow key={`${card.productId}:${card.unitLabel}`} card={card} />
+			))}
+		</ul>
+	);
+	if (collapsed) {
+		return (
+			<PanelCard>
+				<details className="group/panel">
+					<summary className="focus-ring-inset flex cursor-pointer list-none items-start gap-3 rounded-box px-4 py-3 transition-colors hover:bg-wash group-open/panel:rounded-b-none [&::-webkit-details-marker]:hidden">
+						<span className="min-w-0 flex-1">{heading}</span>
+						<span className="flex h-6 shrink-0 items-center">
+							<Caret className="group-open/panel:rotate-180" />
+						</span>
+					</summary>
+					{rows}
+				</details>
+			</PanelCard>
+		);
+	}
 	return (
 		<PanelCard>
-			<header className="px-4 py-3">
-				<div className="flex items-baseline justify-between gap-4">
-					<h2 className="font-medium text-base">{group.title}</h2>
-					<p className="shrink-0 text-base-content/70 text-sm">
-						{describeCount(group.cards.length, "product")}
-					</p>
-				</div>
-				<p className="text-pretty text-base-content/70 text-sm">{group.note}</p>
-			</header>
-			<ul>
-				{group.cards.map((card) => (
-					<PriceRow key={`${card.productId}:${card.unitLabel}`} card={card} />
-				))}
-			</ul>
+			<header className="px-4 py-3">{heading}</header>
+			{rows}
 		</PanelCard>
 	);
 }

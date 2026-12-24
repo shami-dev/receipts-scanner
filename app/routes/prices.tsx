@@ -50,14 +50,15 @@ export function meta() {
 /**
  * "Prices": every product bought in two or more months, in four groups —
  * price changes first, as full cards, then the products with no change to
- * show, as panels of rows that open into the same chart. Most spent first
+ * show, as panels of rows that open into the same chart. The last group,
+ * "Same price", is often the longest, so it starts closed. Most spent first
  * inside each group.
  */
 export default function Prices({ loaderData }: Route.ComponentProps) {
 	const { productCount, changed, pack, noComparison, same, omittedNote } =
 		loaderData;
-	/** The row panels share a line only when there's one for each column. */
-	const twoColumns = (pack || noComparison) && same;
+	/** "Same price" has the least to say, so it waits closed unless it's all there is. */
+	const collapseSame = Boolean(changed.length > 0 || pack || noComparison);
 	return (
 		<>
 			{/* Full-bleed rule, like the dashboard's header: the negative margins
@@ -118,19 +119,15 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 								</div>
 							</section>
 						)}
-						{(pack || noComparison || same) && (
+						{(pack || noComparison) && (
 							<div
-								className={`grid grid-cols-1 items-start gap-5 ${twoColumns ? "lg:grid-cols-2" : ""}`}
+								className={`grid grid-cols-1 items-start gap-5 ${pack && noComparison ? "lg:grid-cols-2" : ""}`}
 							>
-								{(pack || noComparison) && (
-									<div className="flex min-w-0 flex-col gap-5">
-										{pack && <PriceRowPanel group={pack} />}
-										{noComparison && <PriceRowPanel group={noComparison} />}
-									</div>
-								)}
-								{same && <PriceRowPanel group={same} />}
+								{pack && <PriceRowPanel group={pack} />}
+								{noComparison && <PriceRowPanel group={noComparison} />}
 							</div>
 						)}
+						{same && <PriceRowPanel group={same} collapsed={collapseSame} />}
 					</>
 				)}
 			</main>
