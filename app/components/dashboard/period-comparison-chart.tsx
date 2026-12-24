@@ -19,7 +19,8 @@ import type { PeriodComparison } from "~/lib/period-comparison";
  * a -45° hatch, so "to date" doesn't rest on colour alone, and the strip says
  * it is in progress.
  *
- * The body is `h-74` (296px) — the height By category's columns and the empty
+ * The body is `h-74` (296px), and `h-79` from `sm`, where the strip also
+ * carries the receipt counts — the height By category's columns and the empty
  * panel hold — so a grid row doesn't resize when the period changes. The
  * chart takes whatever the subtitle and the strip leave.
  */
@@ -34,7 +35,7 @@ export function PeriodComparisonChart({
 
 	return (
 		<div className="@container">
-			<div className="flex h-74 flex-col gap-3 px-4 py-4">
+			<div className="flex h-74 flex-col gap-3 px-4 py-4 sm:h-79">
 				{comparison.subtitle && (
 					<p className="text-base-content/70 text-sm">{comparison.subtitle}</p>
 				)}

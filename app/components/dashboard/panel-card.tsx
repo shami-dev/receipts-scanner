@@ -120,9 +120,8 @@ export function PanelCard({
  * header is always 56px, and `flex-1` grows this body to match a taller
  * neighbour in the same grid row.
  *
- * `min-h-74` (296px) is the By month chart body's height — `py-5`, the band's
- * `mt-10`, the `h-44` plot, `mt-2` and two 16px label lines — which is the same
- * at every width and slot count. By month can still have a body in a period
+ * `min-h-74` (296px), and `min-h-79` from `sm`, is the height of Monthly
+ * spending's body whatever it draws. By month can still have a body in a period
  * with no receipts, since its window looks back past the period's end — twelve
  * months, or only as far as the first receipt on a newer account — so any
  * shorter floor would make the grid's two rows two sizes. By category's bars
@@ -139,7 +138,7 @@ export function PanelEmpty({
 }) {
 	return (
 		<p
-			className={`flex min-h-74 flex-1 items-center justify-center py-4 text-center text-base text-base-content/70 ${insetX}`}
+			className={`flex min-h-74 flex-1 items-center justify-center py-4 text-center text-base text-base-content/70 sm:min-h-79 ${insetX}`}
 		>
 			{children}
 		</p>
