@@ -171,15 +171,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 			 * `max-w-6xl`) sit just inside the nav's edges. */}
 			<nav className="h-14 border-hairline border-b bg-base-100 px-4">
 				<div className="mx-auto grid h-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-x-4">
-					<div className="col-start-1 flex items-center gap-4 justify-self-start sm:gap-8">
-						<NavLink
-							to="/dashboard"
-							prefetch="intent"
-							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
-						>
-							Receipts Scanner
-						</NavLink>
-
+					<div className="col-start-1 flex items-center gap-4 justify-self-start">
 						<button
 							type="button"
 							popoverTarget={menuPanelId}
@@ -209,6 +201,14 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 								/>
 							</ul>
 						</div>
+
+						<NavLink
+							to="/dashboard"
+							prefetch="intent"
+							className="focus-ring hidden whitespace-nowrap font-semibold tracking-tight sm:block"
+						>
+							Receipts Scanner
+						</NavLink>
 					</div>
 
 					{/* Centred in the bar independently of the wordmark and user menu
