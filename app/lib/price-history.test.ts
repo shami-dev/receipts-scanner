@@ -17,6 +17,7 @@ function purchase(
 		storeName: "LIDL",
 		unit: "kg",
 		quantity: 1,
+		printedUnitPriceCents: null,
 		grossPriceCents: 100,
 		discountCents: 0,
 		loyaltyDiscountCents: 0,
@@ -385,6 +386,125 @@ describe("buildPriceHistory", () => {
 			}),
 		]);
 		expect(result[0]).toMatchObject({ purchaseCount: 2, spentCents: 230 });
+	});
+});
+
+describe("printed prices", () => {
+	/** A line of `quantity` at `printed`, rounded to the cent as a till does. */
+	const weighed = (
+		date: string,
+		printed: number,
+		quantity: number,
+		overrides: Partial<PriceHistoryPurchase> = {},
+	) =>
+		purchase({
+			transactionDate: d(date),
+			quantity,
+			printedUnitPriceCents: printed,
+			grossPriceCents: Math.round(printed * quantity),
+			...overrides,
+		});
+	const storeOf = (purchases: PriceHistoryPurchase[]) =>
+		buildPriceHistory(purchases)[0].stores[0];
+
+	it("reads an unchanged price per kg as unchanged, whatever was weighed", () => {
+		// The totals divide back to 299 and 300, then to 588 and 596.
+		const peppers = storeOf([
+			weighed("2026-07-01", 299, 0.328),
+			weighed("2026-08-01", 299, 0.514),
+		]);
+		expect(peppers.points.map((p) => p.unitPriceCents)).toEqual([299, 299]);
+		expect(peppers.changePercent).toBe(0);
+		const garlic = storeOf([
+			weighed("2026-07-01", 599, 0.034),
+			weighed("2026-08-01", 599, 0.052),
+		]);
+		expect(garlic.points.map((p) => p.unitPriceCents)).toEqual([599, 599]);
+	});
+
+	it("still shows a real change of a cent", () => {
+		const { points } = storeOf([
+			weighed("2026-07-01", 299, 0.328),
+			weighed("2026-08-01", 300, 0.328),
+		]);
+		expect(points.map((p) => p.unitPriceCents)).toEqual([299, 300]);
+	});
+
+	it("accepts a total the till cut off instead of rounding", () => {
+		// 299 × 0.514 is 153.69.
+		const { points } = storeOf([
+			weighed("2026-07-01", 299, 0.514, { grossPriceCents: 153 }),
+			weighed("2026-08-01", 299, 0.514),
+		]);
+		expect(points[0].unitPriceCents).toBe(299);
+	});
+
+	it("divides the line out when the printed price doesn't come to its total", () => {
+		const { points } = storeOf([
+			weighed("2026-07-01", 199, 0.5, { grossPriceCents: 150 }),
+			weighed("2026-08-01", 300, 0.5),
+		]);
+		expect(points[0].unitPriceCents).toBe(300);
+	});
+
+	it("gives a card-discounted line the price its store printed elsewhere", () => {
+		const { points } = storeOf([
+			weighed("2026-07-01", 299, 0.328),
+			weighed("2026-08-01", 299, 0.514, {
+				printedUnitPriceCents: null,
+				discountCents: 30,
+				loyaltyDiscountCents: 30,
+			}),
+		]);
+		expect(points.map((p) => p.unitPriceCents)).toEqual([299, 299]);
+		// (154 − 30) ÷ 0.514
+		expect(points[1].cardUnitPriceCents).toBe(241);
+	});
+
+	it("takes the printed price nearest in time, so a rise isn't undone", () => {
+		// 0.328 kg comes to 98 cents at either price.
+		const { points } = storeOf([
+			weighed("2026-07-01", 299, 0.328),
+			weighed("2026-08-01", 300, 0.514),
+			weighed("2026-08-09", 300, 0.328, {
+				printedUnitPriceCents: null,
+				discountCents: 10,
+				loyaltyDiscountCents: 10,
+			}),
+		]);
+		expect(points.map((p) => p.unitPriceCents)).toEqual([299, 300]);
+	});
+
+	it("doesn't lend a price that rounds to another total", () => {
+		// 599 × 0.034 is 20.37, not the 21 this line cost.
+		const { points } = storeOf([
+			weighed("2026-07-01", 599, 0.034),
+			weighed("2026-08-01", 620, 0.034, {
+				printedUnitPriceCents: null,
+				discountCents: 2,
+				loyaltyDiscountCents: 2,
+			}),
+		]);
+		expect(points.map((p) => p.unitPriceCents)).toEqual([599, 618]);
+	});
+
+	it("doesn't lend a printed price to an offer, or to another store", () => {
+		const [product] = buildPriceHistory([
+			weighed("2026-07-01", 299, 0.328),
+			weighed("2026-08-01", 299, 0.514, {
+				printedUnitPriceCents: null,
+				grossPriceCents: 200,
+				discountCents: 46,
+			}),
+			weighed("2026-08-02", 299, 0.514, {
+				storeName: "ALDI",
+				printedUnitPriceCents: null,
+			}),
+		]);
+		const at = (name: string) =>
+			product.stores.find((s) => s.storeName === name)?.points.at(-1);
+		expect(at("LIDL")).toMatchObject({ unitPriceCents: 300, offerOnly: true });
+		expect(at("ALDI")?.unitPriceCents).toBe(300);
 	});
 });
 
