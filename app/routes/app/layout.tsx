@@ -23,6 +23,7 @@ import { isTaskScreen, pagePathname } from "~/lib/app-shell";
 import { requireUserMiddleware } from "~/lib/auth-middleware.server";
 import { userContext } from "~/lib/context";
 import { parseEmailSeen } from "~/lib/cookies.server";
+import { isDemoUser } from "~/lib/demo.server";
 import { emailArrivalsFrom, postEmailSeen } from "~/lib/email-arrivals";
 import { listFailedInboundEmails } from "~/lib/inbound-email.server";
 import { servedFromLoaderCache } from "~/lib/loader-cache";
@@ -67,7 +68,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	]);
 	const loaded = {
 		user,
-		markEmailSeenAt: onToReview ? Math.floor(Date.now() / 1000) : null,
+		// Not in the demo: the cookie is this browser's, and moving it would
+		// hide arrivals from the visitor's own account.
+		markEmailSeenAt:
+			onToReview && !isDemoUser(user) ? Math.floor(Date.now() / 1000) : null,
 		quota: { remaining: quota.remaining, limit: quota.limit },
 		pendingCount: pendingCount + failedEmails.length,
 		// What came in by email since the user was last told — the arrival

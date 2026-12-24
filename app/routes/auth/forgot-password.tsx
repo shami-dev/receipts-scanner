@@ -6,6 +6,7 @@ import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
+import { isDemoEmail } from "~/lib/demo.server";
 import { resetOrigin } from "~/lib/env.server";
 import { RESET_PASSWORD_PATH } from "~/lib/reset-link";
 
@@ -26,6 +27,11 @@ export async function action({ request }: Route.ActionArgs) {
 	const attempt = await consumeAuthAttempt(request, "password_reset", email);
 	if (!attempt.allowed) {
 		return authRateLimitedResponse(attempt);
+	}
+
+	// Nobody can own the sample account; the usual answer, with nothing sent.
+	if (isDemoEmail(email)) {
+		return redirect("/forgot-password?submitted=1");
 	}
 
 	// Same answer whether or not an account exists, so a deployment with no

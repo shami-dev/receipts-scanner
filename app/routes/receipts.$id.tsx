@@ -7,6 +7,7 @@ import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { storedReceiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
+import { isDemoUser } from "~/lib/demo.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -48,7 +49,11 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	// here.
 	const [receipt, knownProductTypes, flash] = await Promise.all([
 		getReceiptForUser(user.id, params.id),
-		editing ? listProductTypeNamesBySubcategory() : null,
+		editing
+			? listProductTypeNamesBySubcategory(
+					isDemoUser(user) ? user.id : undefined,
+				)
+			: null,
 		readFlash(request),
 	]);
 	if (!receipt) {

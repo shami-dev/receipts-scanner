@@ -13,6 +13,7 @@ import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { userContext } from "~/lib/context";
+import { isDemoUser } from "~/lib/demo.server";
 import { describeError } from "~/lib/describe-error";
 import { readInboundEmailEnv, selfOrigin } from "~/lib/env.server";
 import { readFlash } from "~/lib/flash.server";
@@ -73,7 +74,9 @@ function readIds(formData: FormData, name: string): string[] | null {
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
-	const emailConfig = readInboundEmailEnv();
+	// Never in the demo: loading this page is what creates an address, and mail
+	// sent to the shared account would be scanned at our cost.
+	const emailConfig = isDemoUser(user) ? null : readInboundEmailEnv();
 	// "Receipt saved" from a review's plain Save that came back here, or a
 	// warning from a review link that led nowhere.
 	//

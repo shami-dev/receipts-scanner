@@ -1,0 +1,427 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import { RouterContextProvider } from "react-router";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import routes from "~/routes";
+
+/**
+ * What a demo visitor can reach, checked against the real route table, Better
+ * Auth and a (temporary, local) database. The promise is about what ends up in
+ * the database, so only the outgoing email is stubbed.
+ */
+
+const directory = mkdtempSync(join(tmpdir(), "demo-"));
+const databaseUrl = `file:${join(directory, "test.db")}`;
+
+// Before anything imports db/config.ts, which resolves the target once.
+process.env.DB_FILE_NAME = databaseUrl;
+process.env.DB_URL = "";
+process.env.USE_REMOTE_DB = "";
+// Email intake on, so opening To review would create an address.
+process.env.RESEND_API_KEY = "test";
+process.env.RESEND_WEBHOOK_SECRET = "test";
+process.env.INBOUND_EMAIL_DOMAIN = "in.example.test";
+process.env.BETTER_AUTH_URL = "http://localhost";
+// Only to build image URLs; nothing here uploads.
+process.env.CLOUDINARY_CLOUD_NAME = "test";
+process.env.CLOUDINARY_API_KEY = "test";
+process.env.CLOUDINARY_API_SECRET = "test";
+
+const { sendResetEmail } = vi.hoisted(() => ({
+	sendResetEmail: vi.fn(async () => undefined),
+}));
+vi.mock("~/lib/email.server", () => ({ sendResetEmail }));
+
+type RouteModule = {
+	loader?: (args: unknown) => Promise<unknown>;
+	action?: (args: unknown) => Promise<unknown>;
+	middleware?: unknown[];
+};
+
+const modules = import.meta.glob<RouteModule>("../routes/**/*.{ts,tsx}");
+
+function load(file: string): Promise<RouteModule> {
+	const module = modules[`../${file}`];
+	if (!module) throw new Error(`No route module at ${file}`);
+	return module();
+}
+
+const APP_LAYOUT = "routes/app/layout.tsx";
+const appPages = (
+	routes.find((route) => route.file === APP_LAYOUT)?.children ?? []
+).map((route) => route.file);
+
+let demo: typeof import("~/lib/demo.server");
+let requireUser: typeof import("~/lib/require-user.server").requireUser;
+let auth: typeof import("~/lib/auth.server").auth;
+let userContext: typeof import("~/lib/context").userContext;
+let demoCookie: string;
+
+/** The `name=value` a browser would send back for a `Set-Cookie`. */
+function asCookie(setCookie: string): string {
+	return setCookie.split(";")[0];
+}
+
+function request(path: string, init: RequestInit = {}, cookie = demoCookie) {
+	const headers = new Headers(init.headers);
+	headers.set("Cookie", cookie);
+	return new Request(`http://localhost${path}`, { ...init, headers });
+}
+
+/** Every row of every table, to compare before and after. */
+async function snapshot(): Promise<string> {
+	const client = createClient({ url: databaseUrl });
+	const tables = await client.execute(
+		"select name from sqlite_master where type = 'table' order by name",
+	);
+	const contents: Record<string, unknown> = {};
+	for (const { name } of tables.rows) {
+		const { rows } = await client.execute(`select * from "${name}"`);
+		contents[String(name)] = rows;
+	}
+	client.close();
+	return JSON.stringify(contents);
+}
+
+function post(file: string, fields: Record<string, string>, cookie = "") {
+	return outcome(async () =>
+		(await load(file)).action?.({
+			request: request(
+				"/",
+				{ method: "POST", body: new URLSearchParams(fields) },
+				cookie,
+			),
+		}),
+	);
+}
+
+/** A one-item receipt bought today. */
+function receiptFor(rawName: string, productType: string): ExtractedReceipt {
+	return {
+		store: { name: "Corner Store", address: null },
+		receipt: {
+			transactionDate: new Date().toISOString().slice(0, 10),
+			totalPaidCents: 100,
+			currency: "EUR",
+			items: [
+				{
+					rawName,
+					productType,
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
+					quantity: 1,
+					unit: "pieces",
+					unitPriceCents: 100,
+					grossPriceCents: 100,
+					discountCents: 0,
+					totalPriceCents: 100,
+					taxClass: "A",
+					taxRatePercent: 6,
+					pantryRelevant: true,
+				},
+			],
+		},
+	};
+}
+
+async function outcome(run: () => unknown): Promise<unknown> {
+	try {
+		return await run();
+	} catch (thrown) {
+		return thrown;
+	}
+}
+
+beforeAll(async () => {
+	const client = createClient({ url: databaseUrl });
+	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	client.close();
+
+	demo = await import("~/lib/demo.server");
+	({ requireUser } = await import("~/lib/require-user.server"));
+	({ auth } = await import("~/lib/auth.server"));
+	({ userContext } = await import("~/lib/context"));
+	demoCookie = asCookie(await demo.startDemoCookie());
+});
+
+afterAll(() => {
+	rmSync(directory, { recursive: true, force: true });
+});
+
+// First, while the database has no sample account yet.
+describe("opening the demo", () => {
+	it("answers 404 until the sample account is loaded", async () => {
+		const { loader } = await load("routes/demo.ts");
+		const response = await outcome(() =>
+			loader?.({ request: request("/demo", {}, "") }),
+		);
+		expect(response).toMatchObject({ status: 404 });
+
+		const { db, schema } = await import("../../db");
+		await db
+			.insert(schema.user)
+			.values({ id: demo.DEMO_USER.id, email: demo.DEMO_USER.email });
+	});
+
+	it("sets the cookie and opens the dashboard with a full page load", async () => {
+		const { loader } = await load("routes/demo.ts");
+		const response = await loader?.({ request: request("/demo", {}, "") });
+		if (!(response instanceof Response)) throw new Error("expected a redirect");
+
+		expect(response.headers.get("location")).toBe("/dashboard");
+		expect(response.headers.get("x-remix-reload-document")).toBe("true");
+		const cookie = asCookie(response.headers.get("set-cookie") ?? "");
+		await expect(requireUser(request("/dashboard", {}, cookie))).resolves.toBe(
+			demo.DEMO_USER,
+		);
+	});
+
+	it("expires the cookie on exit", async () => {
+		const { action } = await load("routes/demo.ts");
+		const response = await action?.({
+			request: request("/demo", { method: "POST" }),
+		});
+		if (!(response instanceof Response)) throw new Error("expected a redirect");
+
+		expect(response.headers.get("location")).toBe("/");
+		expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+	});
+});
+
+describe("who a request acts as", () => {
+	it("still sends a guest without the cookie to sign in", async () => {
+		const thrown = await outcome(() =>
+			requireUser(request("/dashboard", {}, "")),
+		);
+		expect(thrown).toMatchObject({ status: 302 });
+	});
+
+	it("ignores a cookie with any other value", async () => {
+		const other = Buffer.from('"user-1"').toString("base64");
+		const thrown = await outcome(() =>
+			requireUser(request("/dashboard", {}, `demo=${other}`)),
+		);
+		expect(thrown).toMatchObject({ status: 302 });
+	});
+
+	it("lets a real session win over the cookie, for reads and writes", async () => {
+		const { headers, response } = await auth.api.signUpEmail({
+			body: { name: "Ada", email: "ada@example.test", password: "password1" },
+			returnHeaders: true,
+		});
+		const session = headers.getSetCookie().map(asCookie).join("; ");
+
+		for (const method of ["GET", "POST"]) {
+			const user = await requireUser(
+				request("/dashboard", { method }, `${demoCookie}; ${session}`),
+			);
+			expect(user.id).toBe(response.user.id);
+		}
+	});
+
+	it("ends the demo on sign up, sign in and sign out", async () => {
+		const fields = {
+			name: "Bo",
+			email: "bo@example.test",
+			password: "password1",
+		};
+		let session = "";
+		for (const [file, to] of [
+			["routes/auth/register.tsx", "/dashboard"],
+			["routes/auth/login.tsx", "/dashboard"],
+			["routes/logout.ts", "/"],
+		]) {
+			const response = await post(file, fields, `${demoCookie}; ${session}`);
+			expect(response).toMatchObject({ status: 302 });
+			if (!(response instanceof Response)) throw new Error("unreachable");
+			expect(response.headers.get("location")).toBe(to);
+			const cookies = response.headers.getSetCookie();
+			expect(cookies.some((c) => /^demo=.*Max-Age=0/.test(c))).toBe(true);
+			// Better Auth's own cookies still ride along.
+			expect(cookies.length).toBeGreaterThan(1);
+			session = cookies.map(asCookie).join("; ");
+		}
+	});
+
+	it("never emails or registers the sample account's address", async () => {
+		const typed = demo.DEMO_USER.email.toUpperCase();
+		const reset = await post("routes/auth/forgot-password.tsx", {
+			email: typed,
+		});
+		expect(reset).toMatchObject({ status: 302 });
+		expect(sendResetEmail).not.toHaveBeenCalled();
+
+		const signUp = await post("routes/auth/register.tsx", {
+			name: "Eve",
+			email: typed,
+			password: "password1",
+		});
+		expect(signUp).toMatchObject({ init: { status: 422 } });
+
+		// The same form does send for a real account, so the check above bites.
+		await post("routes/auth/forgot-password.tsx", { email: "bo@example.test" });
+		expect(sendResetEmail).toHaveBeenCalledOnce();
+	});
+});
+
+describe("the demo is read-only", () => {
+	it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses %s", async (method) => {
+		const thrown = await outcome(() =>
+			requireUser(request("/receipts/any", { method })),
+		);
+		expect(thrown).toMatchObject({ init: { status: 403 } });
+	});
+
+	it("puts that check in front of every app page", async () => {
+		const { requireUserMiddleware } = await import(
+			"~/lib/auth-middleware.server"
+		);
+		const layout = await load(APP_LAYOUT);
+		expect(layout.middleware).toContain(requireUserMiddleware);
+		expect(appPages).toContain("routes/upload.tsx");
+	});
+
+	it("knows every action that check doesn't cover", async () => {
+		// Actions outside the app layout never meet its middleware. A new one
+		// belongs here only once a demo visitor posting to it is known to be safe.
+		const outside = routes
+			.filter((route) => route.file !== APP_LAYOUT)
+			.flatMap((route) => [route, ...(route.children ?? [])])
+			.map((route) => route.file);
+		const withAction: string[] = [];
+		for (const file of outside) {
+			if ((await load(file)).action) withAction.push(file);
+		}
+		expect(withAction.sort()).toEqual([
+			"routes/api/auth.ts", // needs a session
+			"routes/api/check-duplicate.ts", // needs a session, tested below
+			"routes/api/inbound-email-continue.ts", // needs a one-time key
+			"routes/api/inbound-email.ts", // needs the webhook's signature
+			"routes/auth/forgot-password.tsx", // the guest auth pages
+			"routes/auth/login.tsx",
+			"routes/auth/register.tsx",
+			"routes/auth/reset-password.tsx",
+			"routes/demo.ts", // sets this visitor's cookie only
+			"routes/logout.ts", // needs a session to end
+			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
+			"routes/resources.theme.tsx", // sets this visitor's cookie only
+		]);
+	});
+
+	it("gives no upload ticket and spends no quota", async () => {
+		const before = await snapshot();
+		const { action } = await load("routes/api/check-duplicate.ts");
+		const response = await action?.({
+			request: request("/api/check-duplicate", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ hash: "a".repeat(64), fileType: "jpeg" }),
+			}),
+		});
+		expect(response).toMatchObject({ status: 401 });
+		expect(await snapshot()).toBe(before);
+	});
+});
+
+describe("what the demo pages load", () => {
+	const OTHER_NAME = "Private Fruit";
+	let receiptId = "";
+	let token = "";
+
+	beforeAll(async () => {
+		const { db, schema } = await import("../../db");
+		const { persistExtractedReceipts } = await import("~/lib/receipts.server");
+		const { setPendingReceipt } = await import("~/lib/pending-receipt.server");
+		const source = {
+			publicId: "receipts/x/y.jpg",
+			filename: "receipt.jpg",
+			contentType: "image/jpeg",
+		};
+		await db
+			.insert(schema.user)
+			.values({ id: "other", email: "other@example.test" });
+		// The other account names BANANA first, which teaches the shared alias.
+		await persistExtractedReceipts(
+			[{ data: receiptFor("BANANA", OTHER_NAME), source }],
+			"other",
+		);
+		await persistExtractedReceipts(
+			[{ data: receiptFor("APPLE", "Apple"), source }],
+			demo.DEMO_USER.id,
+		);
+		const saved = await db.query.receipts.findFirst({
+			where: eq(schema.receipts.userId, demo.DEMO_USER.id),
+		});
+		receiptId = saved?.id ?? "";
+		token = await setPendingReceipt({
+			userId: demo.DEMO_USER.id,
+			filename: "banana.jpg",
+			cloudinaryPublicId: "receipts/demo/z.jpg",
+			contentType: "image/jpeg",
+			extracted: receiptFor("BANANA", "Banana"),
+		});
+	});
+
+	/** Runs a page's loader as the demo visitor; a throw or redirect fails. */
+	async function open(file: string, search = "", cookie = demoCookie) {
+		const context = new RouterContextProvider();
+		context.set(userContext, demo.DEMO_USER);
+		const result = await (await load(file)).loader?.({
+			request: request(`/to-review${search}`, {}, cookie),
+			params: { id: receiptId },
+			context,
+		});
+		expect(result).not.toBeInstanceOf(Response);
+		return result;
+	}
+
+	it.each([
+		APP_LAYOUT,
+		...appPages,
+	])("%s writes nothing, and shows nothing another account typed", async (file) => {
+		const before = await snapshot();
+		const typeId = "PRODUCE:fresh-fruit:private-fruit";
+		const loaded = await open(
+			file,
+			`?token=${token}&edit&productType=${typeId}`,
+		);
+		expect(JSON.stringify(loaded)).not.toContain(OTHER_NAME);
+		expect(await snapshot()).toBe(before);
+	});
+
+	it("offers the sample account's own names while reviewing", async () => {
+		expect(
+			await open("routes/to-review.receipt.tsx", `?token=${token}`),
+		).toMatchObject({
+			data: {
+				knownProductTypes: { "PRODUCE:fresh-fruit": ["Apple"] },
+				extracted: { receipt: { items: [{ productType: "Banana" }] } },
+			},
+		});
+	});
+
+	it("leaves this browser's dashboard period and email notice alone", async () => {
+		const { dashboardRangeCookie } = await import("~/lib/cookies.server");
+		const saved = asCookie(
+			await dashboardRangeCookie.serialize({ range: "all-time" }),
+		);
+		const result = await open(
+			"routes/dashboard.tsx",
+			"",
+			`${demoCookie}; ${saved}`,
+		);
+		expect(result).toMatchObject({ data: { rangeParam: "3months" } });
+		const { init } = result as { init: { headers: Headers } };
+		expect(init.headers.get("set-cookie") ?? "").not.toContain(
+			"dashboard-range",
+		);
+
+		expect(await open(APP_LAYOUT)).toMatchObject({ markEmailSeenAt: null });
+	});
+});

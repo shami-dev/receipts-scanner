@@ -6,6 +6,7 @@ import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
+import { isDemoEmail, withDemoEnded } from "~/lib/demo.server";
 
 import type { Route } from "./+types/register";
 
@@ -38,6 +39,13 @@ export async function action({ request }: Route.ActionArgs) {
 		return authRateLimitedResponse(attempt);
 	}
 
+	if (isDemoEmail(email)) {
+		return data(
+			{ error: "Couldn't create your account. Use a different email." },
+			{ status: 422 },
+		);
+	}
+
 	try {
 		// better-auth enforces the 8-character minimum itself (the input's
 		// `minLength` is the same rule, client-side) and signs the new account
@@ -47,7 +55,9 @@ export async function action({ request }: Route.ActionArgs) {
 			headers: request.headers,
 			returnHeaders: true,
 		});
-		return redirect("/dashboard", { headers });
+		return redirect("/dashboard", {
+			headers: await withDemoEnded(headers),
+		});
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(

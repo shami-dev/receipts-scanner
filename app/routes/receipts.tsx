@@ -22,6 +22,7 @@ import {
 	RANGE_IDS,
 	resolveDateRange,
 } from "~/lib/date-range";
+import { isDemoUser } from "~/lib/demo.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -140,7 +141,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// functions SQLite cannot run.
 	// Neither depends on the other, so they run concurrently.
 	const [productTypeName, storeIds] = await Promise.all([
-		productTypeIdParam ? getProductTypeName(productTypeIdParam) : null,
+		productTypeIdParam
+			? getProductTypeName(
+					productTypeIdParam,
+					isDemoUser(user) ? user.id : undefined,
+				)
+			: null,
 		chain || storeQuery.trim()
 			? storeIdsForUser(
 					user.id,
