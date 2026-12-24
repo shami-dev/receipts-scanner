@@ -48,8 +48,9 @@ export function ChartScale({ ticks }: { ticks: ComparisonTick[] }) {
 }
 
 /**
- * The strip under the chart: the period's state, then the difference or the
- * average. Below `sm` it is down to `compactSentence` — or gone, without one.
+ * The strip under the chart: the period's state and the difference, the
+ * receipts each side rests on, the comparison's dates and the average. Below
+ * `sm` it is down to `compactSentence` — or gone, without one.
  */
 export function SpendingStrip({ strip }: { strip: ComparisonStrip }) {
 	const Icon = {
@@ -70,12 +71,19 @@ export function SpendingStrip({ strip }: { strip: ComparisonStrip }) {
 			</span>
 			<div>
 				<p className="text-pretty sm:hidden">{strip.compactSentence}</p>
-				<p className="hidden sm:block">{strip.sentence}</p>
+				<p className="hidden text-pretty sm:block">{strip.sentence}</p>
+				{strip.counts && (
+					<p className="hidden text-pretty sm:block">{strip.counts}</p>
+				)}
 				{strip.detail && (
-					<p className="hidden text-base-content/70 sm:block">{strip.detail}</p>
+					<p className="hidden text-pretty text-base-content/70 sm:block">
+						{strip.detail}
+					</p>
 				)}
 				{strip.note && (
-					<p className="hidden text-base-content/70 sm:block">{strip.note}</p>
+					<p className="hidden text-pretty text-base-content/70 sm:block">
+						{strip.note}
+					</p>
 				)}
 			</div>
 		</div>

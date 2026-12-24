@@ -15,8 +15,9 @@ interface SpendingHeaderProps {
 	/** The period picker, right-aligned. */
 	picker: ReactNode;
 	/**
-	 * The difference from the equivalent period, in a box under the total on a
-	 * phone; from `sm` "Monthly spending" says it. `null` with nothing to compare.
+	 * The difference from the equivalent period, and how many receipts each
+	 * side rests on, in a box under the total on a phone; from `sm` "Monthly
+	 * spending" says it. `null` with nothing to compare.
 	 */
 	headline?: ComparisonHeadline | null;
 }
@@ -80,10 +81,13 @@ export function SpendingHeader({
 							<Icon aria-hidden className="h-5 w-5 text-primary" />
 						</span>
 						<div>
-							<p className="font-semibold text-primary text-sm">
+							<p className="text-pretty font-semibold text-primary text-sm">
 								{headline.sentence}
 							</p>
-							<p className="text-base-content/70 text-xs">{headline.detail}</p>
+							<p className="text-pretty text-sm">{headline.counts}</p>
+							<p className="text-pretty text-base-content/70 text-xs">
+								{headline.detail}
+							</p>
 						</div>
 					</div>
 				)}
