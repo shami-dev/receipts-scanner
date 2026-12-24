@@ -1823,6 +1823,38 @@ describe("getPriceHistoryPurchasesForUser", () => {
 		expect(purchases).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
 	});
 
+	it("carries the printed price per kg, but not a discounted line's net one", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "Pimento",
+					unit: "kg",
+					quantity: 0.328,
+					unitPriceCents: 299,
+					grossPriceCents: 98,
+					totalPriceCents: 98,
+				}),
+				line({
+					rawName: "Tomate",
+					unit: "kg",
+					quantity: 0.5,
+					unitPriceCents: 300,
+					grossPriceCents: 150,
+					discountCents: 30,
+					totalPriceCents: 120,
+				}),
+			]),
+		);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(
+			Object.fromEntries(
+				purchases.map((p) => [p.productName, p.printedUnitPriceCents]),
+			),
+		).toEqual({ Pimento: 299, Tomate: null });
+	});
+
 	it("says what each purchase is, and which receipt it was on", async () => {
 		await confirm(
 			receipt("Lidl", [

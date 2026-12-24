@@ -54,6 +54,13 @@ export interface PriceHistoryPurchase {
 	unit: PriceHistoryUnit;
 	/** The printed amount to divide by: a weight for `kg`, a volume for `l`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
 	quantity: number;
+	/**
+	 * The price per kg, per litre or per item the receipt prints — `null` when
+	 * it isn't known, as for a discounted line, whose saved unit price is a net
+	 * one. Used over `grossPriceCents / quantity` where the two agree: see
+	 * `fitsLine`.
+	 */
+	printedUnitPriceCents: number | null;
 	grossPriceCents: number;
 	/** The line's whole discount, including any loyalty-card slice. */
 	discountCents: number;
@@ -156,20 +163,73 @@ function isOffer(p: PriceHistoryPurchase): boolean {
 	return openDiscountCents(p) > 0;
 }
 
+/** How far `unitPriceCents` × the amount lands from the line's cost before any card discount. */
+function centsOff(unitPriceCents: number, p: PriceHistoryPurchase): number {
+	const lineCents = p.grossPriceCents - openDiscountCents(p);
+	return Math.abs(unitPriceCents * p.quantity - lineCents);
+}
+
 /**
- * The price anyone walking in pays for this purchase: the gross price minus
- * every discount but the loyalty-card one, divided by the printed amount.
+ * Whether a line's own printed price comes to its total, give or take the cent
+ * a till rounds or cuts off. A misread price, or one left behind by an edit,
+ * doesn't.
+ */
+const fitsLine = (unitPriceCents: number, p: PriceHistoryPurchase) =>
+	centsOff(unitPriceCents, p) < 1;
+
+/**
+ * The price anyone walking in pays for this purchase: the printed price per
+ * unit where it fits the line, otherwise the gross price minus every discount
+ * but the loyalty-card one, divided by the printed amount. The line total is
+ * already rounded to the cent, so dividing a small weight back out misses the
+ * shelf price: 0.514 kg at €2.99 is €1.54, which divides back to €3.00 a kilo,
+ * and next to a visit that divides to €2.99 that's a change that never happened.
+ *
  * Rounded to the cent — this is itself a plotted figure, not an intermediate
  * one, so it is rounded once here rather than carrying fractional cents into
  * the monthly mean.
  */
 function unitPriceCentsOf(p: PriceHistoryPurchase): number {
+	const printed = p.printedUnitPriceCents;
+	if (printed !== null && fitsLine(printed, p)) return printed;
 	return Math.round((p.grossPriceCents - openDiscountCents(p)) / p.quantity);
 }
 
 /** The same, with the loyalty-card discount also taken off — what the user paid. */
 function cardUnitPriceCentsOf(p: PriceHistoryPurchase): number {
+	if (p.discountCents === 0) return unitPriceCentsOf(p);
 	return Math.round((p.grossPriceCents - p.discountCents) / p.quantity);
+}
+
+/**
+ * One store's purchases, each regular-price line with no known printed price
+ * given the one the store printed nearest to that day, if it rounds to this
+ * line's total. A line with a card discount is the usual case: its price
+ * before the card can only be divided out, and would land a cent or two off
+ * its neighbours'. Stricter than `fitsLine`, and by date, because a small
+ * weight's total fits many prices and an old one would hide a real change.
+ */
+function withPrintedPrices(
+	purchases: PriceHistoryPurchase[],
+): PriceHistoryPurchase[] {
+	const printed = purchases.flatMap((p) => {
+		const cents = p.printedUnitPriceCents;
+		return cents !== null && fitsLine(cents, p)
+			? [{ cents, at: p.transactionDate.getTime() }]
+			: [];
+	});
+	return purchases.map((p) => {
+		if (p.printedUnitPriceCents !== null || isOffer(p)) return p;
+		const at = p.transactionDate.getTime();
+		const [nearest] = [...printed].sort(
+			(a, b) =>
+				Math.abs(a.at - at) - Math.abs(b.at - at) ||
+				centsOff(a.cents, p) - centsOff(b.cents, p),
+		);
+		return nearest !== undefined && centsOff(nearest.cents, p) <= 0.5
+			? { ...p, printedUnitPriceCents: nearest.cents }
+			: p;
+	});
 }
 
 function mean(values: number[]): number {
@@ -294,8 +354,9 @@ function byMonthKey(a: PriceHistoryPoint, b: PriceHistoryPoint): number {
  */
 function buildStoreHistory(
 	storeName: string,
-	purchases: PriceHistoryPurchase[],
+	storePurchases: PriceHistoryPurchase[],
 ): StorePriceHistory {
+	const purchases = withPrintedPrices(storePurchases);
 	const byMonth = new Map<string, PriceHistoryPurchase[]>();
 	for (const p of purchases) {
 		const key = monthKeyOf(p.transactionDate);

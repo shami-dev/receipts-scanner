@@ -898,6 +898,7 @@ export async function getPriceHistoryPurchasesForUser(
 			unit: receiptItems.unit,
 			quantity: receiptItems.quantity,
 			quantityPrinted: receiptItems.quantityPrinted,
+			unitPriceCents: receiptItems.unitPriceCents,
 			grossPriceCents: receiptItems.grossPriceCents,
 			discountCents: receiptItems.discountCents,
 			loyaltyDiscountCents: receiptItems.loyaltyDiscountCents,
@@ -946,6 +947,9 @@ export async function getPriceHistoryPurchasesForUser(
 			transactionDate: row.transactionDate,
 			unit: row.unit,
 			quantity: row.quantity,
+			// Net once anything came off the line (`toNetLine`), so it's the
+			// printed price only when nothing did.
+			printedUnitPriceCents: row.discountCents ? null : row.unitPriceCents,
 			grossPriceCents: row.grossPriceCents,
 			discountCents: row.discountCents ?? 0,
 			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
