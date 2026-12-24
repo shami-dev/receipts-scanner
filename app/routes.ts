@@ -19,6 +19,8 @@ export default [
 	route("resources/email-seen", "routes/resources.email-seen.tsx"),
 	// Action-only (no page): the user menu's Sign out button posts here.
 	route("logout", "routes/logout.ts"),
+	// No page: a GET opens the read-only demo, a POST leaves it.
+	route("demo", "routes/demo.ts"),
 	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
 	// loads a row's products here when it is expanded.
 	route(

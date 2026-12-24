@@ -398,6 +398,25 @@ describe("known product type names", () => {
 
 		expect(bySubcategory["BEVERAGES:coffee-tea"]).toEqual(["Coffee"]);
 	});
+
+	it("offers only one account's own names when asked to, as the demo does", async () => {
+		await confirm(
+			receipt("Loja A", [line({ rawName: "Maçã", productType: "Apple" })]),
+		);
+		await confirmAs(
+			OTHER_USER_ID,
+			receipt("Loja A", [line({ rawName: "Pera", productType: "Pear" })]),
+		);
+
+		const all = await receiptsServer.listProductTypeNamesBySubcategory();
+		expect(all["PRODUCE:fresh-fruit"].sort()).toEqual(["Apple", "Pear"]);
+		const own = await receiptsServer.listProductTypeNamesBySubcategory(USER_ID);
+		expect(own).toEqual({ "PRODUCE:fresh-fruit": ["Apple"] });
+
+		const pear = "PRODUCE:fresh-fruit:pear";
+		expect(await receiptsServer.getProductTypeName(pear)).toBe("Pear");
+		expect(await receiptsServer.getProductTypeName(pear, USER_ID)).toBeNull();
+	});
 });
 
 describe("product resolution", () => {

@@ -7,6 +7,7 @@ import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
+import { withDemoEnded } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
 
 import type { Route } from "./+types/login";
@@ -48,7 +49,9 @@ export async function action({ request }: Route.ActionArgs) {
 		});
 		// `headers` carries the session cookies; they have to ride on the
 		// redirect, or /dashboard's loader sees no session and bounces back here.
-		return redirect("/dashboard", { headers });
+		return redirect("/dashboard", {
+			headers: await withDemoEnded(headers),
+		});
 	} catch (error) {
 		if (error instanceof APIError) {
 			return data(

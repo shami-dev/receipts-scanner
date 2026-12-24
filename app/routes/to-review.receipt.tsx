@@ -31,6 +31,7 @@ import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
+import { isDemoUser } from "~/lib/demo.server";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import { LATER_FALLBACK, laterDestination } from "~/lib/later-destination";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -221,6 +222,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// shows while the draft is on the swapped day — again even if "It's
 	// correct" was ticked before parking, since the draft doesn't carry that.
 	const { draft } = pending;
+	const demo = isDemoUser(user);
 
 	// None of these depends on another, so they all run concurrently.
 	//
@@ -247,13 +249,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const [queue, knownProductTypes, possibleDuplicate, flash, extracted] =
 		await Promise.all([
 			listPendingReceiptIds(user.id),
-			listProductTypeNamesBySubcategory(),
+			listProductTypeNamesBySubcategory(demo ? user.id : undefined),
 			findPossibleDuplicateReceipt(
 				user.id,
 				duplicateCriteria(draft ? toExtractedReceipt(draft) : seed),
 			),
 			readFlash(request),
-			draft ? seed : withLearnedClassifications(seed, user.id),
+			// The demo keeps the sample as written: the shared aliases carry
+			// names other accounts typed.
+			draft || demo ? seed : withLearnedClassifications(seed, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 

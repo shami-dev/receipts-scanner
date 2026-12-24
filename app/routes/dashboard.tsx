@@ -28,6 +28,7 @@ import {
 	parseDashboardRange,
 } from "~/lib/cookies.server";
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
+import { isDemoUser } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatDateRangeCompact } from "~/lib/format";
 import { evictLoaderCache, withLoaderCache } from "~/lib/loader-cache";
@@ -97,12 +98,18 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 	const url = new URL(request.url);
 	// An explicit `?range=` wins; without one, fall back to the period the user
-	// last picked, then to the current month.
-	const saved = url.searchParams.has("range")
-		? null
-		: await parseDashboardRange(request);
+	// last picked, then to the current month. The demo neither reads nor saves
+	// that choice, which belongs to whoever signs in on this browser, and opens
+	// on three months because its first days of a month are nearly empty.
+	const demo = isDemoUser(user);
+	const saved =
+		demo || url.searchParams.has("range")
+			? null
+			: await parseDashboardRange(request);
 	const rawRange =
-		url.searchParams.get("range") ?? saved?.range ?? "current-month";
+		url.searchParams.get("range") ??
+		saved?.range ??
+		(demo ? "3months" : "current-month");
 	// A hand-edited `?range=` must not leak into `activeId` / `periodKey`.
 	const rangeParam = RANGE_IDS.has(rawRange) ? rawRange : "current-month";
 	const fromParam = url.searchParams.get("from") ?? saved?.from ?? "";
@@ -274,14 +281,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
-	headers.append(
-		"Set-Cookie",
-		await dashboardRangeCookie.serialize({
-			range: rangeParam,
-			from: payload.customFrom,
-			to: payload.customTo,
-		}),
-	);
+	if (!demo) {
+		headers.append(
+			"Set-Cookie",
+			await dashboardRangeCookie.serialize({
+				range: rangeParam,
+				from: payload.customFrom,
+				to: payload.customTo,
+			}),
+		);
+	}
 	return data({ ...payload, toast }, { headers });
 }
 

@@ -104,3 +104,15 @@ export async function advanceEmailSeen(
 	);
 	return emailSeenCookie.serialize(next);
 }
+
+/**
+ * Marks a visitor who opened the read-only demo (`demo.server.ts`). Not
+ * signed: it grants only the sample account, which is public. Half a day, like
+ * a session, so an old visit doesn't keep turning up later.
+ */
+export const demoCookie = createCookie("demo", {
+	path: "/",
+	sameSite: "lax",
+	httpOnly: true,
+	maxAge: 60 * 60 * 12,
+});

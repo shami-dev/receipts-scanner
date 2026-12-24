@@ -326,17 +326,43 @@ export async function getProductTypeMatchTotals(
 }
 
 /**
+ * Limits a product type query to the types on one account's saved receipts,
+ * or doesn't when `userId` is undefined.
+ *
+ * Signed-in users share product type names on purpose. The demo passes its
+ * own id because it needs no account: names people typed for their receipts
+ * shouldn't be readable by anyone with the link.
+ */
+function boughtBy(userId: string | undefined): SQL | undefined {
+	if (userId === undefined) return undefined;
+	return inArray(
+		productTypes.id,
+		db
+			.select({ id: products.productTypeId })
+			.from(products)
+			.innerJoin(receiptItems, eq(receiptItems.productId, products.id))
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.where(eq(receipts.userId, userId)),
+	);
+}
+
+/**
  * The display name of a product type, for the `/receipts` filter chip — or
  * `null` for an id that doesn't exist (a stale or hand-edited `?productType=`),
  * which the route reads as "ignore this filter" rather than a 404: product
  * types are global and carry no personal data, so there's nothing to protect
  * by refusing the lookup, only a broken link to fail softly on.
+ *
+ * `onlyBoughtBy` narrows it for the public demo; see `boughtBy`.
  */
-export async function getProductTypeName(id: string): Promise<string | null> {
+export async function getProductTypeName(
+	id: string,
+	onlyBoughtBy?: string,
+): Promise<string | null> {
 	const [row] = await db
 		.select({ name: productTypes.name })
 		.from(productTypes)
-		.where(eq(productTypes.id, id))
+		.where(and(eq(productTypes.id, id), boughtBy(onlyBoughtBy)))
 		.limit(1);
 	return row?.name ?? null;
 }
@@ -1418,17 +1444,19 @@ function lineWrites(
  * Not scoped by `userId`, and deliberately so: `product_types` is a global
  * taxonomy table alongside `subcategories`, `categories`, `stores` and
  * `products` — a property of the retail world, not of a household, carrying
- * no personal data.
+ * no personal data. The public demo is the exception, and passes
+ * `onlyBoughtBy`; see `boughtBy`.
  */
-export async function listProductTypeNamesBySubcategory(): Promise<
-	Record<string, string[]>
-> {
+export async function listProductTypeNamesBySubcategory(
+	onlyBoughtBy?: string,
+): Promise<Record<string, string[]>> {
 	const rows = await db
 		.select({
 			subcategoryId: productTypes.subcategoryId,
 			name: productTypes.name,
 		})
-		.from(productTypes);
+		.from(productTypes)
+		.where(boughtBy(onlyBoughtBy));
 
 	const bySubcategory: Record<string, string[]> = {};
 	for (const row of rows) {

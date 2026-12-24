@@ -1,5 +1,6 @@
 import { redirect } from "react-router";
 import { auth } from "~/lib/auth.server";
+import { withDemoEnded } from "~/lib/demo.server";
 
 import type { Route } from "./+types/logout";
 
@@ -14,5 +15,5 @@ export async function action({ request }: Route.ActionArgs) {
 	});
 	// `headers` expires the session cookies; without them on the redirect the
 	// browser would keep sending a cookie for a session that no longer exists.
-	return redirect("/", { headers });
+	return redirect("/", { headers: await withDemoEnded(headers) });
 }
