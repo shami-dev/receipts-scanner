@@ -15,8 +15,9 @@ interface UserMenuProps {
  * the signed-in user's contact info, the scans-left figure, theme options and
  * a Sign out button. The trigger's accessible name is the user's name at
  * every width, and the icon + name are visible next to each other at every
- * width too; the panel only adds the email above the fold, since the name is
- * already shown on the trigger.
+ * width too, the name truncated to the room the nav leaves; the panel only
+ * adds the email above the fold, since the name is already shown on the
+ * trigger.
  *
  * This is the only place the scans-left figure and theme toggle live — no
  * standalone `QuotaChip`/`ThemeMenu` in the nav bar — so it renders the same
@@ -37,14 +38,14 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 			<button
 				type="button"
 				popoverTarget={panelId}
-				className="btn btn-ghost btn-sm focus-ring font-normal [anchor-name:--user-menu]"
+				className="btn btn-ghost btn-sm focus-ring min-w-0 max-w-full font-normal [anchor-name:--user-menu]"
 				aria-label={label}
 			>
-				<UserCircleIcon aria-hidden className="h-4 w-4" />
+				<UserCircleIcon aria-hidden className="h-4 w-4 shrink-0" />
 				<span className="max-w-24 truncate text-sm md:max-w-40">{label}</span>
 				<CaretDownIcon
 					aria-hidden
-					className="hidden h-3 w-3 opacity-60 md:block"
+					className="hidden h-3 w-3 shrink-0 opacity-60 md:block"
 				/>
 			</button>
 
