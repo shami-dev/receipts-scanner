@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import { Form, useNavigation } from "react-router";
+import { ExitDemoForm } from "~/components/demo/exit-demo-form";
 import { CaretDownIcon, SignOutIcon, UserCircleIcon } from "~/components/icons";
 import { ThemeOptions } from "~/components/theme-menu";
 import { scansLeftLabel } from "~/components/upload/quota";
@@ -8,7 +9,15 @@ interface UserMenuProps {
 	name: string | null | undefined;
 	email: string | null | undefined;
 	quota: { remaining: number; limit: number };
+	/**
+	 * The read-only demo: the sample account's address and scan allowance mean
+	 * nothing to a visitor, and they have no session to sign out of.
+	 */
+	demo?: boolean;
 }
+
+const MENU_ITEM =
+	"focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * The identity control in the app nav: a daisyUI Popover-API dropdown holding
@@ -23,7 +32,7 @@ interface UserMenuProps {
  * standalone `QuotaChip`/`ThemeMenu` in the nav bar — so it renders the same
  * at every width instead of trimming content down for a phone.
  */
-export function UserMenu({ name, email, quota }: UserMenuProps) {
+export function UserMenu({ name, email, quota, demo = false }: UserMenuProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const panelId = useId();
 	const navigation = useNavigation();
@@ -55,16 +64,22 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				popover="auto"
 				className="dropdown dropdown-end mt-2 min-w-56 rounded-box border border-hairline bg-base-100 p-2 shadow-lg [position-anchor:--user-menu]"
 			>
-				{/* The trigger already shows `label` (the name, or the email when
-				 * there's no name) — repeat only the other piece of contact info
-				 * here, so identity isn't shown twice in the same menu. */}
-				{name && email && <p className="truncate px-3 pt-2 text-sm">{email}</p>}
-				<p
-					className={`px-3 pb-2 text-base-content/70 text-sm ${name && email ? "pt-0" : "pt-2"}`}
-				>
-					{scansLeftLabel(quota.remaining, quota.limit)}
-				</p>
-				<hr className="my-1 border-hairline-soft" />
+				{!demo && (
+					<>
+						{/* The trigger already shows `label` (the name, or the email when
+						 * there's no name) — repeat only the other piece of contact info
+						 * here, so identity isn't shown twice in the same menu. */}
+						{name && email && (
+							<p className="truncate px-3 pt-2 text-sm">{email}</p>
+						)}
+						<p
+							className={`px-3 pb-2 text-base-content/70 text-sm ${name && email ? "pt-0" : "pt-2"}`}
+						>
+							{scansLeftLabel(quota.remaining, quota.limit)}
+						</p>
+						<hr className="my-1 border-hairline-soft" />
+					</>
+				)}
 				<p className="px-3 pt-2 pb-1 text-base-content/60 text-sm">
 					Appearance
 				</p>
@@ -72,19 +87,28 @@ export function UserMenu({ name, email, quota }: UserMenuProps) {
 				<hr className="my-1 border-hairline-soft" />
 				<ul>
 					<li>
-						{/* No `hidePopover()` on submit: the panel stays open so the
-						 * pending "Signing out…" state is visible until the redirect
-						 * lands and the app layout unmounts. */}
-						<Form method="post" action="/logout">
-							<button
-								type="submit"
-								disabled={signingOut}
-								className="focus-ring-inset flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm text-left hover:bg-wash disabled:cursor-not-allowed disabled:opacity-60"
-							>
-								<SignOutIcon aria-hidden className="h-4 w-4" />
-								{signingOut ? "Signing out…" : "Sign out"}
-							</button>
-						</Form>
+						{demo ? (
+							<ExitDemoForm
+								className={MENU_ITEM}
+								icon={<SignOutIcon aria-hidden className="h-4 w-4" />}
+							/>
+						) : (
+							<>
+								{/* No `hidePopover()` on submit: the panel stays open so the
+								 * pending "Signing out…" state is visible until the redirect
+								 * lands and the app layout unmounts. */}
+								<Form method="post" action="/logout">
+									<button
+										type="submit"
+										disabled={signingOut}
+										className={MENU_ITEM}
+									>
+										<SignOutIcon aria-hidden className="h-4 w-4" />
+										{signingOut ? "Signing out…" : "Sign out"}
+									</button>
+								</Form>
+							</>
+						)}
 					</li>
 				</ul>
 			</div>

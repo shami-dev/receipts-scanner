@@ -12,6 +12,7 @@ import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
+import { useIsDemo } from "~/hooks/use-is-demo";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
 import { describeError } from "~/lib/describe-error";
@@ -267,7 +268,8 @@ function ToReviewRowItem({
 	selection,
 }: {
 	row: ToReviewRow;
-	onDiscard: (token: string) => void;
+	/** Omitted in the demo, where nothing can be discarded. */
+	onDiscard?: (token: string) => void;
 	/** Present when the list offers bulk select (two or more rows). */
 	selection?: { checked: boolean; onChange: (checked: boolean) => void };
 	/**
@@ -342,13 +344,15 @@ function ToReviewRowItem({
 			}
 			action={
 				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm text-error"
-						onClick={() => onDiscard(row.token)}
-					>
-						Discard
-					</button>
+					{onDiscard && (
+						<button
+							type="button"
+							className="btn btn-ghost btn-sm text-error"
+							onClick={() => onDiscard(row.token)}
+						>
+							Discard
+						</button>
+					)}
 					<Link
 						className={`btn btn-sm ${primary ? "btn-primary" : "btn-outline"}`}
 						to={reviewUrl(row.token)}
@@ -454,10 +458,12 @@ function EmailTile() {
 function FailedEmailRowItem({
 	row,
 	canRetry,
+	canDismiss,
 	dismissingAll,
 }: {
 	row: FailedEmailRow;
 	canRetry: boolean;
+	canDismiss: boolean;
 	dismissingAll: boolean;
 }) {
 	// Its own fetchers, so two quick dismisses both land — a second navigation
@@ -520,21 +526,23 @@ function FailedEmailRowItem({
 			}
 			action={
 				<div className="flex items-center gap-2">
-					<fetcher.Form
-						method="post"
-						onSubmit={() => setLastPressed("dismiss")}
-					>
-						<input type="hidden" name="emailId" value={row.id} />
-						<button
-							type="submit"
-							name="intent"
-							value="dismissEmail"
-							className="btn btn-ghost btn-sm"
-							disabled={busy}
+					{canDismiss && (
+						<fetcher.Form
+							method="post"
+							onSubmit={() => setLastPressed("dismiss")}
 						>
-							Dismiss
-						</button>
-					</fetcher.Form>
+							<input type="hidden" name="emailId" value={row.id} />
+							<button
+								type="submit"
+								name="intent"
+								value="dismissEmail"
+								className="btn btn-ghost btn-sm"
+								disabled={busy}
+							>
+								Dismiss
+							</button>
+						</fetcher.Form>
+					)}
 					{canRetry && row.retryable && (
 						<retry.Form method="post" onSubmit={() => setLastPressed("retry")}>
 							<input type="hidden" name="emailId" value={row.id} />
@@ -568,9 +576,12 @@ function FailedEmailRowItem({
 function NeedsAttentionPanel({
 	emails,
 	canRetry,
+	canDismiss,
 }: {
 	emails: FailedEmailRow[];
 	canRetry: boolean;
+	/** False in the demo, where nothing can be changed. */
+	canDismiss: boolean;
 }) {
 	const dismissAll = useFetcher<typeof action>();
 	const [errorDismissed, setErrorDismissed] = useState(false);
@@ -580,20 +591,24 @@ function NeedsAttentionPanel({
 
 	return (
 		<>
-			{/* Outside the panel: its header's meta slot is a `<span>`, no place
+			{canDismiss && (
+				<>
+					{/* Outside the panel: its header's meta slot is a `<span>`, no place
 			    for a `<form>`. Sends the ids this page listed, not "every failed
 			    email", so one that fails after the page loads isn't hidden unseen. */}
-			<dismissAll.Form
-				id={formId}
-				hidden
-				method="post"
-				onSubmit={() => setErrorDismissed(false)}
-			>
-				<input type="hidden" name="intent" value="dismissAllEmails" />
-				{emails.map((row) => (
-					<input key={row.id} type="hidden" name="emailId" value={row.id} />
-				))}
-			</dismissAll.Form>
+					<dismissAll.Form
+						id={formId}
+						hidden
+						method="post"
+						onSubmit={() => setErrorDismissed(false)}
+					>
+						<input type="hidden" name="intent" value="dismissAllEmails" />
+						{emails.map((row) => (
+							<input key={row.id} type="hidden" name="emailId" value={row.id} />
+						))}
+					</dismissAll.Form>
+				</>
+			)}
 			{error && (
 				<Toast tone="error" onDismiss={() => setErrorDismissed(true)}>
 					Couldn&apos;t dismiss those emails. Try again.
@@ -605,6 +620,7 @@ function NeedsAttentionPanel({
 				// text harder to read.
 				title="Needs attention"
 				meta={
+					canDismiss &&
 					emails.length > 1 && (
 						<button
 							type="submit"
@@ -626,6 +642,7 @@ function NeedsAttentionPanel({
 						key={row.id}
 						row={row}
 						canRetry={canRetry}
+						canDismiss={canDismiss}
 						dismissingAll={dismissingAll}
 					/>
 				))}
@@ -823,7 +840,9 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 	// on its own, in bulk, or by another tab drops out of the selection with
 	// its row.
 	const selectedRows = rows.filter((row) => selectedTokens.has(row.token));
-	const bulkSelect = rows.length > 1;
+	const demo = useIsDemo();
+	// Selecting is only for discarding, which the demo can't do.
+	const bulkSelect = rows.length > 1 && !demo;
 
 	function toggleSelected(token: string, checked: boolean) {
 		setSelectedTokens((prev) => {
@@ -883,7 +902,11 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 			>
 				<div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
 					{failedEmails.length > 0 && (
-						<NeedsAttentionPanel emails={failedEmails} canRetry={canRetry} />
+						<NeedsAttentionPanel
+							emails={failedEmails}
+							canRetry={canRetry}
+							canDismiss={!demo}
+						/>
 					)}
 
 					{scanningEmails.length > 0 && (
@@ -914,7 +937,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 									<ToReviewRowItem
 										key={row.token}
 										row={row}
-										onDiscard={setDiscardToken}
+										onDiscard={demo ? undefined : setDiscardToken}
 										primary={rows.length === 1}
 										selection={
 											bulkSelect

@@ -21,13 +21,17 @@ import {
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
 import { ReviewItemRow } from "~/components/review/review-item-row";
-import { ReviewSaveBar } from "~/components/review/review-save-bar";
+import {
+	DemoSaveBar,
+	ReviewSaveBar,
+} from "~/components/review/review-save-bar";
 import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
+import { useIsDemo } from "~/hooks/use-is-demo";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
@@ -510,6 +514,7 @@ function ReviewReceiptForm({
 		dateSwap,
 		toast,
 	} = loaderData;
+	const demo = useIsDemo();
 	const { draft, actions } = useReceiptDraft(extracted, parked);
 	const [clientError, setClientError] = useState<string | null>(null);
 	const [discardOpen, setDiscardOpen] = useState(false);
@@ -528,7 +533,8 @@ function ReviewReceiptForm({
 	const isDirty = parked
 		? !draftsMatch(draft, parked)
 		: !draftMatchesExtraction(draft, extracted);
-	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
+	// In the demo there is nowhere to keep the changes, so leaving just leaves.
+	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty && !demo);
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
 		actionData && "error" in actionData ? actionData.error : null;
@@ -656,6 +662,8 @@ function ReviewReceiptForm({
 
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
+		// No Save button there, but Enter in a field can still submit.
+		if (demo) return;
 		const advance = saveAndNext.current;
 		saveAndNext.current = false;
 		// The year gate lives here rather than in `validateDraft`, which cannot
@@ -783,7 +791,7 @@ function ReviewReceiptForm({
 						transactionDate={duplicateMatch.transactionDate}
 						totalPaidCents={duplicateMatch.totalPaidCents}
 						currency={duplicateMatch.currency}
-						onDiscard={handleDiscard}
+						onDiscard={demo ? undefined : handleDiscard}
 						onKeepReviewing={() => {
 							setDismissedDuplicateId(duplicateMatch.id);
 							scrollToPhoto();
@@ -794,7 +802,7 @@ function ReviewReceiptForm({
 
 				{showNonPurchaseCue && (
 					<NonPurchaseCue
-						onDiscard={handleDiscard}
+						onDiscard={demo ? undefined : handleDiscard}
 						onLeaveAsIs={() => {
 							setDismissedNonPurchase(true);
 							scrollToPhoto();
@@ -804,7 +812,7 @@ function ReviewReceiptForm({
 
 				{showAllNonFoodCue && (
 					<NonFoodReceiptCue
-						onDiscard={handleDiscard}
+						onDiscard={demo ? undefined : handleDiscard}
 						onKeepReviewing={handleKeepReviewing}
 					/>
 				)}
@@ -906,51 +914,59 @@ function ReviewReceiptForm({
 							))}
 						</Panel>
 
-						<ReviewSaveBar
-							saveLabel="Save"
-							isSaving={isSaving}
-							onDiscard={handleDiscard}
-							// A plain link: with edits made, the unsaved-changes guard
-							// stops it and asks whether to keep them.
-							laterHref="/to-review"
-							onSaveAndNext={hasNext ? handleSaveAndNext : undefined}
-							savingNext={savingNext}
-						/>
+						{demo ? (
+							<DemoSaveBar />
+						) : (
+							<ReviewSaveBar
+								saveLabel="Save"
+								isSaving={isSaving}
+								onDiscard={handleDiscard}
+								// A plain link: with edits made, the unsaved-changes guard
+								// stops it and asks whether to keep them.
+								laterHref="/to-review"
+								onSaveAndNext={hasNext ? handleSaveAndNext : undefined}
+								savingNext={savingNext}
+							/>
+						)}
 					</div>
 				</div>
 			</form>
 
-			{/* Outside the review `<form>` above — forms can't nest. */}
-			<Form id={discardFormId} method="post" hidden>
-				<input type="hidden" name="intent" value="discard" />
-				<input type="hidden" name="token" value={token} />
-				{discardOnMobile && <input type="hidden" name="mobile" value="1" />}
-			</Form>
-			<DiscardDialog
-				open={discardOpen}
-				storeName={draft.store.name}
-				transactionDate={draft.transactionDate}
-				totalPaidCents={draft.totalPaidCents}
-				currency={draft.currency}
-				itemCount={draft.items.length}
-				previewUrl={previewUrl}
-				onCancel={() => {
-					setDiscardOpen(false);
-					setUnconfirmedDismissed(true);
-				}}
-				formId={discardFormId}
-				isSaving={isSaving}
-				error={showDiscardUnconfirmed ? DISCARD_UNCONFIRMED_MESSAGE : null}
-				errorTone="warning"
-			/>
-			<UnsavedChangesDialog
-				{...unsavedChangesGuard}
-				onKeep={() => {
-					const to = unsavedChangesGuard.destination;
-					unsavedChangesGuard.onStay();
-					keepForLater(to);
-				}}
-			/>
+			{!demo && (
+				<>
+					{/* Outside the review `<form>` above — forms can't nest. */}
+					<Form id={discardFormId} method="post" hidden>
+						<input type="hidden" name="intent" value="discard" />
+						<input type="hidden" name="token" value={token} />
+						{discardOnMobile && <input type="hidden" name="mobile" value="1" />}
+					</Form>
+					<DiscardDialog
+						open={discardOpen}
+						storeName={draft.store.name}
+						transactionDate={draft.transactionDate}
+						totalPaidCents={draft.totalPaidCents}
+						currency={draft.currency}
+						itemCount={draft.items.length}
+						previewUrl={previewUrl}
+						onCancel={() => {
+							setDiscardOpen(false);
+							setUnconfirmedDismissed(true);
+						}}
+						formId={discardFormId}
+						isSaving={isSaving}
+						error={showDiscardUnconfirmed ? DISCARD_UNCONFIRMED_MESSAGE : null}
+						errorTone="warning"
+					/>
+					<UnsavedChangesDialog
+						{...unsavedChangesGuard}
+						onKeep={() => {
+							const to = unsavedChangesGuard.destination;
+							unsavedChangesGuard.onStay();
+							keepForLater(to);
+						}}
+					/>
+				</>
+			)}
 		</main>
 	);
 }

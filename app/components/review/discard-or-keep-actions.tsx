@@ -1,6 +1,9 @@
 interface DiscardOrKeepActionsProps {
-	/** Throw this receipt away — the page's existing discard flow. */
-	onDiscard: () => void;
+	/**
+	 * Throw this receipt away — the page's existing discard flow. Omit where
+	 * nothing can be discarded (the demo), and only Keep reviewing is offered.
+	 */
+	onDiscard?: () => void;
 	/** The receipt is fine: dismiss the cue and carry on reviewing. */
 	onKeepReviewing: () => void;
 	/** A save (or a discard) is already in flight; freeze both actions. */
@@ -21,17 +24,20 @@ export function DiscardOrKeepActions({
 }: DiscardOrKeepActionsProps) {
 	return (
 		<>
+			{onDiscard && (
+				<button
+					type="button"
+					className="btn btn-error btn-sm"
+					onClick={onDiscard}
+					disabled={disabled}
+				>
+					Discard receipt
+				</button>
+			)}
 			<button
 				type="button"
-				className="btn btn-error btn-sm"
-				onClick={onDiscard}
-				disabled={disabled}
-			>
-				Discard receipt
-			</button>
-			<button
-				type="button"
-				className="btn btn-ghost btn-sm"
+				// Alone, an outline: a bare ghost label reads as stray indented text.
+				className={`btn btn-sm ${onDiscard ? "btn-ghost" : "btn-outline"}`}
 				onClick={onKeepReviewing}
 				disabled={disabled}
 			>
