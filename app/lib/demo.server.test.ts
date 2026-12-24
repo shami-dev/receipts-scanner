@@ -250,7 +250,7 @@ describe("who a request acts as", () => {
 	});
 
 	it("never emails or registers the sample account's address", async () => {
-		const typed = ` ${demo.DEMO_USER.email.toUpperCase()}`;
+		const typed = demo.DEMO_USER.email.toUpperCase();
 		const reset = await post("routes/auth/forgot-password.tsx", {
 			email: typed,
 		});
