@@ -312,7 +312,7 @@ describe("the demo is read-only", () => {
 			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
 			"routes/resources.theme.tsx", // sets this visitor's cookie only
 		]);
-		// Imports every route module, which takes seconds on a busy machine.
+		// Imports every route module, slow on a busy machine.
 	}, 20_000);
 
 	it("gives no upload ticket and spends no quota", async () => {
