@@ -118,11 +118,30 @@ Outside `NODE_ENV=production`, every command resolves `DB_FILE_NAME` and a remot
 USE_REMOTE_DB=1 npm run db:migrate            # apply migrations to Turso
 USE_REMOTE_DB=1 npm run db:studio             # browse Turso
 USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
+USE_REMOTE_DB=1 npm run demo:seed -- --remote # load the demo into Turso
 ```
 
-`db:purge` needs `--remote` on top of the opt-in: making the remote database *reachable*
-should not by itself make it *erasable*. Resolution lives in one place,
-[`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and both scripts.
+`db:purge` and `demo:seed` need `--remote` on top of the opt-in: making the remote database *reachable*
+should not by itself make it *erasable* or *writable*. Resolution lives in one place,
+[`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and the scripts.
+
+### The demo
+
+`/demo` opens a read-only account of invented receipts without signing in. It answers 404
+until the samples are loaded:
+
+```bash
+npm run demo:seed
+```
+
+That replaces everything in the demo account and nothing in any other. The stores,
+categories and products it uses are shared tables: existing rows are reused unchanged and
+missing ones added. It is safe to run again, and needs to be after a change to the samples
+in [`demo-receipts.server.ts`](app/lib/demo-receipts.server.ts).
+
+The dates keep themselves current. The first demo visit of a week moves them forward by
+whole weeks, so nothing has to be run on a schedule. The receipt pictures are drawn from
+the same samples; no file is stored anywhere.
 
 To go further you need keys, and each one gates exactly one thing:
 
@@ -189,8 +208,9 @@ hand-computed Svix signature — see the fixture at
 | `npm run db:generate` | Generate a migration from `db/schema.ts` |
 | `npm run db:studio` | Drizzle Studio against the local database |
 | `npm run db:purge` | Wipe the local database (destructive) |
+| `npm run demo:seed` | Load, or reload, the demo's sample receipts |
 
-The three that connect resolve the *local* database unless `USE_REMOTE_DB=1` is set —
+The ones that connect resolve the *local* database unless `USE_REMOTE_DB=1` is set —
 see [Development never touches the remote database](#development-never-touches-the-remote-database).
 
 CI runs lint, typecheck, tests and build on every pull request and on `main`

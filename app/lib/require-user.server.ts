@@ -2,6 +2,7 @@ import { data, redirect } from "react-router";
 import { auth } from "./auth.server";
 import type { SessionUser } from "./context";
 import { DEMO_USER, hasDemoCookie } from "./demo.server";
+import { refreshDemoDates } from "./demo-data.server";
 
 const READ_METHODS = new Set(["GET", "HEAD"]);
 
@@ -26,6 +27,12 @@ export async function requireUser(request: Request): Promise<SessionUser> {
 			{ error: "You can't change the sample receipts" },
 			{ status: 403 },
 		);
+	}
+	try {
+		await refreshDemoDates();
+	} catch (error) {
+		// Dates a few days old are still a working demo.
+		console.error("Couldn't refresh the demo's dates", error);
 	}
 	return DEMO_USER;
 }

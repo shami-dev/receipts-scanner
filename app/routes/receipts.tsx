@@ -23,6 +23,7 @@ import {
 	resolveDateRange,
 } from "~/lib/date-range";
 import { isDemoUser } from "~/lib/demo.server";
+import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -77,7 +78,7 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 		thumbnailUrl:
 			row.sourcePublicId && fileType
 				? receiptThumbnailUrl(row.sourcePublicId, fileType)
-				: null,
+				: demoPictureUrl(row),
 		matchedLines: row.matchedLines,
 	};
 }

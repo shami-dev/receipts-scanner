@@ -1,0 +1,261 @@
+import { describe, expect, it } from "vitest";
+import {
+	demoPictureAt,
+	demoPicturePath,
+	demoPictureUrl,
+} from "~/lib/demo-picture.server";
+import {
+	demoAnchor,
+	printedSample,
+	SAMPLE_RECEIPTS,
+	SAMPLE_REVIEWS,
+	savedSamples,
+	scannedSamples,
+} from "~/lib/demo-receipts.server";
+import { buildPriceHistory } from "~/lib/price-history";
+import { buildPricePanel, buildPricesPage } from "~/lib/price-history-cards";
+import { createReceiptDraft } from "~/lib/receipt-draft";
+import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
+import {
+	checkTransactionDatePlausibility,
+	checkTransactionYear,
+	seedWithDateSwap,
+} from "~/lib/review-date-plausibility";
+import { reconcileDraft } from "~/lib/review-reconciliation";
+import { chainOf, isKnownChain, matchesStoreSearch } from "~/lib/store-chain";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Every Monday from the end of 2026 to the start of 2034. */
+const ANCHORS = Array.from(
+	{ length: 370 },
+	(_, week) => new Date(Date.UTC(2026, 11, 21) + week * 7 * DAY_MS),
+);
+
+function review(id: string, anchor: Date) {
+	const scanned = scannedSamples(anchor).find((sample) => sample.id === id);
+	const printed = printedSample(id, anchor);
+	if (!scanned || !printed) throw new Error(`No review ${id}`);
+	return { ...scanned, printed };
+}
+
+describe("the sample receipts", () => {
+	const samples = savedSamples(ANCHORS[0]);
+	const everything = [
+		...samples,
+		...SAMPLE_REVIEWS.map(({ id }) => review(id, ANCHORS[0]).printed),
+	];
+
+	it("cover eight months at four stores", () => {
+		expect(samples.length).toBeGreaterThanOrEqual(45);
+		expect(new Set(samples.map(({ store }) => store.name)).size).toBe(4);
+		const days = SAMPLE_RECEIPTS.map(({ daysAgo }) => daysAgo);
+		expect(days).toEqual([...days].sort((a, b) => b - a));
+		expect(days[0]).toBe(240);
+	});
+
+	it("have ids of their own", () => {
+		const ids = everything.map(({ id }) => id);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
+	it("never use a real chain's name", () => {
+		for (const { store } of everything) {
+			expect(chainOf(store.name, store.address)).toBe(store.name);
+			expect(isKnownChain(store.name)).toBe(false);
+			expect(matchesStoreSearch(store, "continente")).toBe(false);
+		}
+	});
+
+	it("are whole cents that add up, in the app's own categories", () => {
+		for (const { items, totalPaidCents } of everything) {
+			expect(items.reduce((sum, i) => sum + i.totalPriceCents, 0)).toBe(
+				totalPaidCents,
+			);
+			for (const item of items) {
+				for (const cents of [
+					item.unitPriceCents,
+					item.grossPriceCents,
+					item.discountCents,
+					item.totalPriceCents,
+				]) {
+					expect(Number.isInteger(cents)).toBe(true);
+				}
+				expect(item.totalPriceCents).toBeGreaterThan(0);
+				expect(item.grossPriceCents - item.discountCents).toBe(
+					item.totalPriceCents,
+				);
+				expect(canonicalizeSubcategory(item.category, item.subcategory)).toBe(
+					item.subcategory,
+				);
+				expect(item.pantryRelevant).toBe(!isNotFood(item));
+			}
+		}
+	});
+
+	it("give Prices something in every group, whichever week it is", () => {
+		for (const anchor of ANCHORS.slice(0, 60)) {
+			const histories = buildPriceHistory(
+				savedSamples(anchor).flatMap(({ id, store, date, items }) =>
+					items.map((item) => ({
+						productId: item.rawName,
+						productName: item.rawName,
+						productTypeName: item.productType,
+						subcategoryId: item.subcategory,
+						receiptId: id,
+						storeName: store.name,
+						storeAddress: store.address,
+						transactionDate: date,
+						unit: item.unit,
+						quantity: item.quantity ?? 1,
+						printedUnitPriceCents:
+							item.discountCents > 0 ? null : item.unitPriceCents,
+						grossPriceCents: item.grossPriceCents,
+						discountCents: item.discountCents,
+						loyaltyDiscountCents: item.loyaltyDiscountCents ?? 0,
+					})),
+				),
+			);
+			const page = buildPricesPage(histories, 0);
+			expect(page.changed.length).toBeGreaterThan(15);
+			const directions = page.changed.map((card) => card.change?.direction);
+			expect(directions).toContain("up");
+			expect(directions).toContain("down");
+			expect(page.changed.some((card) => card.series.length > 1)).toBe(true);
+			expect(page.noComparison).not.toBeNull();
+			expect(page.same).not.toBeNull();
+			expect(buildPricePanel(histories)).not.toBeNull();
+		}
+	});
+});
+
+describe("the anchor day", () => {
+	it("is the latest Monday, all week", () => {
+		for (let day = 0; day < 7; day++) {
+			const now = new Date(Date.UTC(2026, 11, 21 + day, 23, 59));
+			expect(demoAnchor(now)).toEqual(ANCHORS[0]);
+		}
+		expect(demoAnchor(new Date("2026-12-20T23:59:59Z"))).not.toEqual(
+			ANCHORS[0],
+		);
+	});
+
+	it("comes after every date, so none is ever in the future", () => {
+		for (const anchor of ANCHORS) {
+			for (const { date } of savedSamples(anchor)) {
+				expect(date < anchor).toBe(true);
+			}
+			for (const { id, scannedAt } of scannedSamples(anchor)) {
+				expect(scannedAt < anchor).toBe(true);
+				expect(review(id, anchor).printed.date < scannedAt).toBe(true);
+			}
+		}
+	});
+});
+
+describe("the receipts waiting in To review", () => {
+	it("starts with one that has nothing wrong", () => {
+		for (const anchor of ANCHORS) {
+			const { extracted, printed } = review("demo-review-1", anchor);
+			expect(extracted.receipt.items).toEqual(printed.items);
+			expect(extracted.receipt.reconciliation?.ok).toBe(true);
+			expect(reconcileDraft(createReceiptDraft(extracted)).matches).toBe(true);
+			for (const days of [0, 7]) {
+				expect(
+					checkTransactionDatePlausibility(
+						extracted.receipt.transactionDate,
+						new Date(anchor.getTime() + days * DAY_MS),
+					),
+				).toEqual({ plausible: true, suggestion: null });
+			}
+		}
+	});
+
+	it("has one whose items don't add up to its total", () => {
+		const { extracted, printed } = review("demo-review-2", ANCHORS[0]);
+		// What the list's badge reads, and what the review page works out live.
+		expect(extracted.receipt.reconciliation?.failures).toHaveLength(1);
+		expect(reconcileDraft(createReceiptDraft(extracted))).toMatchObject({
+			matches: false,
+			gapCents: 500,
+		});
+		expect(extracted.receipt.totalPaidCents).toBe(printed.totalPaidCents);
+	});
+
+	it("has one whose date is caught, whatever week it is", () => {
+		for (const anchor of ANCHORS) {
+			const { extracted, printed } = review("demo-review-3", anchor);
+			const printedDate = printed.date.toISOString().slice(0, 19);
+			const read = extracted.receipt.transactionDate;
+			expect(read).not.toBe(printedDate);
+			expect(checkTransactionYear(read, anchor).inRange).toBe(
+				read.slice(0, 4) <= String(anchor.getUTCFullYear()),
+			);
+			for (const days of [0, 3, 7]) {
+				const now = new Date(anchor.getTime() + days * DAY_MS);
+				expect(checkTransactionDatePlausibility(read, now).plausible).toBe(
+					false,
+				);
+				// If review offers another date, it's the one on the picture.
+				const { swap } = seedWithDateSwap(extracted, now);
+				expect(swap?.suggested ?? printedDate).toBe(printedDate);
+			}
+		}
+	});
+
+	it("offers the printed date for as long as a year can pass for a day", () => {
+		for (const anchor of ANCHORS.filter((a) => a.getUTCFullYear() < 2029)) {
+			const { extracted } = review("demo-review-3", anchor);
+			expect(seedWithDateSwap(extracted, anchor).swap).not.toBeNull();
+		}
+	});
+});
+
+describe("the pictures", () => {
+	const anchor = ANCHORS[0];
+	const now = new Date(anchor.getTime() + 2 * DAY_MS);
+
+	function picture(path: string | null) {
+		const [, day, id] = path?.match(/demo-receipt\/(.+)\/(.+)$/) ?? [];
+		return demoPictureAt(day, id, now);
+	}
+
+	it("print the date and total the saved receipt has", () => {
+		for (const { id, date, totalPaidCents, store } of savedSamples(anchor)) {
+			const svg = picture(demoPictureUrl({ id, transactionDate: date }));
+			const [y, m, d] = date.toISOString().slice(0, 10).split("-");
+			expect(svg).toContain(`>${d}/${m}/${y}<`);
+			expect(svg).toContain(`>${(totalPaidCents / 100).toFixed(2)}<`);
+			expect(svg).toContain(`>${store.name}<`);
+		}
+	});
+
+	it("show the correct value where the scan misread it", () => {
+		const price = picture(demoPicturePath("demo-review-2", anchor));
+		expect(price).toContain(">6.99 A<");
+		expect(price).not.toContain("1.99");
+
+		const { extracted, printed } = review("demo-review-3", anchor);
+		const date = picture(demoPicturePath("demo-review-3", anchor));
+		const [y, m, d] = printed.date.toISOString().slice(0, 10).split("-");
+		expect(date).toContain(`>${d}/${m}/${y}<`);
+		expect(date).not.toContain(extracted.receipt.transactionDate.slice(0, 4));
+	});
+
+	it("exist only for the samples, on days the demo has been dated from", () => {
+		expect(demoPictureAt("2026-12-21", "demo-01", now)).not.toBeNull();
+		expect(
+			demoPictureUrl({ id: crypto.randomUUID(), transactionDate: now }),
+		).toBeNull();
+		for (const [day, id] of [
+			["2026-12-21", "someone-elses-receipt"],
+			["2026-12-22", "demo-01"], // a Tuesday
+			["2026-12-28", "demo-01"], // next week
+			["2026-02-30", "demo-01"],
+			["2026-13-01", "demo-01"],
+			["<script>", "demo-01"],
+		]) {
+			expect(demoPictureAt(day, id, now)).toBeNull();
+		}
+	});
+});

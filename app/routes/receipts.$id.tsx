@@ -8,6 +8,7 @@ import { FlashToast } from "~/components/ui/flash-toast";
 import { storedReceiptPreviewUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
+import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -77,7 +78,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 			previewUrl:
 				receipt.sourcePublicId && fileType
 					? storedReceiptPreviewUrl(receipt.sourcePublicId, fileType)
-					: null,
+					: demoPictureUrl(receipt),
 			editing,
 			knownProductTypes: knownProductTypes ?? {},
 			toast: flash.toast,

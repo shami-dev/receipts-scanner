@@ -1,0 +1,1176 @@
+import type { ExtractedReceipt } from "~/lib/openai.server";
+import {
+	type CategoryId,
+	isNotFood,
+	type SUBCATEGORIES_BY_CATEGORY,
+} from "~/lib/receipt-taxonomy";
+import { reconcileReceipt } from "~/lib/reconciliation";
+import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
+
+/**
+ * The demo's sample receipts, as code: made-up stores, products and prices,
+ * and the dates they were bought on, counted back from an anchor day.
+ *
+ * Everything here is a pure function of that anchor. `demo-data.server.ts`
+ * writes the result to the database and `demo-picture.server.ts` draws it, so
+ * a receipt and its picture can't disagree.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type SampleItem = ExtractedReceipt["receipt"]["items"][number];
+
+/* ---------- Stores ---------- */
+
+/**
+ * Invented names, checked by a test against the real chains the app knows: an
+ * invented price must never appear under a real store's name.
+ */
+const STORES = {
+	larkmoor: { name: "LARKMOOR MARKET", address: "12 Sample Street" },
+	pennywren: { name: "PENNYWREN", address: "85 Example Road" },
+	fennelbrook: { name: "FENNELBROOK FARM SHOP", address: "3 Sample Lane" },
+	quillmere: { name: "QUILLMERE BAKERY", address: "27 Example Square" },
+} as const;
+
+type StoreKey = keyof typeof STORES;
+
+/* ---------- Products ---------- */
+
+/** What a store charges: `[from this many days ago, cents]`, oldest first. */
+type PriceSteps = readonly (readonly [daysAgo: number, cents: number])[];
+
+type Product = {
+	/** As printed. The same at every store, so its prices can be compared. */
+	name: string;
+	type: string;
+	unit?: "kg";
+	tax?: "B" | "C";
+	prices: Partial<Record<StoreKey, PriceSteps>>;
+} & {
+	[C in CategoryId]: {
+		category: C;
+		subcategory: (typeof SUBCATEGORIES_BY_CATEGORY)[C][number];
+	};
+}[CategoryId];
+
+const TAX_RATE_PERCENT = { A: 6, B: 13, C: 23 } as const;
+
+/** Before the first receipt, so a price from here on covers all of them. */
+const START = 300;
+
+const PRODUCTS = {
+	milk: {
+		name: "WHOLE MILK 1L",
+		type: "Whole milk",
+		category: "DAIRY",
+		subcategory: "Milk & Cream",
+		prices: {
+			larkmoor: [
+				[START, 95],
+				[150, 99],
+				[60, 105],
+			],
+			pennywren: [
+				[START, 86],
+				[110, 89],
+				[40, 92],
+			],
+		},
+	},
+	oatDrink: {
+		name: "OAT DRINK 1L",
+		type: "Oat drink",
+		category: "DAIRY",
+		subcategory: "Plant-Based Dairy",
+		prices: {
+			larkmoor: [
+				[START, 189],
+				[90, 179],
+			],
+		},
+	},
+	butter: {
+		name: "UNSALTED BUTTER 250G",
+		type: "Butter",
+		category: "DAIRY",
+		subcategory: "Butter & Margarine",
+		prices: {
+			larkmoor: [
+				[START, 249],
+				[170, 269],
+				[80, 289],
+			],
+			pennywren: [
+				[START, 229],
+				[100, 249],
+			],
+		},
+	},
+	eggs: {
+		name: "FREE RANGE EGGS X12",
+		type: "Eggs",
+		category: "DAIRY",
+		subcategory: "Eggs",
+		prices: {
+			larkmoor: [
+				[START, 319],
+				[130, 339],
+				[45, 359],
+			],
+			fennelbrook: [
+				[START, 380],
+				[70, 395],
+			],
+		},
+	},
+	yogurt: {
+		name: "NATURAL YOGURT 500G",
+		type: "Natural yogurt",
+		category: "DAIRY",
+		subcategory: "Yogurt",
+		prices: { pennywren: [[START, 139]] },
+	},
+	/** Sold by the piece with no weight printed, so each one costs its own price. */
+	cheddar: {
+		name: "MATURE CHEDDAR WEDGE",
+		type: "Cheddar",
+		category: "DAIRY",
+		subcategory: "Cheese",
+		prices: { larkmoor: [[START, 412]] },
+	},
+	sourdough: {
+		name: "SOURDOUGH LOAF",
+		type: "Sourdough bread",
+		category: "BAKERY",
+		subcategory: "Bread & Rolls",
+		prices: {
+			quillmere: [
+				[START, 380],
+				[140, 400],
+				[50, 420],
+			],
+		},
+	},
+	rolls: {
+		name: "WHITE ROLLS X6",
+		type: "Bread rolls",
+		category: "BAKERY",
+		subcategory: "Bread & Rolls",
+		prices: {
+			larkmoor: [
+				[START, 129],
+				[100, 135],
+			],
+		},
+	},
+	croissant: {
+		name: "BUTTER CROISSANT",
+		type: "Croissant",
+		category: "BAKERY",
+		subcategory: "Cakes & Pastries",
+		tax: "C",
+		prices: {
+			quillmere: [
+				[START, 140],
+				[75, 150],
+			],
+		},
+	},
+	cinnamonBun: {
+		name: "CINNAMON BUN",
+		type: "Cinnamon bun",
+		category: "BAKERY",
+		subcategory: "Cakes & Pastries",
+		tax: "C",
+		prices: { quillmere: [[START, 220]] },
+	},
+	bananas: {
+		name: "BANANAS",
+		type: "Bananas",
+		category: "PRODUCE",
+		subcategory: "Fresh Fruit",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 125],
+				[160, 119],
+				[60, 129],
+			],
+			pennywren: [
+				[START, 109],
+				[90, 115],
+			],
+		},
+	},
+	apples: {
+		name: "GALA APPLES",
+		type: "Apples",
+		category: "PRODUCE",
+		subcategory: "Fresh Fruit",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 219],
+				[120, 199],
+				[50, 229],
+			],
+			fennelbrook: [
+				[START, 240],
+				[100, 250],
+			],
+		},
+	},
+	strawberries: {
+		name: "STRAWBERRIES 400G",
+		type: "Strawberries",
+		category: "PRODUCE",
+		subcategory: "Fresh Fruit",
+		prices: {
+			fennelbrook: [
+				[START, 390],
+				[180, 320],
+			],
+		},
+	},
+	tomatoes: {
+		name: "VINE TOMATOES",
+		type: "Tomatoes",
+		category: "PRODUCE",
+		subcategory: "Fresh Vegetables",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 279],
+				[190, 229],
+				[110, 249],
+				[55, 299],
+			],
+			fennelbrook: [
+				[START, 320],
+				[150, 295],
+			],
+		},
+	},
+	potatoes: {
+		name: "WHITE POTATOES",
+		type: "Potatoes",
+		category: "PRODUCE",
+		subcategory: "Fresh Vegetables",
+		unit: "kg",
+		prices: {
+			pennywren: [
+				[START, 99],
+				[80, 109],
+			],
+			fennelbrook: [[START, 125]],
+		},
+	},
+	onions: {
+		name: "BROWN ONIONS",
+		type: "Onions",
+		category: "PRODUCE",
+		subcategory: "Fresh Vegetables",
+		unit: "kg",
+		prices: { pennywren: [[START, 95]] },
+	},
+	carrots: {
+		name: "BUNCHED CARROTS",
+		type: "Carrots",
+		category: "PRODUCE",
+		subcategory: "Fresh Vegetables",
+		unit: "kg",
+		prices: {
+			fennelbrook: [
+				[START, 145],
+				[120, 155],
+			],
+		},
+	},
+	salad: {
+		name: "MIXED LEAVES 120G",
+		type: "Mixed salad leaves",
+		category: "PRODUCE",
+		subcategory: "Salad Leaves",
+		prices: {
+			larkmoor: [
+				[START, 149],
+				[95, 159],
+			],
+		},
+	},
+	chicken: {
+		name: "CHICKEN BREAST",
+		type: "Chicken breast",
+		category: "MEAT_SEAFOOD",
+		subcategory: "Fresh Poultry",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 749],
+				[140, 779],
+				[50, 829],
+			],
+		},
+	},
+	mince: {
+		name: "BEEF MINCE 500G",
+		type: "Beef mince",
+		category: "MEAT_SEAFOOD",
+		subcategory: "Fresh Beef, Pork & Lamb",
+		prices: {
+			larkmoor: [
+				[START, 499],
+				[120, 529],
+				[40, 579],
+			],
+			pennywren: [
+				[START, 459],
+				[95, 485],
+			],
+		},
+	},
+	salmon: {
+		name: "SALMON FILLETS 250G",
+		type: "Salmon fillets",
+		category: "MEAT_SEAFOOD",
+		subcategory: "Fresh Fish & Seafood",
+		prices: {
+			larkmoor: [
+				[START, 549],
+				[85, 579],
+			],
+		},
+	},
+	tuna: {
+		name: "TUNA IN OLIVE OIL 120G",
+		type: "Canned tuna",
+		category: "MEAT_SEAFOOD",
+		subcategory: "Canned Fish & Seafood",
+		tax: "B",
+		prices: {
+			pennywren: [
+				[START, 119],
+				[120, 125],
+			],
+		},
+	},
+	spaghetti: {
+		name: "SPAGHETTI 500G",
+		type: "Spaghetti",
+		category: "PANTRY",
+		subcategory: "Rice, Pasta & Noodles",
+		prices: { pennywren: [[START, 89]], larkmoor: [[START, 105]] },
+	},
+	rice: {
+		name: "BASMATI RICE 1KG",
+		type: "Basmati rice",
+		category: "PANTRY",
+		subcategory: "Rice, Pasta & Noodles",
+		prices: {
+			pennywren: [
+				[START, 229],
+				[130, 219],
+			],
+		},
+	},
+	oliveOil: {
+		name: "EXTRA VIRGIN OLIVE OIL 750ML",
+		type: "Olive oil",
+		category: "PANTRY",
+		subcategory: "Sauces, Oils & Vinegar",
+		prices: {
+			larkmoor: [
+				[START, 899],
+				[180, 849],
+				[100, 779],
+				[35, 729],
+			],
+			pennywren: [
+				[START, 799],
+				[90, 699],
+			],
+		},
+	},
+	choppedTomatoes: {
+		name: "CHOPPED TOMATOES 400G",
+		type: "Chopped tomatoes",
+		category: "PANTRY",
+		subcategory: "Cans & Jars",
+		tax: "B",
+		prices: { pennywren: [[START, 69]] },
+	},
+	oats: {
+		name: "ROLLED OATS 1KG",
+		type: "Rolled oats",
+		category: "PANTRY",
+		subcategory: "Cereal & Oats",
+		prices: {
+			pennywren: [
+				[START, 149],
+				[105, 159],
+			],
+		},
+	},
+	honey: {
+		name: "WILDFLOWER HONEY 340G",
+		type: "Honey",
+		category: "PANTRY",
+		subcategory: "Spreads & Jams",
+		prices: { fennelbrook: [[START, 690]] },
+	},
+	coffee: {
+		name: "GROUND COFFEE 250G",
+		type: "Ground coffee",
+		category: "BEVERAGES",
+		subcategory: "Coffee & Tea",
+		tax: "C",
+		prices: {
+			larkmoor: [
+				[START, 399],
+				[170, 449],
+				[70, 489],
+			],
+			pennywren: [
+				[START, 349],
+				[85, 389],
+			],
+		},
+	},
+	orangeJuice: {
+		name: "ORANGE JUICE 1L",
+		type: "Orange juice",
+		category: "BEVERAGES",
+		subcategory: "Juice",
+		tax: "C",
+		prices: {
+			larkmoor: [
+				[START, 229],
+				[125, 249],
+				[40, 275],
+			],
+		},
+	},
+	water: {
+		name: "SPARKLING WATER 1.5L",
+		type: "Sparkling water",
+		category: "BEVERAGES",
+		subcategory: "Water",
+		tax: "B",
+		prices: { pennywren: [[START, 45]] },
+	},
+	wine: {
+		name: "RED WINE 75CL",
+		type: "Red wine",
+		category: "BEVERAGES",
+		subcategory: "Alcohol",
+		tax: "B",
+		prices: { larkmoor: [[START, 549]] },
+	},
+	chocolate: {
+		name: "DARK CHOCOLATE 100G",
+		type: "Dark chocolate",
+		category: "SNACKS",
+		subcategory: "Chocolate & Sweets",
+		tax: "C",
+		prices: {
+			larkmoor: [
+				[START, 179],
+				[150, 199],
+				[60, 239],
+			],
+			pennywren: [
+				[START, 129],
+				[70, 149],
+			],
+		},
+	},
+	crisps: {
+		name: "SEA SALT CRISPS 150G",
+		type: "Crisps",
+		category: "SNACKS",
+		subcategory: "Crisps & Popcorn",
+		tax: "C",
+		prices: {
+			pennywren: [
+				[START, 119],
+				[115, 129],
+			],
+		},
+	},
+	peas: {
+		name: "FROZEN PEAS 1KG",
+		type: "Frozen peas",
+		category: "FROZEN",
+		subcategory: "Frozen Fruit & Vegetables",
+		prices: {
+			pennywren: [
+				[START, 179],
+				[125, 189],
+			],
+		},
+	},
+	iceCream: {
+		name: "VANILLA ICE CREAM 900ML",
+		type: "Vanilla ice cream",
+		category: "FROZEN",
+		subcategory: "Ice Cream & Frozen Desserts",
+		tax: "C",
+		prices: { larkmoor: [[START, 449]] },
+	},
+	dishSoap: {
+		name: "DISH SOAP 500ML",
+		type: "Dish soap",
+		category: "OTHER",
+		subcategory: "Not Food",
+		tax: "C",
+		prices: { pennywren: [[START, 165]] },
+	},
+} as const satisfies Record<string, Product>;
+
+type ProductKey = keyof typeof PRODUCTS;
+
+/* ---------- Receipts ---------- */
+
+type LineOptions = {
+	/** This line's own price, for a product with no one shelf price. */
+	price?: number;
+	/** Cents taken off by an offer anyone gets. */
+	offer?: number;
+	/** Cents taken off by a loyalty card. */
+	card?: number;
+};
+
+/** A product, how many (or how many kg; one when left out), and its extras. */
+type Line = readonly [
+	product: ProductKey,
+	quantity?: number,
+	options?: LineOptions,
+];
+
+type SampleReceipt = {
+	/** Also the row's id. Never reuse one for a different receipt. */
+	id: string;
+	store: StoreKey;
+	/** Days before the anchor, a Monday: 2 is a Saturday, 5 a Wednesday. */
+	daysAgo: number;
+	time: string;
+	lines: readonly Line[];
+};
+
+function receipt(
+	number: number,
+	daysAgo: number,
+	time: string,
+	store: StoreKey,
+	lines: readonly Line[],
+): SampleReceipt {
+	const id = `demo-${String(number).padStart(2, "0")}`;
+	return { id, store, daysAgo, time, lines };
+}
+
+/** The saved receipts, oldest first. */
+export const SAMPLE_RECEIPTS: readonly SampleReceipt[] = [
+	receipt(1, 240, "10:42", "larkmoor", [
+		["milk", 2],
+		["butter"],
+		["eggs"],
+		["bananas", 1.184],
+		["tomatoes", 0.642],
+		["chicken", 0.728],
+		["coffee"],
+		["oliveOil"],
+	]),
+	receipt(2, 236, "18:15", "pennywren", [
+		["spaghetti", 2],
+		["choppedTomatoes", 4],
+		["onions", 1.02],
+		["yogurt", 2],
+		["water", 6],
+		["dishSoap"],
+	]),
+	receipt(3, 232, "09:20", "quillmere", [["sourdough"], ["croissant", 2]]),
+	receipt(4, 226, "11:05", "larkmoor", [
+		["milk", 2],
+		["mince"],
+		["cheddar", 1, { price: 412 }],
+		["apples", 0.946],
+		["salad"],
+		["orangeJuice"],
+		["chocolate", 2],
+		["wine"],
+	]),
+	receipt(5, 219, "10:30", "fennelbrook", [
+		["eggs"],
+		["strawberries"],
+		["carrots", 0.785],
+		["potatoes", 2.14],
+	]),
+	receipt(6, 215, "18:40", "pennywren", [
+		["milk", 3],
+		["oats"],
+		["rice"],
+		["tuna", 3],
+		["bananas", 1.056],
+		["crisps", 2],
+		["coffee"],
+	]),
+	receipt(7, 212, "10:55", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["rolls"],
+		["tomatoes", 0.588],
+		["salmon"],
+		["oatDrink"],
+		["iceCream", 1, { offer: 100 }],
+	]),
+	receipt(8, 205, "09:35", "quillmere", [["sourdough"], ["cinnamonBun", 2]]),
+	receipt(9, 201, "18:25", "pennywren", [
+		["spaghetti", 2],
+		["choppedTomatoes", 3],
+		["potatoes", 1.85],
+		["mince"],
+		["peas"],
+		["yogurt", 2],
+		["chocolate"],
+	]),
+	receipt(10, 198, "11:12", "larkmoor", [
+		["milk", 2],
+		["butter", 1, { card: 30 }],
+		["bananas", 0.974],
+		["chicken", 0.812],
+		["cheddar", 1, { price: 448 }],
+		["orangeJuice"],
+		["coffee"],
+		["salad"],
+	]),
+	receipt(11, 191, "10:20", "fennelbrook", [
+		["tomatoes", 0.912],
+		["apples", 1.21],
+		["eggs"],
+		["honey"],
+	]),
+	receipt(12, 187, "18:50", "pennywren", [
+		["milk", 3],
+		["oliveOil"],
+		["rice"],
+		["onions", 0.88],
+		["water", 6],
+		["crisps"],
+		["dishSoap"],
+	]),
+	receipt(13, 184, "10:48", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["mince"],
+		["tomatoes", 0.714],
+		["apples", 0.862],
+		["rolls"],
+		["chocolate"],
+		["wine"],
+	]),
+	receipt(14, 177, "09:15", "quillmere", [["sourdough"], ["croissant", 3]]),
+	receipt(15, 173, "18:05", "pennywren", [
+		["spaghetti", 3],
+		["choppedTomatoes", 4],
+		["tuna", 3],
+		["oats"],
+		["bananas", 1.132],
+		["yogurt", 2],
+		["butter"],
+	]),
+	receipt(16, 170, "11:20", "larkmoor", [
+		["milk", 2],
+		["butter"],
+		["oliveOil"],
+		["coffee"],
+		["chicken", 0.694],
+		["salad"],
+		["orangeJuice"],
+	]),
+	receipt(17, 163, "10:10", "fennelbrook", [
+		["strawberries", 2],
+		["carrots", 0.92],
+		["potatoes", 1.76],
+		["eggs"],
+	]),
+	receipt(18, 159, "18:35", "pennywren", [
+		["milk", 3],
+		["mince"],
+		["peas"],
+		["potatoes", 2.06],
+		["coffee"],
+		["water", 6],
+	]),
+	receipt(19, 156, "10:50", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["bananas", 1.246],
+		["tomatoes", 0.83],
+		["salmon"],
+		["cheddar", 1, { price: 396 }],
+		["oatDrink", 2],
+		["iceCream", 1, { offer: 100 }],
+	]),
+	receipt(20, 145, "18:20", "pennywren", [
+		["spaghetti", 2],
+		["choppedTomatoes", 4],
+		["rice"],
+		["onions", 1.14],
+		["yogurt", 2],
+		["chocolate", 2],
+		["crisps", 2],
+	]),
+	receipt(21, 142, "11:02", "larkmoor", [
+		["milk", 2],
+		["mince"],
+		["chocolate"],
+		["apples", 1.034],
+		["salad"],
+		["orangeJuice"],
+		["rolls"],
+		["coffee", 1, { card: 50 }],
+	]),
+	receipt(22, 135, "09:28", "quillmere", [
+		["sourdough"],
+		["croissant", 2],
+		["cinnamonBun"],
+	]),
+	receipt(23, 131, "18:45", "pennywren", [
+		["milk", 3],
+		["tuna", 3],
+		["bananas", 0.968],
+		["oliveOil"],
+		["butter"],
+		["dishSoap"],
+	]),
+	receipt(24, 128, "10:36", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["chicken", 0.756],
+		["tomatoes", 0.692],
+		["bananas", 1.088],
+		["oatDrink"],
+		["wine"],
+	]),
+	receipt(25, 121, "10:25", "fennelbrook", [
+		["eggs"],
+		["tomatoes", 1.05],
+		["strawberries"],
+		["potatoes", 1.92],
+	]),
+	receipt(26, 117, "18:12", "pennywren", [
+		["spaghetti", 2],
+		["choppedTomatoes", 3],
+		["oats"],
+		["peas"],
+		["mince"],
+		["yogurt", 2],
+		["water", 6],
+	]),
+	receipt(27, 114, "11:08", "larkmoor", [
+		["milk", 2],
+		["butter"],
+		["apples", 0.918],
+		["cheddar", 1, { price: 431 }],
+		["orangeJuice"],
+		["salmon"],
+		["chocolate", 2],
+	]),
+	receipt(28, 107, "09:22", "quillmere", [["sourdough"], ["cinnamonBun", 2]]),
+	receipt(29, 103, "18:30", "pennywren", [
+		["milk", 3],
+		["rice"],
+		["coffee"],
+		["onions", 0.94],
+		["tuna", 3],
+		["crisps", 2],
+	]),
+	receipt(30, 100, "10:44", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["oliveOil"],
+		["mince"],
+		["tomatoes", 0.756],
+		["rolls"],
+		["salad"],
+		["bananas", 1.152],
+	]),
+	receipt(31, 93, "10:15", "fennelbrook", [
+		["apples", 1.36],
+		["carrots", 0.84],
+		["eggs"],
+		["tomatoes", 0.77],
+	]),
+	receipt(32, 86, "11:16", "larkmoor", [
+		["milk", 2],
+		["chicken", 0.802],
+		["coffee"],
+		["orangeJuice"],
+		["oatDrink"],
+		["chocolate"],
+		["butter", 1, { card: 30 }],
+	]),
+	receipt(33, 82, "18:22", "pennywren", [
+		["spaghetti", 2],
+		["choppedTomatoes", 4],
+		["milk", 3],
+		["mince"],
+		["oliveOil"],
+		["bananas", 1.02],
+		["butter"],
+	]),
+	receipt(34, 72, "10:40", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["salmon"],
+		["apples", 0.88],
+		["cheddar", 1, { price: 467 }],
+		["salad"],
+		["wine"],
+		["butter"],
+	]),
+	receipt(35, 68, "18:55", "pennywren", [
+		["potatoes", 2.22],
+		["oats"],
+		["peas"],
+		["yogurt", 2],
+		["chocolate", 2],
+		["coffee"],
+		["dishSoap"],
+	]),
+	receipt(36, 65, "09:18", "quillmere", [["sourdough"], ["croissant", 3]]),
+	receipt(37, 58, "11:10", "larkmoor", [
+		["milk", 2],
+		["mince"],
+		["tomatoes", 0.684],
+		["bananas", 1.21],
+		["coffee"],
+		["orangeJuice"],
+		["rolls"],
+		["chocolate"],
+	]),
+	receipt(38, 51, "10:28", "fennelbrook", [
+		["eggs"],
+		["apples", 1.18],
+		["carrots", 0.96],
+		["potatoes", 2.05],
+		["honey"],
+	]),
+	receipt(39, 47, "18:18", "pennywren", [
+		["milk", 3],
+		["spaghetti", 3],
+		["choppedTomatoes", 4],
+		["rice"],
+		["tuna", 3],
+		["onions", 1.08],
+		["water", 6],
+	]),
+	receipt(40, 44, "10:52", "larkmoor", [
+		["milk", 2],
+		["butter"],
+		["eggs"],
+		["chicken", 0.774],
+		["tomatoes", 0.61],
+		["oatDrink"],
+		["salad"],
+	]),
+	receipt(41, 37, "09:30", "quillmere", [
+		["sourdough"],
+		["croissant", 2],
+		["cinnamonBun"],
+	]),
+	receipt(42, 30, "11:04", "larkmoor", [
+		["milk", 2],
+		["oliveOil"],
+		["mince"],
+		["apples", 0.99],
+		["orangeJuice"],
+		["cheddar", 1, { price: 439 }],
+		["chocolate", 2],
+		["iceCream", 1, { offer: 100 }],
+	]),
+	receipt(43, 19, "18:28", "pennywren", [
+		["milk", 3],
+		["mince"],
+		["oliveOil"],
+		["bananas", 1.104],
+		["butter"],
+		["oats"],
+		["crisps", 2],
+		["coffee"],
+	]),
+	receipt(44, 16, "10:46", "larkmoor", [
+		["milk", 2],
+		["eggs"],
+		["coffee"],
+		["chicken", 0.836],
+		["tomatoes", 0.722],
+		["bananas", 1.096],
+		["salmon"],
+		["wine"],
+	]),
+	receipt(45, 9, "09:24", "quillmere", [["sourdough"], ["croissant", 2]]),
+];
+
+/** What the scan got wrong. The picture always shows the receipt as printed. */
+type Misread =
+	/** One line's price, so the lines no longer add up to the total. */
+	| { kind: "price"; line: number; cents: number }
+	/** The date, with its year and day swapped. */
+	| { kind: "date" };
+
+type SampleReview = SampleReceipt & { misread?: Misread };
+
+/** The receipts waiting in To review, in the order the list shows them. */
+export const SAMPLE_REVIEWS: readonly SampleReview[] = [
+	{
+		id: "demo-review-1",
+		store: "larkmoor",
+		daysAgo: 2,
+		time: "10:58",
+		lines: [
+			["milk", 2],
+			["butter"],
+			["orangeJuice"],
+			["apples", 0.934],
+			["mince"],
+			["salad"],
+		],
+	},
+	{
+		id: "demo-review-2",
+		store: "pennywren",
+		daysAgo: 5,
+		time: "18:33",
+		lines: [
+			["milk", 3],
+			["spaghetti", 2],
+			["choppedTomatoes", 4],
+			["oliveOil"],
+			["yogurt", 2],
+			["bananas", 1.048],
+		],
+		// 6.99 read as 1.99.
+		misread: { kind: "price", line: 3, cents: 199 },
+	},
+	{
+		id: "demo-review-3",
+		store: "fennelbrook",
+		// Moved a day or more back when this one's date can't be misread; see
+		// `reviewDay`.
+		daysAgo: 3,
+		time: "16:20",
+		lines: [
+			["eggs"],
+			["tomatoes", 0.868],
+			["carrots", 0.71],
+			["potatoes", 1.64],
+		],
+		misread: { kind: "date" },
+	},
+];
+
+/* ---------- Dates ---------- */
+
+/**
+ * The day the sample dates count back from: the latest Monday, in UTC. Moving
+ * by whole weeks keeps the Saturday shops on Saturdays, and every sample date
+ * falls before the anchor, so none is ever in the future.
+ */
+export function demoAnchor(now: Date = new Date()): Date {
+	const midnight = Date.UTC(
+		now.getUTCFullYear(),
+		now.getUTCMonth(),
+		now.getUTCDate(),
+	);
+	const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+	return new Date(midnight - daysSinceMonday * DAY_MS);
+}
+
+/** When a receipt with this offset was bought, for data anchored on `anchor`. */
+export function sampleDate(
+	{ daysAgo, time }: Pick<SampleReceipt, "daysAgo" | "time">,
+	anchor: Date,
+): Date {
+	const [hours, minutes] = time.split(":").map(Number);
+	return new Date(
+		anchor.getTime() - daysAgo * DAY_MS + (hours * 60 + minutes) * 60 * 1000,
+	);
+}
+
+/** `2026-12-19T10:58:00`: no offset, as an extraction gives it. */
+function extractedDate(date: Date): string {
+	return date.toISOString().slice(0, 19);
+}
+
+/** The date with its two-digit year and its day the wrong way round. */
+function swapYearAndDay(iso: string): string {
+	return `20${iso.slice(8, 10)}${iso.slice(4, 8)}${iso.slice(2, 4)}${iso.slice(10)}`;
+}
+
+/** Whether review catches this misread, and offers the printed date, all week. */
+function swapIsCaught(printed: string, anchor: Date): boolean {
+	const read = swapYearAndDay(printed);
+	return [0, 7].every(
+		(days) =>
+			checkTransactionDatePlausibility(
+				read,
+				new Date(anchor.getTime() + days * DAY_MS),
+			).suggestion === printed,
+	);
+}
+
+/**
+ * The days-ago a review is dated. A misread date only looks wrong on some days
+ * (26 December 2026 swaps to itself), so that one moves back to the nearest
+ * day where it does.
+ */
+function reviewDay(review: SampleReview, anchor: Date): number {
+	if (review.misread?.kind !== "date") return review.daysAgo;
+	for (let daysAgo = review.daysAgo; daysAgo < review.daysAgo + 7; daysAgo++) {
+		const printed = extractedDate(sampleDate({ ...review, daysAgo }, anchor));
+		if (swapIsCaught(printed, anchor)) return daysAgo;
+	}
+	return review.daysAgo;
+}
+
+/** What a misread date comes back as. */
+function misreadDate(printed: string, anchor: Date): string {
+	if (swapIsCaught(printed, anchor)) return swapYearAndDay(printed);
+	// A two-digit year stops passing for a day in some Februaries and from 2032.
+	// Ten years out always looks wrong; review just has no better date to offer.
+	return `${Number(printed.slice(0, 4)) - 10}${printed.slice(4)}`;
+}
+
+/* ---------- Building a receipt ---------- */
+
+/** What a store charged for a product that many days before the anchor. */
+function shelfPrice(product: Product, store: StoreKey, daysAgo: number) {
+	const step = product.prices[store]
+		?.filter(([from]) => from >= daysAgo)
+		.at(-1);
+	if (!step) {
+		throw new Error(`${product.name} has no price at ${store}.`);
+	}
+	return step[1];
+}
+
+function buildLine(
+	[key, quantity = 1, options = {}]: Line,
+	{ store, daysAgo }: SampleReceipt,
+): SampleItem {
+	const product: Product = PRODUCTS[key];
+	const { category, subcategory } = product;
+	const taxClass = product.tax ?? "A";
+	const unitPriceCents = options.price ?? shelfPrice(product, store, daysAgo);
+	const grossPriceCents = Math.round(unitPriceCents * quantity);
+	const { offer = 0, card = 0 } = options;
+	const discountCents = offer + card;
+	return {
+		rawName: product.name,
+		quantity,
+		unit: product.unit ?? "pieces",
+		unitPriceCents,
+		grossPriceCents,
+		discountCents,
+		totalPriceCents: grossPriceCents - discountCents,
+		...(card > 0 && { loyaltyDiscountCents: card }),
+		taxClass,
+		taxRatePercent: TAX_RATE_PERCENT[taxClass],
+		category,
+		subcategory,
+		productType: product.type,
+		pantryRelevant: !isNotFood({ category, subcategory }),
+	};
+}
+
+/** A receipt exactly as the paper would print it. */
+export type PrintedReceipt = {
+	id: string;
+	store: { name: string; address: string };
+	date: Date;
+	items: SampleItem[];
+	totalPaidCents: number;
+};
+
+function buildReceipt(sample: SampleReceipt, anchor: Date): PrintedReceipt {
+	const items = sample.lines.map((line) => buildLine(line, sample));
+	return {
+		id: sample.id,
+		store: STORES[sample.store],
+		date: sampleDate(sample, anchor),
+		items,
+		totalPaidCents: items.reduce((sum, item) => sum + item.totalPriceCents, 0),
+	};
+}
+
+/** Every saved sample receipt, dated from `anchor`. */
+export function savedSamples(anchor: Date): PrintedReceipt[] {
+	return SAMPLE_RECEIPTS.map((sample) => buildReceipt(sample, anchor));
+}
+
+function buildReview(review: SampleReview, anchor: Date): PrintedReceipt {
+	const daysAgo = reviewDay(review, anchor);
+	return {
+		...buildReceipt(review, anchor),
+		date: sampleDate({ ...review, daysAgo }, anchor),
+	};
+}
+
+/** The sample receipt with this id as printed, or undefined for any other id. */
+export function printedSample(
+	id: string,
+	anchor: Date,
+): PrintedReceipt | undefined {
+	const saved = SAMPLE_RECEIPTS.find((sample) => sample.id === id);
+	if (saved) return buildReceipt(saved, anchor);
+	const review = SAMPLE_REVIEWS.find((sample) => sample.id === id);
+	return review && buildReview(review, anchor);
+}
+
+/** A receipt waiting in To review: what the scan read, misreads included. */
+export type ScannedSample = {
+	id: string;
+	extracted: ExtractedReceipt;
+	scannedAt: Date;
+};
+
+export function scannedSamples(anchor: Date): ScannedSample[] {
+	return SAMPLE_REVIEWS.map((review, index) => {
+		const printed = buildReview(review, anchor);
+		const { misread } = review;
+		const items = printed.items.map((item, line) =>
+			misread?.kind === "price" && misread.line === line
+				? {
+						...item,
+						unitPriceCents: misread.cents,
+						grossPriceCents: misread.cents,
+						totalPriceCents: misread.cents,
+					}
+				: item,
+		);
+		const { totalPaidCents } = printed;
+		const printedDate = extractedDate(printed.date);
+		return {
+			id: review.id,
+			// The evening before the anchor, a minute apart to keep the order.
+			scannedAt: sampleDate({ daysAgo: 1, time: `20:0${index}` }, anchor),
+			extracted: {
+				store: printed.store,
+				receipt: {
+					transactionDate:
+						misread?.kind === "date"
+							? misreadDate(printedDate, anchor)
+							: printedDate,
+					totalPaidCents,
+					currency: "EUR",
+					isPurchase: true,
+					items,
+					// Judged by the check a real scan goes through.
+					reconciliation: reconcileReceipt({ totalPaidCents, items }),
+				},
+			},
+		};
+	});
+}
