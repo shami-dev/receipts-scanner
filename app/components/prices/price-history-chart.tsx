@@ -252,10 +252,12 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 						// Beside its month from `sm`. A phone's plot has no room there, so
 						// it sits above, sliding from the plot's left edge to its right as
 						// the month does — never past either, and never over the markers.
-						className={`pointer-events-none absolute z-10 rounded-field bg-base-content px-3 py-2 text-base-100 max-sm:bottom-full max-sm:left-(--month-x) max-sm:mb-2 max-sm:w-max max-sm:max-w-full max-sm:-translate-x-(--month-x) sm:top-0 sm:whitespace-nowrap ${
+						// Beside its month it stops at the plot's margins (`mr-24` and
+						// `ml-14`, less its own 0.75rem offset) and a long name wraps.
+						className={`wrap-anywhere pointer-events-none absolute z-10 w-max rounded-field bg-base-content px-3 py-2 text-base-100 max-sm:bottom-full max-sm:left-(--month-x) max-sm:mb-2 max-sm:max-w-full max-sm:-translate-x-(--month-x) sm:top-0 ${
 							tooltipX < 55
-								? "sm:left-[calc(var(--month-x)+0.75rem)]"
-								: "sm:right-[calc(100%-var(--month-x)+0.75rem)]"
+								? "sm:left-[calc(var(--month-x)+0.75rem)] sm:max-w-[calc(100%-var(--month-x)+5.25rem)]"
+								: "sm:right-[calc(100%-var(--month-x)+0.75rem)] sm:max-w-[calc(var(--month-x)+2.75rem)]"
 						}`}
 						style={{ "--month-x": `${tooltipX}%` } as CSSProperties}
 					>
@@ -264,11 +266,18 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 						</span>
 						{tooltip.rows.map((row) => (
 							<div key={row.storeName} className="mt-1 first-of-type:mt-0">
-								<span className="flex items-center gap-2 font-medium font-mono text-sm tabular-nums">
-									{tooltip.rows.length > 1 && (
-										<Marker marker={row.marker} headline={row.headline} onInk />
-									)}
-									{row.valueText}
+								{/* Wraps, so a long name takes the next line and not the price's room. */}
+								<span className="flex flex-wrap items-center gap-x-2 font-medium font-mono text-sm tabular-nums">
+									<span className="flex items-center gap-2">
+										{tooltip.rows.length > 1 && (
+											<Marker
+												marker={row.marker}
+												headline={row.headline}
+												onInk
+											/>
+										)}
+										<span>{row.valueText}</span>
+									</span>
 									{tooltip.rows.length > 1 && (
 										<span className="font-sans font-normal text-base-100/80 text-xs">
 											{row.storeName}
@@ -316,8 +325,14 @@ export function PriceHistoryChart({ card }: { card: PriceCard }) {
 						month.showLabel && (
 							<span
 								key={month.key}
-								className="absolute -translate-x-1/2 whitespace-nowrap text-base-content/70 text-xs leading-4"
-								style={{ left: `${xPercent(index, monthCount)}%` }}
+								// On a long axis the last month is at the plot's very edge, and
+								// "Sept 26" centred there would cross a phone card's border.
+								className="absolute left-[min(var(--month-x),calc(100%-0.5rem))] -translate-x-1/2 whitespace-nowrap text-base-content/70 text-xs leading-4"
+								style={
+									{
+										"--month-x": `${xPercent(index, monthCount)}%`,
+									} as CSSProperties
+								}
 							>
 								{month.label}
 							</span>

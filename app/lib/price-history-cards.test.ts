@@ -124,6 +124,28 @@ describe("priceTicks", () => {
 	});
 });
 
+describe("priceTicks from €1,000", () => {
+	it("steps in whole euros, so no two labels round to the same one", () => {
+		for (const [min, max] of [
+			[120000, 120049],
+			[99800, 100010],
+			[1234567, 1299999],
+			[100000, 100000],
+		]) {
+			const ticks = priceTicks(min, max);
+			expect(ticks[0]).toBeLessThanOrEqual(min);
+			expect(ticks[2]).toBeGreaterThanOrEqual(max);
+			expect(ticks.every((t) => t % 100 === 0)).toBe(true);
+			expect(new Set(ticks).size).toBe(3);
+		}
+	});
+
+	it("keeps its cents below that", () => {
+		expect(priceTicks(99, 125)).toEqual([75, 100, 125]);
+		expect(priceTicks(99900, 99910).some((t) => t % 100 !== 0)).toBe(true);
+	});
+});
+
 describe("priceMonths", () => {
 	it("runs from the earliest month of any store to the latest, gaps kept", () => {
 		const months = priceMonths(
@@ -174,6 +196,7 @@ describe("priceMonths", () => {
 		const shown = months.filter((m) => m.showLabel).map((m) => m.label);
 		expect(months[0].showLabel).toBe(false);
 		expect(shown[0]).toBe("Apr 25");
+		expect(shown.length).toBeLessThanOrEqual(5);
 		expect(shown.slice(1).every((label) => !label.includes(" "))).toBe(true);
 	});
 
@@ -183,7 +206,7 @@ describe("priceMonths", () => {
 			2026,
 		);
 		const shown = months.filter((m) => m.showLabel).map((m) => m.label);
-		expect(shown).toEqual(["Jul 25", "Sept", "Nov", "Jan 26", "Mar", "May"]);
+		expect(shown).toEqual(["Aug 25", "Nov", "Feb 26", "May"]);
 	});
 
 	it("thins labels on a long axis, always keeping the latest month", () => {
@@ -192,7 +215,7 @@ describe("priceMonths", () => {
 			2026,
 		);
 		expect(months).toHaveLength(13);
-		expect(months.filter((m) => m.showLabel).length).toBeLessThanOrEqual(7);
+		expect(months.filter((m) => m.showLabel).length).toBeLessThanOrEqual(4);
 		expect(months[months.length - 1].showLabel).toBe(true);
 	});
 });
@@ -270,6 +293,44 @@ describe("buildPricesPage", () => {
 			change: null,
 			hasOfferOnly: true,
 		});
+	});
+
+	it("says a price that started free has no percentage, not that it's one month old", () => {
+		const freeFirst = history([
+			store("LIDL", [point("2026-07", 0), point("2026-08", 150)]),
+		]);
+		const built = buildPricesPage([freeFirst], 0);
+		expect(built.noComparison?.note).toBe("Not enough prices to compare yet.");
+		expect(built.noComparison?.cards[0]).toMatchObject({
+			priceText: "€1.50",
+			sentence:
+				"Latest price at LIDL, in August. It was free in July, so there's no percentage to show.",
+			change: null,
+		});
+	});
+
+	it("counts a product that was always free as the same price", () => {
+		const built = buildPricesPage(
+			[history([store("LIDL", [point("2026-07", 0), point("2026-08", 0)])])],
+			0,
+		);
+		expect(built.noComparison).toBeNull();
+		expect(built.same?.cards[0]).toMatchObject({
+			sentence: "Same price at LIDL since July.",
+			change: { direction: "same", text: "0%" },
+		});
+	});
+
+	it("drops the cents from an axis that reaches €1,000, but not from the price", () => {
+		const { cards } = page([
+			history([
+				store("LIDL", [point("2026-07", 123456), point("2026-08", 154999)], 26),
+			]),
+		]);
+		expect(cards[0].priceText).toBe("€1,549.99");
+		for (const { label } of cards[0].ticks) {
+			expect(label).toMatch(/^€\d,\d{3}$/);
+		}
 	});
 
 	it("says a price seen only on offer is an offer price", () => {
@@ -1003,6 +1064,15 @@ describe("buildPricePanel", () => {
 		for (const p of panel?.cards[0].points ?? []) {
 			expect(p.yFraction).toBeCloseTo(0.5);
 		}
+	});
+
+	it("puts a line that was always free mid-plot too", () => {
+		const panel = buildPricePanel([
+			product("free", [
+				store("LIDL", [point("2026-04", 0), point("2026-09", 0)]),
+			]),
+		]);
+		expect(panel?.cards[0].points.map((p) => p.yFraction)).toEqual([0.5, 0.5]);
 	});
 
 	it("labels each end with its month and the price plotted there", () => {
