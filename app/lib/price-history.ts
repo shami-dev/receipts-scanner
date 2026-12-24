@@ -50,6 +50,7 @@ export interface PriceHistoryPurchase {
 	receiptId: string;
 	/** The store name as confirmed at review — folded onto its chain here, the same way "By store" does. */
 	storeName: string;
+	storeAddress: string | null;
 	transactionDate: Date;
 	unit: PriceHistoryUnit;
 	/** The printed amount to divide by: a weight for `kg`, a volume for `l`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
@@ -449,7 +450,7 @@ export function buildPriceHistory(
 
 		const byStore = new Map<string, PriceHistoryPurchase[]>();
 		for (const p of productPurchases) {
-			const key = chainOf(p.storeName);
+			const key = chainOf(p.storeName, p.storeAddress);
 			const bucket = byStore.get(key);
 			if (bucket) bucket.push(p);
 			else byStore.set(key, [p]);

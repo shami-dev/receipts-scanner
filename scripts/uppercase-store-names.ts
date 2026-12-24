@@ -11,9 +11,8 @@ const REMOTE_FLAG = "--remote";
  * write. Existing rows were written before that, in whatever case the model
  * or a manual correction happened to use — two rows for one chain that
  * differ only by case (e.g. `Lidl` / `LIDL`) fold into the same text after
- * this runs, which is what `getSpendingByStoreForUserInRange`'s SQL
- * `groupBy(stores.name)` needs to stop over-counting a chain's branches on
- * the dashboard.
+ * this runs, which is what `buildChainBreakdown` needs to stop over-counting a
+ * chain's branches on the dashboard.
  *
  * Does not merge `stores` rows — two rows can keep the same `name` text with
  * different `id`s, and every query that cares about identity already goes

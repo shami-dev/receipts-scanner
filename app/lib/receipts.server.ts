@@ -119,19 +119,23 @@ export interface ReceiptListFilter {
  * Resolved against the stores this user has actually bought from, not the
  * whole `stores` table: a user's distinct stores are a small set, so folding
  * `predicate` over that set in JS is cheap and lets the caller use
- * `chainOf`/`normalizeStoreName` — neither of which SQLite can compute — same
+ * `chainOf`/`matchesStoreSearch` — neither of which SQLite can compute — same
  * as `resolveStore` and `findPossibleDuplicateReceipt` already do.
  */
 export async function storeIdsForUser(
 	userId: string,
-	predicate: (storeName: string) => boolean,
+	predicate: (store: { name: string; address: string | null }) => boolean,
 ): Promise<string[]> {
 	const rows = await db
-		.selectDistinct({ id: stores.id, name: stores.name })
+		.selectDistinct({
+			id: stores.id,
+			name: stores.name,
+			address: stores.address,
+		})
 		.from(receipts)
 		.innerJoin(stores, eq(receipts.storeId, stores.id))
 		.where(eq(receipts.userId, userId));
-	return rows.filter((row) => predicate(row.name)).map((row) => row.id);
+	return rows.filter(predicate).map((row) => row.id);
 }
 
 /** Conditions shared by `listReceiptsForUser` and `getReceiptMonthSubtotalsForUser` — the two must agree on what "this filter" means, or the list and its own month subtotals would disagree. */
@@ -585,7 +589,7 @@ export async function getMonthlySpendForUserInRange(
 }
 
 /**
- * Receipt spend and trips grouped by the store name the user confirmed at
+ * Receipt spend and trips grouped by the store the user confirmed at
  * review — the raw material for "By store"
  * (`app/lib/store-chain.ts` folds the branch strings onto chains). Sums
  * `receipts.totalPaidCents`, the same column `getTotalsForUserInRange` sums, so
@@ -595,8 +599,8 @@ export async function getMonthlySpendForUserInRange(
  * foreign key means every receipt has a store today, but the reconciliation is
  * load-bearing, so this keeps a receipt in the aggregate even if that ever
  * stops being true rather than letting it vanish silently. Grouped by
- * `stores.name`, not `stores.id`: two rows for one chain that differ only by
- * address (`resolveStore` dedupes on the pair) fold here already.
+ * name and address, both of which `chainOf` reads; one shop saved under two
+ * addresses comes back as two rows and folds there.
  */
 export async function getSpendingByStoreForUserInRange(
 	userId: string,
@@ -611,16 +615,18 @@ export async function getSpendingByStoreForUserInRange(
 	const rows = await db
 		.select({
 			storeName,
+			storeAddress: stores.address,
 			totalCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
 			receiptCount: sql<number>`count(*)`,
 		})
 		.from(receipts)
 		.leftJoin(stores, eq(receipts.storeId, stores.id))
 		.where(and(...conditions))
-		.groupBy(storeName);
+		.groupBy(storeName, stores.address);
 
 	return rows.map((row) => ({
 		storeName: row.storeName,
+		storeAddress: row.storeAddress,
 		totalCents: Number(row.totalCents ?? 0),
 		receiptCount: Number(row.receiptCount ?? 0),
 	}));
@@ -894,6 +900,7 @@ export async function getPriceHistoryPurchasesForUser(
 			subcategoryId: productTypes.subcategoryId,
 			receiptId: receipts.id,
 			storeName: stores.name,
+			storeAddress: stores.address,
 			transactionDate: receipts.transactionDate,
 			unit: receiptItems.unit,
 			quantity: receiptItems.quantity,
@@ -944,6 +951,7 @@ export async function getPriceHistoryPurchasesForUser(
 			subcategoryId: row.subcategoryId,
 			receiptId: row.receiptId,
 			storeName: row.storeName,
+			storeAddress: row.storeAddress,
 			transactionDate: row.transactionDate,
 			unit: row.unit,
 			quantity: row.quantity,
@@ -1514,11 +1522,11 @@ export type PossibleDuplicateReceipt = {
  * make: a receipt re-photographed, re-cropped, or re-encoded (HEIC vs JPEG) has
  * different bytes and a different `sourcePublicId` but the same store, date and
  * total. Matched on the store name, not `storeId`, so two address variants of
- * one shop fold together (as `getSpendingByStoreForUserInRange` does by grouping
- * on the name). The name is folded for case and accents here;
- * `getSpendingByStoreForUserInRange` still groups on the raw column, so a pair
- * of `stores` rows differing only in case — possible only from data written
- * before this check existed — stays split in that view until it is merged.
+ * one shop fold together (as `buildChainBreakdown` does for the dashboard). The
+ * name is folded for case and accents here, which that view does only for a
+ * known chain, so a pair of `stores` rows for an independent shop differing only
+ * in case — possible only from data written before this check existed — stays
+ * split there until it is merged.
  *
  * Advisory only: the review screen shows the hit as a dismissable warning and
  * the user decides. Newest first, first match wins — one example is all the

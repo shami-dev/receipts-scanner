@@ -413,51 +413,61 @@ const MONTHS_CASES: { name: string; spending: MonthlySpending }[] = [
 const STORE_SPEND: StoreSpendInput[] = [
 	{
 		storeName: "Continente Colombo",
+		storeAddress: null,
 		totalCents: 121_140,
 		receiptCount: 31,
 	},
 	{
 		storeName: "CONTINENTE BOM DIA BENFICA",
+		storeAddress: null,
 		totalCents: 80_756,
 		receiptCount: 21,
 	},
 	{
 		storeName: "PINGO DOCE - LOJA 0421",
+		storeAddress: null,
 		totalCents: 131_331,
 		receiptCount: 34,
 	},
 	{
 		storeName: "Lidl Alvalade",
+		storeAddress: null,
 		totalCents: 85_267,
 		receiptCount: 22,
 	},
 	{
 		storeName: "Auchan de Alfragide",
+		storeAddress: null,
 		totalCents: 45_574,
 		receiptCount: 13,
 	},
 	{
 		storeName: "FRUTARIA CENTRAL",
+		storeAddress: null,
 		totalCents: 8_420,
 		receiptCount: 2,
 	},
 	{
 		storeName: "TALHO DO BAIRRO",
+		storeAddress: null,
 		totalCents: 6_910,
 		receiptCount: 2,
 	},
 	{
 		storeName: "MERCEARIA SÃO BENTO",
+		storeAddress: null,
 		totalCents: 5_240,
 		receiptCount: 1,
 	},
 	{
 		storeName: "PADARIA PORTUGUESA SALDANHA",
+		storeAddress: null,
 		totalCents: 3_180,
 		receiptCount: 1,
 	},
 	{
 		storeName: "FEIRA DE CARCAVELOS",
+		storeAddress: null,
 		totalCents: 2_222,
 		receiptCount: 1,
 	},
@@ -471,10 +481,16 @@ const STORES_LONE_INDEPENDENT = buildStoreTableRows(
 	buildChainBreakdown([
 		{
 			storeName: "PINGO DOCE - LOJA 0421",
+			storeAddress: null,
 			totalCents: 131_331,
 			receiptCount: 34,
 		},
-		{ storeName: "FRUTARIA CENTRAL", totalCents: 8_420, receiptCount: 2 },
+		{
+			storeName: "FRUTARIA CENTRAL",
+			storeAddress: null,
+			totalCents: 8_420,
+			receiptCount: 2,
+		},
 	]),
 );
 
@@ -482,9 +498,24 @@ const STORES_LONE_INDEPENDENT = buildStoreTableRows(
 // its own, so every row is named and ranked.
 const STORES_INDEPENDENTS_ONLY = buildStoreTableRows(
 	buildChainBreakdown([
-		{ storeName: "FRUTARIA CENTRAL", totalCents: 8_420, receiptCount: 2 },
-		{ storeName: "TALHO DO BAIRRO", totalCents: 6_910, receiptCount: 2 },
-		{ storeName: "MERCEARIA SÃO BENTO", totalCents: 5_240, receiptCount: 1 },
+		{
+			storeName: "FRUTARIA CENTRAL",
+			storeAddress: null,
+			totalCents: 8_420,
+			receiptCount: 2,
+		},
+		{
+			storeName: "TALHO DO BAIRRO",
+			storeAddress: null,
+			totalCents: 6_910,
+			receiptCount: 2,
+		},
+		{
+			storeName: "MERCEARIA SÃO BENTO",
+			storeAddress: null,
+			totalCents: 5_240,
+			receiptCount: 1,
+		},
 	]),
 );
 
@@ -495,6 +526,7 @@ const STORES_ALL_GROUPED = buildStoreTableRows(
 	buildChainBreakdown(
 		Array.from({ length: 25 }, (_, i) => ({
 			storeName: `Corner shop ${i + 1}`,
+			storeAddress: null,
 			totalCents: 100 + i,
 			receiptCount: 1,
 		})),

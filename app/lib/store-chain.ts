@@ -4,9 +4,15 @@
  *
  * The store name is a field the user confirms at review (`review-details-panel`),
  * so five LIDL branches are already five `stores` rows carrying one name and
- * grouping by `stores.name` is most of the way to a chain grouping. What is left
+ * grouping by that name is most of the way to a chain grouping. What is left
  * is legacy noise — `PINGO DOCE - LOJA 0421`, `CONTINENTE BOM DIA BENFICA` — and
  * that is what `chainOf` normalises away, at read time, with no migration.
+ *
+ * Some receipts never print the chain where a store name goes: it's a logo, and
+ * the first line of text is the branch — `CBD BOM SUCESSO` for a Continente Bom
+ * Dia, `BOAVISTA` for a Pingo Doce. Those receipts also print the company's
+ * registered office, which is what gets saved as the address, so `chainOf`
+ * reads the address too. See `CHAIN_OFFICES`.
  *
  * An unmatched name keeps *itself* rather than being thrown away: a name the map
  * does not know is still a real place the household shopped. Only the long tail
@@ -57,6 +63,68 @@ const CHAIN_PATTERNS: ReadonlyArray<readonly [string, readonly string[]]> = [
 	["GO NATURAL", ["GO NATURAL"]],
 ];
 
+/**
+ * Chains whose receipts print the company's registered office, which then
+ * stands in for a chain name the store name lacks. Nothing in a bare `BOAVISTA`
+ * says which chain it is — it is a place, and other shops carry it too — but
+ * the office beside it does.
+ *
+ * `address` runs against the normalised address padded with spaces, and asks
+ * for the street, the door number and the postcode together: another shop on
+ * the same street, or a misread address, stays unmatched.
+ *
+ * `sisterBrands` are the group's other shops, whose receipts can print the same
+ * office. They are their own stores, not branches of the chain, so a name
+ * carrying one is left alone. The limit of that: a sister shop saved under a
+ * bare place name, with this office as its address, does count as the chain —
+ * nothing saved tells the two apart, and it's the chain in all but odd cases.
+ */
+const CHAIN_OFFICES: ReadonlyArray<{
+	chain: string;
+	address: RegExp;
+	sisterBrands: readonly string[];
+}> = [
+	{
+		chain: "CONTINENTE",
+		address: / JOAO MENDONCA (?:N ?[ORº]? ?)?505 (?:.* )?4464 503 /,
+		sisterBrands: [
+			"WORTEN",
+			"WELLS",
+			"WELL S",
+			"ZIPPY",
+			"MO",
+			"MODALFA",
+			"NOTE",
+			"BAGGA",
+			"ZU",
+			"HOME STORY",
+			"HOMESTORY",
+			"ARENAL",
+			"DRUNI",
+			"SPORT ZONE",
+			"SPORTZONE",
+			"SALSA",
+			"MAXMAT",
+			"MAX MAT",
+			"BOM BOCADO",
+			"BOOK IT",
+			"WASHY",
+		],
+	},
+	{
+		chain: "PINGO DOCE",
+		address: / AC?TOR ANTONIO SILVA (?:N ?[ORº]? ?)?7 (?:.* )?1649 033 /,
+		sisterBrands: [
+			"JERONYMO",
+			"JERONIMO",
+			"HUSSEL",
+			"CODE",
+			"BEM ESTAR",
+			"BLISS",
+		],
+	},
+];
+
 /** The chain names the map can produce — for the "nudge toward an existing
  *  spelling" `<datalist>` on the review store-name input. Sorted for display. */
 export const KNOWN_CHAIN_NAMES: readonly string[] = CHAIN_PATTERNS.map(
@@ -75,11 +143,24 @@ function containsRun(tokens: string[], needleTokens: string[]): boolean {
 	return false;
 }
 
+/** The chain whose registered office `address` is, unless the name says it's one of the group's other shops. */
+function chainOfOffice(nameTokens: string[], address: string): string | null {
+	const padded = ` ${normalize(address)} `;
+	const office = CHAIN_OFFICES.find((o) => o.address.test(padded));
+	if (!office) return null;
+	const isSisterBrand = office.sisterBrands.some((brand) =>
+		containsRun(nameTokens, brand.split(" ")),
+	);
+	return isSisterBrand ? null : office.chain;
+}
+
 /**
- * The chain a confirmed store name belongs to, or — when the map does not know
- * it — the name itself, trimmed. Never returns `""` for a non-empty input.
+ * The chain a confirmed store belongs to, or — when neither its name nor its
+ * address says — the name itself, trimmed. Never returns `""` for a non-empty
+ * name. A chain in the name always beats the address: the name is what the user
+ * reads and corrects.
  */
-export function chainOf(storeName: string): string {
+export function chainOf(storeName: string, address: string | null): string {
 	const normalized = normalize(storeName);
 	if (normalized === "") return storeName.trim();
 
@@ -89,7 +170,27 @@ export function chainOf(storeName: string): string {
 			if (containsRun(tokens, needle.split(" "))) return canonical;
 		}
 	}
-	return storeName.trim();
+	const officeChain = address ? chainOfOffice(tokens, address) : null;
+	return officeChain ?? storeName.trim();
+}
+
+/**
+ * Whether a `/receipts` store search finds this store: every word of the query
+ * has to appear, whole or in part, in the store's chain or its own name. So
+ * "continente", "bom sucesso" and "continente bom sucesso" all find
+ * `CBD BOM SUCESSO`. Case, accents and punctuation don't count — the text is
+ * read both with `WELL'S` as two words and as `WELLS` — and a query with no
+ * letters or digits finds everything.
+ */
+export function matchesStoreSearch(
+	store: { name: string; address: string | null },
+	query: string,
+): boolean {
+	const names = `${chainOf(store.name, store.address)} ${store.name}`;
+	const text = `${normalize(names)} ${normalize(names.replace(/['’´.]/g, ""))}`;
+	return normalize(query)
+		.split(" ")
+		.every((word) => text.includes(word));
 }
 
 /** Whether a chain name came from the map (a real chain) rather than being a
@@ -100,6 +201,7 @@ export function isKnownChain(name: string): boolean {
 
 export interface StoreSpendInput {
 	storeName: string;
+	storeAddress: string | null;
 	totalCents: number;
 	receiptCount: number;
 }
@@ -144,7 +246,7 @@ export function buildChainBreakdown(
 		{ totalCents: number; receiptCount: number; shops: Set<string> }
 	>();
 	for (const input of inputs) {
-		const key = chainOf(input.storeName);
+		const key = chainOf(input.storeName, input.storeAddress);
 		const entry = folded.get(key) ?? {
 			totalCents: 0,
 			receiptCount: 0,

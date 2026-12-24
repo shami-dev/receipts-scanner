@@ -15,8 +15,7 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { chainOf } from "~/lib/store-chain";
-import { normalizeStoreName } from "~/lib/store-name";
+import { chainOf, matchesStoreSearch } from "~/lib/store-chain";
 
 /**
  * Entity resolution is a property of what ends up in the database after a
@@ -1673,8 +1672,24 @@ describe("getSpendingByStoreForUserInRange", () => {
 		expect(
 			[...rows].sort((a, b) => a.storeName.localeCompare(b.storeName)),
 		).toEqual([
-			{ storeName: "CONTINENTE", totalCents: 500, receiptCount: 1 },
-			{ storeName: "LIDL", totalCents: 2000, receiptCount: 2 },
+			{
+				storeName: "CONTINENTE",
+				storeAddress: null,
+				totalCents: 500,
+				receiptCount: 1,
+			},
+			{
+				storeName: "LIDL",
+				storeAddress: "Rua A",
+				totalCents: 1200,
+				receiptCount: 1,
+			},
+			{
+				storeName: "LIDL",
+				storeAddress: "Rua B",
+				totalCents: 800,
+				receiptCount: 1,
+			},
 		]);
 		// Sums the same column as the totals stat, so the two reconcile.
 		const totals = await receiptsServer.getTotalsForUserInRange(USER_ID);
@@ -1983,7 +1998,7 @@ describe("storeIdsForUser", () => {
 
 		const ids = await receiptsServer.storeIdsForUser(
 			USER_ID,
-			(name) => chainOf(name) === "CONTINENTE",
+			(store) => chainOf(store.name, store.address) === "CONTINENTE",
 		);
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
@@ -1995,15 +2010,34 @@ describe("storeIdsForUser", () => {
 		]);
 	});
 
-	it("lets the predicate fold accents and case, via normalizeStoreName", async () => {
+	it("lets the predicate read the address, for a branch named only by its place", async () => {
+		const at = (name: string, address: string) => {
+			const base = receipt(name, [line({ rawName: "Milk" })]);
+			return { ...base, store: { name, address } };
+		};
+		await confirm(
+			at("BOAVISTA", "R Actor António Silva,N7,1649-033 Lisboa"),
+			at("BOAVISTA", "Rua das Flores 12, 4000-001 Porto"),
+		);
+
+		const ids = await receiptsServer.storeIdsForUser(
+			USER_ID,
+			(store) => chainOf(store.name, store.address) === "PINGO DOCE",
+		);
+		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
+			storeIds: ids,
+		});
+		expect(page.rows.map((r) => r.storeName)).toEqual(["BOAVISTA"]);
+	});
+
+	it("lets the predicate fold accents and case, via matchesStoreSearch", async () => {
 		await confirm(
 			receipt("MINIPREÇO", [line({ rawName: "Milk" })]),
 			receipt("Lidl", [line({ rawName: "Bread" })]),
 		);
 
-		const key = normalizeStoreName("minipreco");
-		const ids = await receiptsServer.storeIdsForUser(USER_ID, (name) =>
-			normalizeStoreName(name).includes(key),
+		const ids = await receiptsServer.storeIdsForUser(USER_ID, (store) =>
+			matchesStoreSearch(store, "minipreco"),
 		);
 
 		const page = await receiptsServer.listReceiptsForUser(USER_ID, {

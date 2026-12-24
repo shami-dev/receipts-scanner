@@ -42,8 +42,7 @@ import {
 	parsePagesParam,
 	withParams,
 } from "~/lib/receipts-link";
-import { chainOf } from "~/lib/store-chain";
-import { normalizeStoreName } from "~/lib/store-name";
+import { chainOf, matchesStoreSearch } from "~/lib/store-chain";
 
 import type { Route } from "./+types/receipts";
 
@@ -137,23 +136,18 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// `?chain=` (a "By store" dashboard link) and `?store=` (this page's own
 	// search box) can both be set at once, so a search typed after arriving
 	// from a chain link narrows within it rather than replacing it. Resolved
-	// once, over this user's own stores — `chainOf`/`normalizeStoreName` are JS
+	// once, over this user's own stores — `chainOf`/`matchesStoreSearch` are JS
 	// functions SQLite cannot run.
-	const normalizedStoreQuery = normalizeStoreName(storeQuery.trim());
-
 	// Neither depends on the other, so they run concurrently.
 	const [productTypeName, storeIds] = await Promise.all([
 		productTypeIdParam ? getProductTypeName(productTypeIdParam) : null,
-		chain || normalizedStoreQuery
-			? storeIdsForUser(user.id, (name) => {
-					if (chain && chainOf(name) !== chain) return false;
-					if (
-						normalizedStoreQuery &&
-						!normalizeStoreName(name).includes(normalizedStoreQuery)
-					)
-						return false;
-					return true;
-				})
+		chain || storeQuery.trim()
+			? storeIdsForUser(
+					user.id,
+					(store) =>
+						(!chain || chainOf(store.name, store.address) === chain) &&
+						matchesStoreSearch(store, storeQuery),
+				)
 			: undefined,
 	]);
 	const productTypeId =
