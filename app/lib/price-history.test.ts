@@ -15,6 +15,7 @@ function purchase(
 		subcategoryId: "PRODUCE:fresh-fruit",
 		receiptId: overrides.transactionDate.toISOString(),
 		storeName: "LIDL",
+		storeAddress: null,
 		unit: "kg",
 		quantity: 1,
 		printedUnitPriceCents: null,
@@ -258,6 +259,28 @@ describe("buildPriceHistory", () => {
 		expect(result[0].stores).toHaveLength(1);
 		expect(result[0].stores[0].storeName).toBe("LIDL");
 		expect(result[0].stores[0].points).toHaveLength(2);
+	});
+
+	it("puts a branch known only by its registered office on its chain's line", () => {
+		const result = buildPriceHistory([
+			purchase({ transactionDate: d("2026-06-01"), storeName: "CONTINENTE" }),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				storeName: "CBD BOM SUCESSO",
+				storeAddress: "Rua Joao Mendonca, 505 4464-503 Senhora da Hora",
+			}),
+			purchase({
+				transactionDate: d("2026-07-01"),
+				storeName: "CBD BOM SUCESSO",
+				storeAddress: "Rua das Flores 12, 4000-001 Porto",
+			}),
+		]);
+		expect(result[0].stores.map((s) => [s.storeName, s.points.length])).toEqual(
+			[
+				["CONTINENTE", 2],
+				["CBD BOM SUCESSO", 1],
+			],
+		);
 	});
 
 	it("keeps different stores as separate lines, ranked by spend", () => {
