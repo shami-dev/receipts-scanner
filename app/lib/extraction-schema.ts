@@ -82,6 +82,13 @@ export const canonicalReceiptSchema = z
 		/** Reported but NOT deducted (Continente shelf-tag promotions) — deliberately unused by reconcileReceipt. */
 		reportedSavingsCents: centsSchema.optional(),
 		basketDiscountCents: centsSchema.optional(),
+		/**
+		 * Loyalty- or gift-card balance spent on this receipt. A way of paying,
+		 * not a discount: `totalPaidCents` is the amount before it came off, and
+		 * no oracle reads it. `receipt-settlement.ts` does, to put back a total
+		 * that was read after the balance.
+		 */
+		cardBalanceUsedCents: centsSchema.optional(),
 		lineRoundingDeltaCents: centsSchema.optional(),
 		items: z.array(canonicalLineSchema).min(1),
 	})

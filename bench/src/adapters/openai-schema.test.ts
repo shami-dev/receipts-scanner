@@ -13,6 +13,7 @@ function rawReceipt(overrides: Partial<OpenAiReceipt> = {}): OpenAiReceipt {
 		loyaltySavingsCents: null,
 		reportedSavingsCents: null,
 		basketDiscountCents: null,
+		cardBalanceUsedCents: null,
 		items: [
 			{
 				rawName: "PRODUTO ALFA",
@@ -63,6 +64,14 @@ describe("mapOpenAiReceipt", () => {
 		expect(receipt.totalSavingsCents).toBe(50);
 		expect(receipt.items[0].ean).toBe("4006381333931");
 		expect(receipt.items[0].lineKind).toBe("service");
+	});
+
+	it("carries spent card balance through, and leaves it absent when null", () => {
+		expect(
+			mapOpenAiReceipt(rawReceipt({ cardBalanceUsedCents: 80 }))
+				.cardBalanceUsedCents,
+		).toBe(80);
+		expect(mapOpenAiReceipt(rawReceipt()).cardBalanceUsedCents).toBeUndefined();
 	});
 
 	it("preserves required nullable fields (quantity, unitPriceCents) as null rather than dropping them", () => {

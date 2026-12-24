@@ -97,7 +97,12 @@ an unresolved question in it.
 
 Per receipt: `store`, `transactionDate`, `currency`, **`receiptKind`**, **`pantryRelevant`**,
 `totalPaidCents`, and where printed `totalSavingsCents`, `loyaltySavingsCents`,
-`reportedSavingsCents`, `basketDiscountCents`, `lineRoundingDeltaCents`.
+`reportedSavingsCents`, `basketDiscountCents`, `cardBalanceUsedCents`, `lineRoundingDeltaCents`.
+
+`cardBalanceUsedCents` is loyalty- or gift-card balance spent on the receipt. It is payment, not a
+discount, so `totalPaidCents` is the amount *before* it came off, and no oracle reads the field. No
+gold receipt has one yet and the scorer leaves it unscored, so a run can't yet show v3's card-balance
+rule working.
 
 Per line: `rawName`, `quantity`, `unit` (`pieces` | `kg` | `l`), `unitPriceCents`,
 `grossPriceCents`, `discountCents`, `totalPriceCents`, `taxClass`, `taxRatePercent`, and where
@@ -822,7 +827,10 @@ price and the poupança states what was saved against the pre-promotion one. The
 to the total. Subtracting the stated savings — which Lidl and Pingo Doce require — gives the wrong
 answer. Gold keeps it in `reportedSavingsCents`, outside the arithmetic. **A
 scorer that treats every printed "savings" figure the same way will be wrong on one chain or the
-other.**
+other.** `DESCONTO DIRETO` and `DESCONTO MENU` on the same chain work the same way. Prompts v1 and v2
+told the model that any discount printed under an item comes off it, which is wrong here; v3 has it
+compare the printed prices with the total first. The app also checks the answer in code
+(`app/lib/receipt-settlement.ts`). The bench doesn't run that check: it scores what the model read.
 
 **Two discount tiers on one line** (Lidl app receipts). A generic `Promoção` and a
 `Promoção Lidl Plus` stack on the same item, each with its own receipt-level total, so

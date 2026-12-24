@@ -76,6 +76,7 @@ export const openaiReceiptSchema = z
 		loyaltySavingsCents: centsSchema.nullable(),
 		reportedSavingsCents: centsSchema.nullable(),
 		basketDiscountCents: centsSchema.nullable(),
+		cardBalanceUsedCents: centsSchema.nullable(),
 		items: z.array(openaiLineSchema).min(1),
 	})
 	.strict();
@@ -123,6 +124,7 @@ export function mapOpenAiReceipt(rawJson: unknown): CanonicalReceipt {
 		loyaltySavingsCents: undef(raw.loyaltySavingsCents),
 		reportedSavingsCents: undef(raw.reportedSavingsCents),
 		basketDiscountCents: undef(raw.basketDiscountCents),
+		cardBalanceUsedCents: undef(raw.cardBalanceUsedCents),
 		items: raw.items.map(mapOpenAiLine),
 	});
 }

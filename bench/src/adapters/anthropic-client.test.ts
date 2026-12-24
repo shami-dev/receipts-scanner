@@ -21,6 +21,7 @@ const receiptInput = {
 	loyaltySavingsCents: null,
 	reportedSavingsCents: null,
 	basketDiscountCents: null,
+	cardBalanceUsedCents: null,
 	items: [
 		{
 			rawName: "PRODUTO ALFA",
