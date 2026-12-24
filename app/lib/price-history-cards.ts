@@ -15,7 +15,12 @@
  * cards from the top of the same order.
  */
 
-import { describeCount, formatCurrency, formatDate } from "~/lib/format";
+import {
+	describeCount,
+	formatCurrency,
+	formatDate,
+	formatWholeCurrency,
+} from "~/lib/format";
 import type {
 	PriceHistoryPoint,
 	PriceHistoryUnit,
@@ -165,7 +170,7 @@ export interface PricesPage {
 	changed: PriceCard[];
 	/** Packs of varying weight, so a different price may only be a different pack. */
 	pack: PriceRowGroup | null;
-	/** Fewer than two months at the regular price. */
+	/** Fewer than two months at the regular price, or free in the first. */
 	noComparison: PriceRowGroup | null;
 	same: PriceRowGroup | null;
 	/** "3 purchases aren't shown because their receipts don't include the weight or volume.", or `null`. */
@@ -186,6 +191,12 @@ const unitLabelOf = (unit: PriceHistoryUnit) =>
 const STEP_MANTISSAS = [1, 1.5, 2, 2.5, 3, 4, 5, 7.5];
 
 /**
+ * From here a price with its cents is wider than the axis's gutter, so an axis
+ * reaching this far steps and is labelled in whole euros.
+ */
+const WHOLE_EURO_TICKS_FROM_CENTS = 1000_00;
+
+/**
  * Three evenly spaced ticks, the smallest step that still spans every price
  * plotted, starting from a multiple of that step at or below the cheapest.
  * A card whose prices are all equal is given room either side, so its line
@@ -202,8 +213,9 @@ export function priceTicks(minCents: number, maxCents: number): number[] {
 			// Whole cents only — a 1.5c step would print as a rounded, uneven scale.
 			if (!Number.isInteger(step)) continue;
 			const start = Math.floor(lo / step) * step;
-			if (start + 2 * step >= hi)
-				return [start, start + step, start + 2 * step];
+			const top = start + 2 * step;
+			if (top >= WHOLE_EURO_TICKS_FROM_CENTS && step % 100 !== 0) continue;
+			if (top >= hi) return [start, start + step, top];
 		}
 	}
 }
@@ -260,8 +272,10 @@ export function priceMonths(
 	) {
 		months.push(new Date(cursor));
 	}
-	// Seven labels fit the narrowest card; past that, every nth month.
-	const every = Math.ceil(months.length / 7);
+	// Seven labels fit the narrowest card, or five when some carry a year. Past
+	// a year the labels are months apart, so two in a row can carry one: four.
+	const fits = namesYears ? (months.length > 12 ? 4 : 5) : 7;
+	const every = Math.ceil(months.length / fits);
 	let yearNamed: number | null = null;
 	return months.map((date, index) => {
 		const showLabel = (months.length - 1 - index) % every === 0;
@@ -300,13 +314,14 @@ const formatPriceRange = (minCents: number, maxCents: number) =>
 		: `${formatCurrency(minCents)}–${formatCurrency(maxCents)}`;
 
 /**
- * What a product's headline store says about its price. Two cases a bare
+ * What a product's headline store says about its price. Three cases a bare
  * percentage would get wrong:
  *
  * - Packs of varying weight get their range and no percentage: a dearer pack
  *   may only be a bigger one.
  * - A move that rounds to 0% is still a move, so it reads "<1%". 0% is kept
  *   for prices that stayed the same.
+ * - A price that started at zero has no percentage to give, so it says that.
  */
 function headlineOf(
 	store: StorePriceHistory,
@@ -338,20 +353,25 @@ function headlineOf(
 	}
 	const priceText = formatCurrency(latest.unitPriceCents);
 	const percent = store.changePercent;
-	if (percent === null) {
-		return {
-			priceText,
-			sentence: `Latest price at ${name}, in ${sentenceMonth(latest.monthKey, lastYear)}. Only one month at the regular price so far, so no change yet.`,
-			change: null,
-		};
-	}
 	const since = sentenceMonth(first.monthKey, lastYear);
 	const moved = latest.unitPriceCents - first.unitPriceCents;
-	if (percent === 0 && moved === 0) {
+	// Before the missing percentage: a price that stayed at zero has none either.
+	if (solid.length > 1 && moved === 0) {
 		return {
 			priceText,
 			sentence: `Same price at ${name} since ${since}.`,
 			change: { direction: "same", text: "0%" },
+		};
+	}
+	if (percent === null) {
+		const why =
+			solid.length > 1
+				? `It was free in ${since}, so there's no percentage to show.`
+				: "Only one month at the regular price so far, so no change yet.";
+		return {
+			priceText,
+			sentence: `Latest price at ${name}, in ${sentenceMonth(latest.monthKey, lastYear)}. ${why}`,
+			change: null,
 		};
 	}
 	const up = percent === 0 ? moved > 0 : percent > 0;
@@ -586,7 +606,10 @@ function buildCard(history: ProductPriceHistory, lastYear: number): PriceCard {
 		...headlineOf(headlineStore, lastYear),
 		footer: `${describeCount(history.purchaseCount, "purchase")} · ${formatCurrency(history.spentCents)} spent`,
 		ticks: ticks.map((cents) => ({
-			label: formatCurrency(cents),
+			label:
+				ticks[2] >= WHOLE_EURO_TICKS_FROM_CENTS
+					? formatWholeCurrency(cents)
+					: formatCurrency(cents),
 			fraction: yOf(cents),
 		})),
 		series,
@@ -628,6 +651,18 @@ const rowGroup = (
 	cards: PriceCard[],
 ): PriceRowGroup | null => (cards.length > 0 ? { title, note, cards } : null);
 
+/** Why there's no comparison, in words true of every product in the group. */
+function noComparisonNote(histories: ProductPriceHistory[]): string {
+	const monthCounts = histories.map((h) => solidPoints(h.stores[0]).length);
+	// Two regular months and still no comparison: the first was free.
+	if (monthCounts.some((count) => count > 1))
+		return "Not enough prices to compare yet.";
+	// A product only ever bought on offer has no month at the regular price.
+	return monthCounts.includes(0)
+		? "Fewer than two months at the regular price so far."
+		: "One month at the regular price so far.";
+}
+
 /**
  * The whole page: `ranked` in card order (`rankPriceHistoryBySpend`), which
  * each group keeps, and the count of purchases the query left out for want of
@@ -653,10 +688,7 @@ export function buildPricesPage(
 		),
 		noComparison: rowGroup(
 			"No comparison yet",
-			// A product only ever bought on offer has no month at the regular price.
-			noComparison.some((c) => c.offers === "always")
-				? "Fewer than two months at the regular price so far."
-				: "One month at the regular price so far.",
+			noComparisonNote(groups.noComparison),
 			noComparison,
 		),
 		same: rowGroup(
@@ -748,6 +780,7 @@ const SPARKLINE_MIN_SPREAD = 0.1;
  * A sparkline's headline store, between 10% and 90% of its plot — on its own
  * prices' range, widened to at least `SPARKLINE_MIN_SPREAD` around their
  * average, so a small move draws as a small move and a flat line sits mid-plot.
+ * All zero, there's no range even then, and the line still sits mid-plot.
  */
 function sparklinePoints(
 	plotted: PlottedPrice[],
@@ -765,7 +798,8 @@ function sparklinePoints(
 	);
 	return plotted.map((p) => ({
 		monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
-		yFraction: 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
+		yFraction:
+			hi === lo ? 0.5 : 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
 		offerOnly: p.offerOnly,
 	}));
 }
