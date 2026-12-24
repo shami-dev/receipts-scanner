@@ -167,7 +167,100 @@ describe("buildPeriodComparison", () => {
 		expect(c?.headline).toEqual({
 			kind: "above",
 			sentence: `${formatCurrency(4_523)} above the same dates in August`,
+			counts: "3 receipts so far, 1 by this date in August",
 			detail: "Compared with 1–18 Aug 2026",
+		});
+	});
+
+	describe("receipt counts", () => {
+		const counts = (p: ComparisonPlan, selected = 1, comparison = 18) => {
+			const c = build(p, totals(1_500, selected), totals(30_000, comparison));
+			// Both sizes say the same thing: the header's box, the panel's strip.
+			expect(c?.strip.counts).toBe(c?.headline?.counts);
+			return c?.headline?.counts;
+		};
+		const at = (id: string, from: Date, to: Date) => plan(id, { from, to }, to);
+
+		it("says so far and by this date for a month still running", () => {
+			expect(counts(thisMonthPlan)).toBe(
+				"1 receipt so far, 18 by this date in August",
+			);
+			expect(counts(thisMonthPlan, 2, 2)).toBe(
+				"2 receipts so far, 2 by this date in August",
+			);
+			expect(counts(thisMonthPlan, 1_240, 987)).toBe(
+				"1240 receipts so far, 987 by this date in August",
+			);
+		});
+
+		it("drops so far on the month's last day", () => {
+			expect(
+				counts(
+					at("current-month", new Date(2026, 8, 1), new Date(2026, 8, 30)),
+				),
+			).toBe("1 receipt, 18 on the same dates in August");
+		});
+
+		it("names both months for last month, across a year boundary too", () => {
+			expect(counts(plan("last-month", lastMonth))).toBe(
+				"1 receipt in August, 18 in July",
+			);
+			expect(
+				counts(at("last-month", new Date(2026, 0, 1), new Date(2026, 0, 31))),
+			).toBe("1 receipt in January, 18 in December");
+		});
+
+		it("names the previous days for last 30 days and a custom range", () => {
+			expect(
+				counts(plan("last-30-days", { from: new Date(2026, 7, 20), to: now })),
+			).toBe("1 receipt, 18 in the previous 30 days");
+			expect(
+				counts(
+					plan("custom", {
+						from: new Date(2026, 7, 12),
+						to: new Date(2026, 7, 28),
+					}),
+				),
+			).toBe("1 receipt, 18 in the previous 17 days");
+			expect(
+				counts(plan("custom", { from: lastMonth.to, to: lastMonth.to })),
+			).toBe("1 receipt, 18 the day before");
+		});
+
+		it("names the previous months for last 3 and 12 months", () => {
+			expect(
+				counts(plan("3months", { from: new Date(2026, 6, 1), to: now })),
+			).toBe("1 receipt, 18 in the previous 3 months");
+			expect(
+				counts(plan("12months", { from: new Date(2025, 9, 1), to: now })),
+			).toBe("1 receipt, 18 in the previous 12 months");
+		});
+
+		it("names last year for year to date, whole years on 31 December", () => {
+			expect(
+				counts(plan("year-to-date", { from: new Date(2026, 0, 1), to: now })),
+			).toBe("1 receipt so far, 18 by this date last year");
+			expect(
+				counts(
+					at("year-to-date", new Date(2026, 0, 1), new Date(2026, 11, 31)),
+				),
+			).toBe("1 receipt this year, 18 last year");
+		});
+
+		it("says them whatever the difference reads as", () => {
+			const same = build(thisMonthPlan, totals(9_850, 3), totals(9_800, 2));
+			expect(same?.headline).toMatchObject({
+				kind: "same",
+				counts: "3 receipts so far, 2 by this date in August",
+			});
+		});
+
+		it("says none with nothing to compare", () => {
+			for (const none of [null, totals(0, 0)]) {
+				const c = build(thisMonthPlan, totals(1_500, 1), none);
+				expect(c?.headline).toBeNull();
+				expect(c?.strip.counts).toBeNull();
+			}
 		});
 	});
 

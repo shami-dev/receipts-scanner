@@ -299,7 +299,9 @@ export interface ComparisonStrip {
 	kind: StripKind;
 	/** The line: what state the period is in, then the difference and what it is measured against. */
 	sentence: string;
-	/** A second line — the comparison's exact dates. */
+	/** How many receipts each side rests on; `null` with nothing to compare. */
+	counts: string | null;
+	/** The comparison's exact dates, or why there is no comparison. */
 	detail: string | null;
 	/** The monthly average, once three months have closed; `null` before. */
 	note: string | null;
@@ -314,6 +316,8 @@ export interface ComparisonStrip {
 export interface ComparisonHeadline {
 	kind: Exclude<StripKind, "info">;
 	sentence: string;
+	/** "1 receipt so far, 18 by this date in August". */
+	counts: string;
 	detail: string;
 }
 
@@ -479,6 +483,42 @@ function wordingFor(plan: ComparisonPlan, comparison: Span): Wording {
 	}
 }
 
+/**
+ * How many receipts each side of the comparison rests on, so a gap that comes
+ * from few saved receipts doesn't read as a drop in spending. "So far" and "by
+ * this date" are only said of a month or a year still running: a rolling
+ * window is already as long as the one before it.
+ */
+function receiptCounts(
+	{ mode, months, selected }: ComparisonPlan,
+	comparison: Span,
+	selectedCount: number,
+	comparisonCount: number,
+): string {
+	const receipts = describeCount(selectedCount, "receipt");
+	const month = monthLong(comparison.from);
+	switch (mode) {
+		case "same-dates-last-month":
+			return selected.inProgress
+				? `${receipts} so far, ${comparisonCount} by this date in ${month}`
+				: `${receipts}, ${comparisonCount} on the same dates in ${month}`;
+		case "previous-month":
+			return `${receipts} in ${monthLong(selected.from)}, ${comparisonCount} in ${month}`;
+		case "previous-months":
+			return `${receipts}, ${comparisonCount} in the previous ${months} months`;
+		case "same-dates-last-year":
+			return selected.inProgress
+				? `${receipts} so far, ${comparisonCount} by this date last year`
+				: `${receipts} this year, ${comparisonCount} last year`;
+		default: {
+			const days = daysIn(comparison.from, comparison.to);
+			return days === 1
+				? `${receipts}, ${comparisonCount} the day before`
+				: `${receipts}, ${comparisonCount} in the previous ${days} days`;
+		}
+	}
+}
+
 export interface PeriodComparisonInput {
 	plan: ComparisonPlan;
 	selectedTotals: Totals;
@@ -605,6 +645,7 @@ export function buildPeriodComparison({
 			strip: {
 				kind: "info",
 				sentence: lead ? `${lead}. ${summary}.` : `${summary}.`,
+				counts: null,
 				detail,
 				note,
 				compactSentence: `${summary}.`,
@@ -633,6 +674,12 @@ export function buildPeriodComparison({
 			: showPercent
 				? `${amount}, ${percent}% ${kind} ${basis}`
 				: `${amount} ${kind} ${basis}`;
+	const counts = receiptCounts(
+		plan,
+		comparison,
+		selectedTotals.receiptCount,
+		comparisonTotals.receiptCount,
+	);
 	const detail = `Compared with ${datesText(comparison)}`;
 
 	return {
@@ -652,6 +699,7 @@ export function buildPeriodComparison({
 		strip: {
 			kind,
 			sentence: `${lead ? `${lead} · ` : ""}${measured(wording.basis)}.`,
+			counts,
 			detail,
 			note,
 			compactSentence: progressLine,
@@ -659,6 +707,7 @@ export function buildPeriodComparison({
 		headline: {
 			kind,
 			sentence: measured(wording.headlineBasis),
+			counts,
 			detail,
 		},
 		subtitle: wording.subtitle,
@@ -766,6 +815,7 @@ export function buildMonthlyColumns({
 				: {
 						kind: "info",
 						sentence: lines[0],
+						counts: null,
 						detail: null,
 						note: lines[1] ?? null,
 						// No header box carries anything for this view, so a phone gets

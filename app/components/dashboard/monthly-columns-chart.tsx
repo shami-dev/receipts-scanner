@@ -21,15 +21,15 @@ import type { MonthlyColumns } from "~/lib/period-comparison";
  * its total and receipt count in a `ChartTooltip`. From a 448px panel each
  * column also prints its whole-euro figure, faded while the tooltip covers it.
  *
- * The body is `h-74` (296px), as the comparison's is, so the panel doesn't
- * resize when the period changes.
+ * The body is `h-74` (296px) and `h-79` from `sm`, as the comparison's is, so
+ * the panel doesn't resize when the period changes.
  */
 export function MonthlyColumnsChart({ months }: { months: MonthlyColumns }) {
 	const { columns, ticks, strip } = months;
 
 	return (
 		<div className="@container">
-			<div className="flex h-74 flex-col gap-3 px-4 py-4">
+			<div className="flex h-74 flex-col gap-3 px-4 py-4 sm:h-79">
 				{/* Room above the columns for the printed figure. */}
 				<div className="ml-14 flex min-h-0 flex-1 flex-col">
 					<div className="relative mt-6 min-h-0 flex-1">
