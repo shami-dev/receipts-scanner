@@ -16,6 +16,7 @@ import {
 	type ReceiptDraft,
 	removeItem,
 	removeItemDiscount,
+	resumeReceiptDraft,
 	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
@@ -66,8 +67,8 @@ export function useReceiptDraft(
 	extracted: ExtractedReceipt,
 	resumeFrom?: ReceiptDraft | null,
 ): UseReceiptDraft {
-	const [draft, setDraft] = useState<ReceiptDraft>(
-		() => resumeFrom ?? createReceiptDraft(extracted),
+	const [draft, setDraft] = useState<ReceiptDraft>(() =>
+		resumeFrom ? resumeReceiptDraft(resumeFrom) : createReceiptDraft(extracted),
 	);
 
 	const setStoreField = useCallback(

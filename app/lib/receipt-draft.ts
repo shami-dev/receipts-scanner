@@ -3,7 +3,9 @@ import type {
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
 import { splitDepositLines } from "~/lib/receipt-deposits";
+import { printedUnitPriceCents } from "~/lib/receipt-net-price";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
+import { isMeasuredUnit } from "~/lib/reconciliation";
 import { canonicalStoreName } from "~/lib/store-name";
 
 /**
@@ -167,7 +169,7 @@ function setPriceCents(
 /** The input string for a price field, formatted from the item's current cents. */
 function priceInputFor(field: PriceField, item: ExtractedReceiptItem): string {
 	return field === "unit"
-		? unitPriceToInput(item.unitPriceCents)
+		? unitPriceToInput(item)
 		: centsToInput(item.totalPriceCents);
 }
 
@@ -236,12 +238,42 @@ export function depositToInput(cents: number): string {
 }
 
 /**
- * The unit-price input needs a number, but the receipt may not have printed a
- * unit price at all. An unprinted one shows as `0.00` and only becomes a real
- * `0` if the user actually types in the field.
+ * What the unit-price field shows. A receipt often prints none — one pack at
+ * €2.40 has only the €2.40 — and the field then shows what the line works out
+ * to per unit, before any discount, like a printed one. Only the text: the
+ * model keeps its `null` until the user types, so nothing claims the receipt
+ * printed it.
+ *
+ * Blank for a line sold by weight or volume with no amount printed: there is
+ * nothing to work a price per kg out from.
  */
-export function unitPriceToInput(cents: number | null): string {
-	return centsToInput(cents ?? 0);
+export function unitPriceToInput(
+	item: Pick<
+		ExtractedReceiptItem,
+		"unitPriceCents" | "totalPriceCents" | "discountCents" | "quantity" | "unit"
+	>,
+): string {
+	const printed = printedUnitPriceCents(item);
+	if (printed !== null) return centsToInput(printed);
+	if (isMeasuredUnit(item.unit) && item.quantity === null) return "";
+	const quantity = item.quantity ?? 1;
+	const beforeDiscountCents = item.totalPriceCents + (item.discountCents ?? 0);
+	return centsToInput(
+		quantity > 0
+			? Math.round(beforeDiscountCents / quantity)
+			: beforeDiscountCents,
+	);
+}
+
+/**
+ * Brings a worked-out unit price (`unitPriceToInput`) back in step after a
+ * change to the quantity or unit it was worked out from. One the receipt
+ * printed or the user typed stands as it is.
+ */
+function withWorkedOutUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
+	return entry.manual || printedUnitPriceCents(entry.item) !== null
+		? entry
+		: { ...entry, unitInput: unitPriceToInput(entry.item) };
 }
 
 /** `<input type="date">` wants `YYYY-MM-DD`; the model holds an ISO string. */
@@ -295,12 +327,20 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 			id: index,
 			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
 			quantityInput: quantityInputFor(item.quantity),
-			unitInput: unitPriceToInput(item.unitPriceCents),
+			unitInput: unitPriceToInput(item),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
 		nextItemId: items.length,
 		excludedCents: 0,
 	};
+}
+
+/**
+ * A draft parked with "Review later", ready to edit again. One parked before
+ * unprinted unit prices were worked out still holds "0.00" as their text.
+ */
+export function resumeReceiptDraft(draft: ReceiptDraft): ReceiptDraft {
+	return { ...draft, items: draft.items.map(withWorkedOutUnitPrice) };
 }
 
 export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
@@ -514,23 +554,25 @@ export function updateItemField<Field extends EditableItemField>(
 			// the food insights, and filing it anywhere else puts it back.
 			item.pantryRelevant = !isNotFood(item);
 		}
-		return {
+		const next = {
 			...entry,
 			item,
 			...(entry.manual && field === "category"
 				? { manual: { categoryChosen: true } }
 				: {}),
 		};
+		return field === "unit" ? withWorkedOutUnitPrice(next) : next;
 	});
 }
 
 /**
- * A hand-added row has no unit-price field — its line total is what the user
- * copies off the paper — so a quantity change re-derives the unit price from
- * that total rather than leaving the first one standing.
+ * A quantity change re-derives a unit price that came from the total rather
+ * than leaving the first one standing: always on a hand-added row, which has
+ * no unit-price field — its line total is what the user copies off the paper —
+ * and on a scanned one whose receipt printed none.
  */
-function withManualUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
-	if (!entry.manual) return entry;
+function withDerivedUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
+	if (!entry.manual) return withWorkedOutUnitPrice(entry);
 	const item = setPriceCents(entry.item, "total", entry.item.totalPriceCents);
 	return {
 		...entry,
@@ -558,7 +600,7 @@ export function updateItemQuantityInput(
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
 		const quantity = Number.parseFloat(value);
-		return withManualUnitPrice({
+		return withDerivedUnitPrice({
 			...entry,
 			quantityInput: value,
 			item:
@@ -579,7 +621,7 @@ export function commitItemQuantity(
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
 		if (entry.manual && entry.quantityInput.trim() === "") {
-			return withManualUnitPrice({
+			return withDerivedUnitPrice({
 				...entry,
 				quantityInput: "",
 				item: { ...entry.item, quantity: null },
@@ -588,7 +630,7 @@ export function commitItemQuantity(
 		const parsed = Number.parseFloat(entry.quantityInput);
 		const quantity =
 			Number.isNaN(parsed) || parsed < 0 ? (entry.item.quantity ?? 1) : parsed;
-		return withManualUnitPrice({
+		return withDerivedUnitPrice({
 			...entry,
 			quantityInput: String(quantity),
 			item: { ...entry.item, quantity },
@@ -617,6 +659,13 @@ export function updateItemPriceInput(
 	});
 }
 
+/**
+ * Blur on a price field: tidy its text to two decimals. The amount itself was
+ * written on each keystroke (`updateItemPriceInput`), so this must not write it
+ * again — passing through a field untouched would then edit the line: a
+ * worked-out unit price would replace the printed total, a discounted line
+ * would lose its discount, and a weighed one its printed price per kg.
+ */
 export function commitItemPrice(
 	draft: ReceiptDraft,
 	id: number,
@@ -633,14 +682,9 @@ export function commitItemPrice(
 				item: setPriceCents(entry.item, field, 0),
 			};
 		}
-		const amount = parseAmount(entry[INPUT_FIELD[field]]);
-		const item = setPriceCents(entry.item, field, Math.round(amount * 100));
-		const other = OTHER_PRICE_FIELD[field];
 		return {
 			...entry,
-			[INPUT_FIELD[field]]: amount.toFixed(2),
-			[INPUT_FIELD[other]]: priceInputFor(other, item),
-			item,
+			[INPUT_FIELD[field]]: priceInputFor(field, entry.item),
 		};
 	});
 }

@@ -37,6 +37,25 @@ type PricedLine = Pick<
 };
 
 /**
+ * The per-unit price the receipt printed, or `null` when it printed none.
+ *
+ * A model asked for `null` sometimes answers `0` instead. On a line that cost
+ * something, that is not a price anyone charged, so it is read as unprinted
+ * too — taken literally, it would be saved as a price of €0.00.
+ */
+export function printedUnitPriceCents(
+	line: Pick<
+		PricedLine,
+		"unitPriceCents" | "totalPriceCents" | "discountCents"
+	>,
+): number | null {
+	const beforeDiscountCents = line.totalPriceCents + (line.discountCents ?? 0);
+	return line.unitPriceCents === 0 && beforeDiscountCents !== 0
+		? null
+		: line.unitPriceCents;
+}
+
+/**
  * A line's net quantity, unit price and total.
  *
  * - `quantity` is `1` when the receipt printed none. The extraction prompt
@@ -56,11 +75,12 @@ export function toNetLine(line: PricedLine): NetLine {
 	// it, and `undefined !== 0` would otherwise send every such line down the
 	// derive branch.
 	const discountCents = line.discountCents ?? 0;
+	const unitPriceCents = printedUnitPriceCents(line);
 
-	if (discountCents === 0 && line.unitPriceCents !== null) {
+	if (discountCents === 0 && unitPriceCents !== null) {
 		return {
 			quantity,
-			unitPriceCents: line.unitPriceCents,
+			unitPriceCents,
 			totalPriceCents: line.totalPriceCents,
 		};
 	}
