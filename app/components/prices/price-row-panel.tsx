@@ -60,7 +60,7 @@ function PriceRow({ card }: { card: PriceCard }) {
 }
 
 /** The arrow on whatever opens; the caller turns it, since each has its own `group`. */
-function Caret({ className }: { className: string }) {
+export function Caret({ className }: { className: string }) {
 	return (
 		<CaretDownIcon
 			aria-hidden="true"

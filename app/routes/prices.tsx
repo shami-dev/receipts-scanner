@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { PanelCard } from "~/components/dashboard/panel-card";
 import { PriceHistoryCard } from "~/components/prices/price-history-card";
 import { PriceRowPanel } from "~/components/prices/price-row-panel";
+import { StoreComparisonPanel } from "~/components/prices/store-comparison-panel";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { userContext } from "~/lib/context";
 import { describeCount } from "~/lib/format";
@@ -12,6 +13,7 @@ import {
 } from "~/lib/price-history";
 import { buildPricesPage } from "~/lib/price-history-cards";
 import { getPriceHistoryPurchasesForUser } from "~/lib/receipts.server";
+import { buildStoreComparisons } from "~/lib/store-comparison";
 
 import type { Route } from "./+types/prices";
 
@@ -23,10 +25,13 @@ export async function loader({ context }: Route.LoaderArgs) {
 		(sum, count) => sum + count,
 		0,
 	);
-	return buildPricesPage(
-		rankPriceHistoryBySpend(buildPriceHistory(purchases)),
-		omitted,
-	);
+	return {
+		...buildPricesPage(
+			rankPriceHistoryBySpend(buildPriceHistory(purchases)),
+			omitted,
+		),
+		compare: buildStoreComparisons(purchases, new Date()),
+	};
 }
 
 /**
@@ -48,17 +53,29 @@ export function meta() {
 }
 
 /**
- * "Prices": every product bought in two or more months, in four groups —
- * price changes first, as full cards, then the products with no change to
- * show, as panels of rows that open into the same chart. The last group,
- * "Same price", is often the longest, so it starts closed. Most spent first
- * inside each group.
+ * "Prices": first which store is cheapest for the kinds of product bought in
+ * two or more ("Compare stores"), then every product bought in two or more
+ * months, in four groups — price changes first, as full cards, then the
+ * products with no change to show, as panels of rows that open into the same
+ * chart. The last group, "Same price", is often the longest, so it starts
+ * closed. Most spent first inside each group.
  */
 export default function Prices({ loaderData }: Route.ComponentProps) {
-	const { productCount, changed, pack, noComparison, same, omittedNote } =
-		loaderData;
+	const {
+		compare,
+		productCount,
+		changed,
+		pack,
+		noComparison,
+		same,
+		omittedNote,
+	} = loaderData;
+	const hasCompare =
+		compare.comparisons.length > 0 || compare.missingSizes.length > 0;
 	/** "Same price" has the least to say, so it waits closed unless it's all there is. */
-	const collapseSame = Boolean(changed.length > 0 || pack || noComparison);
+	const collapseSame = Boolean(
+		hasCompare || changed.length > 0 || pack || noComparison,
+	);
 	return (
 		<>
 			{/* Full-bleed rule, like the dashboard's header: the negative margins
@@ -86,13 +103,14 @@ export default function Prices({ loaderData }: Route.ComponentProps) {
 			</header>
 
 			<main className="mx-auto flex max-w-7xl flex-col gap-5">
-				{productCount === 0 ? (
+				{hasCompare && <StoreComparisonPanel group={compare} />}
+				{productCount === 0 && !hasCompare ? (
 					<PanelCard>
 						<div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
 							<h2 className="font-medium text-base">Nothing to compare yet</h2>
 							<p className="text-pretty text-base-content/70 text-sm">
 								A product shows up here once you&apos;ve bought it in two
-								different months.
+								different months or in two stores.
 							</p>
 							<Link to="/upload" className="btn btn-primary btn-sm mt-2">
 								Upload receipts
