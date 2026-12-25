@@ -170,8 +170,14 @@ describe("isWritableReceiptEdit", () => {
 	it("rejects a size that doesn't read, unless the line takes none", () => {
 		const items = [makeItem({ packSize: "a big one" })];
 		expect(isWritableReceiptEdit(makeExtracted({ items }))).toBe(false);
-		const weighed = [makeItem({ packSize: "a big one", unit: "kg" })];
-		expect(isWritableReceiptEdit(makeExtracted({ items: weighed }))).toBe(true);
+		const notFood = [
+			makeItem({
+				packSize: "a big one",
+				category: "OTHER",
+				subcategory: "Not Food",
+			}),
+		];
+		expect(isWritableReceiptEdit(makeExtracted({ items: notFood }))).toBe(true);
 		const wrongType = [asItem({ ...makeItem(), packSize: 500 })];
 		expect(isWritableReceiptEdit(makeExtracted({ items: wrongType }))).toBe(
 			false,

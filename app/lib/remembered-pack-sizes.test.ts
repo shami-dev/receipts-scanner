@@ -11,6 +11,7 @@ import {
 	createReceiptDraft,
 	draftMatchesExtraction,
 	updateItemField,
+	updateItemPackSizeInput,
 	updateStore,
 } from "~/lib/receipt-draft";
 import {
@@ -151,7 +152,7 @@ describe("reviewing an item with last time's size", () => {
 	const start = () =>
 		withRememberedPackSizes(receiptOf([item(PASTA)]), [typed()]);
 	const type = (draft: ReturnType<typeof createReceiptDraft>, size: string) =>
-		commitItemPackSize(updateItemField(draft, 0, "packSize", size), 0);
+		commitItemPackSize(updateItemPackSizeInput(draft, 0, size), 0);
 
 	it("counts as untouched until something is changed", () => {
 		const draft = commitItemPackSize(createReceiptDraft(start()), 0);

@@ -1,6 +1,11 @@
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { asPacksSold, linePackSize, storedPackSize } from "~/lib/pack-size";
+import {
+	asPacksSold,
+	linePackSize,
+	packSizeInput,
+	storedPackSize,
+} from "~/lib/pack-size";
 import { formatDeposit } from "~/lib/receipt-deposits";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
@@ -8,6 +13,25 @@ import {
 	isValidCategoryId,
 } from "~/lib/receipt-taxonomy";
 import type { ReceiptDetail } from "~/lib/receipts.server";
+import { isMeasuredUnit } from "~/lib/reconciliation";
+
+/**
+ * The unit price a saved line's receipt printed, as far as the row can say.
+ *
+ * A weighed line with no weight printed is saved with its total standing in for
+ * the price (`toNetLine`). Read back as it is, that would pass for a price per
+ * kg nobody printed.
+ */
+function savedUnitPriceCents(
+	item: ReceiptDetail["items"][number],
+): number | null {
+	const isStandIn =
+		item.unit !== null &&
+		isMeasuredUnit(item.unit) &&
+		item.quantityPrinted === null &&
+		item.unitPriceCents === item.totalPriceCents;
+	return isStandIn ? null : item.unitPriceCents;
+}
 
 /**
  * A saved receipt in the extraction's shape, so the edit form can run through
@@ -59,7 +83,7 @@ export function savedReceiptToExtraction(
 					quantity: item.unit === null ? item.quantity : item.quantityPrinted,
 					unit:
 						item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
-					unitPriceCents: item.unitPriceCents,
+					unitPriceCents: savedUnitPriceCents(item),
 					grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
 					discountCents: item.discountCents ?? 0,
 					totalPriceCents: item.totalPriceCents,
@@ -98,6 +122,10 @@ function placeLabel(item: ReceiptItemDraft["item"]): string {
 	return subcategory ? `${subcategory} (${category})` : category;
 }
 
+/** How many the Qty field says: one of anything sold by weight. */
+const howMany = (item: ReceiptItemDraft["item"]) =>
+	isMeasuredUnit(item.unit) ? 1 : (item.quantity ?? 1);
+
 /**
  * "size 300 ml → 500 g", or `null`. Judged on what would be stored, so a size
  * that only follows an edited name isn't a change of its own: the new name
@@ -107,12 +135,16 @@ function describeSizeChange(
 	was: ReceiptItemDraft["item"],
 	now: ReceiptItemDraft["item"],
 ): string | null {
-	if (storedPackSize(was) === storedPackSize(now)) return null;
+	const weighed = isMeasuredUnit(was.unit) || isMeasuredUnit(now.unit);
+	if (!weighed && storedPackSize(was) === storedPackSize(now)) return null;
 	const label = (item: ReceiptItemDraft["item"]) =>
-		linePackSize(item)?.label ?? "none";
-	return label(was) === label(now)
-		? null
-		: `size ${label(was)} → ${label(now)}`;
+		(isMeasuredUnit(item.unit)
+			? packSizeInput({ ...item, packSize: undefined })
+			: linePackSize(item)?.label) || "none";
+	if (label(was) !== label(now)) return `size ${label(was)} → ${label(now)}`;
+	// The same kilo, weighed out now where it was a pack before.
+	if (isMeasuredUnit(was.unit) === isMeasuredUnit(now.unit)) return null;
+	return isMeasuredUnit(now.unit) ? "sold by weight" : "sold by the piece";
 }
 
 /** Every way one line differs from how it was saved, each as one short phrase. */
@@ -140,10 +172,8 @@ function describeLineChanges(
 	if (was.productType.trim() !== now.productType.trim()) {
 		changes.push(`${name}: ${was.productType} → ${now.productType}`);
 	}
-	if ((was.quantity ?? 1) !== (now.quantity ?? 1)) {
-		changes.push(
-			`${name}: quantity ${was.quantity ?? 1} → ${now.quantity ?? 1}`,
-		);
+	if (howMany(was) !== howMany(now)) {
+		changes.push(`${name}: quantity ${howMany(was)} → ${howMany(now)}`);
 	}
 	const sizeChange = describeSizeChange(was, now);
 	if (sizeChange) changes.push(`${name}: ${sizeChange}`);
@@ -170,9 +200,8 @@ function describeLineChanges(
  *
  * Lines are matched by their draft id, which `createReceiptDraft` assigns from
  * the saved order and `addItem` never reuses, so a removal can't make the lines
- * after it read as renamed. Only what is stored is compared — the unit and tax
- * fields are form-only on a saved receipt and never reach the database, so
- * touching them is not a change.
+ * after it read as renamed. The amounts read as the form shows them: how many,
+ * and how much in each.
  */
 export function describeDraftChanges(
 	before: ReceiptDraft,

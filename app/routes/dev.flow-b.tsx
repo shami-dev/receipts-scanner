@@ -717,6 +717,7 @@ export default function DevFlowB() {
 												onFieldChange={actions.setItemField}
 												onQuantityChange={actions.setItemQuantityInput}
 												onQuantityBlur={actions.commitItemQuantityInput}
+												onPackSizeChange={actions.setItemPackSizeInput}
 												onPackSizeBlur={actions.commitItemPackSizeInput}
 												onPriceChange={actions.setItemPriceInput}
 												onPriceBlur={actions.commitItemPriceInput}

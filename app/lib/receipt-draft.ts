@@ -2,7 +2,12 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
-import { isPackSizeReadable, tidyPackSize } from "~/lib/pack-size";
+import {
+	isPackSizeReadable,
+	readWeighedAmount,
+	tidyPackSize,
+} from "~/lib/pack-size";
+import { readTypedPackSize } from "~/lib/product-name";
 import { splitDepositLines } from "~/lib/receipt-deposits";
 import { printedUnitPriceCents } from "~/lib/receipt-net-price";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
@@ -41,6 +46,15 @@ export type ReceiptItemDraft = {
 	 * id from the start, and "OTHER" sitting there untouched is not a choice.
 	 */
 	manual?: { categoryChosen: boolean };
+	/**
+	 * How the line was sold before Qty or Size turned it from counted into
+	 * weighed, or the other way round (`soldAs`). Set only while it differs, so
+	 * that putting the fields back puts the line back, printed price included.
+	 */
+	soldBefore?: Pick<
+		ExtractedReceiptItem,
+		"unit" | "unitPriceCents" | "grossPriceCents"
+	>;
 };
 
 export type ReceiptDraft = {
@@ -147,6 +161,22 @@ function setPriceCents(
 ): ExtractedReceiptItem {
 	const quantity = item.quantity ?? 1;
 
+	if (isWeightUnknown(item)) {
+		// A price per kg and a total with no weight between them: neither says
+		// anything about the other.
+		if (field === "unit" && item.unitPriceCents !== null) {
+			return { ...item, unitPriceCents: cents };
+		}
+		const discountCents = field === "unit" ? 0 : item.discountCents;
+		return {
+			...item,
+			totalPriceCents: cents,
+			discountCents,
+			...(field === "unit" && { loyaltyDiscountCents: 0 }),
+			grossPriceCents: cents + (discountCents ?? 0),
+		};
+	}
+
 	if (field === "unit") {
 		const totalPriceCents = Math.round(quantity * cents);
 		return {
@@ -168,6 +198,40 @@ function setPriceCents(
 	};
 }
 
+/**
+ * Something sold by weight or volume whose receipt didn't print how much. Its
+ * Size is blank, and there is no price per kg to work out.
+ */
+function isWeightUnknown(
+	item: Pick<ExtractedReceiptItem, "unit" | "quantity">,
+): boolean {
+	return isMeasuredUnit(item.unit) && item.quantity === null;
+}
+
+/**
+ * With no weight printed, only a unit price tells whether the price field holds
+ * a price per kg (`isPricedPerMeasure`), so a scan's `0` for "none" can't stay.
+ */
+function withKnownPriceKind(item: ExtractedReceiptItem): ExtractedReceiptItem {
+	return isWeightUnknown(item)
+		? { ...item, unitPriceCents: printedUnitPriceCents(item) }
+		: item;
+}
+
+/**
+ * Whether the line's unit price is a price per kg or l. Not so for a weight
+ * nobody knows, unless the receipt printed the price: the field then shows the
+ * price of the one thing bought.
+ */
+export function isPricedPerMeasure(
+	item: Pick<ExtractedReceiptItem, "unit" | "quantity" | "unitPriceCents">,
+): boolean {
+	return (
+		isMeasuredUnit(item.unit) &&
+		(item.quantity !== null || item.unitPriceCents !== null)
+	);
+}
+
 /** The input string for a price field, formatted from the item's current cents. */
 function priceInputFor(field: PriceField, item: ExtractedReceiptItem): string {
 	return field === "unit"
@@ -175,11 +239,16 @@ function priceInputFor(field: PriceField, item: ExtractedReceiptItem): string {
 		: centsToInput(item.totalPriceCents);
 }
 
-/** A receipt that printed no quantity is read as one — the same reading
- * `setPriceCents` gives the field and `toNetLine` gives it again at
- * persistence. */
-function quantityInputFor(quantity: number | null): string {
-	return String(quantity ?? 1);
+/**
+ * What the Qty field starts out as: how many were bought. That is one for
+ * something sold by weight, whose weight is its Size. A receipt that printed no
+ * quantity is read as one too — the same reading `setPriceCents` gives the
+ * field and `toNetLine` gives it again at persistence.
+ */
+function quantityInputFor(
+	item: Pick<ExtractedReceiptItem, "unit" | "quantity">,
+): string {
+	return isMeasuredUnit(item.unit) ? "1" : String(item.quantity ?? 1);
 }
 
 /**
@@ -245,9 +314,6 @@ export function depositToInput(cents: number): string {
  * to per unit, before any discount, like a printed one. Only the text: the
  * model keeps its `null` until the user types, so nothing claims the receipt
  * printed it.
- *
- * Blank for a line sold by weight or volume with no amount printed: there is
- * nothing to work a price per kg out from.
  */
 export function unitPriceToInput(
 	item: Pick<
@@ -257,7 +323,6 @@ export function unitPriceToInput(
 ): string {
 	const printed = printedUnitPriceCents(item);
 	if (printed !== null) return centsToInput(printed);
-	if (isMeasuredUnit(item.unit) && item.quantity === null) return "";
 	const quantity = item.quantity ?? 1;
 	const beforeDiscountCents = item.totalPriceCents + (item.discountCents ?? 0);
 	return centsToInput(
@@ -269,7 +334,7 @@ export function unitPriceToInput(
 
 /**
  * Brings a worked-out unit price (`unitPriceToInput`) back in step after a
- * change to the quantity or unit it was worked out from. One the receipt
+ * change to the quantity it was worked out from. One the receipt
  * printed or the user typed stands as it is.
  */
 function withWorkedOutUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
@@ -327,8 +392,11 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 		depositInput: depositToInput(depositCents),
 		items: items.map((item, index) => ({
 			id: index,
-			item: { ...item, pantryRelevant: item.pantryRelevant !== false },
-			quantityInput: quantityInputFor(item.quantity),
+			item: {
+				...withKnownPriceKind(item),
+				pantryRelevant: item.pantryRelevant !== false,
+			},
+			quantityInput: quantityInputFor(item),
 			unitInput: unitPriceToInput(item),
 			totalInput: centsToInput(item.totalPriceCents),
 		})),
@@ -339,10 +407,24 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 
 /**
  * A draft parked with "Review later", ready to edit again. One parked before
- * unprinted unit prices were worked out still holds "0.00" as their text.
+ * unprinted unit prices were worked out still holds "0.00" as their text, and
+ * one parked before weights moved to Size holds them in Qty.
  */
 export function resumeReceiptDraft(draft: ReceiptDraft): ReceiptDraft {
-	return { ...draft, items: draft.items.map(withWorkedOutUnitPrice) };
+	return {
+		...draft,
+		items: draft.items.map((entry) =>
+			withWorkedOutUnitPrice(
+				isMeasuredUnit(entry.item.unit)
+					? {
+							...entry,
+							item: withKnownPriceKind(entry.item),
+							quantityInput: "1",
+						}
+					: entry,
+			),
+		),
+	};
 }
 
 export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
@@ -547,13 +629,13 @@ function mapItem(
 }
 
 /**
- * The four money fields and `quantity` are excluded on purpose. The money
- * fields are bound to each other by `gross - discount === total`, and a
+ * The four money fields and the amount bought are excluded on purpose. The
+ * money fields are bound to each other by `gross - discount === total`, and a
  * straight write here would break that silently — `updateItemPriceInput` /
- * `commitItemPrice` are the way in. `quantity` has its own raw-text mirror
- * (`quantityInput`) for the same reason the money fields do: a straight write
- * would desync it from whatever the user is mid-typing — `updateItemQuantityInput`
- * / `commitItemQuantity` are the way in.
+ * `commitItemPrice` are the way in. `quantity`, `unit` and `packSize` are what
+ * the Qty and Size fields say between them, so they only change together —
+ * `updateItemQuantityInput` / `commitItemQuantity` and `updateItemPackSizeInput`
+ * / `commitItemPackSize` are the way in.
  */
 export type EditableItemField = Exclude<
 	keyof ExtractedReceiptItem,
@@ -562,6 +644,8 @@ export type EditableItemField = Exclude<
 	| "discountCents"
 	| "totalPriceCents"
 	| "quantity"
+	| "unit"
+	| "packSize"
 >;
 
 export function updateItemField<Field extends EditableItemField>(
@@ -585,20 +669,110 @@ export function updateItemField<Field extends EditableItemField>(
 			// the food insights, and filing it anywhere else puts it back.
 			item.pantryRelevant = !isNotFood(item);
 		}
-		const next = {
+		return {
 			...entry,
 			item,
 			...(entry.manual && field === "category"
 				? { manual: { categoryChosen: true } }
 				: {}),
 		};
-		return field === "unit" ? withWorkedOutUnitPrice(next) : next;
+	});
+}
+
+type AmountSold = Pick<ExtractedReceiptItem, "unit" | "quantity">;
+
+/**
+ * What the Qty and Size fields say between them. One thing weighed out is its
+ * weight (1 × 0.514 kg is 0.514 kg); anything else is that many packs. `null`
+ * while the size doesn't read.
+ *
+ * Blank says nothing, so the line is then sold the way it came: by a weight
+ * nobody knows, or as one piece. A weight typed over a weight stays one.
+ */
+function amountOnScreen(
+	entry: ReceiptItemDraft,
+	count: number,
+	size: string,
+): AmountSold | null {
+	if (count !== 1) return { unit: "pieces", quantity: count };
+	const { unit: cameAs } = entry.soldBefore ?? entry.item;
+	if (size.trim() === "") {
+		return { unit: cameAs, quantity: isMeasuredUnit(cameAs) ? null : 1 };
+	}
+	const soldBy = isMeasuredUnit(entry.item.unit) ? entry.item.unit : cameAs;
+	return (
+		readWeighedAmount(size, soldBy) ??
+		(readTypedPackSize(size) ? { unit: "pieces", quantity: 1 } : null)
+	);
+}
+
+/**
+ * The line sold as `amount`. Going from counted to weighed, or back, its unit
+ * price priced the other thing, so it is dropped and worked out afresh — unless
+ * it fits the new amount too, as when a scan read bananas at 2.99/kg as one
+ * piece, or the line is only going back to what it was.
+ */
+function soldAs(entry: ReceiptItemDraft, amount: AmountSold): ReceiptItemDraft {
+	const { soldBefore, ...rest } = entry;
+	const { unit, unitPriceCents, grossPriceCents } = entry.item;
+	const item = { ...entry.item, ...amount };
+	if (amount.unit === unit) return { ...entry, item };
+
+	const goingBack = amount.unit === soldBefore?.unit;
+	const fits =
+		unitPriceCents !== null &&
+		amount.quantity !== null &&
+		Math.abs(Math.round(amount.quantity * unitPriceCents) - grossPriceCents) <=
+			1;
+	const priced = {
+		...item,
+		unitPriceCents:
+			goingBack && grossPriceCents === soldBefore.grossPriceCents
+				? soldBefore.unitPriceCents
+				: fits
+					? unitPriceCents
+					: null,
+	};
+	return {
+		...rest,
+		...(!goingBack && {
+			soldBefore: soldBefore ?? { unit, unitPriceCents, grossPriceCents },
+		}),
+		item: priced,
+		unitInput: unitPriceToInput(priced),
+	};
+}
+
+/**
+ * Keystroke on the Size field: keep the raw text, and sell the line as what the
+ * two fields now say (`amountOnScreen`). Text that doesn't read yet moves
+ * nothing but itself.
+ */
+export function updateItemPackSizeInput(
+	draft: ReceiptDraft,
+	id: number,
+	value: string,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => {
+		const { unit, quantity } = entry.item;
+		const typed = { ...entry, item: { ...entry.item, packSize: value } };
+		const count = isMeasuredUnit(unit) ? 1 : (quantity ?? 1);
+		const amount = amountOnScreen(entry, count, value);
+		// Still so many packs: only what each holds has changed.
+		if (!amount || (amount.unit === "pieces" && unit === "pieces")) {
+			return typed;
+		}
+		return withDerivedUnitPrice({
+			...soldAs(typed, amount),
+			quantityInput: "1",
+		});
 	});
 }
 
 /**
  * Blur on the Size field: write the size the one way sizes are written, and
- * let go of it again if it says what the name does (`tidyPackSize`).
+ * let go of it again if it says what the name does (`tidyPackSize`), or if it
+ * is a weight, which the line's quantity and unit now hold.
  */
 export function commitItemPackSize(
 	draft: ReceiptDraft,
@@ -606,7 +780,13 @@ export function commitItemPackSize(
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => ({
 		...entry,
-		item: { ...entry.item, packSize: tidyPackSize(entry.item) },
+		item: {
+			...entry.item,
+			packSize:
+				isMeasuredUnit(entry.item.unit) && isPackSizeReadable(entry.item)
+					? undefined
+					: tidyPackSize(entry.item),
+		},
 	}));
 }
 
@@ -637,6 +817,9 @@ function withDerivedUnitPrice(entry: ReceiptItemDraft): ReceiptItemDraft {
  * the last good quantity in place rather than adopting either. That "last
  * good quantity" is exactly what `commitItemQuantity` falls back to on blur,
  * so the two only agree if this never writes a value blur would reject.
+ *
+ * Something sold by weight is one of it, whatever it weighs. Any other number
+ * makes it that many packs of that weight; back at one, it is weighed again.
  */
 export function updateItemQuantityInput(
 	draft: ReceiptDraft,
@@ -644,14 +827,36 @@ export function updateItemQuantityInput(
 	value: string,
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
+		const { item } = entry;
+		const typed = { ...entry, quantityInput: value };
 		const quantity = Number.parseFloat(value);
+		const weighed = isMeasuredUnit(item.unit);
+		if (Number.isNaN(quantity) || quantity < 0) {
+			return withDerivedUnitPrice(typed);
+		}
+		if (weighed && quantity === 0) return typed;
+		// The number already there, typed again.
+		if (quantity === (weighed ? 1 : item.quantity)) {
+			return withDerivedUnitPrice(typed);
+		}
+
+		// A weight becomes the size of the packs. It is written the way scales
+		// print it, so that at one it reads as a weight again.
+		const weight =
+			weighed && item.quantity
+				? `${item.quantity.toFixed(3)} ${item.unit}`
+				: "";
+		const size = item.packSize ?? weight;
+		const sold = soldAs(
+			typed,
+			amountOnScreen(entry, quantity, size) ?? { unit: "pieces", quantity },
+		);
+		const packSize = isMeasuredUnit(sold.item.unit)
+			? undefined
+			: size || item.packSize;
 		return withDerivedUnitPrice({
-			...entry,
-			quantityInput: value,
-			item:
-				Number.isNaN(quantity) || quantity < 0
-					? entry.item
-					: { ...entry.item, quantity },
+			...sold,
+			item: { ...sold.item, packSize },
 		});
 	});
 }
@@ -665,6 +870,11 @@ export function commitItemQuantity(
 	id: number,
 ): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
+		// Its weight is in Size, and a weight nobody printed must not turn into
+		// 1 kg because someone passed through this field.
+		if (isMeasuredUnit(entry.item.unit)) {
+			return { ...entry, quantityInput: "1" };
+		}
 		if (entry.manual && entry.quantityInput.trim() === "") {
 			return withDerivedUnitPrice({
 				...entry,
@@ -727,9 +937,16 @@ export function commitItemPrice(
 				item: setPriceCents(entry.item, field, 0),
 			};
 		}
+		// A price per kg cleared off a line of unknown weight is gone.
+		const cleared =
+			field === "unit" &&
+			isWeightUnknown(entry.item) &&
+			entry.item.unitPriceCents === 0;
+		const item = cleared ? { ...entry.item, unitPriceCents: null } : entry.item;
 		return {
 			...entry,
-			[INPUT_FIELD[field]]: priceInputFor(field, entry.item),
+			item,
+			[INPUT_FIELD[field]]: priceInputFor(field, item),
 		};
 	});
 }
@@ -762,6 +979,12 @@ export function removeItemDiscount(
 				: grossPriceCents;
 		const item = {
 			...setPriceCents(entry.item, "unit", unitCents),
+			// With no weight to divide by, a printed price per kg stands.
+			...(isWeightUnknown(entry.item) && {
+				unitPriceCents,
+				discountCents: 0,
+				loyaltyDiscountCents: 0,
+			}),
 			// Rounding the unit price can land the total a cent off the gross;
 			// the gross is what the line cost before the discount, so it wins.
 			grossPriceCents,

@@ -16,6 +16,7 @@ import {
 	createReceiptDraft,
 	draftMatchesExtraction,
 	updateItemField,
+	updateItemPackSizeInput,
 	validateDraft,
 } from "~/lib/receipt-draft";
 
@@ -97,7 +98,6 @@ describe("the size of a line", () => {
 	])("is none for a line %s", (_, overrides) => {
 		const line = item("SACOS 30L", 200, { ...overrides, packSize: "2 kg" });
 		expect(linePackSize(line)).toBeNull();
-		expect(pricePerMeasureText(line, "EUR")).toBeUndefined();
 		expect(storedPackSize(line)).toBeNull();
 	});
 
@@ -352,7 +352,7 @@ describe("editing a size", () => {
 		draft: ReturnType<typeof start>,
 		id: number,
 		packSize: string,
-	) => commitItemPackSize(updateItemField(draft, id, "packSize", packSize), id);
+	) => commitItemPackSize(updateItemPackSizeInput(draft, id, packSize), id);
 	const shown = (draft: ReturnType<typeof start>, id: number) =>
 		packSizeInput(draft.items[id].item);
 
@@ -409,7 +409,12 @@ describe("editing a size", () => {
 		expect(validateDraft(draft)).toBe(
 			"Enter the size of item 2 as a weight, volume or count, like 500 g or 12 pieces",
 		);
-		const weighed = updateItemField(draft, 1, "unit", "kg");
-		expect(validateDraft(weighed)).toBeNull();
+		const notFood = updateItemField(
+			updateItemField(draft, 1, "category", "OTHER"),
+			1,
+			"subcategory",
+			"Not Food",
+		);
+		expect(validateDraft(notFood)).toBeNull();
 	});
 });

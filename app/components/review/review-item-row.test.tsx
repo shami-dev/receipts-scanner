@@ -46,6 +46,7 @@ function rowOf(
 			onFieldChange={noop}
 			onQuantityChange={noop}
 			onQuantityBlur={noop}
+			onPackSizeChange={noop}
 			onPackSizeBlur={noop}
 			onPriceChange={noop}
 			onPriceBlur={noop}
@@ -58,7 +59,7 @@ function rowOf(
 
 /** The value an input is drawn with, or `undefined` when it isn't there. */
 function inputValue(html: string, id: string): string | undefined {
-	const input = html.match(new RegExp(`<input id="${id}"[^>]*>`))?.[0];
+	const input = html.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0];
 	return input?.match(/ value="([^"]*)"/)?.[1];
 }
 
@@ -103,17 +104,49 @@ describe("ReviewItemRow", () => {
 		expect(inputValue(html, "item-0-unitPrice")).toBeUndefined();
 	});
 
-	it("asks for none on an item sold by weight or volume, or not food", () => {
-		for (const overrides of [
-			{ unit: "kg" as const },
-			{ unit: "l" as const },
-			{ category: "OTHER" as const, subcategory: "Not Food" },
-		]) {
-			const html = rowOf({ ...line, ...overrides });
-			expect(inputValue(html, "item-0-size")).toBeUndefined();
-			expect(inputValue(html, "item-0-unitPrice")).toBeDefined();
-			expect(inputValue(html, "item-0-totalPrice")).toBe("2.40");
-		}
+	it("shows a weight as the size of one, beside its price per kg", () => {
+		const bananas: ExtractedReceiptItem = {
+			...line,
+			rawName: "BANANA",
+			category: "PRODUCE",
+			subcategory: "Fresh Fruit",
+			unit: "kg",
+			quantity: 0.514,
+			unitPriceCents: 299,
+			grossPriceCents: 154,
+			totalPriceCents: 154,
+		};
+		const html = rowOf(bananas);
+		expect(inputValue(html, "item-0-quantity")).toBe("1");
+		expect(inputValue(html, "item-0-size")).toBe("0.514 kg");
+		expect(inputValue(html, "item-0-unitPrice")).toBe("2.99");
+		expect(html).toContain("Price per kg");
+		expect(html).not.toContain("Unit price");
+		expect(html).not.toContain("size-note");
+
+		const noWeight = rowOf({
+			...bananas,
+			quantity: null,
+			unitPriceCents: null,
+		});
+		expect(inputValue(noWeight, "item-0-quantity")).toBe("1");
+		expect(inputValue(noWeight, "item-0-size")).toBe("");
+		expect(inputValue(noWeight, "item-0-unitPrice")).toBe("1.54");
+		expect(noWeight).toContain("Unit price");
+	});
+
+	it("asks for no size on an item that isn't food", () => {
+		const html = rowOf({ ...line, category: "OTHER", subcategory: "Not Food" });
+		expect(inputValue(html, "item-0-size")).toBeUndefined();
+		expect(inputValue(html, "item-0-unitPrice")).toBeDefined();
+		expect(inputValue(html, "item-0-totalPrice")).toBe("2.40");
+	});
+
+	it("points at a size that makes the price absurd, with the likely one", () => {
+		const html = rowOf({ ...line, packSize: "300 l" });
+		expect(html).toContain("Only €0.01 per l");
+		expect(html).toContain("Use 300 ml");
+		expect(html).not.toContain('aria-invalid="true"');
 	});
 
 	it("says what a size it can't read should look like", () => {

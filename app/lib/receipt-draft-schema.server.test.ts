@@ -6,6 +6,7 @@ import {
 	createReceiptDraft,
 	removeItem,
 	updateItemField,
+	updateItemPackSizeInput,
 	updateItemPriceInput,
 } from "~/lib/receipt-draft";
 import {
@@ -85,9 +86,15 @@ describe("parseReceiptDraft", () => {
 	});
 
 	it("keeps a typed or cleared size", () => {
-		let draft = updateItemField(unfinishedDraft(), 0, "packSize", "500 g");
+		let draft = updateItemPackSizeInput(unfinishedDraft(), 0, "500 g");
 		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
-		draft = updateItemField(draft, 0, "packSize", "");
+		draft = updateItemPackSizeInput(draft, 0, "");
+		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
+	});
+
+	it("keeps how an item was sold before a typed weight", () => {
+		const draft = updateItemPackSizeInput(unfinishedDraft(), 0, "0.514 kg");
+		expect(draft.items[0].soldBefore?.unit).toBe("pieces");
 		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
 	});
 
