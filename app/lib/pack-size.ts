@@ -252,25 +252,30 @@ export function mayCountSingles(size: PackSize, quantity: number): boolean {
  * `null` where that isn't known. A piece with no size is one of those, and not
  * "1 piece": a box of eggs whose name gives no count would pass for one egg.
  */
+export function amountOf(
+	{ unit, quantity }: Pick<ExtractedReceiptItem, "unit" | "quantity">,
+	size: PackSize | null,
+): AmountBought | null {
+	if (unit !== "pieces") {
+		const amount = Math.round((quantity ?? 0) * BASE_UNITS_PER[unit]);
+		return amount > 0
+			? { per: unit, totalInBaseUnit: amount, drained: false }
+			: null;
+	}
+	const packs = quantity ?? 1;
+	if (size === null || packs <= 0 || mayCountSingles(size, packs)) return null;
+	return {
+		per: size.per,
+		totalInBaseUnit: Math.round(size.totalInBaseUnit * packs),
+		drained: size.drained,
+	};
+}
+
+/** `amountOf` for a line, with the size it has on record or in its name. */
 export function amountBought(
 	item: PackedLine & Pick<ExtractedReceiptItem, "quantity">,
 ): AmountBought | null {
-	if (item.unit !== "pieces") {
-		const amount = Math.round((item.quantity ?? 0) * BASE_UNITS_PER[item.unit]);
-		return amount > 0
-			? { per: item.unit, totalInBaseUnit: amount, drained: false }
-			: null;
-	}
-	const size = linePackSize(item);
-	const quantity = item.quantity ?? 1;
-	if (size === null || quantity <= 0 || mayCountSingles(size, quantity)) {
-		return null;
-	}
-	return {
-		per: size.per,
-		totalInBaseUnit: Math.round(size.totalInBaseUnit * quantity),
-		drained: size.drained,
-	};
+	return amountOf(item, linePackSize(item));
 }
 
 /** "per l", "per kg drained", "per piece". */

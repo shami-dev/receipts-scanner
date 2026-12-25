@@ -187,7 +187,7 @@ what fills it, and one action.
 | Do | Don't |
 | --- | --- |
 | **You're all caught up.** Scan a receipt on Upload and it waits here until you review it. [Go to Upload] | Nothing to show. |
-| **Nothing to compare yet.** A product shows up here once you've bought it in two different months. [Upload receipts] | No data. |
+| **Nothing to compare yet.** A product shows up here once you've bought it in two different months or in two stores. [Upload receipts] | No data. |
 | No receipts match this search. | 0 results found! |
 
 A filtered-empty state says what's filtered ("No receipts match these filters") and doesn't

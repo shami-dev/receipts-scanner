@@ -163,12 +163,12 @@ export interface ProductPriceHistory {
 }
 
 /** The general (non-loyalty) discount taken off a line — what an in-store, non-card price still reflects. */
-function openDiscountCents(p: PriceHistoryPurchase): number {
+export function openDiscountCents(p: PriceHistoryPurchase): number {
 	return p.discountCents - p.loyaltyDiscountCents;
 }
 
 /** Whether any of that discount came from something other than a loyalty card. */
-function isOffer(p: PriceHistoryPurchase): boolean {
+export function isOffer(p: PriceHistoryPurchase): boolean {
 	return openDiscountCents(p) > 0;
 }
 
@@ -198,7 +198,7 @@ const fitsLine = (unitPriceCents: number, p: PriceHistoryPurchase) =>
  * one, so it is rounded once here rather than carrying fractional cents into
  * the monthly mean.
  */
-function unitPriceCentsOf(p: PriceHistoryPurchase): number {
+export function unitPriceCentsOf(p: PriceHistoryPurchase): number {
 	const printed = p.printedUnitPriceCents;
 	if (printed !== null && fitsLine(printed, p)) return printed;
 	return Math.round((p.grossPriceCents - openDiscountCents(p)) / p.quantity);
@@ -218,7 +218,7 @@ function cardUnitPriceCentsOf(p: PriceHistoryPurchase): number {
  * its neighbours'. Stricter than `fitsLine`, and by date, because a small
  * weight's total fits many prices and an old one would hide a real change.
  */
-function withPrintedPrices(
+export function withPrintedPrices(
 	purchases: PriceHistoryPurchase[],
 ): PriceHistoryPurchase[] {
 	const printed = purchases.flatMap((p) => {
@@ -267,7 +267,7 @@ export const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
 	...subcategoryIds("DELI", ["Sliced Meats & Cheeses"]),
 ]);
 
-const NOT_FOOD_ID = subcategoryIdFor("OTHER", NOT_FOOD_SUBCATEGORY);
+export const NOT_FOOD_ID = subcategoryIdFor("OTHER", NOT_FOOD_SUBCATEGORY);
 
 /**
  * Whether two purchases were at one shelf price. Dividing a multi-pack line
