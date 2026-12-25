@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { linePackSize } from "~/lib/pack-size";
 import {
 	addItem,
 	createReceiptDraft,
@@ -81,6 +82,24 @@ describe("parseReceiptDraft", () => {
 		const parsed = parseReceiptDraft(json);
 		expect(parsed).not.toBeNull();
 		expect(parsed?.items[0]?.item).not.toHaveProperty("retiredField");
+	});
+
+	it("keeps a typed or cleared size", () => {
+		let draft = updateItemField(unfinishedDraft(), 0, "packSize", "500 g");
+		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
+		draft = updateItemField(draft, 0, "packSize", "");
+		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
+	});
+
+	it("reopens a draft parked before sizes, which then follow the name", () => {
+		const parked = JSON.parse(
+			JSON.stringify(
+				updateItemField(unfinishedDraft(), 0, "rawName", "MASSA 500G"),
+			),
+		);
+		expect(parked.items[0].item).not.toHaveProperty("packSize");
+		const draft = parseReceiptDraft(parked);
+		expect(draft && linePackSize(draft.items[0].item)?.label).toBe("500 g");
 	});
 
 	it("refuses money that isn't integer cents", () => {

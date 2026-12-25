@@ -2679,6 +2679,41 @@ describe("updateReceiptForUser", () => {
 		expect(after.items[0]).toMatchObject({ unit: "kg", quantityPrinted: null });
 	});
 
+	it("stores only a size a person typed or cleared, and keeps it through edits", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({ rawName: "CENOURA EMB. 500 G" }),
+				line({ rawName: "QUEIJO COTTAGE", packSize: "180g" }),
+				line({ rawName: "CLARA LIQUIDA 300 ML", packSize: "" }),
+				line({ rawName: "TOMATE 1KG", packSize: "2 kg", unit: "kg" }),
+			]),
+		);
+		const sizes = async () => (await saved()).items.map((i) => i.packSize);
+		expect(await sizes()).toEqual([null, "180 g", "", null]);
+
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		const before = await saved();
+		const edited = savedReceiptToExtraction(before);
+		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
+		expect(await sizes()).toEqual([null, "180 g", "", null]);
+
+		// Typing what the name says is not a size of its own.
+		edited.receipt.items[2].packSize = "300 ml";
+		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
+		expect(await sizes()).toEqual([null, "180 g", null, null]);
+
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases.map((p) => p.packSize)).toEqual([
+			null,
+			"180 g",
+			null,
+			null,
+		]);
+	});
+
 	it("honours a category fix even when an alias names the old product, and writes your own alias for it", async () => {
 		await confirm(
 			receipt("Lidl", [

@@ -46,6 +46,7 @@ const saved: ReceiptDetail = {
 			discountPercent: null,
 			unit: null,
 			quantityPrinted: null,
+			packSize: null,
 		},
 		{
 			id: "i2",
@@ -66,6 +67,7 @@ const saved: ReceiptDetail = {
 			discountPercent: null,
 			unit: null,
 			quantityPrinted: null,
+			packSize: null,
 		},
 	],
 };
@@ -154,6 +156,23 @@ describe("describeDraftChanges", () => {
 		expect(describeDraftChanges(original, draft)).toEqual([
 			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Cans & Jars (Pantry)",
 		]);
+	});
+
+	it("restates a size that was typed, corrected or cleared", () => {
+		const typed = updateItemField(original, 0, "packSize", "1 l");
+		expect(describeDraftChanges(original, typed)).toEqual([
+			"Leite: size none → 1 l",
+		]);
+		const named = updateItemField(original, 0, "rawName", "Leite 1L");
+		const cleared = updateItemField(named, 0, "packSize", "");
+		expect(describeDraftChanges(named, cleared)).toEqual([
+			"Leite 1L: size 1 l → none",
+		]);
+	});
+
+	it("leaves a size that only follows the name to the name's own change", () => {
+		const draft = updateItemField(original, 0, "rawName", "Leite 1L");
+		expect(describeDraftChanges(original, draft)).toEqual(["Leite → Leite 1L"]);
 	});
 
 	it("matches lines by id, so a removal isn't read as renames", () => {

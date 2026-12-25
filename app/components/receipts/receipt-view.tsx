@@ -8,7 +8,7 @@ import { Panel } from "~/components/ui/panel";
 import { formatCurrency } from "~/lib/format";
 import { formatLinePrice, lineDiscountCents } from "~/lib/line-discount";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { quantityLabel } from "~/lib/quantity-label";
+import { purchaseDetails } from "~/lib/quantity-label";
 import { createReceiptDraft } from "~/lib/receipt-draft";
 import { CATEGORY_DISPLAY_NAMES } from "~/lib/receipt-taxonomy";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
@@ -143,7 +143,7 @@ export function ReceiptView({
 										lineDiscountCents(item),
 										receipt.currency,
 									)}
-									priceDetail={quantityLabel(item)}
+									priceDetails={purchaseDetails(item, receipt.currency)}
 									printedName={item.rawName.trim()}
 									categoryPath={[
 										CATEGORY_DISPLAY_NAMES[item.category],

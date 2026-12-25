@@ -2,6 +2,7 @@ import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
+import { isPackSizeReadable, tidyPackSize } from "~/lib/pack-size";
 import { splitDepositLines } from "~/lib/receipt-deposits";
 import { printedUnitPriceCents } from "~/lib/receipt-net-price";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
@@ -566,6 +567,20 @@ export function updateItemField<Field extends EditableItemField>(
 }
 
 /**
+ * Blur on the Size field: write the size the one way sizes are written, and
+ * let go of it again if it says what the name does (`tidyPackSize`).
+ */
+export function commitItemPackSize(
+	draft: ReceiptDraft,
+	id: number,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => ({
+		...entry,
+		item: { ...entry.item, packSize: tidyPackSize(entry.item) },
+	}));
+}
+
+/**
  * A quantity change re-derives a unit price that came from the total rather
  * than leaving the first one standing: always on a hand-added row, which has
  * no unit-price field — its line total is what the user copies off the paper —
@@ -841,6 +856,12 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 	);
 	if (unfinished !== -1) {
 		return `Finish item ${unfinished + 1} or remove it`;
+	}
+	const unreadableSize = draft.items.findIndex(
+		(entry) => !isPackSizeReadable(entry.item),
+	);
+	if (unreadableSize !== -1) {
+		return `Enter the size of item ${unreadableSize + 1} as a weight, volume or count, like 500 g or 12 pieces`;
 	}
 	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
 	if (!VALID_DEPOSIT_INPUT.test(draft.depositInput.trim())) {

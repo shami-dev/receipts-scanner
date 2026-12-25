@@ -117,7 +117,7 @@ function PriceTable({ card }: { card: PriceCard }) {
 }
 
 /**
- * Everything under a product's price: what it comes to per kg or per litre
+ * Everything under a product's price: what it comes to per kg, litre or piece
  * when the name gives a size, the sentence, and the chart with its legend. A
  * full card and an opened row (`PriceRowPanel`) show the same one.
  */

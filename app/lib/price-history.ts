@@ -12,7 +12,8 @@
  */
 
 import { monthKeyOf } from "~/lib/date-range";
-import { type PackSize, readPackSize } from "~/lib/product-name";
+import { mayCountSingles, packSizeFrom } from "~/lib/pack-size";
+import type { PackSize } from "~/lib/product-name";
 import {
 	type CategoryId,
 	NOT_FOOD_SUBCATEGORY,
@@ -55,6 +56,12 @@ export interface PriceHistoryPurchase {
 	unit: PriceHistoryUnit;
 	/** The printed amount to divide by: a weight for `kg`, a volume for `l`, a count for `pieces` — `1` when the receipt printed no count, same reading `receipt_items.quantity` has always had. */
 	quantity: number;
+	/**
+	 * The pack size a person typed for this line, `""` when they cleared the one
+	 * in the name, `null` to read the name. Per purchase, not per product: two
+	 * packs of one product can hold different amounts.
+	 */
+	packSize: string | null;
 	/**
 	 * The price per kg, per litre or per item the receipt prints — `null` when
 	 * it isn't known, as for a discounted line, whose saved unit price is a net
@@ -100,13 +107,15 @@ export interface PackPrice {
 }
 
 /**
- * The prices paid for packs whose weight varies and isn't on the receipt.
- * With no weight to divide by, a dearer pack may only be a bigger one, so
- * these are a range and not a trend.
+ * The prices paid for packs whose size varies: by weight, with none on the
+ * receipt, or because someone typed different sizes for them. A dearer pack
+ * may only be a bigger one, so these are a range and not a trend.
  */
 export interface PackPriceRange {
 	minCents: number;
 	maxCents: number;
+	/** Whether the packs are known to differ in size, rather than likely to. */
+	sizesDiffer: boolean;
 	/** Packs behind the range, regular-price ones only. */
 	packCount: number;
 	/** In the order they were bought. */
@@ -126,7 +135,7 @@ export interface StorePriceHistory {
 	 */
 	changePercent: number | null;
 	/**
-	 * Set when this store's packs look to vary in weight — see
+	 * Set when this store's packs look to vary in size — see
 	 * `packPriceRange`. `changePercent` is then likely to be pack size rather
 	 * than price, and shouldn't be shown.
 	 */
@@ -138,10 +147,9 @@ export interface ProductPriceHistory {
 	productName: string;
 	productTypeName: string;
 	/**
-	 * The size in the printed name, for quoting a price per kg or per litre
-	 * beside the price per item. `null` when the name gives none, for anything
-	 * already sold by weight or volume, and for a multipack whose receipts may
-	 * be counting single bottles.
+	 * The size of the packs behind the headline store's price (`quotedPoint`),
+	 * typed or read off the printed name, for quoting a price per kg or per litre
+	 * beside the price per item. See `quotedPackSize` for when there is none.
 	 */
 	packSize: PackSize | null;
 	/** Shared by every purchase folded into this history — see `PriceHistoryPurchase.productId`'s doc for why a product's unit never varies within one of these. */
@@ -270,12 +278,20 @@ function samePrice(a: PriceHistoryPurchase, b: PriceHistoryPurchase): boolean {
 	return apart === 0 || (apart === 1 && (a.quantity > 1 || b.quantity > 1));
 }
 
+/** Whether two packs hold the same amount, however each size is written. */
+const sameSize = (a: PackSize, b: PackSize) =>
+	a.per === b.per &&
+	a.totalInBaseUnit === b.totalInBaseUnit &&
+	a.drained === b.drained;
+
 /**
- * One store's prices as a range, when its packs look to vary in weight —
- * `null` when they don't, or when nothing says so.
+ * One store's prices as a range, when its packs look to vary in size — `null`
+ * when they don't, or when nothing says so.
  *
- * Only for items sold per piece with no size in the name: a printed size is a
- * fixed pack, whatever its price does. Of those, packs vary when either
+ * Only for items sold per piece. Packs of one known size are a fixed pack,
+ * whatever their price does, and packs of different known sizes do vary. Where
+ * the size of some isn't known, or is only a count (four chicken fillets can
+ * weigh anything), packs vary when either
  *
  * - one receipt has the product at two regular prices, whatever it is; or
  * - it's fresh food (`VARYING_PACK_SUBCATEGORY_IDS`) and fewer than half its
@@ -296,8 +312,13 @@ function packPriceRange(
 		.sort((a, b) => a.transactionDate.getTime() - b.transactionDate.getTime());
 	const [first] = regular;
 	if (first === undefined || first.unit !== "pieces") return null;
-	if (readPackSize(first.productName) !== null) return null;
 	if (regular.every((p) => samePrice(p, first))) return null;
+
+	const sizes = regular.map((p) => packSizeFrom(p.productName, p.packSize));
+	const known = sizes.filter((size) => size !== null);
+	const sizesDiffer = known.some((size) => !sameSize(size, known[0]));
+	const measured = known.filter((size) => size.per !== "piece");
+	if (!sizesDiffer && measured.length === sizes.length) return null;
 
 	const twoPricesOnOneReceipt = regular.some((p, i) =>
 		regular
@@ -310,7 +331,9 @@ function packPriceRange(
 	const freshAndNeverSettles =
 		VARYING_PACK_SUBCATEGORY_IDS.has(first.subcategoryId) &&
 		repeats * 2 < regular.length;
-	if (!twoPricesOnOneReceipt && !freshAndNeverSettles) return null;
+	if (!sizesDiffer && !twoPricesOnOneReceipt && !freshAndNeverSettles) {
+		return null;
+	}
 
 	const prices = regular.map((p) => ({
 		monthKey: monthKeyOf(p.transactionDate),
@@ -320,24 +343,49 @@ function packPriceRange(
 	return {
 		minCents: Math.min(...cents),
 		maxCents: Math.max(...cents),
+		sizesDiffer,
 		packCount: regular.reduce((sum, p) => sum + p.quantity, 0),
 		prices,
 	};
 }
 
+/** The month a store's price is quoted from: its latest regular one, or its latest offer when it has no other. */
+export function quotedPoint(store: StorePriceHistory): PriceHistoryPoint {
+	const regular = store.points.filter((p) => !p.offerOnly);
+	const from = regular.length > 0 ? regular : store.points;
+	return from[from.length - 1];
+}
+
 /**
- * The size to quote a product's price per kg or per litre by. A receipt that
- * counts six of a `6X1.5L` may be charging per bottle rather than per
- * six-pack, and nothing on it says which, so then there's no size to use.
- * Nor for anything but food: a `SACOS LIXO 30L` is what the bag holds.
+ * The size to work the headline price per kg or per litre out by: the one that
+ * every pack behind that price holds. Not the product's other packs, whose
+ * sizes say nothing about these — a typed size is one pack's own.
+ *
+ * None where those packs differ or one isn't known, or where the store's price
+ * is a range. A receipt that counts six of a `6X1.5L` may be charging per
+ * bottle rather than per six-pack, so one of those leaves none either. Nor for
+ * anything but food: a `SACOS LIXO 30L` is what the bag holds.
  */
-function pricedPackSize(purchases: PriceHistoryPurchase[]): PackSize | null {
-	const [{ unit, subcategoryId, productName }] = purchases;
+function quotedPackSize(
+	purchases: PriceHistoryPurchase[],
+	headline: { history: StorePriceHistory; purchases: PriceHistoryPurchase[] },
+): PackSize | null {
+	const [{ unit, subcategoryId }] = purchases;
 	if (unit !== "pieces" || subcategoryId === NOT_FOOD_ID) return null;
-	const size = readPackSize(productName);
-	if (size === null || size.count === 1) return size;
-	const mayCountSingles = purchases.some((p) => p.quantity % size.count === 0);
-	return mayCountSingles ? null : size;
+	if (headline.history.packRange !== null) return null;
+
+	const { monthKey, offerOnly } = quotedPoint(headline.history);
+	const [size, ...others] = headline.purchases
+		.filter(
+			(p) =>
+				monthKeyOf(p.transactionDate) === monthKey &&
+				(offerOnly || !isOffer(p)),
+		)
+		.map((p) => packSizeFrom(p.productName, p.packSize));
+	if (!size || others.some((other) => !other || !sameSize(size, other))) {
+		return null;
+	}
+	return purchases.some((p) => mayCountSingles(size, p.quantity)) ? null : size;
 }
 
 /** Ascending `monthKey`, ties broken by nothing further — `monthKeyOf` is already unique per bucket. */
@@ -459,18 +507,18 @@ export function buildPriceHistory(
 		const stores = [...byStore.entries()]
 			.map(([storeName, storePurchases]) => ({
 				history: buildStoreHistory(storeName, storePurchases),
+				purchases: storePurchases,
 				totalCents: totalSpentCents(storePurchases),
 			}))
-			.sort((a, b) => b.totalCents - a.totalCents)
-			.map((entry) => entry.history);
+			.sort((a, b) => b.totalCents - a.totalCents);
 
 		result.push({
 			productId,
 			productName: productPurchases[0].productName,
 			productTypeName: productPurchases[0].productTypeName,
-			packSize: pricedPackSize(productPurchases),
+			packSize: quotedPackSize(productPurchases, stores[0]),
 			unit: productPurchases[0].unit,
-			stores,
+			stores: stores.map((entry) => entry.history),
 			purchaseCount: productPurchases.length,
 			spentCents: productPurchases.reduce(
 				(sum, p) => sum + p.grossPriceCents - p.discountCents,

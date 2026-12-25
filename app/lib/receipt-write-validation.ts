@@ -1,4 +1,5 @@
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { isPackSizeReadable } from "~/lib/pack-size";
 import {
 	canonicalizeSubcategory,
 	isValidCategoryId,
@@ -36,6 +37,8 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 				typeof item.productType === "string" &&
 				isValidCategoryId(item.category) &&
 				canonicalizeSubcategory(item.category, item.subcategory) !== null &&
+				(item.packSize === undefined ||
+					(typeof item.packSize === "string" && isPackSizeReadable(item))) &&
 				(item.quantity === null ||
 					(Number.isFinite(item.quantity) && item.quantity >= 0)) &&
 				(item.unitPriceCents === null ||

@@ -21,13 +21,15 @@ import {
 	formatDate,
 	formatWholeCurrency,
 } from "~/lib/format";
-import type {
-	PriceHistoryPoint,
-	PriceHistoryUnit,
-	ProductPriceHistory,
-	StorePriceHistory,
+import { measureLabel } from "~/lib/pack-size";
+import {
+	type PriceHistoryPoint,
+	type PriceHistoryUnit,
+	type ProductPriceHistory,
+	quotedPoint,
+	type StorePriceHistory,
 } from "~/lib/price-history";
-import { pricePerMeasureCents } from "~/lib/product-name";
+import { type PackSize, pricePerMeasureCents } from "~/lib/product-name";
 
 /** Lines drawn per card: the headline store and the next two by spend. */
 export const MAX_CHART_STORES = 3;
@@ -103,13 +105,13 @@ export interface PriceTooltip {
 	rows: PriceTooltipRow[];
 }
 
-/** A pack's price worked out per kg or per litre, from the size in its printed name. */
+/** A pack's price worked out per kg, per litre or per piece, from its size. */
 export interface PriceBySize {
 	/** "€3.97". */
 	priceText: string;
 	/** "per l", "per kg drained". */
 	unitText: string;
-	/** "320 ml pack", "370 g of 670 g". */
+	/** "320 ml pack", "370 g of 670 g", "pack of 12". */
 	packText: string;
 }
 
@@ -334,7 +336,7 @@ function headlineOf(
 		const oneMonth = first === prices[prices.length - 1].monthKey;
 		return {
 			priceText: formatPriceRange(packRange.minCents, packRange.maxCents),
-			sentence: `${describeCount(packRange.packCount, "pack")} at ${name} ${oneMonth ? "in" : "since"} ${sentenceMonth(first, lastYear)}. The receipts don't include the weight, so a higher price may just be a bigger pack.`,
+			sentence: `${describeCount(packRange.packCount, "pack")} at ${name} ${oneMonth ? "in" : "since"} ${sentenceMonth(first, lastYear)}. ${packRange.sizesDiffer ? "They were different sizes" : "The receipts don't include the weight"}, so a higher price may just be a bigger pack.`,
 			change: null,
 		};
 	}
@@ -386,19 +388,22 @@ function headlineOf(
 	};
 }
 
-/** The headline price per kg or per litre, for a product whose name gives its size. */
+/** "320 ml pack", "370 g of 670 g", "pack of 12". */
+function packTextOf({ per, drained, count, label }: PackSize): string {
+	if (per === "piece") return `pack of ${count}`;
+	return drained ? label : `${label} pack`;
+}
+
+/** The headline price per kg, per litre or per piece, for a product whose pack size is known. */
 function priceBySizeOf(history: ProductPriceHistory): PriceBySize | null {
 	const { packSize, stores } = history;
 	if (packSize === null) return null;
-	const { points } = stores[0];
-	const solid = solidPoints(stores[0]);
-	const latest = solid[solid.length - 1] ?? points[points.length - 1];
 	return {
 		priceText: formatCurrency(
-			pricePerMeasureCents(latest.unitPriceCents, packSize),
+			pricePerMeasureCents(quotedPoint(stores[0]).unitPriceCents, packSize),
 		),
-		unitText: `per ${packSize.per}${packSize.drained ? " drained" : ""}`,
-		packText: packSize.drained ? packSize.label : `${packSize.label} pack`,
+		unitText: measureLabel(packSize),
+		packText: packTextOf(packSize),
 	};
 }
 
@@ -683,7 +688,10 @@ export function buildPricesPage(
 		changed: cardsOf("changed"),
 		pack: rowGroup(
 			"Price depends on the pack",
-			"These packs can differ in weight and the receipts don't include it, so there's no percentage.",
+			// Words true of every product in the group, as in `noComparisonNote`.
+			groups.pack.some((h) => h.stores[0].packRange?.sizesDiffer)
+				? "These packs can differ in size, so there's no percentage."
+				: "These packs can differ in weight and the receipts don't include it, so there's no percentage.",
 			cardsOf("pack"),
 		),
 		noComparison: rowGroup(

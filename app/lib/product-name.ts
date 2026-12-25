@@ -202,20 +202,31 @@ function collapse(value: string): string {
 	return value.replace(PUNCTUATION, " ").trim().replace(/\s+/g, " ");
 }
 
+/** What an amount can be compared by. */
+export type Measure = "kg" | "l" | "piece";
+
+/** How many of the smallest unit (`PackSize.totalInBaseUnit`) one of each measure is. */
+export const BASE_UNITS_PER: Record<Measure, number> = {
+	kg: 1_000_000,
+	l: 1_000,
+	piece: 1,
+};
+
 /** What a pack holds, read off its printed name — see `readPackSize`. */
 export interface PackSize {
-	/** The measure a price per unit is quoted in: weights per kg, volumes per litre. */
-	per: "kg" | "l";
+	/** The measure a price per unit is quoted in: weights per kg, volumes per litre, counts per piece. */
+	per: Measure;
 	/**
 	 * Everything in the pack, all `count` of them, in the smallest unit —
-	 * milligrams for `kg`, millilitres for `l` — so it is always an integer.
+	 * milligrams for `kg`, millilitres for `l`, single pieces for `piece` — so
+	 * it is always an integer.
 	 */
 	totalInBaseUnit: number;
-	/** How many a multipack holds: 6 for `6X1.5L`, otherwise 1. */
+	/** How many a multipack holds: 6 for `6X1.5L`, 12 for a dozen eggs, otherwise 1. */
 	count: number;
 	/** True for `670/370G`: the size is the drained weight, not the jar's gross one. */
 	drained: boolean;
-	/** The size as a person reads it — "320 ml", "6 × 1.5 l", "370 g of 670 g". */
+	/** The size as a person reads it — "320 ml", "6 × 1.5 l", "370 g of 670 g", "12 pieces". */
 	label: string;
 }
 
@@ -285,15 +296,77 @@ const DOUBTFUL_REST = [
 /** The fractions a pack is sold in. Anything else over a slash is a size range (`60/80`). */
 const PACK_FRACTIONS = new Set(["1/2", "1/3", "1/4", "3/4"]);
 
+/** Eggs, as the thing sold: `12 OVOS CLASSE L`, not `MASSA C/OVO N 12` or a chocolate one. */
+const EGGS = /^(?:\d+\s+){0,2}OVOS(?!\p{L})(?!.*(?:LIQUID|CHOC|KINDER))/u;
+
+/** "Classe" beside eggs, whose short form would read as centilitres: `OVOS 6 CL M`. */
+const EGG_CLASS = /(?<!\p{L})CL(?:ASSE)?(?!\p{L})\.?/gu;
+
+/** The boxes eggs are sold in. A smaller number beside them is how many boxes. */
+const EGG_BOXES = new Set([6, 10, 12, 15, 18, 20, 24, 30]);
+
 /**
- * The size of the pack a printed name describes, for quoting its price per kg
- * or per litre — `null` whenever the name leaves any doubt, because a wrong
- * price per kg is worse than none.
+ * An egg box's count: right before the eggs, or the last thing in the name bar
+ * the egg's size or class, as in `OVOS M 12`, `OVOS 12L` and `OVOS 12 A`.
+ */
+const EGG_COUNT =
+	/(?<![\p{L}\p{N}])(\d+)\s*OVOS(?!\p{L})|(?<![\p{L}\p{N}])(?:X\s*)?(\d+)\s*(?:(?:XL|[SMLA])(?:\s*\/\s*(?:XL|[SML]))?)?\s*$/gu;
+
+/**
+ * A count that says so: `12 UN`, `4UNID`, `6PCS`, or `PACK 6` closing the
+ * name. Not `PACK 3 QUEIJOS`, which may be three kinds, and not a flour's
+ * type or a fruit's calibre (`TIPO 65 UN`).
+ */
+const PIECE_COUNT =
+	/(?<![\p{L}\p{N}])(?<!(?<!\p{L})(?:TIPO|T|CAL|CALIBRE|N[ºO°R]?)[\s.]*)(\d{1,3})\s*(?:UN|UND|UNI|UNID|UNIDS|UNIDADES|UDS?|PCS?)(?![\p{L}\p{N}])|(?<!\p{L})PACK\s*(\d{1,3})\s*$/u;
+
+/**
+ * How many pieces a printed name says a pack holds, where it is clear. The
+ * count has to be the name's only number: next to another one (`4 UN 125G`,
+ * `PACK 4+1`) it no longer says what the pack holds on its own. The exception
+ * is a small quantity the receipt printed ahead of the eggs, as in
+ * `1 12 OVOS CLASSE L`.
+ */
+function readPieceCount(name: string): PackSize | null {
+	const numbers = [...name.matchAll(/\d+/g)];
+	if (EGGS.test(name)) {
+		const boxes = [...name.matchAll(EGG_COUNT)]
+			.map((match) => Number(match[1] ?? match[2]))
+			.filter((count) => EGG_BOXES.has(count));
+		const others = numbers.filter(([n]) => !EGG_BOXES.has(Number(n)));
+		const onlyQuantity =
+			others.length === 0 ||
+			(others.length === 1 && others[0].index === 0 && Number(others[0]) < 6);
+		if (boxes.length === 1 && numbers.length - others.length === 1) {
+			return onlyQuantity ? pieceCountOf(boxes[0]) : null;
+		}
+	}
+	const match = PIECE_COUNT.exec(name);
+	const count = Number(match?.[1] ?? match?.[2] ?? 0);
+	return numbers.length === 1 && count > 1 ? pieceCountOf(count) : null;
+}
+
+/** A pack counted rather than weighed. */
+function pieceCountOf(count: number): PackSize {
+	return {
+		per: "piece",
+		totalInBaseUnit: count,
+		count,
+		drained: false,
+		label: `${count} ${count === 1 ? "piece" : "pieces"}`,
+	};
+}
+
+/**
+ * The size of the pack a printed name describes, for quoting its price per kg,
+ * per litre or per piece — `null` whenever the name leaves any doubt, because
+ * a wrong price per kg is worse than none.
  *
  * Separate from `normalizeProductName` on purpose. That one builds a stored
  * lookup key, so what it recognises can never change; this one is worked out
- * afresh on every read and stores nothing, so it can be stricter in some
- * places and looser in others:
+ * afresh on every read and stores nothing (only a size a person typed is
+ * stored, see `pack-size.ts`), so it can be stricter in some places and looser
+ * in others:
  *
  * - `670/370G` is a jar's gross and drained weight. The key keeps the first;
  *   a price per kg is about the food, so this takes the drained one.
@@ -302,27 +375,85 @@ const PACK_FRACTIONS = new Set(["1/2", "1/3", "1/4", "3/4"]);
  *   protein (`20G PROTEINA`).
  * - Two sizes, or anything beside the size that puts it in doubt
  *   (`DOUBTFUL_REST`), read as `null`.
+ * - A count of pieces is one only where the name is clear (`readPieceCount`).
  */
 export function readPackSize(rawName: string): PackSize | null {
-	const name = rawName
+	const folded = foldName(rawName);
+	const name = EGGS.test(folded) ? folded.replace(EGG_CLASS, " ") : folded;
+	// First, so that the `L` of `OVOS 12L` is a large egg and not a litre.
+	const pieces = readPieceCount(name);
+	if (pieces !== null) return pieces;
+	const found = findPackSize(name);
+	if (found === null) return null;
+	return DOUBTFUL_REST.some((pattern) => pattern.test(found.rest))
+		? null
+		: found.size;
+}
+
+/** Longer than any size; a cap so a pasted paragraph isn't searched for one. */
+const MAX_TYPED_SIZE_LENGTH = 40;
+
+/** "370 g of 670 g" — how `PackSize.label` writes a drained weight. */
+const DRAINED_LABEL =
+	/(\d+(?:[.,]\d+)?)\s*(\p{L}+)\s+of\s+(\d+(?:[.,]\d+)?)\s*(\p{L}+)/iu;
+
+/** "12 pieces" as typed, in the spellings a receipt uses too. */
+const TYPED_COUNT =
+	/^\s*(\d{1,3})\s*(?:PIECES?|PCS?|UN|UND|UNI|UNIDS?|UNIDADES?|UDS?)\s*\.?\s*$/i;
+
+/**
+ * A size typed into the Size field: the size and nothing else, in any spelling
+ * a printed name may use, or as `PackSize.label` writes it — so a stored label
+ * reads back as the size it came from. `null` for anything else.
+ */
+export function readTypedPackSize(text: string): PackSize | null {
+	if (text.length > MAX_TYPED_SIZE_LENGTH) return null;
+	const pieces = Number(TYPED_COUNT.exec(text)?.[1] ?? 0);
+	if (pieces > 0) return pieceCountOf(pieces);
+	const printed = text.replace(
+		DRAINED_LABEL,
+		(match, drained: string, unit: string, gross: string, grossUnit: string) =>
+			unit.toUpperCase() === grossUnit.toUpperCase()
+				? `${gross}/${drained} ${unit}`
+				: match,
+	);
+	const found = findPackSize(foldName(printed));
+	return found !== null && /^\s*\|\s*\.?\s*$/.test(found.rest)
+		? found.size
+		: null;
+}
+
+/** Uppercase, unaccented, every multiplier sign an `X`, for the patterns here. */
+const foldName = (text: string) =>
+	text
 		.normalize("NFD")
 		.replace(/\p{Diacritic}/gu, "")
 		.normalize("NFC")
 		.toUpperCase()
-		.replace(MULTIPLIER_SIGN, "X");
+		.replace(MULTIPLIER_SIGN, "X")
+		.replace(/\s+/g, " ")
+		.trim();
 
+/**
+ * The one weight or volume in a folded text, and what is left of the text with
+ * a `|` in its place. `null` when there is none, or more than one.
+ */
+function findPackSize(name: string): { size: PackSize; rest: string } | null {
 	const sizes = [...name.matchAll(READABLE_SIZE)];
 	const glued = [...name.matchAll(GLUED_SIZE)];
 	if (sizes.length + glued.length !== 1) return null;
 
 	const match = sizes[0] ?? glued[0];
 	const rest = `${name.slice(0, match.index)}|${name.slice(match.index + match[0].length)}`;
-	if (DOUBTFUL_REST.some((pattern) => pattern.test(rest))) return null;
+	const size =
+		sizes.length === 0
+			? packSizeOf({ amount: Number(match[1]), unit: match[2] })
+			: readSizeMatch(match);
+	return size === null ? null : { size, rest };
+}
 
-	if (sizes.length === 0) {
-		const [, amount, unit] = match;
-		return packSizeOf({ amount: Number(amount), unit });
-	}
+/** The size a `READABLE_SIZE` match spells out. */
+function readSizeMatch(match: RegExpExecArray): PackSize | null {
 	const [, leading, first, second, unit, trailing] = match;
 	// `2X33CLX6` counts twice; which one the price covers is anyone's guess.
 	if (leading !== undefined && trailing !== undefined) return null;
@@ -386,15 +517,14 @@ function packSizeOf({
 }
 
 /**
- * What a pack's price comes to per kg or per litre, in whole cents. The one
- * rounding happens here, on the figure that is shown.
+ * What a price comes to per kg, per litre or per piece of what it bought, in
+ * whole cents. The one rounding happens here, on the figure that is shown.
  */
 export function pricePerMeasureCents(
-	packPriceCents: number,
-	size: PackSize,
+	priceCents: number,
+	bought: Pick<PackSize, "per" | "totalInBaseUnit">,
 ): number {
-	const baseUnitsPerMeasure = size.per === "kg" ? 1_000_000 : 1_000;
 	return Math.round(
-		(packPriceCents * baseUnitsPerMeasure) / size.totalInBaseUnit,
+		(priceCents * BASE_UNITS_PER[bought.per]) / bought.totalInBaseUnit,
 	);
 }

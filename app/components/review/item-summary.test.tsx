@@ -40,7 +40,7 @@ describe("ItemSummary", () => {
 			<ItemSummary
 				title="Apple"
 				priceText="€3.20"
-				priceDetail="×2"
+				priceDetails={["×2"]}
 				categoryPath=""
 				note="Needs subcategory"
 				badges={<span>Not food</span>}
@@ -58,7 +58,7 @@ describe("ItemSummary", () => {
 				title="Yoghurt"
 				priceText="Free"
 				discountText="€1.20 off"
-				priceDetail="×2"
+				priceDetails={["×2"]}
 				categoryPath=""
 			/>,
 		);

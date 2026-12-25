@@ -18,6 +18,7 @@ function purchase(
 		storeAddress: null,
 		unit: "kg",
 		quantity: 1,
+		packSize: null,
 		printedUnitPriceCents: null,
 		grossPriceCents: 100,
 		discountCents: 0,
@@ -610,6 +611,7 @@ describe("packs of varying weight", () => {
 		).toEqual({
 			minCents: 294,
 			maxCents: 361,
+			sizesDiffer: false,
 			packCount: 3,
 			prices: [
 				{ monthKey: "2026-07", unitPriceCents: 318 },
@@ -663,6 +665,76 @@ describe("packs of varying weight", () => {
 				),
 			),
 		).toBeNull();
+	});
+
+	it("doesn't take a count for a weight", () => {
+		expect(
+			rangeOf(
+				packs(
+					[
+						["2026-07-04", 240],
+						["2026-09-20", 460],
+					],
+					{ productName: "COXAS DE FRANGO 4 UN" },
+				),
+			),
+		).toMatchObject({ sizesDiffer: false });
+	});
+
+	it("trusts one typed size on every pack the same way", () => {
+		const purchases = packs(
+			[
+				["2026-07-04", 240],
+				["2026-09-20", 260],
+			],
+			{ packSize: "500 g" },
+		);
+		// The same amount, written another way.
+		purchases[1].packSize = "0.5 kg";
+		expect(rangeOf(purchases)).toBeNull();
+	});
+
+	it("gives a range to packs typed at different sizes, whatever the product", () => {
+		const purchases = packs(
+			[
+				["2026-07-04", 240],
+				["2026-08-04", 240],
+				["2026-09-20", 460],
+			],
+			{ productName: "MASSA ESPIRAIS", subcategoryId: "PANTRY:grains" },
+		);
+		purchases[0].packSize = "500 g";
+		expect(rangeOf(purchases)).toBeNull();
+		purchases[2].packSize = "1 kg";
+		expect(rangeOf(purchases)).toMatchObject({
+			minCents: 240,
+			maxCents: 460,
+			sizesDiffer: true,
+		});
+	});
+
+	it("takes a typed size over the one in the name", () => {
+		const purchases = packs(
+			[
+				["2026-07-04", 240],
+				["2026-09-20", 260],
+			],
+			{ productName: "PEITO FRANGO 500G" },
+		);
+		purchases[1].packSize = "600 g";
+		expect(rangeOf(purchases)).toMatchObject({ sizesDiffer: true });
+	});
+
+	it("doesn't trust the name on a pack whose size was cleared", () => {
+		const purchases = packs(
+			[
+				["2026-07-04", 240],
+				["2026-09-20", 260],
+			],
+			{ productName: "PEITO FRANGO 500G" },
+		);
+		purchases[1].packSize = "";
+		expect(rangeOf(purchases)).toMatchObject({ sizesDiffer: false });
 	});
 
 	it("leaves food sold by weight alone: its price per kg is real", () => {
@@ -789,5 +861,59 @@ describe("packSize", () => {
 	it("is empty when a receipt may be counting a multipack's bottles", () => {
 		expect(bought("AGUA 6X1.5L", [1, 2])).toMatchObject({ count: 6 });
 		expect(bought("AGUA 6X1.5L", [1, 6])).toBeNull();
+	});
+
+	it("is what was typed, over the name", () => {
+		expect(bought("QUEIJO COTTAGE", [1, 1])).toBeNull();
+		expect(
+			bought("QUEIJO COTTAGE", [1, 1], { packSize: "180 g" }),
+		).toMatchObject({ label: "180 g" });
+		expect(
+			bought("CENOURA EMB. 500 G", [1, 1], { packSize: "1 kg" }),
+		).toMatchObject({ label: "1 kg" });
+		expect(bought("CENOURA EMB. 500 G", [1, 1], { packSize: "" })).toBeNull();
+	});
+
+	/** One pack a month at one price, each with its own typed size. */
+	const typed = (sizes: (string | null)[], prices: number[] = []) =>
+		buildPriceHistory(
+			sizes.map((packSize, i) =>
+				purchase({
+					transactionDate: d(`2026-0${i + 5}-01`),
+					productName: "QUEIJO COTTAGE",
+					subcategoryId: "DAIRY:yogurt",
+					unit: "pieces",
+					grossPriceCents: prices[i] ?? 150,
+					packSize,
+				}),
+			),
+		)[0].packSize;
+
+	it("is the size of the packs behind the latest price only", () => {
+		expect(typed([null, "180 g"])).toMatchObject({ label: "180 g" });
+		expect(typed(["180 g", null])).toBeNull();
+		expect(typed(["500 g", "180 g"])).toMatchObject({ label: "180 g" });
+	});
+
+	it("is empty beside a range of prices", () => {
+		expect(typed(["500 g", "180 g"], [300, 150])).toBeNull();
+	});
+
+	it("is empty when the latest month's packs hold different amounts", () => {
+		const at = (iso: string, packSize: string | null) =>
+			purchase({
+				transactionDate: d(iso),
+				productName: "QUEIJO COTTAGE",
+				unit: "pieces",
+				packSize,
+			});
+		const latest = (...sizes: (string | null)[]) =>
+			buildPriceHistory([
+				at("2026-06-01", "180 g"),
+				...sizes.map((size, i) => at(`2026-07-0${i + 1}`, size)),
+			])[0].packSize;
+		expect(latest("180 g", "0.18 kg")).toMatchObject({ label: "180 g" });
+		expect(latest("180 g", "200 g")).toBeNull();
+		expect(latest("180 g", null)).toBeNull();
 	});
 });
