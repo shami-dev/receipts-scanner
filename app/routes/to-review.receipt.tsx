@@ -39,6 +39,7 @@ import { isDemoUser } from "~/lib/demo.server";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import { LATER_FALLBACK, laterDestination } from "~/lib/later-destination";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { asPacksSold } from "~/lib/pack-size";
 import {
 	deletePendingReceipt,
 	discardPendingReceipt,
@@ -56,11 +57,13 @@ import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
+	getTypedPackSizesForUser,
 	listProductTypeNamesBySubcategory,
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 	withLearnedClassifications,
 } from "~/lib/receipts.server";
+import { withRememberedPackSizes } from "~/lib/remembered-pack-sizes";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -98,6 +101,28 @@ function duplicateCriteria(extracted: ExtractedReceipt) {
 		totalPaidCents: extracted.receipt.totalPaidCents,
 		currency: extracted.receipt.currency,
 	};
+}
+
+/**
+ * An extraction as review opens it: packs read as a weight put right, each
+ * item's learned classification, and the sizes typed on earlier purchases.
+ */
+async function withWhatWasLearned(
+	extracted: ExtractedReceipt,
+	userId: string,
+): Promise<ExtractedReceipt> {
+	const { receipt } = extracted;
+	const [classified, typedSizes] = await Promise.all([
+		withLearnedClassifications(
+			{
+				...extracted,
+				receipt: { ...receipt, items: receipt.items.map(asPacksSold) },
+			},
+			userId,
+		),
+		getTypedPackSizesForUser(userId),
+	]);
+	return withRememberedPackSizes(classified, typedSizes);
 }
 
 /** How a review was finished — the toast wherever it goes next says which. */
@@ -249,7 +274,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// Each item's classification is swapped for the one its learned alias
 	// would save it under, so the page shows exactly what Save writes. Done
 	// here rather than at ingest so a fix made on another receipt since this
-	// one was scanned is already reflected.
+	// one was scanned is already reflected. Sizes typed on earlier purchases
+	// are filled in with it, for the same reason.
 	const [queue, knownProductTypes, possibleDuplicate, flash, extracted] =
 		await Promise.all([
 			listPendingReceiptIds(user.id),
@@ -261,7 +287,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			readFlash(request),
 			// The demo keeps the sample as written: the shared aliases carry
 			// names other accounts typed.
-			draft || demo ? seed : withLearnedClassifications(seed, user.id),
+			draft || demo ? seed : withWhatWasLearned(seed, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 

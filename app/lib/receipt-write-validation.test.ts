@@ -178,6 +178,22 @@ describe("isWritableReceiptEdit", () => {
 		);
 	});
 
+	it("accepts a size on record only if it reads", () => {
+		const withKnown = (knownPackSize: unknown) =>
+			isWritableReceiptEdit(
+				makeExtracted({ items: [asItem({ ...makeItem(), knownPackSize })] }),
+			);
+		const lastTime = { productKey: "MASSA", chainKey: "LIDL" };
+		expect(withKnown({ size: "500 g" })).toBe(true);
+		expect(withKnown({ size: "500 g", lastTime })).toBe(true);
+		expect(withKnown({ size: "", lastTime })).toBe(true);
+		expect(withKnown({ size: "a big one", lastTime })).toBe(false);
+		expect(withKnown({ size: "500 g", lastTime: {} })).toBe(false);
+		expect(withKnown({ size: "500 g", lastTime: null })).toBe(false);
+		expect(withKnown("500 g")).toBe(false);
+		expect(withKnown(null)).toBe(false);
+	});
+
 	it("rejects a non-finite quantity", () => {
 		const extracted = makeExtracted();
 		extracted.receipt.items[0].quantity = Number.POSITIVE_INFINITY;

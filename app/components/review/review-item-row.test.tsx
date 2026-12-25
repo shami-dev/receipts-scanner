@@ -77,6 +77,25 @@ describe("ReviewItemRow", () => {
 		expect(html).not.toContain("size-note");
 	});
 
+	it("says when the size is the one typed last time", () => {
+		const cottage = {
+			...line,
+			rawName: "QUEIJO COTTAGE",
+			knownPackSize: {
+				size: "200 g",
+				lastTime: { productKey: "QUEIJO COTTAGE", chainKey: "LIDL" },
+			},
+		};
+		const html = rowOf(cottage);
+		expect(inputValue(html, "item-0-size")).toBe("200 g");
+		expect(html).toContain("€12.00 per kg · Same size as last time");
+		expect(rowOf({ ...cottage, packSize: "250 g" })).not.toContain("last time");
+		// A saved item's own size came from nowhere else.
+		const own = rowOf({ ...cottage, knownPackSize: { size: "200 g" } });
+		expect(inputValue(own, "item-0-size")).toBe("200 g");
+		expect(own).not.toContain("last time");
+	});
+
 	it("offers a size on a hand-added item", () => {
 		const html = rowOf(line, { handAdded: true });
 		expect(inputValue(html, "item-0-size")).toBe("");

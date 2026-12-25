@@ -1,6 +1,6 @@
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { linePackSize, storedPackSize } from "~/lib/pack-size";
+import { asPacksSold, linePackSize, storedPackSize } from "~/lib/pack-size";
 import { formatDeposit } from "~/lib/receipt-deposits";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
@@ -28,6 +28,8 @@ import type { ReceiptDetail } from "~/lib/receipts.server";
  *   fractional (net, already-defaulted) quantity was weighed (`kg`), a whole
  *   one was counted — the same guess this function always made, now confined
  *   to the rows that predate the real fact.
+ * - **A pack read as a weight** (0.4 kg of a 400 g pack) comes back as the
+ *   pack it was, see `asPacksSold`.
  * - **Category** falls back to `OTHER` for an id outside today's vocabulary,
  *   which only a row written under an older taxonomy could hold.
  */
@@ -41,32 +43,37 @@ export function savedReceiptToExtraction(
 			totalPaidCents: receipt.totalPaidCents,
 			depositCents: receipt.depositCents,
 			currency: receipt.currency,
-			items: receipt.items.map((item) => ({
-				rawName: item.rawName,
-				category: isValidCategoryId(item.categoryId)
-					? item.categoryId
-					: "OTHER",
-				subcategory: item.subcategoryName,
-				productType: item.productTypeName,
-				// `?? item.quantity` (the net, already-defaulted column) would be
-				// wrong here: a genuinely unprinted amount on a row that HAS these
-				// columns must stay `null`, not silently become the net default —
-				// see the docstring above. Only a row that predates the columns
-				// (`unit === null`) falls back to the net quantity at all.
-				quantity: item.unit === null ? item.quantity : item.quantityPrinted,
-				unit: item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
-				unitPriceCents: item.unitPriceCents,
-				grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
-				discountCents: item.discountCents ?? 0,
-				totalPriceCents: item.totalPriceCents,
-				taxClass: item.taxClass ?? "?",
-				taxRatePercent: item.taxRatePercent ?? 0,
-				originalUnitPriceCents: item.originalUnitPriceCents ?? undefined,
-				loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
-				discountPercent: item.discountPercent ?? undefined,
-				pantryRelevant: item.pantryRelevant,
-				packSize: item.packSize ?? undefined,
-			})),
+			items: receipt.items.map((item) =>
+				asPacksSold({
+					rawName: item.rawName,
+					category: isValidCategoryId(item.categoryId)
+						? item.categoryId
+						: "OTHER",
+					subcategory: item.subcategoryName,
+					productType: item.productTypeName,
+					// `?? item.quantity` (the net, already-defaulted column) would be
+					// wrong here: a genuinely unprinted amount on a row that HAS these
+					// columns must stay `null`, not silently become the net default —
+					// see the docstring above. Only a row that predates the columns
+					// (`unit === null`) falls back to the net quantity at all.
+					quantity: item.unit === null ? item.quantity : item.quantityPrinted,
+					unit:
+						item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
+					unitPriceCents: item.unitPriceCents,
+					grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
+					discountCents: item.discountCents ?? 0,
+					totalPriceCents: item.totalPriceCents,
+					taxClass: item.taxClass ?? "?",
+					taxRatePercent: item.taxRatePercent ?? 0,
+					originalUnitPriceCents: item.originalUnitPriceCents ?? undefined,
+					loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
+					discountPercent: item.discountPercent ?? undefined,
+					pantryRelevant: item.pantryRelevant,
+					...(item.packSize !== null && {
+						knownPackSize: { size: item.packSize },
+					}),
+				}),
+			),
 		},
 	};
 }

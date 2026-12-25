@@ -13,13 +13,19 @@
  *   time. That is the usual case, so it follows a corrected name, and every
  *   receipt saved before the column existed has its sizes too.
  * - **Text**: what a person typed, as `PackSize.label` writes it. Blank text
- *   means they cleared a size the name does give, and it stays cleared.
+ *   means they cleared a size, and it stays cleared.
+ *
+ * A line on screen can also bring `knownPackSize`: what the database holds for
+ * it, or what the person typed the last time they bought this
+ * (`remembered-pack-sizes.ts`). The field starts out from that instead of the
+ * name, and Save always stores what it ends up as.
  */
 
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
 	BASE_UNITS_PER,
+	normalizeProductName,
 	type PackSize,
 	pricePerMeasureCents,
 	readPackSize,
@@ -29,7 +35,7 @@ import { isNotFood } from "~/lib/receipt-taxonomy";
 
 type PackedLine = Pick<
 	ExtractedReceiptItem,
-	"rawName" | "unit" | "category" | "subcategory" | "packSize"
+	"rawName" | "unit" | "category" | "subcategory" | "packSize" | "knownPackSize"
 >;
 
 /** Everything a line bought, in one measure — see `amountBought`. */
@@ -57,14 +63,49 @@ export function packSizeFrom(
 	return typed == null ? readPackSize(rawName) : readTypedPackSize(typed);
 }
 
-/** The line's size, or `null` when it takes none or none is known. */
-export function linePackSize(item: PackedLine): PackSize | null {
-	return takesPackSize(item) ? packSizeFrom(item.rawName, item.packSize) : null;
+const nameSizeText = (rawName: string) => readPackSize(rawName)?.label ?? "";
+
+/**
+ * The size on record. Last time's holds only while the line names the product,
+ * and the receipt the chain, that it is of.
+ */
+function knownSizeText(
+	item: Pick<PackedLine, "rawName" | "knownPackSize">,
+): string | undefined {
+	const known = item.knownPackSize;
+	if (!known?.lastTime) return known?.size;
+	const { productKey, otherStore } = known.lastTime;
+	return !otherStore && productKey === normalizeProductName(item.rawName)
+		? known.size
+		: undefined;
 }
 
-/** What the Size field shows: the text being typed, or the size in the name. */
+/** What the Size field starts out as: the size on record, or in the name. */
+const startingSizeText = (
+	item: Pick<PackedLine, "rawName" | "knownPackSize">,
+): string => knownSizeText(item) ?? nameSizeText(item.rawName);
+
+/** The line's size, or `null` when it takes none or none is known. */
+export function linePackSize(item: PackedLine): PackSize | null {
+	return takesPackSize(item)
+		? packSizeFrom(item.rawName, item.packSize ?? knownSizeText(item))
+		: null;
+}
+
+/** What the Size field shows: the text being typed, or what it starts out as. */
 export function packSizeInput(item: PackedLine): string {
-	return item.packSize ?? readPackSize(item.rawName)?.label ?? "";
+	return item.packSize ?? startingSizeText(item);
+}
+
+/** Whether the size shown is last time's, which this receipt doesn't print. */
+export function isLastPackSize(item: PackedLine): boolean {
+	const last = item.knownPackSize?.lastTime && knownSizeText(item);
+	return (
+		takesPackSize(item) &&
+		item.packSize === undefined &&
+		!!last &&
+		last !== nameSizeText(item.rawName)
+	);
 }
 
 /**
@@ -82,26 +123,68 @@ export function isPackSizeReadable(item: PackedLine): boolean {
 
 /**
  * A typed size as it is kept: written the one way every size is, and absent
- * again when it says no more than the name does, so that it goes on following
- * the name. Text that doesn't read stays as typed, for the field to point at.
+ * again when it says no more than the field started out with, so that it goes
+ * on following the name. Text that doesn't read stays as typed, for the field
+ * to point at.
  */
 export function tidyPackSize(
-	item: Pick<PackedLine, "rawName" | "packSize">,
+	item: Pick<PackedLine, "rawName" | "packSize" | "knownPackSize">,
 ): string | undefined {
 	if (item.packSize === undefined) return undefined;
-	const nameLabel = readPackSize(item.rawName)?.label ?? "";
 	const label =
 		item.packSize.trim() === ""
 			? ""
 			: (readTypedPackSize(item.packSize)?.label ?? item.packSize);
-	return label === nameLabel ? undefined : label;
+	return label === startingSizeText(item) ? undefined : label;
 }
 
-/** The line's `receipt_items.pack_size`: only what the name doesn't say itself. */
+/**
+ * The line's `receipt_items.pack_size`: only what the name doesn't say itself.
+ * Once there is a size on record it is always stored, even blank or the same
+ * as the name's: left out, an older answer would come back next time.
+ */
 export function storedPackSize(item: PackedLine): string | null {
-	return takesPackSize(item) && isPackSizeReadable(item)
-		? (tidyPackSize(item) ?? null)
-		: null;
+	if (!takesPackSize(item) || !isPackSizeReadable(item)) return null;
+	const size = tidyPackSize(item) ?? startingSizeText(item);
+	const onRecord = knownSizeText(item) !== undefined;
+	return onRecord || size !== nameSizeText(item.rawName) ? size : null;
+}
+
+type MeasuredLine = Pick<
+	ExtractedReceiptItem,
+	"rawName" | "unit" | "quantity" | "unitPriceCents" | "grossPriceCents"
+>;
+
+/**
+ * A pack whose own size was read as the amount sold, put right: 0.4 kg of
+ * `FILETES PEIXE 400G` is 1 piece of 400 g. Any other line comes back as it is.
+ *
+ * Only when the two are the same amount exactly. A product sold loose can name
+ * a size too, and then weighs something else each time. For two packs or more
+ * the unit price has to agree, as the price of one pack: a multiple alone can
+ * be chance (0.3 kg of a ham priced per 100 g).
+ *
+ * The amount bought is the same either way. What it changes is that the same
+ * product isn't a price per kg one time and a price per pack the next.
+ */
+export function asPacksSold<Line extends MeasuredLine>(line: Line): Line {
+	if (line.unit === "pieces" || line.quantity === null) return line;
+	const size = readPackSize(line.rawName);
+	if (size === null || size.per !== line.unit) return line;
+
+	const amount = Math.round(line.quantity * BASE_UNITS_PER[line.unit]);
+	const packs = amount / size.totalInBaseUnit;
+	if (!Number.isInteger(packs) || packs < 1) return line;
+	const pricedPerPack =
+		line.unitPriceCents !== null &&
+		line.unitPriceCents * packs === line.grossPriceCents;
+	if (packs > 1 && !pricedPerPack) return line;
+	return {
+		...line,
+		unit: "pieces",
+		quantity: packs,
+		unitPriceCents: pricedPerPack ? line.unitPriceCents : null,
+	};
 }
 
 /**

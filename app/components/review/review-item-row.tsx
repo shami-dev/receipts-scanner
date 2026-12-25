@@ -15,6 +15,7 @@ import {
 } from "~/lib/line-discount";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
+	isLastPackSize,
 	isPackSizeReadable,
 	packSizeInput,
 	pricePerMeasureText,
@@ -355,10 +356,15 @@ export function ReviewItemRow({
 		</label>
 	);
 	// What one pack holds, beside how many were bought. It starts out as the
-	// size in the name and follows it until something is typed here.
+	// size typed last time or the one in the name, until something is typed here.
 	const sizeNote = sizeUnreadable
 		? "Use a weight, volume or count, like 500 g or 12 pieces"
-		: pricePerMeasureText(item, currency);
+		: [
+				pricePerMeasureText(item, currency),
+				isLastPackSize(item) ? "Same size as last time" : undefined,
+			]
+				.filter(Boolean)
+				.join(" · ");
 	const sizeField = takesPackSize(item) ? (
 		<div className="flex flex-col gap-2">
 			<label

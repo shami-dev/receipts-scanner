@@ -1731,6 +1731,29 @@ describe("getSpendingByStoreForUserInRange", () => {
 	});
 });
 
+describe("getTypedPackSizesForUser", () => {
+	it("returns this account's typed and cleared sizes, newest purchase first", async () => {
+		const at = (transactionDate: string, packSize?: string) => {
+			const bought = receipt("Lidl", [
+				line({ rawName: "MASSA ESPIRAIS", packSize }),
+			]);
+			bought.receipt.transactionDate = transactionDate;
+			return bought;
+		};
+		// Saved out of order: what counts is when each was bought.
+		await confirm(at("2026-03-02T12:00:00.000Z", "450 g"));
+		await confirm(at("2026-01-02T12:00:00.000Z", "500 g"));
+		await confirm(at("2026-02-02T12:00:00.000Z"));
+
+		const sizes = await receiptsServer.getTypedPackSizesForUser(USER_ID);
+		expect(sizes.map((row) => row.packSize)).toEqual(["450 g", "500 g"]);
+		expect(sizes[0]).toMatchObject({ productName: "MASSA ESPIRAIS" });
+		expect(
+			await receiptsServer.getTypedPackSizesForUser("someone-else"),
+		).toEqual([]);
+	});
+});
+
 describe("getPriceHistoryPurchasesForUser", () => {
 	it("excludes a kg line with no printed weight, but keeps a pieces line with no printed count", async () => {
 		await confirm(
@@ -2699,18 +2722,45 @@ describe("updateReceiptForUser", () => {
 		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
 		expect(await sizes()).toEqual([null, "180 g", "", null]);
 
-		// Typing what the name says is not a size of its own.
+		// Typing what the name says is not a size of its own, unless it replaces
+		// one on record: that answer is the one to remember next time.
+		edited.receipt.items[0].packSize = "500 g";
 		edited.receipt.items[2].packSize = "300 ml";
 		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
-		expect(await sizes()).toEqual([null, "180 g", null, null]);
+		expect(await sizes()).toEqual([null, "180 g", "300 ml", null]);
 
 		const { purchases } =
 			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
 		expect(purchases.map((p) => p.packSize)).toEqual([
 			null,
 			"180 g",
+			"300 ml",
 			null,
-			null,
+		]);
+	});
+
+	it("shows a pack saved as a weight as the pack it was", async () => {
+		await confirm(
+			receipt("Lidl", [
+				line({
+					rawName: "FILETES PEIXE 400G",
+					unit: "kg",
+					quantity: 0.4,
+					unitPriceCents: 998,
+					totalPriceCents: 399,
+				}),
+			]),
+		);
+		const { savedReceiptToExtraction } = await import(
+			"~/lib/saved-receipt-draft"
+		);
+		expect(
+			savedReceiptToExtraction(await saved()).receipt.items[0],
+		).toMatchObject({ unit: "pieces", quantity: 1, totalPriceCents: 399 });
+		const { purchases } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases).toMatchObject([
+			{ unit: "pieces", quantity: 1, printedUnitPriceCents: null },
 		]);
 	});
 
