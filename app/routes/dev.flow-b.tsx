@@ -63,7 +63,7 @@ type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. Subcategory is a select over the category's fixed list. An item the model couldn't place arrives with none chosen: its select shows 'Choose a subcategory', the row opens with a warning ring and 'Needs subcategory' in its summary, and Save waits until one is picked. Changing the category clears a subcategory that isn't on the new list.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. Subcategory is a select over the category's fixed list. An item the model couldn't place arrives with none chosen: its select shows 'Choose a subcategory', the row opens with a warning ring and 'Needs subcategory' in its summary, and Save waits until one is picked. Changing the category clears a subcategory that isn't on the new list. Product type lists the saved names; a typed one that isn't there gets its own Add line. The apples show the note a new name gets when it is close to a saved one.",
 	"non-food":
 		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus an 'I reviewed' checkbox full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
@@ -129,8 +129,8 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "PRODUCE",
-				subcategory: "Fruit",
-				productType: "Apples",
+				subcategory: "Fresh Fruit",
+				productType: "Apple",
 				pantryRelevant: true,
 			},
 			{
@@ -183,14 +183,18 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 };
 
 /**
- * Fixture for the Product type combobox's suggestion list, keyed by
- * subcategory id (`subcategoryIdFor`) — mirrors the shape
- * `listProductTypeNamesBySubcategory` returns from the real loader. Seeded
- * for `GROCERY_FIXTURE`'s Milk line so this gallery demonstrates both the
- * populated case (Milk) and the empty-state case (every other line).
+ * Saved product types for the Product type field, keyed by subcategory id
+ * (`subcategoryIdFor`), the shape `listProductTypeNamesBySubcategory` returns
+ * from the real loader. `GROCERY_FIXTURE`'s "Apple" is new and close to a
+ * saved name, so its row shows the note; the other rows have no saved names.
  */
 const KNOWN_PRODUCT_TYPES: Record<string, string[]> = {
-	[subcategoryIdFor("DAIRY", "Milk")]: ["Milk", "Whole Milk", "Skimmed Milk"],
+	[subcategoryIdFor("PRODUCE", "Fresh Fruit")]: [
+		"Lemons",
+		"Bananas",
+		"Apples",
+		"Figs",
+	],
 };
 
 /** A grocery run that also picked up a couple of non-food items. Pass 2 marks

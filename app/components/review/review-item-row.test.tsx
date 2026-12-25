@@ -25,7 +25,15 @@ const line: ExtractedReceiptItem = {
 /** Server-rendered markup of one row: the last one of a receipt holding `item`. */
 function rowOf(
 	item: ExtractedReceiptItem,
-	{ handAdded = false }: { handAdded?: boolean } = {},
+	{
+		handAdded = false,
+		known = {},
+		collapsible = true,
+	}: {
+		handAdded?: boolean;
+		known?: Record<string, string[]>;
+		collapsible?: boolean;
+	} = {},
 ): string {
 	const scanned = createReceiptDraft({
 		store: { name: "MERCADO", address: null },
@@ -42,7 +50,7 @@ function rowOf(
 			entry={draft.items[draft.items.length - 1]}
 			index={0}
 			canRemove
-			knownProductTypes={{}}
+			knownProductTypes={known}
 			onFieldChange={noop}
 			onQuantityChange={noop}
 			onQuantityBlur={noop}
@@ -52,7 +60,7 @@ function rowOf(
 			onPriceBlur={noop}
 			onRemove={noop}
 			onRemoveDiscount={noop}
-			collapsible
+			collapsible={collapsible}
 		/>,
 	);
 }
@@ -156,5 +164,58 @@ describe("ReviewItemRow", () => {
 			"Use a weight, volume or count, like 500 g or 12 pieces",
 		);
 		expect(html).toContain('aria-invalid="true"');
+	});
+
+	describe("Product type", () => {
+		const banana: ExtractedReceiptItem = {
+			...line,
+			rawName: "BANANA IMPORTADA",
+			category: "PRODUCE",
+			subcategory: "Fresh Fruit",
+			productType: "Banana",
+		};
+		const known = { "PRODUCE:fresh-fruit": ["Apples", "Bananas"] };
+
+		it("says when a new name is close to a saved one", () => {
+			const html = rowOf(banana, { known });
+			expect(inputValue(html, "item-0-productType")).toBe("Banana");
+			expect(html).toContain("New product type, close to Bananas");
+			expect(html).toContain(
+				'aria-label="Use Bananas as the product type of item 1"',
+			);
+			expect(html).toContain('aria-describedby="item-0-productType-note"');
+			// Only a suggestion: the row stays ready to save.
+			expect(html).not.toContain("bg-warning/5");
+		});
+
+		it("says it in the saved-receipt editor too", () => {
+			const html = rowOf(banana, { known, collapsible: false });
+			expect(html).toContain("New product type, close to Bananas");
+		});
+
+		it("says nothing for a saved name, or a new one like no other", () => {
+			for (const productType of ["bananas", "Red Apples", "Dragon Fruit"]) {
+				const html = rowOf({ ...banana, productType }, { known });
+				expect(html).not.toContain("New product type");
+			}
+		});
+
+		it("compares with this item's subcategory only", () => {
+			const elsewhere = { "SNACKS:nuts-dried-fruit": ["Bananas"] };
+			const html = rowOf(banana, { known: elsewhere });
+			expect(html).not.toContain("New product type");
+		});
+
+		it("checks the printed name when the field is blank, as Save uses it", () => {
+			const blank = { ...banana, rawName: "BANANA", productType: "" };
+			expect(rowOf(blank, { known })).toContain("close to Bananas");
+			expect(rowOf(blank, { known })).toContain('placeholder="BANANA"');
+		});
+
+		it("stays quiet on a fresh hand-added item", () => {
+			const html = rowOf(banana, { known, handAdded: true });
+			expect(inputValue(html, "item-0-productType")).toBe("");
+			expect(html).not.toContain("New product type");
+		});
 	});
 });
