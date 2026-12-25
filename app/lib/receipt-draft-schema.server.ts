@@ -22,6 +22,18 @@ const draftItemSchema = canonicalLineSchema
 		pantryRelevant: z.boolean(),
 		// Absent on a draft parked before sizes, which then follow the name.
 		packSize: z.string().optional(),
+		knownPackSize: z
+			.object({
+				size: z.string(),
+				lastTime: z
+					.object({
+						productKey: z.string(),
+						chainKey: z.string(),
+						otherStore: z.literal(true).optional(),
+					})
+					.optional(),
+			})
+			.optional(),
 	})
 	// Drop, don't refuse, a field this list doesn't know: a row scanned before
 	// one was retired still carries it, and Save never reads it.

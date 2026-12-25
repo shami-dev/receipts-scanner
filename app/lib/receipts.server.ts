@@ -16,7 +16,7 @@ import {
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { storedPackSize } from "~/lib/pack-size";
+import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
 import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
@@ -28,6 +28,7 @@ import {
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
+import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
@@ -915,6 +916,9 @@ export interface PriceHistoryPurchases {
  *   receipt didn't say, so it was one" — so only measured lines are checked.
  *   Counted, not just dropped — see `omittedForNoPrintedAmount`.
  *
+ * A pack whose size was read as a weight sold is counted as a pack
+ * (`asPacksSold`), so its product has one history and not one of each kind.
+ *
  * Not scoped to `pantryRelevant`: a household's price history is about what
  * it actually bought and paid for, food or not, the same reading the spend
  * breakdowns take before a food-only filter is layered on top.
@@ -975,6 +979,16 @@ export async function getPriceHistoryPurchasesForUser(
 		// a price paid for something, and has no place on a price chart.
 		if (row.grossPriceCents < 0) continue;
 
+		// Net once anything came off the line (`toNetLine`), so it's the
+		// printed price only when nothing did.
+		const printedUnitPriceCents = row.discountCents ? null : row.unitPriceCents;
+		const sold = asPacksSold({
+			rawName: row.productName,
+			unit: row.unit,
+			quantity: row.quantity,
+			unitPriceCents: printedUnitPriceCents,
+			grossPriceCents: row.grossPriceCents,
+		});
 		purchases.push({
 			productId: row.productId,
 			productName: row.productName,
@@ -984,18 +998,44 @@ export async function getPriceHistoryPurchasesForUser(
 			storeName: row.storeName,
 			storeAddress: row.storeAddress,
 			transactionDate: row.transactionDate,
-			unit: row.unit,
-			quantity: row.quantity,
+			unit: sold.unit,
+			quantity: sold.quantity ?? row.quantity,
 			packSize: row.packSize,
-			// Net once anything came off the line (`toNetLine`), so it's the
-			// printed price only when nothing did.
-			printedUnitPriceCents: row.discountCents ? null : row.unitPriceCents,
+			printedUnitPriceCents: sold.unitPriceCents,
 			grossPriceCents: row.grossPriceCents,
 			discountCents: row.discountCents ?? 0,
 			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
 		});
 	}
 	return { purchases, omittedForNoPrintedAmount };
+}
+
+/**
+ * Every size this user typed on a saved item, or cleared, newest purchase
+ * first — what a review starts from when a receipt prints none
+ * (`withRememberedPackSizes`).
+ */
+export async function getTypedPackSizesForUser(
+	userId: string,
+): Promise<TypedPackSize[]> {
+	const rows = await db
+		.select({
+			productName: products.rawName,
+			storeName: stores.name,
+			storeAddress: stores.address,
+			packSize: receiptItems.packSize,
+			quantity: receiptItems.quantity,
+			grossPriceCents: receiptItems.grossPriceCents,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
+		.where(and(eq(receipts.userId, userId), isNotNull(receiptItems.packSize)))
+		.orderBy(desc(receipts.transactionDate), desc(sql`${receiptItems}.rowid`));
+	return rows.flatMap(({ packSize, ...row }) =>
+		packSize === null ? [] : [{ ...row, packSize }],
+	);
 }
 
 type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];

@@ -371,6 +371,18 @@ export function validateClassification(
 export type ExtractedStore = { name: string; address: string | null };
 
 /**
+ * A size someone typed, or cleared (`""`), and where it was. Without
+ * `lastTime` it is this saved item's own. With it, it comes from an earlier
+ * purchase, and holds only for that product (its `normalizeProductName` key)
+ * at that chain (`chainKeyOf`): `otherStore` is set while the review names a
+ * different one.
+ */
+export type KnownPackSize = {
+	size: string;
+	lastTime?: { productKey: string; chainKey: string; otherStore?: true };
+};
+
+/**
  * One reviewable line: everything the receipt printed, plus where Pass 2 filed
  * it. The money on it is still the receipt's own decomposition —
  * `grossPriceCents - discountCents === totalPriceCents` — and is reduced to
@@ -385,6 +397,8 @@ export type ExtractedReceiptItem = CanonicalLine &
 		 * `pack-size.ts`.
 		 */
 		packSize?: string;
+		/** The size already on record that the Size field starts out from. */
+		knownPackSize?: KnownPackSize;
 	};
 
 export type ExtractedReceipt = {

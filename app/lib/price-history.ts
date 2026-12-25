@@ -255,7 +255,7 @@ const subcategoryIds = <C extends CategoryId>(
  * Fresh food that stores pack by weight and price by the pack. A `kg` line
  * already carries its weight; it's the same food sold per piece that hides it.
  */
-const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
+export const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
 	...subcategoryIds("MEAT_SEAFOOD", [
 		"Fresh Beef, Pork & Lamb",
 		"Fresh Poultry",

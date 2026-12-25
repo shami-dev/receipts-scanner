@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
 	amountBought,
+	asPacksSold,
 	isPackSizeReadable,
 	linePackSize,
 	packSizeInput,
@@ -228,6 +229,61 @@ describe("amountBought", () => {
 		expect(
 			amount("SACOS LIXO 30L", { category: "OTHER", subcategory: "Not Food" }),
 		).toBeNull();
+	});
+});
+
+describe("asPacksSold", () => {
+	const sold = (
+		rawName: string,
+		overrides: Partial<ExtractedReceiptItem>,
+		cents = 399,
+	) => {
+		const { quantity, unit, unitPriceCents } = asPacksSold(
+			item(rawName, cents, overrides),
+		);
+		return [quantity, unit, unitPriceCents];
+	};
+
+	it("turns a pack read as its own weight back into a pack", () => {
+		const fish = "FILETES PEIXE 400G";
+		// The price per kg goes with the weight; the price per pack stays.
+		expect(
+			sold(fish, { unit: "kg", quantity: 0.4, unitPriceCents: 998 }),
+		).toEqual([1, "pieces", null]);
+		expect(
+			sold(fish, { unit: "kg", quantity: 0.4, unitPriceCents: 399 }),
+		).toEqual([1, "pieces", 399]);
+		expect(sold("AGUA 6X1.5L", { unit: "l", quantity: 9 })).toEqual([
+			1,
+			"pieces",
+			null,
+		]);
+	});
+
+	it("needs the price of one to agree before it counts several", () => {
+		const two = { unit: "kg" as const, quantity: 0.8 };
+		expect(
+			sold("FILETES PEIXE 400G", { ...two, unitPriceCents: 399 }, 798),
+		).toEqual([2, "pieces", 399]);
+		expect(
+			sold("FIAMBRE 100G", { unit: "kg", quantity: 0.3, unitPriceCents: 990 }),
+		).toEqual([0.3, "kg", 990]);
+	});
+
+	it.each([
+		["sold loose, near its size", "COUVE 1KG", "kg", 0.986],
+		["with no size in the name", "TOMATE KG", "kg", 1],
+		["with a size in another measure", "AGUA 1L", "kg", 1],
+		["with no weight printed", "COUVE 1KG", "kg", null],
+		["already counted", "COUVE 1KG", "pieces", 1],
+	] as const)("leaves an item %s", (_, rawName, unit, quantity) => {
+		const line = item(rawName, 399, { unit, quantity });
+		expect(asPacksSold(line)).toBe(line);
+	});
+
+	it("never changes the amount bought", () => {
+		const line = item("FILETES PEIXE 400G", 399, { unit: "kg", quantity: 0.4 });
+		expect(amountBought(asPacksSold(line))).toEqual(amountBought(line));
 	});
 });
 

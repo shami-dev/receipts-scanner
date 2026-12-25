@@ -91,6 +91,14 @@ describe("parseReceiptDraft", () => {
 		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
 	});
 
+	it("keeps the size typed last time", () => {
+		const draft = updateItemField(unfinishedDraft(), 0, "knownPackSize", {
+			size: "500 g",
+			lastTime: { productKey: "MASSA", chainKey: "LIDL", otherStore: true },
+		});
+		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
+	});
+
 	it("reopens a draft parked before sizes, which then follow the name", () => {
 		const parked = JSON.parse(
 			JSON.stringify(

@@ -20,6 +20,8 @@
  * the list stays short without pretending a corner shop is a chain.
  */
 
+import { normalizeStoreName } from "~/lib/store-name";
+
 /** Uppercase, unaccented, punctuation-as-space, space-collapsed — the form the
  *  chain needles are written in and matched against. */
 function normalize(name: string): string {
@@ -172,6 +174,11 @@ export function chainOf(storeName: string, address: string | null): string {
 	}
 	const officeChain = address ? chainOfOffice(tokens, address) : null;
 	return officeChain ?? storeName.trim();
+}
+
+/** What two spellings of one chain, or of one store outside the list, share. */
+export function chainKeyOf(storeName: string, address: string | null): string {
+	return normalizeStoreName(chainOf(storeName, address));
 }
 
 /**

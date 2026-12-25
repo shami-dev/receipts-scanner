@@ -39,6 +39,14 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 				canonicalizeSubcategory(item.category, item.subcategory) !== null &&
 				(item.packSize === undefined ||
 					(typeof item.packSize === "string" && isPackSizeReadable(item))) &&
+				(item.knownPackSize === undefined ||
+					(typeof item.knownPackSize?.size === "string" &&
+						(item.knownPackSize.lastTime === undefined ||
+							typeof item.knownPackSize.lastTime?.productKey === "string") &&
+						isPackSizeReadable({
+							...item,
+							packSize: item.knownPackSize.size,
+						}))) &&
 				(item.quantity === null ||
 					(Number.isFinite(item.quantity) && item.quantity >= 0)) &&
 				(item.unitPriceCents === null ||

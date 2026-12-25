@@ -7,6 +7,7 @@ import { splitDepositLines } from "~/lib/receipt-deposits";
 import { printedUnitPriceCents } from "~/lib/receipt-net-price";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
+import { chainKeyOf } from "~/lib/store-chain";
 import { canonicalStoreName } from "~/lib/store-name";
 
 /**
@@ -398,17 +399,46 @@ export function draftsMatch(a: ReceiptDraft, b: ReceiptDraft): boolean {
 
 /* ---------- Transitions (each returns a new draft) ---------- */
 
+/**
+ * A size from last time is one chain's, so naming another puts it aside —
+ * marked rather than removed, as the name is still being typed.
+ */
+function withSizesOfStore(
+	entry: ReceiptItemDraft,
+	chainKey: string,
+): ReceiptItemDraft {
+	const known = entry.item.knownPackSize;
+	if (!known?.lastTime) return entry;
+	const { otherStore: _, ...lastTime } = known.lastTime;
+	return {
+		...entry,
+		item: {
+			...entry.item,
+			knownPackSize: {
+				...known,
+				lastTime:
+					lastTime.chainKey === chainKey
+						? lastTime
+						: { ...lastTime, otherStore: true },
+			},
+		},
+	};
+}
+
 export function updateStore(
 	draft: ReceiptDraft,
 	field: "name" | "address",
 	value: string,
 ): ReceiptDraft {
+	const store = {
+		...draft.store,
+		[field]: field === "address" ? value || null : value,
+	};
+	const chainKey = chainKeyOf(store.name, store.address);
 	return {
 		...draft,
-		store: {
-			...draft.store,
-			[field]: field === "address" ? value || null : value,
-		},
+		store,
+		items: draft.items.map((entry) => withSizesOfStore(entry, chainKey)),
 	};
 }
 
