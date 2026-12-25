@@ -60,9 +60,12 @@ describe("StoreComparisonPanel", () => {
 
 	it("links a missing size to its receipt's edit form, but not in the demo", () => {
 		expect(render(0)).toContain('href="/receipts/receipt-1?edit"');
+		expect(render(0)).toContain("row-link-host");
+		expect(render(0)).toMatch(/<a [^>]*class="(?:[^"]* )?row-link[ "]/);
 		demo.on = true;
 		const html = render(0);
 		expect(html).toContain("No size at LIDL");
 		expect(html).not.toContain("Add size");
+		expect(html).not.toContain("row-link");
 	});
 });

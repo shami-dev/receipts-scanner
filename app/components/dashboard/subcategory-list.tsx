@@ -257,7 +257,7 @@ function resolveExpansion(
 }
 
 /** The open row's products, or whatever stands in for them for now. */
-function ItemList({
+export function ItemList({
 	expansion,
 	period,
 	onRetry,
@@ -294,9 +294,11 @@ function ItemList({
 	const rest = expansion.items.length - shown.length;
 
 	return (
-		<ul className="flex flex-col gap-4">
+		// Out over the band's own padding, which each row takes on instead, so a
+		// row's hover runs edge to edge and its text stays put.
+		<ul className="-my-2 -mr-4 -ml-10 flex flex-col">
 			{shown.map((item) => (
-				<li key={item.id} className="text-sm">
+				<li key={item.id} className="row-link-host py-2 pr-4 pl-10 text-sm">
 					{/* One layout at every width: the name on its own line, then price,
 					 * count and the receipt link underneath. A long product name and the
 					 * figures both want the full width, and truncating the name to fit
@@ -313,16 +315,16 @@ function ItemList({
 							<Link
 								to={receiptsHrefForProductType(item.id, period)}
 								prefetch="intent"
-								className="focus-ring text-link shrink-0 rounded-field text-base-content/70"
+								className="row-link text-link shrink-0 text-base-content/70"
 							>
-								View receipt
+								View receipt<span className="sr-only"> for {item.name}</span>
 							</Link>
 						</div>
 					</div>
 				</li>
 			))}
 			{rest > 0 && (
-				<li className="text-base-content/70 text-xs">
+				<li className="py-2 pr-4 pl-10 text-base-content/70 text-xs">
 					+{rest} more {rest === 1 ? "product" : "products"}, smaller than these
 				</li>
 			)}

@@ -28,6 +28,12 @@ interface FileRowProps {
 	dimmed?: boolean;
 	/** One-line variant for the all-duplicates and on-hold lists. */
 	compact?: boolean;
+	/**
+	 * The whole row opens the one link in `action` that has the `row-link` class
+	 * (see app.css). Any other control in the row needs `relative z-10`. Not for
+	 * `compact` rows.
+	 */
+	rowLink?: boolean;
 }
 
 export function FileRow({
@@ -41,8 +47,10 @@ export function FileRow({
 	align = "start",
 	dimmed,
 	compact,
+	rowLink,
 }: FileRowProps) {
 	const tint = dimmed ? "bg-base-200/50" : "";
+	const host = rowLink ? "row-link-host" : "";
 
 	if (compact) {
 		return (
@@ -59,7 +67,7 @@ export function FileRow({
 
 	return (
 		<li
-			className={`flex flex-wrap gap-x-4 gap-y-2 px-5 py-4 ${align === "center" ? "items-center" : "items-start"} ${tint}`}
+			className={`flex flex-wrap gap-x-4 gap-y-2 px-5 py-4 ${align === "center" ? "items-center" : "items-start"} ${tint} ${host}`}
 		>
 			{thumb}
 			{/*
@@ -79,7 +87,8 @@ export function FileRow({
 					{badges}
 				</div>
 				{detail && (
-					<p className="mt-1 text-xs text-base-content/70">{detail}</p>
+					// A `<div>`, since `detail` can hold a `<details>`, which a `<p>` can't.
+					<div className="mt-1 text-xs text-base-content/70">{detail}</div>
 				)}
 				{children && (
 					<div className="mt-3 flex flex-wrap items-center gap-2">
