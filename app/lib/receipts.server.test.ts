@@ -288,6 +288,26 @@ describe("product type canonicalisation", () => {
 		});
 	});
 
+	it("stores a new product type without stray spaces", async () => {
+		await confirm(
+			receipt("Loja A", [
+				line({
+					rawName: "Bebida de aveia",
+					category: "DAIRY",
+					subcategory: "Plant-Based Dairy",
+					productType: "  Oat   Milk ",
+				}),
+			]),
+		);
+
+		const rows = await db
+			.select({ id: schema.productTypes.id, name: schema.productTypes.name })
+			.from(schema.productTypes);
+		expect(rows).toEqual([
+			{ id: "DAIRY:plant-based-dairy:oat-milk", name: "Oat Milk" },
+		]);
+	});
+
 	it("files a blank product type under the line's own name", async () => {
 		// Kept blank, both lines keyed to `BEVERAGES:water:` — one unnamed
 		// product type for every such line in the subcategory.

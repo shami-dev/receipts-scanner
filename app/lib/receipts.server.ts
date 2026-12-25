@@ -20,6 +20,7 @@ import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
 import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
+import { tidyProductType } from "~/lib/product-type-match";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
 	canonicalizeSubcategory,
@@ -1197,8 +1198,7 @@ export function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 		);
 	}
 	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory)}`;
-	const productType =
-		item.productType.trim() === "" ? item.rawName.trim() : item.productType;
+	const productType = tidyProductType(item.productType) || item.rawName.trim();
 
 	return {
 		category: { id: categoryId, name: categoryId },

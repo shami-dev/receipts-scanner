@@ -6,9 +6,9 @@ import {
 	XIcon,
 } from "~/components/icons";
 import { ItemSummary } from "~/components/review/item-summary";
+import { ProductTypeInput } from "~/components/review/product-type-input";
 import { SizeInput } from "~/components/review/size-input";
 import { Badge } from "~/components/ui/badge";
-import { Combobox } from "~/components/ui/combobox";
 import {
 	formatLinePrice,
 	lineDiscountCents,
@@ -171,7 +171,7 @@ function listMissing(missing: ManualItemField[]): string {
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
  * checked against a reading, so it gets a shorter form — name, product type,
  * quantity, size, line total, category, subcategory — with every field
- * starting empty but quantity (1). Product type is the same combobox a scanned row has: with no model to
+ * starting empty but quantity (1). Product type is the same field a scanned row has: with no model to
  * label the line, only the user can name what it is. Unit price is derived
  * from the total; asking for it would be busywork. It stays
  * `warning` until a name, a positive quantity, a price, a category and a
@@ -605,24 +605,13 @@ export function ReviewItemRow({
 						/>
 					</label>
 
-					<label
-						className="flex flex-col gap-2"
-						htmlFor={`item-${index}-productType`}
-					>
-						<span className="text-sm font-medium text-base-content/70">
-							Product type
-						</span>
-						{/* Left blank, Save files the line under its own name
-						    (`lineTaxonomy`), so the placeholder shows that name. */}
-						<Combobox
-							id={`item-${index}-productType`}
-							value={item.productType}
-							placeholder={printedName}
-							options={productTypeOptions}
-							onChange={(value) => onFieldChange(id, "productType", value)}
-							emptyMessage="No product types saved for this subcategory yet"
-						/>
-					</label>
+					<ProductTypeInput
+						index={index}
+						value={item.productType}
+						printedName={printedName}
+						saved={productTypeOptions}
+						onChange={(value) => onFieldChange(id, "productType", value)}
+					/>
 
 					<label
 						className="flex flex-col gap-2"
