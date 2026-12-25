@@ -211,11 +211,11 @@ function MissingSizes({
 					<Caret className="group-open/missing:rotate-180" />
 				</span>
 			</summary>
-			<ul className="px-4 pb-3">
+			<ul>
 				{products.map((product) => (
 					<li
 						key={product.key}
-						className="flex items-baseline justify-between gap-4 border-hairline-soft border-t py-2"
+						className={`flex items-baseline justify-between gap-4 border-hairline-soft border-t px-4 py-3 last:rounded-b-box ${canEdit ? "row-link-host" : ""}`}
 					>
 						<span className="min-w-0">
 							<span className="wrap-anywhere block font-medium text-sm leading-5">
@@ -228,7 +228,7 @@ function MissingSizes({
 						{canEdit && (
 							<Link
 								to={`/receipts/${encodeURIComponent(product.receiptId)}?edit`}
-								className="focus-ring text-link shrink-0 rounded-field text-sm"
+								className="row-link text-link shrink-0 text-sm"
 							>
 								Add size<span className="sr-only"> for {product.title}</span>
 							</Link>

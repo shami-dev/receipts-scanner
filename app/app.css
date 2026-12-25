@@ -286,6 +286,48 @@
 		outline-offset: -1px;
 	}
 }
+
+/* -------------------------------------------------------------------------- */
+/* Whole-row links — for a row that holds other controls or a link that is     */
+/* only part of it, so the row itself can't be the `<a>`. The row takes        */
+/* `row-link-host`, its one link `row-link`, which stretches the link over the */
+/* row: still a real link, with one tab stop. The hover fill and focus ring    */
+/* are the row's, as on a row that is a link itself; they follow the link, so  */
+/* a control beside it doesn't light the row. That control needs `z-10` (and   */
+/* `relative`) to sit above the link. Nothing between the two may be           */
+/* positioned or transformed, or the link stretches over that instead.         */
+/* -------------------------------------------------------------------------- */
+@utility row-link-host {
+	position: relative;
+	/* Keeps the `z-10` controls below anything outside the row. */
+	isolation: isolate;
+	transition: background-color var(--default-transition-duration)
+		var(--default-transition-timing-function);
+	@media (hover: hover) {
+		&:has(.row-link:hover) {
+			background-color: var(--color-wash);
+		}
+	}
+	&:has(.row-link:focus-visible) {
+		outline: 1px solid var(--color-base-content);
+		outline-offset: -1px;
+	}
+}
+@utility row-link {
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+	}
+	&:focus-visible {
+		outline: none;
+	}
+	/* daisyUI nudges a pressed `.btn` with `translate`, which would shrink the */
+	/* stretched area to the button mid-press and lose the tap.                 */
+	&:active {
+		translate: none;
+	}
+}
 @layer base {
 	:focus-visible {
 		outline: 1px solid var(--color-base-content);

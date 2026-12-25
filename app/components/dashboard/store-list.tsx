@@ -29,7 +29,7 @@ interface StoreListProps {
  *
  * The grouped tail (`Independent / other`) folds several stores under a label
  * that names none of them, so it is unranked, dimmed, muted-bar, and links
- * nowhere.
+ * nowhere. Every other row opens its receipts wherever it is tapped.
  */
 export function StoreList({ rows, period }: StoreListProps) {
 	const [showAll, setShowAll] = useState(false);
@@ -41,7 +41,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 		<div className="flex flex-col overflow-hidden rounded-b-box">
 			<ol
 				aria-label="Spending by store"
-				className="flex flex-col divide-y divide-hairline"
+				className="flex flex-col divide-y divide-hairline last:*:last:rounded-b-box"
 			>
 				{visible.map((row) => {
 					const fraction = maxCents > 0 ? row.totalCents / maxCents : 0;
@@ -52,7 +52,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 						<Link
 							to={receiptsHrefForStore(row.name, period)}
 							prefetch="intent"
-							className="text-link focus-ring rounded-field"
+							className="row-link text-link"
 						>
 							{row.name}
 						</Link>
@@ -62,7 +62,7 @@ export function StoreList({ rows, period }: StoreListProps) {
 					return (
 						<li
 							key={row.name}
-							className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3 px-4 py-3"
+							className={`grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3 px-4 py-3 ${row.grouped ? "" : "row-link-host"}`}
 						>
 							<span className="text-center font-medium font-mono text-sm tabular-nums">
 								{rank}

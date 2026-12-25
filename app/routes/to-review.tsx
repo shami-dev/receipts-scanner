@@ -296,18 +296,23 @@ function ToReviewRowItem({
 		<FileRow
 			align="center"
 			mono={false}
+			rowLink
 			thumb={
 				// Grouped so the box sits as close to its thumb as "Select all"'s
 				// box does to its label, not a full row gap away.
-				<div className="flex shrink-0 items-center gap-3">
+				<div className="flex shrink-0 items-center">
 					{selection && (
-						<input
-							type="checkbox"
-							className="checkbox checkbox-sm"
-							aria-label={`Select ${title}`}
-							checked={selection.checked}
-							onChange={(e) => selection.onChange(e.target.checked)}
-						/>
+						// Ticks from the row's edge up to the thumb, and past the box
+						// above and below: a near miss must not open the review.
+						<label className="relative z-10 -my-4 -ml-5 flex cursor-pointer items-center self-stretch pr-3 pl-5">
+							<input
+								type="checkbox"
+								className="checkbox checkbox-sm"
+								aria-label={`Select ${title}`}
+								checked={selection.checked}
+								onChange={(e) => selection.onChange(e.target.checked)}
+							/>
+						</label>
 					)}
 					<FileThumb
 						size="xl"
@@ -347,17 +352,23 @@ function ToReviewRowItem({
 					{onDiscard && (
 						<button
 							type="button"
-							className="btn btn-ghost btn-sm text-error"
+							// `before` takes the tap area 8px past the button, up to
+							// Review's edge: a near miss must not open the review.
+							className="btn btn-ghost btn-sm relative z-10 text-error before:absolute before:-inset-2 before:content-['']"
 							onClick={() => onDiscard(row.token)}
 						>
 							Discard
 						</button>
 					)}
 					<Link
-						className={`btn btn-sm ${primary ? "btn-primary" : "btn-outline"}`}
+						className={`btn btn-sm row-link ${primary ? "btn-primary" : "btn-outline"}`}
 						to={reviewUrl(row.token)}
 					>
 						Review
+						<span className="sr-only">
+							{" "}
+							{row.store}, {formatReceiptDate(row.transactionDate)}
+						</span>
 					</Link>
 				</div>
 			}
@@ -932,7 +943,9 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 									onDiscardSelected={openDiscardSelected}
 								/>
 							)}
-							<ul className="divide-y divide-hairline-soft">
+							{/* Rows round off with the panel: the last always, the first
+							    when no selection bar sits above it. */}
+							<ul className="divide-y divide-hairline-soft *:last:rounded-b-box first:*:first:rounded-t-box">
 								{rows.map((row) => (
 									<ToReviewRowItem
 										key={row.token}
