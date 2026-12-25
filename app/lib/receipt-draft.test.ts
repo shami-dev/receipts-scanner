@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { packSizeInput } from "~/lib/pack-size";
 import {
 	addItem,
 	commitBasketDiscount,
 	commitDeposit,
+	commitItemPackSize,
 	commitItemPrice,
 	commitItemQuantity,
 	commitTotalPaid,
@@ -12,6 +14,7 @@ import {
 	draftsMatch,
 	fromDateInputValue,
 	inputToCents,
+	isPricedPerMeasure,
 	missingItemFields,
 	type ReceiptDraft,
 	removeItem,
@@ -19,9 +22,11 @@ import {
 	resumeReceiptDraft,
 	toDateInputValue,
 	toExtractedReceipt,
+	unitPriceToInput,
 	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
+	updateItemPackSizeInput,
 	updateItemPriceInput,
 	updateItemQuantityInput,
 	updateStore,
@@ -556,11 +561,10 @@ describe("a unit price the receipt didn't print", () => {
 		expect(draft.items[0].unitInput).toBe("2.40");
 	});
 
-	it("stays blank for a weighed line with no weight printed", () => {
-		const draft = draftOf({ unit: "kg", quantity: null });
-		expect(draft.items[0].unitInput).toBe("");
-		const byPiece = updateItemField(draft, 0, "unit", "pieces");
-		expect(byPiece.items[0].unitInput).toBe("2.40");
+	it("is the item's own price when no weight was printed", () => {
+		const [entry] = draftOf({ unit: "kg", quantity: null }).items;
+		expect(entry.unitInput).toBe("2.40");
+		expect(isPricedPerMeasure(entry.item)).toBe(false);
 	});
 
 	it("replaces the 0.00 a draft parked earlier still holds", () => {
@@ -568,6 +572,321 @@ describe("a unit price the receipt didn't print", () => {
 		const parked = {
 			...draft,
 			items: [{ ...draft.items[0], unitInput: "0.00" }],
+		};
+		expect(resumeReceiptDraft(parked)).toEqual(draft);
+	});
+});
+
+describe("Qty and Size", () => {
+	type Item = ExtractedReceipt["receipt"]["items"][number];
+	const bananas: Partial<Item> = {
+		rawName: "BANANA",
+		category: "PRODUCE",
+		subcategory: "Fresh Fruit",
+		unit: "kg",
+		quantity: 0.514,
+		unitPriceCents: 299,
+		grossPriceCents: 154,
+		totalPriceCents: 154,
+	};
+	function draftOf(overrides: Partial<Item>): ReceiptDraft {
+		const extracted = makeExtracted();
+		extracted.receipt.items = [
+			{ ...extracted.receipt.items[0], discountCents: 0, ...overrides },
+		];
+		return createReceiptDraft(extracted);
+	}
+	const size = (draft: ReceiptDraft, text: string, id = 0) =>
+		commitItemPackSize(updateItemPackSizeInput(draft, id, text), id);
+	const qty = (draft: ReceiptDraft, text: string) =>
+		commitItemQuantity(updateItemQuantityInput(draft, 0, text), 0);
+	const shown = (draft: ReceiptDraft) => {
+		const [entry] = draft.items;
+		return [
+			entry.quantityInput,
+			packSizeInput(entry.item),
+			entry.unitInput,
+			entry.totalInput,
+		];
+	};
+
+	it("changes nothing by passing through them", () => {
+		for (const line of [
+			bananas,
+			{ ...bananas, quantity: null, unitPriceCents: null },
+			{ ...bananas, quantity: null },
+			{ ...bananas, unit: "pieces" as const, quantity: 2 },
+		]) {
+			const draft = draftOf(line);
+			const after = commitItemPackSize(commitItemQuantity(draft, 0), 0);
+			expect(draftsMatch(after, draft)).toBe(true);
+			expect(shown(after)).toEqual(shown(draft));
+		}
+	});
+
+	it("shows a weight as the size of one, and corrects it in place", () => {
+		const draft = draftOf(bananas);
+		expect(shown(draft)).toEqual(["1", "0.514 kg", "2.99", "1.54"]);
+		for (const text of ["0,6 kg", "0.6kg", "600 g"]) {
+			const heavier = size(draft, text);
+			expect(shown(heavier)).toEqual(["1", "0.6 kg", "2.99", "1.54"]);
+			expect(heavier.items[0].item).toMatchObject({
+				unit: "kg",
+				quantity: 0.6,
+				unitPriceCents: 299,
+			});
+			expect(heavier.items[0].item.packSize).toBeUndefined();
+		}
+	});
+
+	it("keeps the last weight while the new one is half typed", () => {
+		const draft = updateItemPackSizeInput(draftOf(bananas), 0, "0.6");
+		expect(packSizeInput(draft.items[0].item)).toBe("0.6");
+		expect(draft.items[0].item.quantity).toBe(0.514);
+		expect(validateDraft(draft)).toContain("size of item 1");
+	});
+
+	it("saves no weight when none is known", () => {
+		const cleared = size(draftOf(bananas), "");
+		expect(cleared.items[0].item).toMatchObject({ unit: "kg", quantity: null });
+		expect(shown(cleared)[1]).toBe("");
+		const filled = size(cleared, "0.514 kg");
+		expect(shown(filled)).toEqual(["1", "0.514 kg", "2.99", "1.54"]);
+	});
+
+	it("keeps a price and a total apart when there is no weight between them", () => {
+		const priced = draftOf({ ...bananas, quantity: null });
+		expect(isPricedPerMeasure(priced.items[0].item)).toBe(true);
+		const dearer = updateItemPriceInput(priced, 0, "unit", "3.10");
+		expect(shown(dearer).slice(2)).toEqual(["3.10", "1.54"]);
+		const retotalled = updateItemPriceInput(priced, 0, "total", "1.60");
+		expect(shown(retotalled).slice(2)).toEqual(["2.99", "1.60"]);
+		const cleared = commitItemPrice(
+			updateItemPriceInput(priced, 0, "unit", ""),
+			0,
+			"unit",
+		);
+		expect(shown(cleared).slice(2)).toEqual(["1.54", "1.54"]);
+		expect(isPricedPerMeasure(cleared.items[0].item)).toBe(false);
+
+		const unpriced = draftOf({
+			...bananas,
+			quantity: null,
+			unitPriceCents: 0,
+		});
+		const typed = updateItemPriceInput(unpriced, 0, "unit", "1.60");
+		expect(shown(typed).slice(2)).toEqual(["1.60", "1.60"]);
+		expect(typed.items[0].item).toMatchObject({
+			unitPriceCents: null,
+			grossPriceCents: 160,
+			totalPriceCents: 160,
+		});
+	});
+
+	it("keeps a price per kg when a discount comes off an unweighed line", () => {
+		const draft = draftOf({
+			...bananas,
+			quantity: null,
+			discountCents: 20,
+			totalPriceCents: 134,
+		});
+		const [entry] = removeItemDiscount(draft, 0).items;
+		expect(entry).toMatchObject({ unitInput: "2.99", totalInput: "1.54" });
+		expect(entry.item).toMatchObject({ discountCents: 0, unitPriceCents: 299 });
+	});
+
+	it("reads a weight typed on a counted item as one sold by weight", () => {
+		const counted = {
+			...bananas,
+			unit: "pieces" as const,
+			quantity: 1,
+			unitPriceCents: 154,
+		};
+		const weighed = size(draftOf(counted), "0.514 kg");
+		expect(weighed.items[0].item).toMatchObject({
+			unit: "kg",
+			quantity: 0.514,
+			unitPriceCents: null,
+		});
+		expect(shown(weighed)).toEqual(["1", "0.514 kg", "3.00", "1.54"]);
+		// The receipt's price per kg, read as a price per piece, was right all along.
+		const kept = size(draftOf({ ...counted, unitPriceCents: 299 }), "0.514 kg");
+		expect(kept.items[0].item.unitPriceCents).toBe(299);
+		// A size packs come in is a pack.
+		const pack = size(draftOf(counted), "0.5 kg");
+		expect(pack.items[0].item).toMatchObject({
+			unit: "pieces",
+			quantity: 1,
+			packSize: "0.5 kg",
+			unitPriceCents: 154,
+		});
+	});
+
+	it("takes more than one of a weight as packs, and one of it as weighed", () => {
+		const two = qty(draftOf(bananas), "2");
+		expect(two.items[0].item).toMatchObject({ unit: "pieces", quantity: 2 });
+		expect(shown(two)).toEqual(["2", "0.514 kg", "0.77", "1.54"]);
+		const one = qty(two, "1");
+		expect(one.items[0].item).toMatchObject({ unit: "kg", quantity: 0.514 });
+		// Back to the printed 2.99, not the 3.00 the total divides to.
+		expect(shown(one)).toEqual(["1", "0.514 kg", "2.99", "1.54"]);
+		expect(draftsMatch(one, draftOf(bananas))).toBe(true);
+		// Half a kilo comes back as weighed too, though packs come in that size.
+		const half = draftOf({ ...bananas, quantity: 0.5, unitPriceCents: 308 });
+		expect(qty(qty(half, "2"), "1").items[0].item).toMatchObject({
+			unit: "kg",
+			quantity: 0.5,
+		});
+	});
+
+	it("puts a line with no weight back too", () => {
+		const draft = draftOf({
+			...bananas,
+			quantity: null,
+			unitPriceCents: null,
+		});
+		const two = qty(draft, "2");
+		expect(two.items[0].item).toMatchObject({ unit: "pieces", quantity: 2 });
+		expect(draftsMatch(qty(two, "1"), draft)).toBe(true);
+	});
+
+	it("doesn't bring back a price from before the total changed", () => {
+		const two = qty(draftOf(bananas), "2");
+		const dearer = updateItemPriceInput(two, 0, "total", "3.08");
+		expect(shown(qty(dearer, "1"))).toEqual(["1", "0.514 kg", "5.99", "3.08"]);
+	});
+
+	it("goes back to one piece when a weight typed on it is cleared", () => {
+		const counted = {
+			...bananas,
+			unit: "pieces" as const,
+			quantity: 1,
+			unitPriceCents: 154,
+		};
+		const weighed = size(draftOf(counted), "0.250 kg");
+		expect(weighed.items[0].item.unit).toBe("kg");
+		const cleared = size(weighed, "");
+		expect(draftsMatch(cleared, draftOf(counted))).toBe(true);
+		expect(size(cleared, "250 g").items[0].item).toMatchObject({
+			unit: "pieces",
+			packSize: "250 g",
+		});
+	});
+
+	it("keeps a weight typed on a counted item one through later edits", () => {
+		const counted = {
+			...bananas,
+			unit: "pieces" as const,
+			quantity: 1,
+			unitPriceCents: 154,
+		};
+		const weighed = size(draftOf(counted), "0.500 kg");
+		expect(size(weighed, "0.6 kg").items[0].item).toMatchObject({
+			unit: "kg",
+			quantity: 0.6,
+		});
+		expect(qty(qty(weighed, "2"), "1").items[0].item).toMatchObject({
+			unit: "kg",
+			quantity: 0.5,
+		});
+	});
+
+	it("brings back a printed price only while it belongs to the line", () => {
+		const discounted = draftOf({
+			...bananas,
+			discountCents: 20,
+			totalPriceCents: 134,
+		});
+		const two = qty(discounted, "2");
+		// Retyped net of the discount, so 2.99 no longer makes this total.
+		const retyped = updateItemPriceInput(two, 0, "unit", "0.67");
+		expect(qty(retyped, "1").items[0].item.unitPriceCents).toBeNull();
+		const undiscounted = removeItemDiscount(two, 0);
+		expect(shown(qty(undiscounted, "1"))).toEqual([
+			"1",
+			"0.514 kg",
+			"2.99",
+			"1.54",
+		]);
+	});
+
+	it("changes nothing when the same Qty is typed again", () => {
+		const rolls = size(
+			draftOf({ ...bananas, rawName: "PAO 12 UN" }),
+			"12 pieces",
+		);
+		expect(shown(rolls)[1]).toBe("12 pieces");
+		expect(shown(qty(rolls, "1"))).toEqual(shown(rolls));
+	});
+
+	it("never moves a total, or shows another price than it holds", () => {
+		const sizes = ["", "0.514 kg", "0.6 kg", "250 g", "1 l", "6 pieces", "a"];
+		const counts = ["1", "2", "", "0", "12"];
+		// A fixed sequence of pseudo-random picks, so a failure repeats.
+		let seed = 7;
+		const pick = <T>(from: T[]): T => {
+			seed = (seed * 48271) % 2147483647;
+			return from[seed % from.length];
+		};
+		const starts = [
+			bananas,
+			{ ...bananas, quantity: null },
+			{ ...bananas, quantity: null, unitPriceCents: null },
+			{ ...bananas, discountCents: 20, totalPriceCents: 134 },
+			{ ...bananas, unit: "pieces" as const, quantity: 1 },
+			{ ...bananas, rawName: "ARROZ 1KG", unit: "pieces" as const },
+		];
+		for (let run = 0; run < 300; run++) {
+			const before = draftOf(pick(starts));
+			let draft = before;
+			for (let step = 0; step < 6; step++) {
+				draft = pick([true, false])
+					? size(draft, pick(sizes))
+					: qty(draft, pick(counts));
+				const [{ item, unitInput }] = draft.items;
+				const was = before.items[0].item;
+				expect(item.totalPriceCents).toBe(was.totalPriceCents);
+				expect(item.grossPriceCents).toBe(was.grossPriceCents);
+				expect(unitInput).toBe(unitPriceToInput(item));
+			}
+		}
+	});
+
+	it("shows the item's price for a parked line with neither weight nor price", () => {
+		const draft = draftOf({
+			...bananas,
+			quantity: null,
+			unitPriceCents: null,
+		});
+		const [entry] = draft.items;
+		const parked = {
+			...draft,
+			items: [{ ...entry, item: { ...entry.item, unitPriceCents: 0 } }],
+		};
+		expect(resumeReceiptDraft(parked)).toEqual(draft);
+	});
+
+	it("takes a count on a weighed item as a pack", () => {
+		const draft = size(draftOf(bananas), "6 pieces");
+		expect(draft.items[0].item).toMatchObject({ unit: "pieces", quantity: 1 });
+		expect(shown(draft)).toEqual(["1", "6 pieces", "1.54", "1.54"]);
+	});
+
+	it("goes back to a counted item when a hand-added weight is cleared", () => {
+		let draft = addItem(createReceiptDraft(makeExtracted()));
+		draft = updateItemPriceInput(draft, 2, "total", "1.54");
+		draft = size(draft, "0.514 kg", 2);
+		expect(draft.items[2].item).toMatchObject({ unit: "kg", quantity: 0.514 });
+		draft = size(draft, "", 2);
+		expect(draft.items[2].item).toMatchObject({ unit: "pieces", quantity: 1 });
+		expect(missingItemFields(draft.items[2])).not.toContain("quantity");
+	});
+
+	it("moves a weight out of Qty in a review parked before it had a size", () => {
+		const draft = draftOf(bananas);
+		const parked = {
+			...draft,
+			items: [{ ...draft.items[0], quantityInput: "0.514" }],
 		};
 		expect(resumeReceiptDraft(parked)).toEqual(draft);
 	});
@@ -711,9 +1030,9 @@ describe("addItem / removeItem", () => {
 	it("lets a hand-added row be weighed, keeping its typed total and deriving the unit price", () => {
 		let draft = addItem(createReceiptDraft(makeExtracted()));
 		expect(draft.items[2].item.unit).toBe("pieces");
-		draft = updateItemField(draft, 2, "unit", "kg");
 		draft = updateItemPriceInput(draft, 2, "total", "3.00");
-		draft = commitItemQuantity(updateItemQuantityInput(draft, 2, "1.5"), 2);
+		draft = updateItemPackSizeInput(draft, 2, "1.500 kg");
+		draft = commitItemPackSize(draft, 2);
 		expect(draft.items[2].item).toMatchObject({
 			unit: "kg",
 			quantity: 1.5,

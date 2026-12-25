@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalLineSchema } from "~/lib/extraction-schema";
+import { canonicalLineSchema, UNITS } from "~/lib/extraction-schema";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { CATEGORY_IDS } from "~/lib/receipt-taxonomy";
 
@@ -63,6 +63,13 @@ const receiptDraftSchema = z
 					unitInput: z.string(),
 					totalInput: z.string(),
 					manual: z.object({ categoryChosen: z.boolean() }).optional(),
+					soldBefore: z
+						.object({
+							unit: z.enum(UNITS),
+							unitPriceCents: centsSchema.nullable(),
+							grossPriceCents: centsSchema,
+						})
+						.optional(),
 				}),
 			)
 			.max(500),

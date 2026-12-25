@@ -6,7 +6,11 @@
  * which is what a price per kg, per litre or per piece needs. A size can be a
  * count too, the 12 of `12 OVOS CLASSE L`. `amountBought` puts the two together.
  *
- * The size comes from one of two places, and `packSize` on a line (and
+ * An item sold by weight or volume has no pack. On screen its Size field holds
+ * the amount weighed instead (1 × 0.514 kg), which is `quantity` and `unit` in
+ * the data; `receipt-draft.ts` turns the one into the other.
+ *
+ * A pack's size comes from one of two places, and `packSize` on a line (and
  * `receipt_items.pack_size`) says which:
  *
  * - **Absent** (`null` in the database): read off the printed name, afresh each
@@ -32,6 +36,7 @@ import {
 	readTypedPackSize,
 } from "~/lib/product-name";
 import { isNotFood } from "~/lib/receipt-taxonomy";
+import { isMeasuredUnit } from "~/lib/reconciliation";
 
 type PackedLine = Pick<
 	ExtractedReceiptItem,
@@ -53,6 +58,16 @@ export function takesPackSize(
 	item: Pick<PackedLine, "unit" | "category" | "subcategory">,
 ): boolean {
 	return item.unit === "pieces" && !isNotFood(item);
+}
+
+/**
+ * Whether the form has a Size field for the line: a pack's size, or the amount
+ * of something sold by weight or volume.
+ */
+export function showsSize(
+	item: Pick<PackedLine, "unit" | "category" | "subcategory">,
+): boolean {
+	return isMeasuredUnit(item.unit) || takesPackSize(item);
 }
 
 /** A person's own size where there is one, blank included; otherwise the name's. */
@@ -92,9 +107,42 @@ export function linePackSize(item: PackedLine): PackSize | null {
 		: null;
 }
 
-/** What the Size field shows: the text being typed, or what it starts out as. */
-export function packSizeInput(item: PackedLine): string {
-	return item.packSize ?? startingSizeText(item);
+/**
+ * What the Size field shows: the text being typed, or what it starts out as.
+ * Blank for something sold by weight whose receipt printed no weight.
+ */
+export function packSizeInput(
+	item: PackedLine & Pick<ExtractedReceiptItem, "quantity">,
+): string {
+	if (item.packSize !== undefined) return item.packSize;
+	if (item.unit === "pieces") return startingSizeText(item);
+	return item.quantity ? `${item.quantity} ${item.unit}` : "";
+}
+
+/** `0.514 kg`: three decimals is how scales print a weight, and packs don't. */
+const SCALE_AMOUNT = /^\s*\d+[.,]\d{3}\s*(?:kg|l)\s*\.?\s*$/i;
+
+/**
+ * The amount a typed size weighs out, for an item sold by kg or l — or `null`
+ * when the text is a pack's size, or no size at all.
+ *
+ * `soldBy` is the unit the item came sold by, and any single amount in it keeps
+ * the item that way. One that came counted (`"pieces"`) becomes a weighed one
+ * only on an amount written the way scales print it. A wrong guess
+ * doesn't change the price per kg, only which purchases it is listed with.
+ */
+export function readWeighedAmount(
+	text: string,
+	soldBy: ExtractedReceiptItem["unit"],
+): { unit: "kg" | "l"; quantity: number } | null {
+	const size = readTypedPackSize(text);
+	if (size === null || size.per === "piece") return null;
+	if (size.count > 1 || size.drained) return null;
+	if (soldBy !== size.per && !SCALE_AMOUNT.test(text)) return null;
+	const quantity = Number(
+		(size.totalInBaseUnit / BASE_UNITS_PER[size.per]).toFixed(3),
+	);
+	return quantity > 0 ? { unit: size.per, quantity } : null;
 }
 
 /** Whether the size shown is last time's, which this receipt doesn't print. */
@@ -110,12 +158,12 @@ export function isLastPackSize(item: PackedLine): boolean {
 
 /**
  * Whether the line's size can be saved: blank, or a size that reads. Always
- * true where the line takes none, since whatever it holds is then not saved.
+ * true where the form shows none, since whatever it holds is then not saved.
  */
 export function isPackSizeReadable(item: PackedLine): boolean {
 	return (
 		item.packSize === undefined ||
-		!takesPackSize(item) ||
+		!showsSize(item) ||
 		item.packSize.trim() === "" ||
 		readTypedPackSize(item.packSize) !== null
 	);
@@ -233,13 +281,13 @@ export function measureLabel(size: Pick<PackSize, "per" | "drained">): string {
 /**
  * "€8.00 per l" — what was paid for the line, over everything its packs hold.
  * Absent when there is no size, or nothing it could honestly be worked out
- * from, and on a line sold by kg or l, whose unit price already says it.
+ * from.
  */
 export function pricePerMeasureText(
 	item: PackedLine & Pick<ExtractedReceiptItem, "quantity" | "totalPriceCents">,
 	currency: string,
 ): string | undefined {
-	if (item.unit !== "pieces" || item.totalPriceCents <= 0) return undefined;
+	if (item.totalPriceCents <= 0) return undefined;
 	const bought = amountBought(item);
 	if (bought === null) return undefined;
 	const cents = pricePerMeasureCents(item.totalPriceCents, bought);

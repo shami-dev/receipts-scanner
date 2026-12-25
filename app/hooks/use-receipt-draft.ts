@@ -21,6 +21,7 @@ import {
 	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
+	updateItemPackSizeInput,
 	updateItemPriceInput,
 	updateItemQuantityInput,
 	updateStore,
@@ -44,6 +45,7 @@ export type ReceiptDraftActions = {
 	) => void;
 	setItemQuantityInput: (id: number, value: string) => void;
 	commitItemQuantityInput: (id: number) => void;
+	setItemPackSizeInput: (id: number, value: string) => void;
 	commitItemPackSizeInput: (id: number) => void;
 	setItemPriceInput: (id: number, field: PriceField, value: string) => void;
 	commitItemPriceInput: (id: number, field: PriceField) => void;
@@ -130,6 +132,12 @@ export function useReceiptDraft(
 		[],
 	);
 
+	const setItemPackSizeInput = useCallback(
+		(id: number, value: string) =>
+			setDraft((prev) => updateItemPackSizeInput(prev, id, value)),
+		[],
+	);
+
 	const commitItemPackSizeInput = useCallback(
 		(id: number) => setDraft((prev) => commitItemPackSize(prev, id)),
 		[],
@@ -173,6 +181,7 @@ export function useReceiptDraft(
 			setItemField,
 			setItemQuantityInput,
 			commitItemQuantityInput,
+			setItemPackSizeInput,
 			commitItemPackSizeInput,
 			setItemPriceInput,
 			commitItemPriceInput,

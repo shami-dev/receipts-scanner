@@ -6,6 +6,7 @@ import {
 	removeItem,
 	updateDepositInput,
 	updateItemField,
+	updateItemPackSizeInput,
 	updateItemPriceInput,
 	updateTotalPaidInput,
 } from "~/lib/receipt-draft";
@@ -95,6 +96,17 @@ describe("savedReceiptToExtraction", () => {
 		expect(receipt.items[0]).toMatchObject({ unit: "kg", quantity: 0.8 });
 	});
 
+	it("doesn't take the total of an unweighed line for a price per kg", () => {
+		const unweighed = { ...saved.items[1], unit: "kg" as const, quantity: 1 };
+		const read = (unitPriceCents: number) =>
+			savedReceiptToExtraction({
+				...saved,
+				items: [{ ...unweighed, unitPriceCents }],
+			}).receipt.items[0];
+		expect(read(566)).toMatchObject({ quantity: null, unitPriceCents: null });
+		expect(read(399).unitPriceCents).toBe(399);
+	});
+
 	it("falls back to no discount and unknown tax for a line saved before the breakdown columns existed", () => {
 		const { receipt } = savedReceiptToExtraction(saved);
 		expect(receipt.items[1]).toMatchObject({
@@ -159,14 +171,38 @@ describe("describeDraftChanges", () => {
 	});
 
 	it("restates a size that was typed, corrected or cleared", () => {
-		const typed = updateItemField(original, 0, "packSize", "1 l");
+		const typed = updateItemPackSizeInput(original, 0, "1 l");
 		expect(describeDraftChanges(original, typed)).toEqual([
 			"Leite: size none → 1 l",
 		]);
 		const named = updateItemField(original, 0, "rawName", "Leite 1L");
-		const cleared = updateItemField(named, 0, "packSize", "");
+		const cleared = updateItemPackSizeInput(named, 0, "");
 		expect(describeDraftChanges(named, cleared)).toEqual([
 			"Leite 1L: size 1 l → none",
+		]);
+	});
+
+	it("restates a weight as the size it is shown as", () => {
+		const heavier = updateItemPackSizeInput(original, 1, "1.5 kg");
+		expect(describeDraftChanges(original, heavier)).toEqual([
+			"Frango: size 1.42 kg → 1.5 kg",
+		]);
+		const unknown = updateItemPackSizeInput(original, 1, "");
+		expect(describeDraftChanges(original, unknown)).toEqual([
+			"Frango: size 1.42 kg → none",
+		]);
+	});
+
+	it("restates a pack that turns out to be weighed", () => {
+		const one = createReceiptDraft(
+			savedReceiptToExtraction({
+				...saved,
+				items: [{ ...saved.items[0], rawName: "Peras 1 kg", quantity: 1 }],
+			}),
+		);
+		const weighed = updateItemPackSizeInput(one, 0, "1.000 kg");
+		expect(describeDraftChanges(one, weighed)).toEqual([
+			"Peras 1 kg: sold by weight",
 		]);
 	});
 

@@ -6,6 +6,7 @@ import {
 	XIcon,
 } from "~/components/icons";
 import { ItemSummary } from "~/components/review/item-summary";
+import { SizeInput } from "~/components/review/size-input";
 import { Badge } from "~/components/ui/badge";
 import { Combobox } from "~/components/ui/combobox";
 import {
@@ -19,11 +20,12 @@ import {
 	isPackSizeReadable,
 	packSizeInput,
 	pricePerMeasureText,
-	takesPackSize,
+	showsSize,
 } from "~/lib/pack-size";
 import {
 	type EditableItemField,
 	inputToCents,
+	isPricedPerMeasure,
 	type ManualItemField,
 	missingItemFields,
 	type PriceField,
@@ -37,7 +39,8 @@ import {
 	isValidCategoryId,
 	subcategoryIdFor,
 } from "~/lib/receipt-taxonomy";
-import { UNITS } from "~/lib/reconciliation";
+import { isMeasuredUnit } from "~/lib/reconciliation";
+import { sizeSuggestions, unlikelySize } from "~/lib/size-help";
 
 interface ReviewItemRowProps {
 	entry: ReceiptItemDraft;
@@ -56,6 +59,7 @@ interface ReviewItemRowProps {
 	) => void;
 	onQuantityChange: (id: number, value: string) => void;
 	onQuantityBlur: (id: number) => void;
+	onPackSizeChange: (id: number, value: string) => void;
 	onPackSizeBlur: (id: number) => void;
 	onPriceChange: (id: number, field: PriceField, value: string) => void;
 	onPriceBlur: (id: number, field: PriceField) => void;
@@ -158,12 +162,16 @@ function listMissing(missing: ManualItemField[]): string {
  * line, food or not, with its own yes/no rather than a second option paired
  * with keeping it.
  *
+ * How much was bought takes two fields for any food: Qty is how many, Size how
+ * much in each. Two 300 ml bottles are 2 and 300 ml, and bananas off the scales
+ * are 1 and 0.514 kg. There is no unit to choose: the size says it, and
+ * `updateItemPackSizeInput` works out which way the item was sold. The price
+ * beside the total is then per kg, and its label says so.
+ *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
  * checked against a reading, so it gets a shorter form — name, product type,
- * quantity and unit, size, line total, category, subcategory — with every
- * field starting empty but quantity (1) and unit (pieces). The unit select is the
- * scanned rows' own, built from `UNITS`, so a unit added there appears here
- * too. Product type is the same combobox a scanned row has: with no model to
+ * quantity, size, line total, category, subcategory — with every field
+ * starting empty but quantity (1). Product type is the same combobox a scanned row has: with no model to
  * label the line, only the user can name what it is. Unit price is derived
  * from the total; asking for it would be busywork. It stays
  * `warning` until a name, a positive quantity, a price, a category and a
@@ -185,6 +193,7 @@ export function ReviewItemRow({
 	onFieldChange,
 	onQuantityChange,
 	onQuantityBlur,
+	onPackSizeChange,
 	onPackSizeBlur,
 	onPriceChange,
 	onPriceBlur,
@@ -333,39 +342,23 @@ export function ReviewItemRow({
 			/>
 		</label>
 	);
-	const unitField = (
-		<label className="flex flex-col gap-2" htmlFor={`item-${index}-unit`}>
-			<span className="text-sm font-medium text-base-content/70">Unit</span>
-			<Select
-				id={`item-${index}-unit`}
-				value={item.unit}
-				onChange={(e) => {
-					// Narrow rather than cast — mirrors the category select
-					// below. Every option comes from `UNITS`, so this only
-					// keeps the write honest without an `as`.
-					const next = UNITS.find((u) => u === e.target.value);
-					if (next) onFieldChange(id, "unit", next);
-				}}
-			>
-				{UNITS.map((unit) => (
-					<option key={unit} value={unit}>
-						{unit}
-					</option>
-				))}
-			</Select>
-		</label>
-	);
-	// What one pack holds, beside how many were bought. It starts out as the
-	// size typed last time or the one in the name, until something is typed here.
+	// How much one of them holds, beside how many were bought. It starts out as
+	// the weight on the receipt, the size typed last time or the one in the
+	// name, until something is typed here.
+	const weighed = isMeasuredUnit(item.unit);
+	const unlikely = unlikelySize(item, currency);
 	const sizeNote = sizeUnreadable
 		? "Use a weight, volume or count, like 500 g or 12 pieces"
-		: [
-				pricePerMeasureText(item, currency),
+		: (unlikely?.message ??
+			[
+				// Sold by weight, the price field already says it; a hand-added row
+				// has no such field.
+				!weighed || manual ? pricePerMeasureText(item, currency) : undefined,
 				isLastPackSize(item) ? "Same size as last time" : undefined,
 			]
 				.filter(Boolean)
-				.join(" · ");
-	const sizeField = takesPackSize(item) ? (
+				.join(" · "));
+	const sizeField = showsSize(item) ? (
 		<div className="flex flex-col gap-2">
 			<label
 				htmlFor={`item-${index}-size`}
@@ -373,35 +366,50 @@ export function ReviewItemRow({
 			>
 				Size
 			</label>
-			<input
+			<SizeInput
 				id={`item-${index}-size`}
-				type="text"
-				autoComplete="off"
-				className="input input-bordered input-sm w-full font-mono"
 				value={packSizeInput(item)}
+				suggestions={sizeSuggestions(packSizeInput(item), item)}
+				onChange={(value) => onPackSizeChange(id, value)}
 				onFocus={() => setTypingSize(true)}
-				onChange={(e) => onFieldChange(id, "packSize", e.target.value)}
 				onBlur={() => {
 					setTypingSize(false);
 					onPackSizeBlur(id);
 				}}
-				aria-invalid={sizeUnreadable || undefined}
-				aria-describedby={sizeNote ? `item-${index}-size-note` : undefined}
+				invalid={sizeUnreadable}
+				describedBy={sizeNote ? `item-${index}-size-note` : undefined}
 			/>
 			{sizeNote && (
 				<span
 					id={`item-${index}-size-note`}
-					className="text-xs text-base-content/70"
+					className={`text-pretty text-xs ${
+						unlikely && !sizeUnreadable
+							? "text-warning"
+							: "text-base-content/70"
+					}`}
 				>
 					{sizeNote}
 				</span>
+			)}
+			{unlikely && !sizeUnreadable && (
+				<button
+					type="button"
+					aria-label={`Use ${unlikely.suggestion} as the size of item ${index + 1}`}
+					className="text-link focus-ring self-start text-xs"
+					onClick={() => {
+						onPackSizeChange(id, unlikely.suggestion);
+						onPackSizeBlur(id);
+					}}
+				>
+					Use {unlikely.suggestion}
+				</button>
 			)}
 		</div>
 	) : null;
 	const unitPriceField = (
 		<label className="flex flex-col gap-2">
 			<span className="text-sm font-medium text-base-content/70">
-				Unit price
+				{isPricedPerMeasure(item) ? `Price per ${item.unit}` : "Unit price"}
 			</span>
 			<input
 				id={`item-${index}-unitPrice`}
@@ -443,29 +451,30 @@ export function ReviewItemRow({
 					discountHint ? `item-${index}-discount-hint` : undefined
 				}
 			/>
-			{/* "Remove discount" for a saving the scan read as taken off at the
-			    till when the receipt only reported it (Continente's
-			    POUPANCA): no other field can clear a line's discount. */}
-			{discountHint && (
-				<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-					<span
-						id={`item-${index}-discount-hint`}
-						className="text-xs text-base-content/70"
-					>
-						{discountHint}
-					</span>
-					<button
-						type="button"
-						aria-label={`Remove discount from item ${index + 1}`}
-						className="text-link focus-ring text-xs"
-						onClick={() => onRemoveDiscount(id)}
-					>
-						Remove discount
-					</button>
-				</div>
-			)}
 		</div>
 	);
+	// "Remove discount" for a saving the scan read as taken off at the till when
+	// the receipt only reported it (Continente's POUPANCA): no other field can
+	// clear a line's discount. Under both prices, across the full width, as half
+	// of it is too narrow for a sentence.
+	const discountRow = discountHint ? (
+		<div className="col-span-full flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+			<span
+				id={`item-${index}-discount-hint`}
+				className="text-xs text-base-content/70"
+			>
+				{discountHint}
+			</span>
+			<button
+				type="button"
+				aria-label={`Remove discount from item ${index + 1}`}
+				className="text-link focus-ring text-xs"
+				onClick={() => onRemoveDiscount(id)}
+			>
+				Remove discount
+			</button>
+		</div>
+	) : null;
 
 	// On every line — food or not — so removing one is never buried behind a
 	// reason-specific control. Confirms in place rather than acting on the
@@ -676,16 +685,21 @@ export function ReviewItemRow({
 				</div>
 
 				<div className="flex flex-col gap-3">
-					{/* Size shares its line with the next money field, so a row that
-					    has one is no taller than one that doesn't. */}
+					{/* An odd field out takes the whole line, so the total is
+					    never left beside a gap. */}
 					<div className="grid grid-cols-2 gap-3">
 						{quantityField}
-						{unitField}
 						{sizeField}
-						{sizeField && (manual ? totalField : unitPriceField)}
+						{!manual && unitPriceField}
+						<div
+							className={
+								(sizeField !== null) === manual ? "col-span-full" : undefined
+							}
+						>
+							{totalField}
+						</div>
+						{discountRow}
 					</div>
-					{!sizeField && !manual && unitPriceField}
-					{!(sizeField && manual) && totalField}
 
 					{!isFlagged && removeControl}
 				</div>
