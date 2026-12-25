@@ -377,7 +377,15 @@ export type ExtractedStore = { name: string; address: string | null };
  * the two net columns `receipt_items` stores in `receipts.server.ts`, at the
  * moment of writing and nowhere earlier.
  */
-export type ExtractedReceiptItem = CanonicalLine & ClassifiedItem;
+export type ExtractedReceiptItem = CanonicalLine &
+	ClassifiedItem & {
+		/**
+		 * The pack size a person typed on review or edit, blank when they cleared
+		 * one. Never the model's: absent means the size is read off `rawName`. See
+		 * `pack-size.ts`.
+		 */
+		packSize?: string;
+	};
 
 export type ExtractedReceipt = {
 	store: ExtractedStore;

@@ -68,6 +68,7 @@ function packStore(
 		packRange: {
 			minCents: Math.min(...cents),
 			maxCents: Math.max(...cents),
+			sizesDiffer: false,
 			packCount: packs.length,
 			prices: packs.map(([monthKey, unitPriceCents]) => ({
 				monthKey,
@@ -691,6 +692,25 @@ describe("packs of varying weight", () => {
 		expect(JSON.stringify(c)).not.toContain("%");
 	});
 
+	it("blames the sizes where they are known to differ", () => {
+		const varying = thighs();
+		if (varying.packRange) varying.packRange.sizesDiffer = true;
+		expect(card([varying]).sentence).toBe(
+			"5 packs at MERCADONA since July. They were different sizes, so a higher price may just be a bigger pack.",
+		);
+		const noteOf = (...stores: StorePriceHistory[]) =>
+			buildPricesPage(
+				stores.map((store, i) =>
+					history([store], { productId: `p${i}`, unit: "pieces" }),
+				),
+				0,
+			).pack?.note;
+		expect(noteOf(thighs())).toContain("the receipts don't include it");
+		expect(noteOf(thighs(), varying)).toBe(
+			"These packs can differ in size, so there's no percentage.",
+		);
+	});
+
 	it("says in, not since, when every pack was bought in one month", () => {
 		const c = card([
 			packStore("LIDL", [
@@ -836,6 +856,7 @@ describe("card titles and prices by size", () => {
 		["OVO 320ML", 127, ["€3.97", "per l", "320 ml pack"]],
 		["AGUA 6X1.5L", 234, ["€0.26", "per l", "6 × 1.5 l pack"]],
 		["PEPINOS 670/370G", 189, ["€5.11", "per kg drained", "370 g of 670 g"]],
+		["12 OVOS CLASSE L", 300, ["€0.25", "per piece", "pack of 12"]],
 	])("works out %s by its size, leaving the price charged", (name, cents, [
 		priceText,
 		unitText,

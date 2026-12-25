@@ -483,6 +483,15 @@ export const receiptItems = sqliteTable(
 		quantityPrinted: real("quantity_printed"),
 
 		/**
+		 * The pack size a person typed for this line ("300 ml", "6 × 1.5 l"), or
+		 * `""` when they cleared the one in its name. Null, the usual case, means
+		 * nobody did either: the size is then read off the product's name
+		 * (`app/lib/pack-size.ts`), which is also how every row written before this
+		 * column existed gets one.
+		 */
+		packSize: text("pack_size"),
+
+		/**
 		 * Whether this line is food or drink. This app tracks food only, so a
 		 * non-food line (cleaning products, toiletries, homeware) is flagged
 		 * `false` — the review screen offers it for removal, and a line the

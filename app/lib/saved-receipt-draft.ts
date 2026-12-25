@@ -1,5 +1,6 @@
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { linePackSize, storedPackSize } from "~/lib/pack-size";
 import { formatDeposit } from "~/lib/receipt-deposits";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
@@ -64,6 +65,7 @@ export function savedReceiptToExtraction(
 				loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
 				discountPercent: item.discountPercent ?? undefined,
 				pantryRelevant: item.pantryRelevant,
+				packSize: item.packSize ?? undefined,
 			})),
 		},
 	};
@@ -87,6 +89,23 @@ function placeLabel(item: ReceiptItemDraft["item"]): string {
 	const category = CATEGORY_DISPLAY_NAMES[item.category];
 	const subcategory = item.subcategory.trim();
 	return subcategory ? `${subcategory} (${category})` : category;
+}
+
+/**
+ * "size 300 ml → 500 g", or `null`. Judged on what would be stored, so a size
+ * that only follows an edited name isn't a change of its own: the new name
+ * already says it.
+ */
+function describeSizeChange(
+	was: ReceiptItemDraft["item"],
+	now: ReceiptItemDraft["item"],
+): string | null {
+	if (storedPackSize(was) === storedPackSize(now)) return null;
+	const label = (item: ReceiptItemDraft["item"]) =>
+		linePackSize(item)?.label ?? "none";
+	return label(was) === label(now)
+		? null
+		: `size ${label(was)} → ${label(now)}`;
 }
 
 /** Every way one line differs from how it was saved, each as one short phrase. */
@@ -119,6 +138,8 @@ function describeLineChanges(
 			`${name}: quantity ${was.quantity ?? 1} → ${now.quantity ?? 1}`,
 		);
 	}
+	const sizeChange = describeSizeChange(was, now);
+	if (sizeChange) changes.push(`${name}: ${sizeChange}`);
 	if (was.totalPriceCents !== now.totalPriceCents) {
 		changes.push(
 			`${name}: ${formatCurrency(was.totalPriceCents, currency)} → ${formatCurrency(

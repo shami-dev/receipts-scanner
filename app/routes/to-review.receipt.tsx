@@ -904,6 +904,7 @@ function ReviewReceiptForm({
 									onFieldChange={actions.setItemField}
 									onQuantityChange={actions.setItemQuantityInput}
 									onQuantityBlur={actions.commitItemQuantityInput}
+									onPackSizeBlur={actions.commitItemPackSizeInput}
 									onPriceChange={actions.setItemPriceInput}
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}

@@ -16,6 +16,7 @@ import {
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
+import { storedPackSize } from "~/lib/pack-size";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
 import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
@@ -438,6 +439,8 @@ export type ReceiptDetailItem = {
 	unit: ReconciliationUnit | null;
 	/** The receipt's own printed amount; null there too if it printed none. */
 	quantityPrinted: number | null;
+	/** A person's own pack size, `""` for a cleared one; null reads the name. */
+	packSize: string | null;
 };
 
 export type ReceiptDetail = {
@@ -516,6 +519,7 @@ export async function getReceiptForUser(
 			discountPercent: item.discountPercent,
 			unit: item.unit,
 			quantityPrinted: item.quantityPrinted,
+			packSize: item.packSize,
 		})),
 	};
 }
@@ -931,6 +935,7 @@ export async function getPriceHistoryPurchasesForUser(
 			unit: receiptItems.unit,
 			quantity: receiptItems.quantity,
 			quantityPrinted: receiptItems.quantityPrinted,
+			packSize: receiptItems.packSize,
 			unitPriceCents: receiptItems.unitPriceCents,
 			grossPriceCents: receiptItems.grossPriceCents,
 			discountCents: receiptItems.discountCents,
@@ -981,6 +986,7 @@ export async function getPriceHistoryPurchasesForUser(
 			transactionDate: row.transactionDate,
 			unit: row.unit,
 			quantity: row.quantity,
+			packSize: row.packSize,
 			// Net once anything came off the line (`toNetLine`), so it's the
 			// printed price only when nothing did.
 			printedUnitPriceCents: row.discountCents ? null : row.unitPriceCents,
@@ -1714,6 +1720,7 @@ export function insertReceiptItem(
 		discountPercent: item.discountPercent ?? null,
 		unit: item.unit,
 		quantityPrinted: item.quantity,
+		packSize: storedPackSize(item),
 	});
 }
 

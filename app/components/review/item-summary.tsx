@@ -7,8 +7,8 @@ interface ItemSummaryProps {
 	priceText: string;
 	/** A discounted line's amount off, e.g. "€0.40 off" (`formatLinePrice`). */
 	discountText?: string;
-	/** Small print under the price, e.g. "×2" or "1.24 kg". */
-	priceDetail?: string;
+	/** Small print under the price, a line each: "2 × 300 ml", "€8.00 per l". */
+	priceDetails?: string[];
 	/** Shown only when it differs from the title. */
 	printedName?: string;
 	/** "Category → Subcategory", or "" when neither is known yet. */
@@ -31,7 +31,7 @@ export function ItemSummary({
 	title,
 	priceText,
 	discountText,
-	priceDetail,
+	priceDetails = [],
 	printedName,
 	categoryPath,
 	note,
@@ -70,9 +70,11 @@ export function ItemSummary({
 				{discountText && (
 					<span className="text-xs text-base-content/70">{discountText}</span>
 				)}
-				{priceDetail && (
-					<span className="text-xs text-base-content/70">{priceDetail}</span>
-				)}
+				{priceDetails.map((detail) => (
+					<span key={detail} className="text-xs text-base-content/70">
+						{detail}
+					</span>
+				))}
 			</span>
 		</span>
 	);

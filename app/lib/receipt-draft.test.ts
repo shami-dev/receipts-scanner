@@ -16,6 +16,7 @@ import {
 	type ReceiptDraft,
 	removeItem,
 	removeItemDiscount,
+	resumeReceiptDraft,
 	toDateInputValue,
 	toExtractedReceipt,
 	updateBasketDiscountInput,
@@ -507,6 +508,94 @@ describe("price inputs", () => {
 			"9.99",
 		);
 		expect(draft.items[1].unitInput).toBe("9.00");
+	});
+});
+
+describe("a unit price the receipt didn't print", () => {
+	/** One line, its unit price left out by the scan unless said otherwise. */
+	function draftOf(
+		overrides: Partial<ExtractedReceipt["receipt"]["items"][number]> = {},
+	): ReceiptDraft {
+		const extracted = makeExtracted();
+		extracted.receipt.items = [
+			{
+				...extracted.receipt.items[0],
+				rawName: "CLARA LÍQUIDA 300 ML",
+				quantity: 1,
+				unitPriceCents: null,
+				grossPriceCents: 240,
+				totalPriceCents: 240,
+				...overrides,
+			},
+		];
+		return createReceiptDraft(extracted);
+	}
+
+	it("shows what the line works out to, without claiming it was printed", () => {
+		const [entry] = draftOf().items;
+		expect(entry.unitInput).toBe("2.40");
+		expect(entry.item.unitPriceCents).toBeNull();
+	});
+
+	it("reads a zero on a line that cost something the same way", () => {
+		const [entry] = draftOf({ unitPriceCents: 0 }).items;
+		expect(entry.unitInput).toBe("2.40");
+		expect(toNetLine(entry.item).unitPriceCents).toBe(240);
+	});
+
+	it("divides by the quantity, and follows it", () => {
+		const draft = draftOf({ quantity: 2, totalPriceCents: 480 });
+		expect(draft.items[0].unitInput).toBe("2.40");
+		const four = updateItemQuantityInput(draft, 0, "4");
+		expect(four.items[0].unitInput).toBe("1.20");
+		expect(four.items[0].item.totalPriceCents).toBe(480);
+	});
+
+	it("shows the price before a discount, as a printed one would be", () => {
+		const draft = draftOf({ discountCents: 30, totalPriceCents: 210 });
+		expect(draft.items[0].unitInput).toBe("2.40");
+	});
+
+	it("stays blank for a weighed line with no weight printed", () => {
+		const draft = draftOf({ unit: "kg", quantity: null });
+		expect(draft.items[0].unitInput).toBe("");
+		const byPiece = updateItemField(draft, 0, "unit", "pieces");
+		expect(byPiece.items[0].unitInput).toBe("2.40");
+	});
+
+	it("replaces the 0.00 a draft parked earlier still holds", () => {
+		const draft = draftOf();
+		const parked = {
+			...draft,
+			items: [{ ...draft.items[0], unitInput: "0.00" }],
+		};
+		expect(resumeReceiptDraft(parked)).toEqual(draft);
+	});
+});
+
+describe("passing through a price field without typing", () => {
+	it("changes nothing on any kind of line", () => {
+		const extracted = makeExtracted();
+		const [milk] = extracted.receipt.items;
+		extracted.receipt.items.push(
+			// No unit price printed, and a total that doesn't divide evenly.
+			{ ...milk, quantity: 3, unitPriceCents: null, totalPriceCents: 100 },
+			// Weighed: 0.514 × 2.99 is 1.54, which divides back to 3.00 a kilo.
+			{
+				...milk,
+				unit: "kg",
+				quantity: 0.514,
+				unitPriceCents: 299,
+				totalPriceCents: 154,
+			},
+		);
+		const before = createReceiptDraft(extracted);
+		let after = before;
+		for (const { id } of before.items) {
+			after = commitItemPrice(after, id, "unit");
+			after = commitItemPrice(after, id, "total");
+		}
+		expect(after).toEqual(before);
 	});
 });
 

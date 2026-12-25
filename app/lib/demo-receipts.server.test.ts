@@ -108,6 +108,7 @@ describe("the sample receipts", () => {
 						transactionDate: date,
 						unit: item.unit,
 						quantity: item.quantity ?? 1,
+						packSize: null,
 						printedUnitPriceCents:
 							item.discountCents > 0 ? null : item.unitPriceCents,
 						grossPriceCents: item.grossPriceCents,

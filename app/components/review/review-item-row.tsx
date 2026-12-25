@@ -15,6 +15,12 @@ import {
 } from "~/lib/line-discount";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
+	isPackSizeReadable,
+	packSizeInput,
+	pricePerMeasureText,
+	takesPackSize,
+} from "~/lib/pack-size";
+import {
 	type EditableItemField,
 	inputToCents,
 	type ManualItemField,
@@ -49,6 +55,7 @@ interface ReviewItemRowProps {
 	) => void;
 	onQuantityChange: (id: number, value: string) => void;
 	onQuantityBlur: (id: number) => void;
+	onPackSizeBlur: (id: number) => void;
 	onPriceChange: (id: number, field: PriceField, value: string) => void;
 	onPriceBlur: (id: number, field: PriceField) => void;
 	onRemove: (id: number) => void;
@@ -152,8 +159,8 @@ function listMissing(missing: ManualItemField[]): string {
  *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
  * checked against a reading, so it gets a shorter form — name, product type,
- * quantity and unit, line total, category, subcategory — with every field
- * starting empty but quantity (1) and unit (pieces). The unit select is the
+ * quantity and unit, size, line total, category, subcategory — with every
+ * field starting empty but quantity (1) and unit (pieces). The unit select is the
  * scanned rows' own, built from `UNITS`, so a unit added there appears here
  * too. Product type is the same combobox a scanned row has: with no model to
  * label the line, only the user can name what it is. Unit price is derived
@@ -177,6 +184,7 @@ export function ReviewItemRow({
 	onFieldChange,
 	onQuantityChange,
 	onQuantityBlur,
+	onPackSizeBlur,
 	onPriceChange,
 	onPriceBlur,
 	onRemove,
@@ -205,8 +213,14 @@ export function ReviewItemRow({
 	const manual = entry.manual != null;
 	const missing = missingItemFields(entry);
 
+	// The size is one text field with a unit in it, so it doesn't read until
+	// it's nearly finished; it is only judged once the user has left it.
+	const [typingSize, setTypingSize] = useState(false);
+	const sizeUnreadable = !typingSize && !isPackSizeReadable(item);
+
 	const invalid =
 		missing.length > 0 ||
+		sizeUnreadable ||
 		item.rawName.trim() === "" ||
 		(entry.quantityInput.trim() !== "" &&
 			!VALID_QUANTITY.test(entry.quantityInput.trim())) ||
@@ -340,6 +354,44 @@ export function ReviewItemRow({
 			</Select>
 		</label>
 	);
+	// What one pack holds, beside how many were bought. It starts out as the
+	// size in the name and follows it until something is typed here.
+	const sizeNote = sizeUnreadable
+		? "Use a weight, volume or count, like 500 g or 12 pieces"
+		: pricePerMeasureText(item, currency);
+	const sizeField = takesPackSize(item) ? (
+		<div className="flex flex-col gap-2">
+			<label
+				htmlFor={`item-${index}-size`}
+				className="text-sm font-medium text-base-content/70"
+			>
+				Size
+			</label>
+			<input
+				id={`item-${index}-size`}
+				type="text"
+				autoComplete="off"
+				className="input input-bordered input-sm w-full font-mono"
+				value={packSizeInput(item)}
+				onFocus={() => setTypingSize(true)}
+				onChange={(e) => onFieldChange(id, "packSize", e.target.value)}
+				onBlur={() => {
+					setTypingSize(false);
+					onPackSizeBlur(id);
+				}}
+				aria-invalid={sizeUnreadable || undefined}
+				aria-describedby={sizeNote ? `item-${index}-size-note` : undefined}
+			/>
+			{sizeNote && (
+				<span
+					id={`item-${index}-size-note`}
+					className="text-xs text-base-content/70"
+				>
+					{sizeNote}
+				</span>
+			)}
+		</div>
+	) : null;
 	const unitPriceField = (
 		<label className="flex flex-col gap-2">
 			<span className="text-sm font-medium text-base-content/70">
@@ -618,12 +670,16 @@ export function ReviewItemRow({
 				</div>
 
 				<div className="flex flex-col gap-3">
+					{/* Size shares its line with the next money field, so a row that
+					    has one is no taller than one that doesn't. */}
 					<div className="grid grid-cols-2 gap-3">
 						{quantityField}
 						{unitField}
+						{sizeField}
+						{sizeField && (manual ? totalField : unitPriceField)}
 					</div>
-					{!manual && unitPriceField}
-					{totalField}
+					{!sizeField && !manual && unitPriceField}
+					{!(sizeField && manual) && totalField}
 
 					{!isFlagged && removeControl}
 				</div>

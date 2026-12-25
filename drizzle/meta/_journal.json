@@ -176,6 +176,13 @@
 			"when": 1793223480241,
 			"tag": "0024_pending_receipt_draft",
 			"breakpoints": true
+		},
+		{
+			"idx": 25,
+			"version": "6",
+			"when": 1798203260879,
+			"tag": "0025_receipt_item_pack_size",
+			"breakpoints": true
 		}
 	]
 }

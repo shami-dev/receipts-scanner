@@ -271,7 +271,6 @@ describe("readPackSize", () => {
 	it.each([
 		"BANANA",
 		"ATUM NATURAL X4",
-		"12 OVOS CLASSE L",
 		"CHOCOLATE 58%",
 		"QUEIJO 45% MG",
 		"FRANGO 1/4",

@@ -160,6 +160,24 @@ describe("isWritableReceiptEdit", () => {
 		expect(isWritableReceiptEdit(extracted)).toBe(false);
 	});
 
+	it("accepts a size that reads, a cleared one, and none", () => {
+		for (const packSize of ["500 g", "6 × 1.5 l", "", undefined]) {
+			const items = [makeItem({ packSize })];
+			expect(isWritableReceiptEdit(makeExtracted({ items }))).toBe(true);
+		}
+	});
+
+	it("rejects a size that doesn't read, unless the line takes none", () => {
+		const items = [makeItem({ packSize: "a big one" })];
+		expect(isWritableReceiptEdit(makeExtracted({ items }))).toBe(false);
+		const weighed = [makeItem({ packSize: "a big one", unit: "kg" })];
+		expect(isWritableReceiptEdit(makeExtracted({ items: weighed }))).toBe(true);
+		const wrongType = [asItem({ ...makeItem(), packSize: 500 })];
+		expect(isWritableReceiptEdit(makeExtracted({ items: wrongType }))).toBe(
+			false,
+		);
+	});
+
 	it("rejects a non-finite quantity", () => {
 		const extracted = makeExtracted();
 		extracted.receipt.items[0].quantity = Number.POSITIVE_INFINITY;

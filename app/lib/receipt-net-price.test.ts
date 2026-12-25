@@ -58,6 +58,18 @@ describe("toNetLine", () => {
 		expect(net.unitPriceCents).toBe(33);
 	});
 
+	it("doesn't store a zero unit price on a line that cost something", () => {
+		const net = toNetLine(
+			line({ quantity: 1, unitPriceCents: 0, totalPriceCents: 240 }),
+		);
+		expect(net.unitPriceCents).toBe(240);
+	});
+
+	it("keeps a zero unit price on a line that was free", () => {
+		const net = toNetLine(line({ unitPriceCents: 0, totalPriceCents: 0 }));
+		expect(net.unitPriceCents).toBe(0);
+	});
+
 	it("rounds a weighed line to the cent", () => {
 		// 0.436 kg at 10.99/kg → 4.79 paid.
 		const net = toNetLine(
