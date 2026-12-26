@@ -279,9 +279,9 @@ function planFor(rangeId: string, selected: Span, now: Date): ComparisonPlan {
 
 export interface ComparisonBar {
 	id: "comparison" | "selected";
-	/** Under the bar on a phone — "1–18 Aug", "Sept to date". */
+	/** Under the bar on a phone — "1–18 Aug", "Sept to date", "2025". */
 	label: string;
-	/** Under the bar from `@md` — the exact dates: "1–18 Sept". */
+	/** Under the bar from `@md` — "1–18 Sept"; a year against a year stays "2026". */
 	wideLabel: string;
 	/** The exact dates, for a screen reader — "1–17 Sept 2026". */
 	datesText: string;
@@ -360,6 +360,28 @@ function barSpan(span: Span): string {
 				);
 	}
 	return dayRange(span, !sameYear);
+}
+
+/**
+ * "2025" and "2026", the comparison's first, or `null` where years would
+ * mislead. Two spans a year apart otherwise print near-identical dates
+ * ("7 Jan – 31 Dec", "1 Jan – 25 Dec") that never say which year is which.
+ *
+ * Only for the presets a year long: This month in January also straddles two
+ * years, but its December isn't "2025". Last 12 months reads as years only
+ * while its window opens in January; any other month it crosses a year end, and
+ * its dates carry the years already.
+ */
+function yearLabels(
+	{ rangeId, selected }: ComparisonPlan,
+	comparison: Span,
+): [comparison: string, selected: string] | null {
+	if (rangeId !== "year-to-date" && rangeId !== "12months") return null;
+	const inOneYear = ({ from, to }: Span) =>
+		from.getFullYear() === to.getFullYear();
+	return inOneYear(comparison) && inOneYear(selected)
+		? [`${comparison.from.getFullYear()}`, `${selected.from.getFullYear()}`]
+		: null;
 }
 
 /** The days, in the dashboard's day-first order, with years when `years` says so. */
@@ -571,7 +593,8 @@ export function buildPeriodComparison({
 	const singleMonth =
 		monthIndex(selected.from) === monthIndex(selected.to) &&
 		plan.rangeId === "current-month";
-	const selectedSpan = barSpan(selected);
+	const years = comparison ? yearLabels(plan, comparison) : null;
+	const selectedSpan = years?.[1] ?? barSpan(selected);
 	// Only this month, on a phone, says "to date" on the bar: a range's dates
 	// already end today, and the hatch and the strip say it is in progress.
 	const selectedLabel =
@@ -657,6 +680,7 @@ export function buildPeriodComparison({
 	}
 
 	const wording = wordingFor(plan, comparison);
+	const comparisonLabel = years?.[0] ?? barSpan(comparison);
 	const difference = selectedCents - comparisonCents;
 	const percent = Math.round((Math.abs(difference) / comparisonCents) * 100);
 	const kind: Exclude<StripKind, "info"> =
@@ -689,8 +713,8 @@ export function buildPeriodComparison({
 			bar(
 				"comparison",
 				comparison,
-				barSpan(comparison),
-				barSpan(comparison),
+				comparisonLabel,
+				comparisonLabel,
 				comparisonTotals,
 				false,
 			),
