@@ -24,6 +24,7 @@ import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
 import { QuotaFacts, scansLeftLabel } from "~/components/upload/quota";
 import { useIsDemo } from "~/hooks/use-is-demo";
+import { useScanProgress } from "~/hooks/use-scan-progress";
 import {
 	preflightReceipt,
 	readReceiptFile,
@@ -64,6 +65,7 @@ import {
 	saveUploadFiles,
 	settleSentUploadFiles,
 } from "~/lib/saved-upload-files";
+import type { ScanProgressFile } from "~/lib/scan-progress";
 import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
@@ -518,6 +520,9 @@ function rowDetail(row: SelectedFile): string | null {
 	}
 }
 
+/** One array for "nothing to follow", so `useScanProgress` sees no change. */
+const NO_FILES: readonly ScanProgressFile[] = [];
+
 export default function Upload({
 	loaderData,
 	actionData,
@@ -548,6 +553,9 @@ function UploadForm({
 	// footer and made the page jump. Cleared once the scan lands back here (a
 	// full success redirects away instead); see the `useLayoutEffect` below.
 	const [scanningKeys, setScanningKeys] = useState<readonly string[]>([]);
+	// The receipts in that scan, as the running count asks about them. Two rows
+	// with the same bytes are one receipt to the server, so they are one here.
+	const [countedFiles, setCountedFiles] = useState(NO_FILES);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	// The page was reloaded, or left, while a scan was running, so nothing here
@@ -566,6 +574,11 @@ function UploadForm({
 	const scanning =
 		navigation.state !== "idle" &&
 		navigation.formData?.get("intent") === "scan";
+
+	// Not followed for a single receipt, where "0 of 1" would say nothing.
+	const scannedSoFar = useScanProgress(
+		scanning && countedFiles.length > 1 ? countedFiles : NO_FILES,
+	);
 
 	const serverError = actionData?.error;
 	const dismissLastBatch = useFetcher();
@@ -1007,6 +1020,15 @@ function UploadForm({
 		// the list doesn't collapse to a lone footer and jump.
 		const sentKeys = outcomes.map((outcome) => outcome.row.key);
 		setScanningKeys(sentKeys);
+		const uniqueRows = [
+			...new Map(rows.map((row) => [row.hash, row])).values(),
+		];
+		setCountedFiles(
+			uniqueRows.map((row) => ({
+				hash: row.hash,
+				replacesToken: row.startOver ? row.resumable?.token : undefined,
+			})),
+		);
 		// The server finishes a scan whether or not the page is still here, so a
 		// reload must not offer to spend a second one on these right away.
 		void markUploadFilesSent(sentKeys);
@@ -1335,8 +1357,8 @@ function UploadForm({
 									readyCount={readyCount}
 									headline={
 										scanning
-											? `Scanning ${scanningKeys.length} ${
-													scanningKeys.length === 1 ? "receipt" : "receipts"
+											? `Scanning ${countedFiles.length} ${
+													countedFiles.length === 1 ? "receipt" : "receipts"
 												}…`
 											: `${readyCount} of ${selected.length} ${
 													selected.length === 1 ? "file" : "files"
@@ -1344,7 +1366,9 @@ function UploadForm({
 									}
 									detail={
 										scanning
-											? "This can take up to a minute."
+											? countedFiles.length > 1
+												? `${scannedSoFar} of ${countedFiles.length} scanned · this can take up to a minute`
+												: "This can take up to a minute."
 											: footerParts.length > 0
 												? footerParts.join(" · ")
 												: "Nothing has been scanned yet."
