@@ -2,9 +2,12 @@ import { data } from "react-router";
 import { z } from "zod";
 import { receiptStoredPublicId } from "~/lib/cloudinary.server";
 import { listPendingReceiptIdsByPublicId } from "~/lib/pending-receipt.server";
-import { HashSchema, MAX_BATCH_FILES } from "~/lib/receipt-upload";
+import { MAX_BATCH_FILES } from "~/lib/receipt-upload";
+import {
+	HashSchema,
+	type ScanProgressResponse,
+} from "~/lib/receipt-upload-schema";
 import { requireUser } from "~/lib/require-user.server";
-import type { ScanProgressResponse } from "~/lib/scan-progress";
 
 import type { Route } from "./+types/resources.scan-progress";
 

@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { type ComponentType, createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { createRoutesStub, RouterContextProvider } from "react-router";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -465,12 +465,14 @@ describe("what the demo pages load", () => {
 				],
 			},
 		]);
-		return renderToStaticMarkup(
+		// Waits for the parts a page loads on their own, as the server does.
+		const { prelude } = await prerender(
 			createElement(Stub, {
 				initialEntries: [`/page${search}`],
 				hydrationData: { loaderData },
 			}),
 		);
+		return new Response(prelude).text();
 	}
 
 	/** Where each POST form on the page goes; one with no action is the page's own. */

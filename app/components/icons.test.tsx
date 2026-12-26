@@ -1,68 +1,29 @@
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react/dist/lib/types";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-	CalendarBlankIcon,
-	CaretDownIcon,
-	CaretLeftIcon,
-	CaretRightIcon,
-	ChartBarIcon,
-	ChartLineIcon,
-	CheckIcon,
-	CloudArrowUpIcon,
-	EnvelopeIcon,
-	type Icon,
-	MonitorIcon,
-	MoonIcon,
-	ReceiptIcon,
-	SignOutIcon,
-	SparkleIcon,
-	SunIcon,
-	UserCircleIcon,
-	WarningIcon,
-	XCircleIcon,
-	XIcon,
-} from "./icons";
+import * as icons from "./icons";
 
 /**
- * Every export here goes through `withWeight`, which defaults `weight` to
- * `"bold"`. Verify that by comparing each icon's default render against an
- * explicit `weight="bold"` render (equal) and an explicit `weight="regular"`
- * render (different) — catches a glyph that was re-exported straight from
- * Phosphor and skipped the wrapper.
+ * Every export here goes through `boldOnly`, and the production build keeps
+ * only the bold weight of each glyph. Verify the first by comparing each icon
+ * with Phosphor's own glyph drawn bold (equal) and regular (different) —
+ * catches one that was re-exported straight from Phosphor and skipped the
+ * wrapper, which would draw nothing in production.
  */
-const ICONS: [string, Icon][] = [
-	["CalendarBlankIcon", CalendarBlankIcon],
-	["CaretDownIcon", CaretDownIcon],
-	["CaretLeftIcon", CaretLeftIcon],
-	["CaretRightIcon", CaretRightIcon],
-	["ChartBarIcon", ChartBarIcon],
-	["ChartLineIcon", ChartLineIcon],
-	["CheckIcon", CheckIcon],
-	["CloudArrowUpIcon", CloudArrowUpIcon],
-	["EnvelopeIcon", EnvelopeIcon],
-	["MonitorIcon", MonitorIcon],
-	["MoonIcon", MoonIcon],
-	["ReceiptIcon", ReceiptIcon],
-	["SignOutIcon", SignOutIcon],
-	["SparkleIcon", SparkleIcon],
-	["SunIcon", SunIcon],
-	["UserCircleIcon", UserCircleIcon],
-	["WarningIcon", WarningIcon],
-	["XCircleIcon", XCircleIcon],
-	["XIcon", XIcon],
-];
-
 describe("app icon set", () => {
-	it.each(ICONS)("%s defaults to bold weight", (_name, Glyph) => {
-		const defaultMarkup = renderToStaticMarkup(<Glyph aria-hidden />);
-		const boldMarkup = renderToStaticMarkup(
-			<Glyph aria-hidden weight="bold" />,
+	it.each(Object.entries(icons))("%s is drawn bold", async (name, Glyph) => {
+		const glyphName = name.replace(/Icon$/, "");
+		const phosphor: Record<string, PhosphorIcon> = await import(
+			`../../node_modules/@phosphor-icons/react/dist/ssr/${glyphName}.es.js`
 		);
-		const regularMarkup = renderToStaticMarkup(
-			<Glyph aria-hidden weight="regular" />,
-		);
+		const Original = phosphor[glyphName];
+		const markup = renderToStaticMarkup(<Glyph aria-hidden />);
 
-		expect(defaultMarkup).toBe(boldMarkup);
-		expect(defaultMarkup).not.toBe(regularMarkup);
+		expect(markup).toBe(
+			renderToStaticMarkup(<Original aria-hidden weight="bold" />),
+		);
+		expect(markup).not.toBe(
+			renderToStaticMarkup(<Original aria-hidden weight="regular" />),
+		);
 	});
 });

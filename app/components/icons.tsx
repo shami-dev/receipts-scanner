@@ -14,11 +14,11 @@
  * first optimize pass — no mid-session discovery, no React re-hash.
  *
  * Import glyphs from here, never straight from the package, so the set stays
- * small and swappable. Every export goes through `withWeight`, which defaults
- * `weight` to `"bold"` — the app's stroke weight, set once here rather than
- * repeated as a prop at every call site. Phosphor icons take `currentColor` and
- * `1em` by default; size them with `className` (`h-4 w-4`) like any other
- * element.
+ * small and swappable. Every export goes through `boldOnly`, which sets the
+ * app's one stroke weight and takes no `weight` prop: the build drops the other
+ * five weights of every glyph (`boldIconsOnly` in `vite.config.ts`), so asking
+ * for one would draw nothing. Phosphor icons take `currentColor` and `1em` by
+ * default; size them with `className` (`h-4 w-4`) like any other element.
  *
  * Accessibility: these render a bare `<svg>` with no accessible name and — since
  * they are components, not literal `<svg>` JSX — Biome's `noSvgWithoutTitle` does
@@ -29,7 +29,10 @@
  * announce inconsistently.
  */
 
-import type { Icon, IconProps } from "@phosphor-icons/react/dist/lib/types";
+import type {
+	IconProps,
+	Icon as PhosphorIcon,
+} from "@phosphor-icons/react/dist/lib/types";
 import { ArrowDown } from "@phosphor-icons/react/dist/ssr/ArrowDown";
 import { ArrowUp } from "@phosphor-icons/react/dist/ssr/ArrowUp";
 import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
@@ -62,47 +65,55 @@ import { UserCircle } from "@phosphor-icons/react/dist/ssr/UserCircle";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
 import { X } from "@phosphor-icons/react/dist/ssr/X";
 import { XCircle } from "@phosphor-icons/react/dist/ssr/XCircle";
-import { forwardRef } from "react";
+import {
+	type ForwardRefExoticComponent,
+	forwardRef,
+	type RefAttributes,
+} from "react";
 
-export type { Icon } from "@phosphor-icons/react/dist/lib/types";
+type BoldIconProps = Omit<IconProps, "weight" | "ref">;
 
-function withWeight(Base: Icon): Icon {
-	return forwardRef<SVGSVGElement, IconProps>(
-		function WeightedIcon(props, ref) {
-			return <Base ref={ref} weight="bold" {...props} />;
+export type Icon = ForwardRefExoticComponent<
+	BoldIconProps & RefAttributes<SVGSVGElement>
+>;
+
+function boldOnly(Base: PhosphorIcon): Icon {
+	return forwardRef<SVGSVGElement, BoldIconProps>(
+		function BoldIcon(props, ref) {
+			return <Base ref={ref} {...props} weight="bold" />;
 		},
 	);
 }
 
-export const ArrowDownIcon = withWeight(ArrowDown);
-export const ArrowUpIcon = withWeight(ArrowUp);
-export const CalendarBlankIcon = withWeight(CalendarBlank);
-export const CameraIcon = withWeight(Camera);
-export const CaretDownIcon = withWeight(CaretDown);
-export const CaretLeftIcon = withWeight(CaretLeft);
-export const CaretRightIcon = withWeight(CaretRight);
-export const ChartBarIcon = withWeight(ChartBar);
-export const ChartLineIcon = withWeight(ChartLine);
-export const CheckIcon = withWeight(Check);
-export const CloudArrowUpIcon = withWeight(CloudArrowUp);
-export const CopyIcon = withWeight(Copy);
-export const EnvelopeIcon = withWeight(Envelope);
-export const EqualsIcon = withWeight(Equals);
-export const ExclamationMarkIcon = withWeight(ExclamationMark);
-export const FileIcon = withWeight(File);
-export const FunnelIcon = withWeight(Funnel);
-export const InfoIcon = withWeight(Info);
-export const ListIcon = withWeight(List);
-export const MagnifyingGlassIcon = withWeight(MagnifyingGlass);
-export const MonitorIcon = withWeight(Monitor);
-export const MoonIcon = withWeight(Moon);
-export const PlusIcon = withWeight(Plus);
-export const ReceiptIcon = withWeight(Receipt);
-export const SignOutIcon = withWeight(SignOut);
-export const SparkleIcon = withWeight(Sparkle);
-export const SunIcon = withWeight(Sun);
-export const TrayIcon = withWeight(Tray);
-export const UserCircleIcon = withWeight(UserCircle);
-export const WarningIcon = withWeight(Warning);
-export const XIcon = withWeight(X);
-export const XCircleIcon = withWeight(XCircle);
+export const ArrowDownIcon = boldOnly(ArrowDown);
+export const ArrowUpIcon = boldOnly(ArrowUp);
+export const CalendarBlankIcon = boldOnly(CalendarBlank);
+export const CameraIcon = boldOnly(Camera);
+export const CaretDownIcon = boldOnly(CaretDown);
+export const CaretLeftIcon = boldOnly(CaretLeft);
+export const CaretRightIcon = boldOnly(CaretRight);
+export const ChartBarIcon = boldOnly(ChartBar);
+export const ChartLineIcon = boldOnly(ChartLine);
+export const CheckIcon = boldOnly(Check);
+export const CloudArrowUpIcon = boldOnly(CloudArrowUp);
+export const CopyIcon = boldOnly(Copy);
+export const EnvelopeIcon = boldOnly(Envelope);
+export const EqualsIcon = boldOnly(Equals);
+export const ExclamationMarkIcon = boldOnly(ExclamationMark);
+export const FileIcon = boldOnly(File);
+export const FunnelIcon = boldOnly(Funnel);
+export const InfoIcon = boldOnly(Info);
+export const ListIcon = boldOnly(List);
+export const MagnifyingGlassIcon = boldOnly(MagnifyingGlass);
+export const MonitorIcon = boldOnly(Monitor);
+export const MoonIcon = boldOnly(Moon);
+export const PlusIcon = boldOnly(Plus);
+export const ReceiptIcon = boldOnly(Receipt);
+export const SignOutIcon = boldOnly(SignOut);
+export const SparkleIcon = boldOnly(Sparkle);
+export const SunIcon = boldOnly(Sun);
+export const TrayIcon = boldOnly(Tray);
+export const UserCircleIcon = boldOnly(UserCircle);
+export const WarningIcon = boldOnly(Warning);
+export const XIcon = boldOnly(X);
+export const XCircleIcon = boldOnly(XCircle);

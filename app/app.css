@@ -1,10 +1,27 @@
-@import "tailwindcss";
+/* Classes are read from the app's own source only. Left to scan the whole repo,
+ * Tailwind also takes words out of docs, tests and the bench for class names,
+ * and every visitor downloads the rules. */
+@import "tailwindcss" source(".");
+@source not "./**/*.test.ts";
+@source not "./**/*.test.tsx";
+@source not "./**/*.server.ts";
+@source not "./lib/prompts";
+
 /* `themes: false` so daisyUI emits no stock themes of its own — in particular
  * not its built-in `dark` under `@media (prefers-color-scheme: dark)`, which
  * would otherwise shadow the pinned `night` block below for OS-dark visitors.
- * The two `@plugin "daisyui/theme"` blocks are the only themes in the app. */
+ * The two `@plugin "daisyui/theme"` blocks are the only themes in the app.
+ *
+ * `include` names the parts of daisyUI the app uses. Without it, ordinary words
+ * in the source ("tabs", "menu", "steps", "status", "footer") each pull in the
+ * component of that name. To use another component, add it here:
+ * `app/lib/daisyui-include.test.ts` fails on a class whose component is missing. */
 @plugin "daisyui" {
 	themes: false;
+	include:
+		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg,
+		join, radius, alert, badge, button, card, checkbox, dropdown, fab, input,
+		link, loading, modal, progress, select, skeleton, toast;
 }
 
 /* -------------------------------------------------------------------------- */

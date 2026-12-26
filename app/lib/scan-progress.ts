@@ -1,12 +1,3 @@
-import { z } from "zod";
-
-/** What `/resources/scan-progress` answers with. */
-export const ScanProgressResponseSchema = z.object({
-	/** The open review of each asked-about file that has one, by its token. */
-	tokens: z.array(z.string()),
-});
-export type ScanProgressResponse = z.infer<typeof ScanProgressResponseSchema>;
-
 /** A file handed to a scan, as far as counting it is concerned. */
 export type ScanProgressFile = {
 	hash: string;

@@ -9,7 +9,7 @@ import { describeError } from "~/lib/describe-error";
 import { DETECTABLE_FILE_TYPES } from "~/lib/file-type";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
 import { classifyReceiptFile } from "~/lib/receipt-ingest.server";
-import type { PreflightResponse } from "~/lib/receipt-upload";
+import type { PreflightResponse } from "~/lib/receipt-upload-schema";
 import type { Route } from "./+types/check-duplicate";
 
 /**
