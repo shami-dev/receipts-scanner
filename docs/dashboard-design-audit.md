@@ -12,8 +12,7 @@ review against one document instead of re-reading the canvas each time.
   Biome (`docs/design` in `biome.json`) — its `{{ … }}` interpolation is canvas
   syntax, not JavaScript, and Biome reports 54 parse errors on it otherwise.
 - **Code:** [`app/routes/dashboard.tsx`](../app/routes/dashboard.tsx),
-  [`app/components/spending-breakdown.tsx`](../app/components/spending-breakdown.tsx),
-  [`app/lib/insights.ts`](../app/lib/insights.ts),
+  `app/components/spending-breakdown.tsx` and `app/lib/insights.ts` (both since removed),
   [`app/lib/date-range.ts`](../app/lib/date-range.ts),
   [`app/lib/receipts.server.ts`](../app/lib/receipts.server.ts).
 - **Tokens:** [`docs/design-tokens.md`](./design-tokens.md) → [`app/app.css`](../app/app.css).
@@ -22,13 +21,31 @@ review against one document instead of re-reading the canvas each time.
 > brief was drafted in a chat and never landed in the repo (`git log --all` has
 > no record of it); its conclusions that still hold are folded in below.
 
+## The dashboard today
+
+The one part of this document that tracks the current app; everything after it is the
+record of the original audit.
+
+- A sticky header with the period's name, its total and the period picker.
+- **By category** — a ranked bar per category; picking one filters the panel beside it.
+- **Top subcategories** — ranked, each row opening into its products and their receipts.
+- **Where you shopped** — stores ranked by spend, with visits and the average per visit.
+- **Monthly spending** — the period beside an equivalent one, or a column per month for
+  Last 6 months.
+- **Prices** — the first few products from `/prices`, with a link to the rest.
+
+The first four form a 2×2 grid from `lg` and stack below it; Prices spans both columns
+underneath. With no saved receipts, one empty state replaces the whole page. Layout,
+type and spacing are in
+[`docs/design-tokens.md` § "Dashboard panels"](./design-tokens.md#dashboard-panels).
+
+---
+
 > **Historical from the teardown onward.** The page this audits — the stat-tile
 > row, the "Spend breakdown" drill-down, "One thing worth knowing", "The Mirror"
 > and the relevance split — has since been removed, along with `insights.ts`,
 > `StatTile` and `StackedBar`. Read the sections below as the record of what was
-> measured and why, not as a description of the current route. Its measurements
-> (contrast floors, panel emphasis, the reconciliation contract, the empty-state
-> reasoning) still apply to what replaces it.
+> measured and why, not as a description of the current route.
 
 ---
 
@@ -153,7 +170,7 @@ circulate in older screenshots and notes:
    seed as everything else and moves with the period tabs (€212/yr at 12 months,
    matching Snacks' €212.40).
 2. **The reference price disagrees with the code.** Canvas says €22/month;
-   `OPPORTUNITY_COST_REFERENCE` in [`insights.ts`](../app/lib/insights.ts) says
+   `OPPORTUNITY_COST_REFERENCE` in `insights.ts` says
    `1800` (€18). **Fixed:** the canvas now uses €18, the value the app actually
    stores, and states it in the method line.
 3. **The coverage panel was hardcoded** to n = 128 receipts / 1,792 line items /
@@ -358,11 +375,3 @@ Mirror's "not enough repeat purchases yet") shipped with those two sections
 themselves (#85, #89); `feat/dashboard-states` adds the zero-receipt page, the
 `sm:hidden` advisory banner, and the reduced-opacity hold on a period switch.
 The error state stays covered by `RouteErrorBoundary` (wired in #83).
-
-**Layout today.** The sections above have since been replaced by four peer panels —
-By category, By subcategory, By store, By month. Since
-`feat/dashboard-grid-type-rhythm` they sit in a **2×2 grid from `lg`** (By category |
-By subcategory, then By store | By month) and stack in that order below it, all at one
-panel weight, with an empty period rendering four same-size frames. The per-element
-recipe — titles, rows, figures, insets, the empty state, focus rings — is
-[`docs/design-tokens.md` § "Dashboard panels"](./design-tokens.md#dashboard-panels).
