@@ -208,7 +208,9 @@ export function ReviewDetailsPanel({
 					    editable": `bg-base-200/50` sat darker than night's panel
 					    and vanished, since night's base-200 is below its base-100. */}
 					<div className="flex h-8 items-center rounded-field border border-base-content/20 bg-wash px-3">
-						<span className="pointer-coarse:text-base font-mono text-sm">{currency}</span>
+						<span className="pointer-coarse:text-base font-mono text-sm">
+							{currency}
+						</span>
 					</div>
 				</div>
 
