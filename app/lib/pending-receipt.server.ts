@@ -185,6 +185,26 @@ export async function findPendingReceiptByPublicId(
 	return row ? toEntry(row) : undefined;
 }
 
+/**
+ * The ids of the reviews open on any of these stored files — what a running
+ * scan has produced so far. Files with no review yet are simply absent.
+ */
+export async function listPendingReceiptIdsByPublicId(
+	userId: string,
+	cloudinaryPublicIds: readonly string[],
+): Promise<string[]> {
+	const rows = await db
+		.select({ id: pendingReceipts.id })
+		.from(pendingReceipts)
+		.where(
+			and(
+				eq(pendingReceipts.userId, userId),
+				inArray(pendingReceipts.cloudinaryPublicId, [...cloudinaryPublicIds]),
+			),
+		);
+	return rows.map((row) => row.id);
+}
+
 async function fetchPendingReceipts(
 	userId: string,
 ): Promise<PendingReceiptEntry[]> {

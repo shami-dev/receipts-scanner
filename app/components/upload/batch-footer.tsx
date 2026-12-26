@@ -44,7 +44,9 @@ export function BatchFooter({
 		<div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
 			<div className="text-sm">
 				<p className="font-medium">{headline}</p>
-				<p className="mt-1 text-xs text-base-content/70">{detail}</p>
+				<p aria-live="polite" className="mt-1 text-xs text-base-content/70">
+					{detail}
+				</p>
 			</div>
 			<div className="flex items-center gap-4">
 				<button

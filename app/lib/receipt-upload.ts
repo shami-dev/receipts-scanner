@@ -80,7 +80,7 @@ export const ACCEPTED_EXTENSIONS = [
 ];
 
 /** A SHA-256 as `crypto.subtle.digest` renders it: 64 lowercase hex digits. */
-const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
+export const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 /**
  * Everything the browser needs to upload one receipt to Cloudinary itself.

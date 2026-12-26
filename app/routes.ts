@@ -26,6 +26,9 @@ export default [
 		"resources/demo-receipt/:anchor/:id",
 		"routes/resources.demo-receipt.ts",
 	),
+	// Data-only endpoint (no page): `/upload` counts a running scan's finished
+	// receipts here.
+	route("resources/scan-progress", "routes/resources.scan-progress.ts"),
 	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
 	// loads a row's products here when it is expanded.
 	route(
