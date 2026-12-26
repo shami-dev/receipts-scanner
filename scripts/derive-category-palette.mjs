@@ -16,8 +16,8 @@
  * output into `app/app.css` and into `LIGHT` below, then run `night`.
  *
  * What it optimises: the worst separation over **all pairs**. "By category" is
- * columns ranked by spend (`app/components/dashboard/category-columns.tsx`), so
- * any two categories can sit side by side from one period to the next and no
+ * rows ranked by spend (`app/components/dashboard/category-bars.tsx`), so
+ * any two categories can sit next to each other from one period to the next and no
  * pair is privileged — the donut this was first written for had a fixed ring
  * order, which made only neighbours binding; that term is gone with it. Each
  * pair scores the worse of CVD ΔE / 6 and normal ΔE / 12, the floor thresholds.

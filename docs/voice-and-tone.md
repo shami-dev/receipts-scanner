@@ -86,7 +86,7 @@ Use one word for one thing, everywhere. The guard test flags the "Not" column wh
 | Retailer | **store** | shop, merchant, vendor |
 | Row on a receipt | **item** | line, line item, entry |
 | The image | **photo** (PDF: **file**) | blob, image host, upload (as a noun) |
-| What the model does | **read** ("We read the date as…") and **sort** | extract, classify, parse |
+| What the model does | **read** ("We read the transaction date as…") and **sort** | extract, classify, parse |
 | Where unsaved receipts wait | **To review** (a page name, so always capitalised) | queue, inbox, pending |
 
 ### Verbs that don't overlap
@@ -260,8 +260,8 @@ It skips:
 - lowercase single tokens such as `"quota"` or an import path, which are code values (the
   noun passed to `describeCount` is still checked);
 - `console.*` calls;
-- the one statement directly under a `// copy-lexicon-ignore: <reason>` comment. It doesn't
-  cover the rest of the block. Use it for text a user never reads, like a model prompt or a
+- the one statement, property or attribute directly under a `// copy-lexicon-ignore: <reason>`
+  comment. It doesn't cover the rest of the block. Use it for text a user never reads, like a model prompt or a
   thrown error that only reaches logs.
 
 Each rule carries a `baseline` of the hits that existed before the guide, counted per file.
@@ -291,5 +291,6 @@ These were open when the guide was drafted and were settled on 2026-09-26.
    This replaces "Back to Sign in", "Back to upload" and "← Back to dashboard".
 3. **Taxonomy names are plain English.** Subcategories are a closed list that non-native
    readers must understand at a glance: "Fruit & Vegetables", not "Produce"; "Cans & Jars",
-   not "Canned & Jarred Goods". There is no "Uncategorized" — an item nobody could place
-   waits on review until someone picks a subcategory.
+   not "Canned & Jarred Goods". There is no "Uncategorized" subcategory — an item nobody
+   could place waits on review until someone picks one. The dashboard's "Uncategorised" row
+   is the part of the receipt totals that no categorised item accounts for.
