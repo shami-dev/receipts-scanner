@@ -926,6 +926,7 @@ function UploadForm({
 
 	const readyCount = submittableRows(selected).length;
 	const isBusy = phase !== "idle" || scanning;
+	const isFull = selected.length >= MAX_BATCH_FILES;
 	const isChecking = selected.some((row) => row.status === "checking");
 
 	// Every selected row came back a duplicate: there is nothing to scan, and a
@@ -1070,7 +1071,9 @@ function UploadForm({
 								<div className="flex flex-wrap items-center justify-end gap-2">
 									<label
 										htmlFor="receipt-files"
-										className="btn btn-sm btn-outline"
+										// It opens the dropzone's picker, so it goes off with it —
+										// and once the limit is spent there is no picker at all.
+										className={`btn btn-sm btn-outline ${isBusy || isFull || quotaExhausted ? "btn-disabled" : ""}`}
 									>
 										{entry.fix === "replace" ? "Replace file" : "Try again"}
 									</label>
@@ -1157,6 +1160,7 @@ function UploadForm({
 						inputRef={fileInputRef}
 						onFilesSelected={handleFilesSelected}
 						disabled={isBusy}
+						isFull={isFull}
 						{...dragProps}
 					/>
 
@@ -1201,15 +1205,19 @@ function UploadForm({
 									))}
 								</ul>
 								<div className="flex flex-wrap gap-3">
-									<label
-										htmlFor="receipt-files"
-										className="btn btn-primary btn-sm"
-									>
-										Choose different files
-									</label>
+									{/* With the list full the picker is off, so clearing
+									 * it is the only way on. */}
+									{!isFull && (
+										<label
+											htmlFor="receipt-files"
+											className="btn btn-primary btn-sm"
+										>
+											Choose different files
+										</label>
+									)}
 									<button
 										type="button"
-										className="btn btn-sm btn-ghost"
+										className={`btn btn-sm ${isFull ? "btn-primary" : "btn-ghost"}`}
 										onClick={clearAll}
 									>
 										Clear selection
