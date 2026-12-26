@@ -104,6 +104,14 @@ const allCards = (page: PricesPage): PriceCard[] => [
 ];
 
 describe("priceTicks", () => {
+	// Used to look for a step forever, which hung the page.
+	it.each([
+		[0, Number.POSITIVE_INFINITY],
+		[Number.NaN, Number.NaN],
+	])("throws rather than search without end from %d to %d", (min, max) => {
+		expect(() => priceTicks(min, max)).toThrow(/No price axis/);
+	});
+
 	it("spans every price with three evenly spaced ticks", () => {
 		const [lo, mid, hi] = priceTicks(99, 125);
 		expect(lo).toBeLessThanOrEqual(99);

@@ -1,5 +1,6 @@
 import { data } from "react-router";
 import { advanceEmailSeen } from "~/lib/cookies.server";
+import { readFormData } from "~/lib/form-data.server";
 
 import type { Route } from "./+types/resources.email-seen";
 
@@ -10,7 +11,7 @@ import type { Route } from "./+types/resources.email-seen";
  * from moving into the future or backwards.
  */
 export async function action({ request }: Route.ActionArgs) {
-	const form = await request.formData();
+	const form = await readFormData(request);
 	const seenAt = Number(form.get("seenAt"));
 	if (!Number.isSafeInteger(seenAt) || seenAt < 0) {
 		return data({ error: "Unknown time" }, { status: 400 });

@@ -9,6 +9,12 @@ import {
 } from "~/lib/pack-size";
 import { readTypedPackSize } from "~/lib/product-name";
 import { splitDepositLines } from "~/lib/receipt-deposits";
+import {
+	isStorableCents,
+	isStorableQuantity,
+	readQuantity,
+	TOO_MUCH_CENTS,
+} from "~/lib/receipt-limits";
 import { printedUnitPriceCents } from "~/lib/receipt-net-price";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
@@ -294,10 +300,17 @@ function centsToInput(cents: number): string {
 	return (cents / 100).toFixed(2);
 }
 
-/** Parses an input's raw text, treating anything unparseable as zero. */
+/**
+ * Parses an input's raw text, treating anything unparseable as zero. A larger
+ * number than a receipt can hold (a barcode pasted into a price, `1e400`) stops
+ * at the first amount that is too much, which `validateDraft` refuses.
+ */
 function parseAmount(value: string): number {
 	const parsed = Number.parseFloat(value);
-	return Number.isNaN(parsed) ? 0 : parsed;
+	const tooMuch = TOO_MUCH_CENTS / 100;
+	return Number.isNaN(parsed)
+		? 0
+		: Math.min(Math.max(parsed, -tooMuch), tooMuch);
 }
 
 export function inputToCents(value: string): number {
@@ -363,6 +376,23 @@ export function fromDateInputValue(value: string): string {
 /* ---------- Construction ---------- */
 
 /**
+ * The form has no field for these two, so a number no receipt has (a barcode
+ * read as a price) would stop Save with nothing on screen to correct.
+ */
+function withoutMisreadPromotions(
+	item: ExtractedReceiptItem,
+): Partial<ExtractedReceiptItem> {
+	return {
+		...(!isStorableCents(item.originalUnitPriceCents) && {
+			originalUnitPriceCents: undefined,
+		}),
+		...(!isStorableCents(item.loyaltyDiscountCents) && {
+			loyaltyDiscountCents: undefined,
+		}),
+	};
+}
+
+/**
  * Builds the review form's state from an extraction.
  *
  * Deposit lines are split off the items here as well as at ingest: a pending
@@ -402,6 +432,7 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 			item: {
 				...withKnownPriceKind(item),
 				pantryRelevant: item.pantryRelevant !== false,
+				...withoutMisreadPromotions(item),
 			},
 			quantityInput: quantityInputFor(item),
 			unitInput: unitPriceToInput(item),
@@ -844,9 +875,9 @@ export function updateItemQuantityInput(
 	return mapItem(draft, id, (entry) => {
 		const { item } = entry;
 		const typed = { ...entry, quantityInput: value };
-		const quantity = Number.parseFloat(value);
+		const quantity = readQuantity(value);
 		const weighed = isMeasuredUnit(item.unit);
-		if (Number.isNaN(quantity) || quantity < 0) {
+		if (quantity === null) {
 			return withDerivedUnitPrice(typed);
 		}
 		if (weighed && quantity === 0) return typed;
@@ -897,9 +928,8 @@ export function commitItemQuantity(
 				item: { ...entry.item, quantity: null },
 			});
 		}
-		const parsed = Number.parseFloat(entry.quantityInput);
 		const quantity =
-			Number.isNaN(parsed) || parsed < 0 ? (entry.item.quantity ?? 1) : parsed;
+			readQuantity(entry.quantityInput) ?? entry.item.quantity ?? 1;
 		return withDerivedUnitPrice({
 			...entry,
 			quantityInput: String(quantity),
@@ -1115,6 +1145,17 @@ export function missingItemFields(entry: ReceiptItemDraft): ManualItemField[] {
 	return missing;
 }
 
+/** Whether a line's numbers are ones `isWritableReceiptEdit` accepts. */
+function isStorableLine(item: ExtractedReceiptItem): boolean {
+	return (
+		(item.quantity === null || isStorableQuantity(item.quantity)) &&
+		isStorableCents(item.unitPriceCents ?? 0) &&
+		isStorableCents(item.grossPriceCents) &&
+		isStorableCents(item.discountCents ?? 0) &&
+		isStorableCents(item.totalPriceCents)
+	);
+}
+
 /** Returns the first problem with the draft, or `null` if it is submittable. */
 export function validateDraft(draft: ReceiptDraft): string | null {
 	if (!draft.store.name.trim()) return "Enter a store name";
@@ -1131,12 +1172,30 @@ export function validateDraft(draft: ReceiptDraft): string | null {
 	if (unreadableSize !== -1) {
 		return `Enter the size of item ${unreadableSize + 1} as a weight, volume or count, like 500 g or 12 pieces`;
 	}
+	const tooLarge = draft.items.findIndex(({ item }) => !isStorableLine(item));
+	if (tooLarge !== -1) {
+		// Something sold by weight has its weight in Size.
+		const { unit, quantity } = draft.items[tooLarge].item;
+		if (isMeasuredUnit(unit) && !isStorableQuantity(quantity ?? 0)) {
+			return `Check the size of item ${tooLarge + 1}`;
+		}
+		return `Check the quantity and price of item ${tooLarge + 1}`;
+	}
 	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
+	if (!isStorableCents(draft.totalPaidCents)) {
+		return "Enter a total paid under 10,000,000";
+	}
 	if (!VALID_DEPOSIT_INPUT.test(draft.depositInput.trim())) {
 		return "Enter deposits as an amount, like 0.30 or -0.10";
 	}
+	if (!isStorableCents(draft.depositCents)) {
+		return "Enter deposits under 10,000,000";
+	}
 	if (!VALID_DISCOUNT_INPUT.test((draft.basketDiscountInput ?? "").trim())) {
 		return "Enter the receipt discount as an amount, like 0.50";
+	}
+	if (!isStorableCents(draft.basketDiscountCents ?? 0)) {
+		return "Enter a receipt discount under 10,000,000";
 	}
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still

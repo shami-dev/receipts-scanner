@@ -123,6 +123,31 @@ export function toDateParam(d: Date): string {
 }
 
 /**
+ * The local day a `?from`/`?to` param names, or `undefined` when it isn't a
+ * `YYYY-MM-DD` that exists. Stricter than `Date.parse`, which also reads
+ * `+275760-09-13`, the last day a `Date` can hold: the end of that day isn't a
+ * date at all.
+ */
+export function parseDateParam(value: string): Date | undefined {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+	if (!match) return undefined;
+	const y = Number(match[1]);
+	const m = Number(match[2]);
+	const d = Number(match[3]);
+	const date = new Date(y, m - 1, d);
+	// Reject overflow (`2026-02-30` rolls to March) and years before 100, which
+	// `Date` reads as 19xx.
+	if (
+		date.getFullYear() !== y ||
+		date.getMonth() !== m - 1 ||
+		date.getDate() !== d
+	) {
+		return undefined;
+	}
+	return date;
+}
+
+/**
  * Whole calendar months a range touches, inclusive of both ends — Aug 21 to
  * Aug 21 is 1, Jun 1 to Aug 21 is 3. Floored at 1.
  */
@@ -211,17 +236,12 @@ export function resolveDateRange(
 		case "year-to-date":
 			return getYearToDateRange(now);
 		case "custom": {
-			const fromParsed = fromParam ? Date.parse(`${fromParam}T00:00:00`) : NaN;
-			const toParsed = toParam ? Date.parse(`${toParam}T00:00:00`) : NaN;
-			if (
-				Number.isNaN(fromParsed) ||
-				Number.isNaN(toParsed) ||
-				fromParsed > toParsed
-			) {
+			const from = parseDateParam(fromParam);
+			const lastDay = parseDateParam(toParam);
+			if (!from || !lastDay || from > lastDay) {
 				return getCurrentMonthRange(now);
 			}
-			const from = startOfDay(new Date(fromParsed));
-			const to = endOfDay(new Date(toParsed));
+			const to = endOfDay(lastDay);
 			const label = `${from.toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })} – ${to.toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })}`;
 			return { from, to, label };
 		}

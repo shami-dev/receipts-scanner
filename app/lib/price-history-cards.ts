@@ -209,6 +209,10 @@ export function priceTicks(minCents: number, maxCents: number): number[] {
 		minCents === maxCents ? Math.max(1, Math.round(maxCents * 0.05)) : 0;
 	const lo = Math.max(0, minCents - pad);
 	const hi = maxCents + pad;
+	// No step ever spans these, so the loop below would never end.
+	if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+		throw new Error(`No price axis from ${minCents} to ${maxCents}`);
+	}
 	for (let power = 1; ; power *= 10) {
 		for (const mantissa of STEP_MANTISSAS) {
 			const step = mantissa * power;

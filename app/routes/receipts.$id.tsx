@@ -12,6 +12,7 @@ import { isDemoUser } from "~/lib/demo.server";
 import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import { readFormData } from "~/lib/form-data.server";
 import { describeCount } from "~/lib/format";
 import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -128,7 +129,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		return data({ error: ERROR_MESSAGE }, { status: 405 });
 	}
 
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const intent = formData.get("intent");
 
 	if (intent === "delete") {

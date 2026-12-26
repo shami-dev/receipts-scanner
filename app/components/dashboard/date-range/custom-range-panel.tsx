@@ -2,7 +2,7 @@ import { useState } from "react";
 import { DayPicker, type DateRange as RdpDateRange } from "react-day-picker";
 import { Form } from "react-router";
 import { CaretLeftIcon } from "~/components/icons";
-import { toDateParam } from "~/lib/date-range";
+import { parseDateParam, toDateParam } from "~/lib/date-range";
 import { formatDate } from "~/lib/format";
 import { MIN_TRANSACTION_YEAR } from "~/lib/review-date-plausibility";
 
@@ -30,30 +30,10 @@ const SUMMARY_FORMAT: Intl.DateTimeFormatOptions = {
 	year: "numeric",
 };
 
-/** Parse a local `YYYY-MM-DD` param into a Date, or undefined if absent/malformed. */
-function parseParam(value: string): Date | undefined {
-	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-	if (!match) return undefined;
-	const y = Number(match[1]);
-	const m = Number(match[2]);
-	const d = Number(match[3]);
-	const date = new Date(y, m - 1, d);
-	// Reject overflow (e.g. "2026-02-30" rolls to March) so the seeded calendar
-	// agrees with `resolveDateRange`, which treats such values as invalid.
-	if (
-		date.getFullYear() !== y ||
-		date.getMonth() !== m - 1 ||
-		date.getDate() !== d
-	) {
-		return undefined;
-	}
-	return date;
-}
-
 function seedRange(from: string, to: string): RdpDateRange | undefined {
-	const parsedFrom = parseParam(from);
+	const parsedFrom = parseDateParam(from);
 	if (!parsedFrom) return undefined;
-	return { from: parsedFrom, to: parseParam(to) };
+	return { from: parsedFrom, to: parseDateParam(to) };
 }
 
 export function CustomRangePanel({

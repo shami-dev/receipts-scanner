@@ -77,14 +77,19 @@ export const emailSeenCookie = createCookie("email-seen", {
 	maxAge: 60 * 60 * 24 * 365,
 });
 
-/** Parse the last-told time, or `null` when absent or not a whole number. */
+/**
+ * Parse the last-told time, or `null` when absent or not a whole number of
+ * seconds that a `Date` can hold.
+ */
 export async function parseEmailSeen(request: Request): Promise<Date | null> {
 	const value: unknown = await emailSeenCookie.parse(
 		request.headers.get("Cookie"),
 	);
-	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-		? new Date(value * 1000)
-		: null;
+	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+		return null;
+	}
+	const seen = new Date(value * 1000);
+	return Number.isNaN(seen.getTime()) ? null : seen;
 }
 
 /**

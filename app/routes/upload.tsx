@@ -35,6 +35,7 @@ import {
 	type DETECTABLE_FILE_TYPES,
 	NOT_SUPPORTED_MESSAGE,
 } from "~/lib/file-type";
+import { readFormData } from "~/lib/form-data.server";
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
 import {
 	consumeDailyQuota,
@@ -145,7 +146,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 export async function action({ request, context }: Route.ActionArgs) {
 	const user = context.get(userContext);
 
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 
 	if (formData.get("intent") === "dismiss-last-batch") {
 		const version = formData.get("version");
