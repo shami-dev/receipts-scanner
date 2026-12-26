@@ -12,8 +12,7 @@ review against one document instead of re-reading the canvas each time.
   Biome (`docs/design` in `biome.json`) — its `{{ … }}` interpolation is canvas
   syntax, not JavaScript, and Biome reports 54 parse errors on it otherwise.
 - **Code:** [`app/routes/dashboard.tsx`](../app/routes/dashboard.tsx),
-  [`app/components/spending-breakdown.tsx`](../app/components/spending-breakdown.tsx),
-  [`app/lib/insights.ts`](../app/lib/insights.ts),
+  `app/components/spending-breakdown.tsx` and `app/lib/insights.ts` (both since removed),
   [`app/lib/date-range.ts`](../app/lib/date-range.ts),
   [`app/lib/receipts.server.ts`](../app/lib/receipts.server.ts).
 - **Tokens:** [`docs/design-tokens.md`](./design-tokens.md) → [`app/app.css`](../app/app.css).
@@ -153,7 +152,7 @@ circulate in older screenshots and notes:
    seed as everything else and moves with the period tabs (€212/yr at 12 months,
    matching Snacks' €212.40).
 2. **The reference price disagrees with the code.** Canvas says €22/month;
-   `OPPORTUNITY_COST_REFERENCE` in [`insights.ts`](../app/lib/insights.ts) says
+   `OPPORTUNITY_COST_REFERENCE` in `insights.ts` says
    `1800` (€18). **Fixed:** the canvas now uses €18, the value the app actually
    stores, and states it in the method line.
 3. **The coverage panel was hardcoded** to n = 128 receipts / 1,792 line items /
@@ -360,9 +359,10 @@ themselves (#85, #89); `feat/dashboard-states` adds the zero-receipt page, the
 The error state stays covered by `RouteErrorBoundary` (wired in #83).
 
 **Layout today.** The sections above have since been replaced by four peer panels —
-By category, By subcategory, By store, By month. Since
-`feat/dashboard-grid-type-rhythm` they sit in a **2×2 grid from `lg`** (By category |
-By subcategory, then By store | By month) and stack in that order below it, all at one
-panel weight, with an empty period rendering four same-size frames. The per-element
+By category, Top subcategories, Where you shopped, Monthly spending — and a Prices
+panel. Since `feat/dashboard-grid-type-rhythm` the four sit in a **2×2 grid from `lg`**
+(By category | Top subcategories, then Where you shopped | Monthly spending) and stack
+in that order below it, all at one panel weight, with Prices across both columns
+underneath. The per-element
 recipe — titles, rows, figures, insets, the empty state, focus rings — is
 [`docs/design-tokens.md` § "Dashboard panels"](./design-tokens.md#dashboard-panels).

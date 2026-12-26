@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/shami-dev/receipts-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/shami-dev/receipts-scanner/actions/workflows/ci.yml)
 
-Upload a grocery receipt as a PDF, let a vision model read it, correct anything it got
+Upload a grocery receipt as a PDF or a photo, let a vision model read it, correct anything it got
 wrong, and watch where your money actually goes — by category, by subcategory, and down
 to the individual product.
 
@@ -19,26 +19,39 @@ point in your spending history.
 
 ```mermaid
 flowchart LR
-    A["PDF upload"] --> A1{"%PDF header?<br/>Daily cap left?"}
-    A1 -- no --> A2["Rejected before<br/>any API spend"]
-    A1 -- yes --> B{"Duplicate?"}
-    B -- yes --> A2
-    B -- no --> C["OpenAI extraction<br/>gpt-4o, JSON mode"]
+    A["Up to 5 files:<br/>PDF, JPEG, PNG, HEIC"] --> B{"Duplicate?"}
+    B -- yes --> A2["Rejected before<br/>any API spend"]
+    B -- no --> B1["Browser uploads<br/>straight to Cloudinary"]
+    B1 --> A1{"Daily cap left?<br/>Magic bytes match?"}
+    A1 -- no --> A2
+    A1 -- yes --> C["OpenAI: read the file,<br/>then sort its items"]
     C --> D["Zod validation<br/>+ taxonomy check"]
-    D --> E["Cloudinary blob +<br/>pending row, kept until reviewed"]
+    D --> E["Pending row,<br/>kept until reviewed"]
     E --> F["Human review<br/>edit every field"]
     F --> H[("Turso / libSQL<br/>via Drizzle")]
-    H --> I["Dashboard"]
+    H --> I["Dashboard, Receipts,<br/>Prices"]
 ```
 
-Two details worth calling out:
+Saved receipts feed three pages:
 
-- **Deduplication happens before the model runs.** Each PDF is hashed (SHA-256) and stored
-  in Cloudinary at the deterministic public id `receipts/{userId}/{hash}`. Re-uploading the
-  same file is a cheap existence check, not a wasted extraction. The blob store doubles as
-  the dedupe index, so there is no second source of truth to keep in sync.
+- **Dashboard** — spending by category, subcategory, store and month for a chosen period,
+  compared with an equivalent one.
+- **Receipts** — every saved receipt, searchable by store, item or category, and editable. A
+  change to how an item is filed can be applied to the same item on other receipts too.
+- **Prices** — how the price of a product has moved, and what different stores charge for it per
+  kg, litre or piece. Item sizes are read from the name or typed on review or edit; a "1 kg"
+  that is really a pack nobody weighed is left out.
+
+Extraction is two passes: the first reads only what is printed on the file, the second sorts
+the item names (text only) into the taxonomy and flags lines that are not food.
+
+A few details worth calling out:
+
+- **Deduplication happens before the model runs.** Each file is hashed (SHA-256) and stored
+  in Cloudinary at the deterministic public id `receipts/{userId}/{hash}` (plus `.pdf` for a
+  PDF). Re-uploading the same file is a cheap existence check, not a wasted extraction.
 - **Nothing client-controlled decides whether a request costs money.** The file is
-  sniffed by its `%PDF` magic bytes rather than by `file.type` or the extension — both are
+  sniffed by its magic bytes rather than by `file.type` or the extension — both are
   whatever the caller says they are — and each user gets a per-day cap on extractions and
   duplicate checks, counted in a `daily_usage` row so it still holds when consecutive
   requests land on different lambdas.
@@ -55,6 +68,7 @@ erDiagram
     receipts ||--o{ receipt_items : contains
     receipts ||--o{ receipt_extractions : "read by"
     products ||--o{ receipt_items : "appears as"
+    products ||--o{ product_aliases : "known as"
     product_types ||--o{ products : groups
     subcategories ||--o{ product_types : groups
     categories ||--o{ subcategories : groups
@@ -63,8 +77,9 @@ erDiagram
 The taxonomy tables (`categories` → `subcategories` → `product_types` → `products`) are
 shared and grow as receipts are scanned: a raw line like `PAO TRIGO DA AVO` becomes a
 `products` row pointing at a `product_types` row, which rolls up to Bakery. That is what
-makes the dashboard's three breakdowns a single query shape at three depths rather than
-three different features.
+makes the dashboard's category and subcategory breakdowns, and the products under them, a
+single query shape at different depths. `product_aliases` remembers which product a printed
+name turned out to be; a user's own correction applies to that user alone.
 
 `receipts`, `receipt_items` and `receipt_extractions` hold each user's saved data, and
 **every query is scoped by `userId`** — see [`app/lib/receipts.server.ts`](app/lib/receipts.server.ts).
@@ -84,15 +99,15 @@ Better Auth owns `user`, `session`, `account` and `verification`
 | Language | TypeScript, strict — route types generated via `./+types/*` |
 | Database | Turso / libSQL + Drizzle ORM |
 | Auth | Better Auth (email + password) |
-| Extraction | OpenAI `gpt-4o`, JSON mode, Zod-validated |
-| Blob store | Cloudinary (raw uploads, content-hash public ids) |
-| Email | Resend (password reset only) |
+| Extraction | OpenAI `gpt-5.4-mini` reads, `gpt-4o-mini` sorts; structured output, Zod-validated |
+| Blob store | Cloudinary (the uploaded originals, content-hash public ids) |
+| Email | Resend (password reset, and receipts forwarded by email) |
 | UI | Tailwind CSS 4 + daisyUI 5 |
 | Tooling | Biome (lint + format), GitHub Actions CI, Vercel deploys |
 
 ## Running it locally
 
-Requires Node 20+ (Node 22 recommended).
+Requires Node 24+ (see `.nvmrc`).
 
 ```bash
 git clone https://github.com/shami-dev/receipts-scanner.git
@@ -121,7 +136,8 @@ USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
 USE_REMOTE_DB=1 npm run demo:seed -- --remote # load the demo into Turso
 ```
 
-`db:purge`, `demo:seed` and `db:merge-product-types` need `--remote` on top of the opt-in: making the remote database *reachable*
+`db:purge`, `demo:seed`, `db:merge-product-types` and `db:uppercase-store-names` need `--remote`
+on top of the opt-in: making the remote database *reachable*
 should not by itself make it *erasable* or *writable*. Resolution lives in one place,
 [`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and the scripts.
 
@@ -147,8 +163,8 @@ To go further you need keys, and each one gates exactly one thing:
 
 | Missing key | What breaks |
 | --- | --- |
-| `OPENAI_API_KEY` | Uploading a receipt — extraction returns an error |
-| `CLOUDINARY_*` (all three) | Saving a reviewed receipt, and duplicate detection |
+| `OPENAI_API_KEY` | Reading a receipt — extraction returns an error |
+| `CLOUDINARY_*` (all three) | Uploading a receipt, and duplicate detection |
 | `RESEND_API_KEY` | Password reset emails — in dev the link is logged to the console instead |
 | `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/to-review` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
 
@@ -203,13 +219,18 @@ hand-computed Svix signature — see the fixture at
 | `npm run build` | Production build |
 | `npm start` | Serve the build |
 | `npm run typecheck` | `react-router typegen` then `tsc` |
+| `npm test` | Unit tests (Vitest) |
 | `npm run lint` / `lint:fix` | Biome check, optionally writing fixes |
+| `npm run format` | Biome formatting only, writing changes |
 | `npm run db:migrate` | Apply migrations in `drizzle/` to the local database |
 | `npm run db:generate` | Generate a migration from `db/schema.ts` |
+| `npm run db:push` | Push `db/schema.ts` to the local database without a migration |
 | `npm run db:studio` | Drizzle Studio against the local database |
 | `npm run db:purge` | Wipe the local database (destructive) |
 | `npm run db:merge-product-types` | List similar product types; merge the ones you mark, with an undo file |
+| `npm run db:uppercase-store-names` | One-time backfill of stored store names to capitals |
 | `npm run demo:seed` | Load, or reload, the demo's sample receipts |
+| `npm run bench:*` | The extraction benchmark — see [`bench/README.md`](bench/README.md) |
 
 The ones that connect resolve the *local* database unless `USE_REMOTE_DB=1` is set —
 see [Development never touches the remote database](#development-never-touches-the-remote-database).
@@ -222,13 +243,17 @@ CI runs lint, typecheck, tests and build on every pull request and on `main`
 
 ```
 app/
-  routes/            marketing, dashboard, upload, to-review, to-review/receipt, auth/*, api/*
-  components/        spending-breakdown, products-breakdown
+  routes/            marketing, dashboard, upload, to-review, receipts, prices, demo, auth/*, api/*
+  components/        dashboard/, prices/, receipts/, review/, to-review/, upload/, ui/ and more
+  hooks/             client-side state shared by routes and components
   lib/
     *.server.ts      server-only: auth, db queries, OpenAI, Cloudinary, email
+    prompts/         versioned extraction prompts, shared with the bench
     receipt-taxonomy.ts   category → subcategory allow-list, shared by prompt and validator
 db/                  Drizzle schema, client, and the local/remote target resolver
 drizzle/             generated SQL migrations
+scripts/             database maintenance and demo seeding
+bench/               extraction benchmark, its own npm package
 ```
 
 Server-only code lives in `*.server.ts` so React Router's build keeps it out of the client
@@ -248,12 +273,13 @@ opt-in is required — `USE_REMOTE_DB` is a development-only escape hatch.
 
 ## Known limitations
 
-- **One receipt per upload.** Batch upload was removed rather than half-supported; the
-  review step is per-receipt and a multi-file queue is a different product decision.
+- **Five files per upload, 10 MB each** ([`receipt-upload.ts`](app/lib/receipt-upload.ts)).
+  Each receipt is still reviewed on its own.
+- **Euros only.** A receipt in another currency is refused, because the totals add up as euros.
 - **The daily caps are constants, not configuration** ([`rate-limit.server.ts`](app/lib/rate-limit.server.ts)).
   There are no plans or per-user overrides, because there are no plans.
 - **No end-to-end browser test.** The pure logic — date ranges, the receipt draft model,
-  PDF sniffing, the quota counter — is unit tested; the login → upload → review → dashboard
+  file-type sniffing, the quota counter — is unit tested; the login → upload → review → dashboard
   path is not.
 
 ## Contributing

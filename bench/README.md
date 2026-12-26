@@ -30,12 +30,12 @@ canonical contract (`app/lib/extraction-schema.ts`, re-exported by
 The app ships the config this bench chose, so a second copy of any of them would
 be a second experiment. Which prompt version runs is the app's own switch,
 `EXTRACTION_PROMPT_VERSION` in `app/lib/extraction-prompt-version.ts`, along with
-the request text sent beside the receipt. v2 adds today's date to that text, and a
-manifest doesn't record it: two v2 runs on different days sent slightly different
+the request text sent beside the receipt. v2 and v3 add today's date to that text, and a
+manifest doesn't record it: two runs of one of them on different days send slightly different
 messages under one `promptHash`.
 `bench/src/prompt.test.ts` pins each version's hash: `c94cac838173` for v1, the
-value every stored run was scored under, and `fd7b85de4a8f` for v2, which has no
-run yet.
+value every stored run was scored under, `fd7b85de4a8f` for v2 and `3b006e16926f` for
+v3, the live one. Neither v2 nor v3 has a run yet.
 
 `bench/` is its own standalone npm package — own `package.json`, own
 `node_modules`, not an npm workspace — so a root `npm ci` (and every Vercel
@@ -51,6 +51,9 @@ npm scripts, or run directly:
     npm --prefix bench run validate-corpus   # 39/39 parse + reconcile, writes corpus/splits.json
     npm --prefix bench run typecheck
     npm --prefix bench test                  # synthetic fixtures only — no corpus, no API keys
+
+`run`, `run-unlabelled` and `blind-check` load their keys from the repo root's `.env`, which has
+to exist.
 
 `corpus/splits.json` (dev/test, stratified by capture type and length
 bucket, assigned by a deterministic hash of the receipt id) is itself
@@ -307,7 +310,7 @@ adapters aren't handed for free (see the asymmetries above), not a vision-qualit
 `baseline.md` is the `test` split so it is deliberately not the number quoted here.
 
 `openai-vision`, `pdf-text` and `local-ocr` go through `bench/src/adapters/openai-client.ts`, which uses the
-OpenAI SDK's `zodResponseFormat` (strict structured output) against
+OpenAI SDK's `zodTextFormat` on the Responses API (strict structured output) against
 `bench/src/adapters/openai-schema.ts` (a re-export of `app/lib/extraction-openai-schema.ts`) — a
 wire schema that mirrors the canonical contract but with
 every optional field `.nullable()` instead of `.optional()`, because OpenAI's strict mode requires
@@ -364,8 +367,8 @@ hundred and thirty-four, while `0,652` as a quantity is 652 grams.
 **Floating aliases are refused, and "pinned" means something different per adapter.** For a model
 id, pinned means an explicit `YYYY-MM-DD` (or Anthropic's `YYYYMMDD`) snapshot date; `gpt-4o`,
 `*-latest`, and dateless variants like `o4-mini` are all floating and `bench run` refuses them
-unless you pass `--allow-floating`. This is what makes `app/lib/openai.server.ts`'s `gpt-4o` pin
-unreproducible today — it silently re-points. An adapter can replace that rule with its own
+unless you pass `--allow-floating`, because an alias silently re-points. The app holds itself to
+the same rule: `app/lib/openai.server.ts` pins dated snapshots for both of its passes. An adapter can replace that rule with its own
 service's versioning (`ExtractionAdapter.unpinnedReason`), and the two doc parsers do:
 
 - Azure versions its behaviour by **API version**, not model id, so its config model string carries
@@ -646,8 +649,8 @@ A gpt-4o dev-split parity run confirmed the transport swap alone didn't move its
 **`"original"` bought `gpt-5.4-mini` a real accuracy gain (90.0% -> 95.7% lineF1) but roughly
 tripled its cost per receipt** (0.72c -> 2.06c) — it no longer clearly separates from `gpt-5.4`
 itself on accuracy, while `gpt-5.4` stayed flat on `large-photo`'s already-easy dev evidence and
-also roughly doubled in cost. Neither route in `routing.json` flipped: `accuracy` still picks
-`gpt-5.4:raw`, `accuracy-per-euro` still (mechanically, see the caveat above) picks
+also roughly doubled in cost. Neither route in `routing.json` flipped (the `REQUIRED_FIELDS` gate above came later): `accuracy` still picked
+`gpt-5.4:raw`, `accuracy-per-euro` still (mechanically, see the caveat above) picked
 `gpt-5.4-nano:raw` — nano itself was **not** re-run with `"original"` (out of scope for this
 retest per the decision below), so its number in the table is the pre-migration one and not
 directly comparable to the freshly-run `gpt-5.4`/`gpt-5.4-mini` rows above it.
@@ -718,10 +721,10 @@ reach for the wrong one; gold records the store.
 and prints one product name in Chinese (`蔬菜`) under a Portuguese section label — and its own two
 name fields disagree on another line (`arroz millet` / `arroz millket`), a typo preserved verbatim.
 
-**Gold and the app currently disagree on discounts by design.** `app/lib/openai.server.ts` asks
-the model for the *post-discount* price as `unitPriceCents`; gold records gross plus discount
-separately because that is richer and net is derivable from it. The scorer must know this, or it
-will flag correct extractions.
+**Gold keeps discounts apart, and net is derived.** Gold records gross plus discount
+separately because that is richer and net is derivable from it. The app's extraction shares that
+contract now, but a tool that reports only the post-discount price is still right about the money:
+the scorer compares net totals, or it would flag correct extractions.
 
 **Some receipts contain no product information at all.** `slovyankyy-A` prints only
 category labels — `BOMBONS /REBUCADOS`, `CERIAIS / SEMENTES`, and `ESPECIARIAS` **twice** at

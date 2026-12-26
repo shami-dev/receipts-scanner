@@ -15,8 +15,8 @@ confirmations" and § "Badges and banners" below.
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
 before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryColumns`, `ChartTooltip`, `SpendingHeader`, `SubcategoryList`,
-`StoreTable`, `ColumnChart`), with a dev-only gallery at `/dev/flow-c`.
+`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryBars`, `ChartTooltip`, `SpendingHeader`, `SubcategoryList`,
+`StoreList`, `MonthlySpendingPanel`), with a dev-only gallery at `/dev/flow-c`.
 
 ## Color — daisyUI `winter`
 
@@ -124,7 +124,7 @@ pass.
 | --- | --- | --- | --- |
 | `--color-hairline` | 14% | 1.28:1 / 1.36:1 (was 1.22 / 1.06) | panel borders, header/footer rules, nav and header bottom, popovers, table head, chart baseline |
 | `--color-hairline-soft` | 8% | 1.15:1 / 1.17:1 | row dividers, `divide-*`, gridlines, menu `<hr>` |
-| `--color-track` | 10% | 1.19:1 / 1.23:1 | `MetricBar` track, review-strip segments, category tag chip |
+| `--color-track` | 10% | 1.19:1 / 1.23:1 | `MetricBar` and category bar tracks, filter and category chips |
 | `--color-wash` | 5% | 1.09:1 / 1.10:1 | row hover, expanded-row ground, preset hover, dropzone dragging, empty-state box |
 
 These are non-text contrast ratios (borders and fills, not body copy) — the
@@ -202,9 +202,10 @@ new multi-part mark should assume the same — two steps read, four do not.
 
 The one place in this app where hue carries identity, and the exception the
 section above exists to hold the line against. "By category"
-(`app/components/dashboard/category-columns.tsx`) is twelve columns ranked by
+(`app/components/dashboard/category-bars.tsx`) is a row per category ranked by
 spend, separated by position and length and labelled directly, so colour never
-carries identity alone. It stays as the one cue that holds still across
+carries identity alone ("Top subcategories" marks each row with its parent's
+swatch). It stays as the one cue that holds still across
 periods: a category's rank, and with it its position, moves from month to
 month; its colour does not.
 
@@ -226,7 +227,7 @@ taxonomy's category ids (`MEAT_SEAFOOD` → `--cat-meat-seafood`).
 | `--cat-nutrition` | lime | `58.1% 0.14 130` | 4.09:1 | `66.5% 0.14 129.8` | 6.09:1 |
 | `--cat-frozen` | rose | `66% 0.119 340` | 3.30:1 | `60.4% 0.12 339.9` | 4.32:1 |
 | `--cat-meat-seafood` | crimson | `49.7% 0.168 12.2` | 6.66:1 | `58.7% 0.209 6.1` | 3.84:1 |
-| `--cat-pantry` | olive | `53.4% 0.116 109.8` | 5.09:1 | `66.7% 0.146 110.2` | 6.00:1 |
+| `--cat-pantry` | amber brown | `53.4% 0.116 78` | 5.26:1 | `66.7% 0.146 78` | 5.81:1 |
 | `--cat-produce` | green | `44.1% 0.100 158.1` | 7.34:1 | `66.6% 0.136 161.5` | 6.25:1 |
 | `--cat-snacks` | plum | `46.9% 0.120 319.6` | 7.31:1 | `54.6% 0.246 325.6` | 3.15:1 |
 | `--cat-other` | violet | `52.0% 0.278 293.7` | 6.45:1 | `53.9% 0.269 292.3` | 3.04:1 |
@@ -237,6 +238,10 @@ inside the mode's band (0.43–0.77 light, 0.48–0.67 dark), chroma ≥ 0.10, a
 ≥ 3:1 against that theme's `base-100`. Night keeps each category within 8° of
 its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
+
+Pantry ships at hue 78 in `app/app.css`, while the search script still carries the
+olive hue (≈110) it produced. At hue 78 both values fall just outside sRGB, so its
+two ratios are for the clipped colour.
 
 `base-100` is the surface these were validated against because that is what the
 category chart's panel sits on. The lighter winter token `--cat-dairy`
@@ -252,19 +257,19 @@ for the blues), which the chart's labels and glyphs already cover.
 
 ### Which pairs the palette has to separate
 
-All of them. The columns are ranked by spend, so any two categories can end up
-side by side from one period to the next. The search
+All of them. The rows are ranked by spend, so any two categories can end up
+next to each other from one period to the next. The search
 (annealing over hue window, lightness and chroma per category) maximises the
 worst pair over **all 66 pairs**, each scored as the worse of CVD ΔE / 6 and
 normal ΔE / 12. CVD is protanopia and deuteranopia simulated with
 Machado-Oliveira-Fernandes 2009 at severity 1.0 — the same model
-`validate_palette.js` uses, with its thresholds. Measured on the shipped values
-with `validate_palette.js --pairs all`:
+`validate_palette.js` uses, with its thresholds. Computed on the shipped values
+with the script's port of that validator:
 
-| Pairlist | worst CVD ΔE | worst normal ΔE | validator |
-| --- | --- | --- | --- |
-| all pairs, winter | 6.4 (Bakery / Beverages) | 12.8 (Bakery / Dairy) | CVD WARN (floor band), normal FAIL |
-| all pairs, night | 5.8 (Bakery / Dairy) | 11.7 (Baby / Meat & Seafood) | CVD FAIL, normal FAIL |
+| Pairlist | worst CVD ΔE (floor 6) | worst normal ΔE (floor 12) |
+| --- | --- | --- |
+| all pairs, winter | 4.2 (Nutrition / Pantry) | 9.5 (Deli / Pantry) |
+| all pairs, night | 3.4 (Deli / Nutrition) | 7.3 (Deli / Pantry) |
 
 For comparison, the eleven-colour palette this replaced — searched for a donut's
 ring neighbours, not all pairs — measured 5.7 / 11.4 (winter) and 5.2 / 10.2
@@ -276,26 +281,24 @@ series, and no re-stepping makes twelve colours pairwise-distinct. It is
 acceptable because the chart never asks colour to tell two categories apart on
 its own:
 
-- **Bars never touch.** Each is 60% of its column (at most 48px), so at least
-  two-fifths of a column of panel ground separates any two fills.
-- **Every column is labelled on the mark:** its share over the bar, a short
-  name wherever the columns are wide enough, and the full name, amount and share in the tooltip on hover and on keyboard focus.
-  Below `sm` the chart is a ranked list printing the full name, amount and share
-  on every row.
+- **Bars never touch.** Each is 8px high in its own row, with a hairline between
+  rows.
+- **Every row is labelled:** name, amount and share are printed at every width,
+  with nothing waiting on a hover.
 
 Those are the secondary encoding the validator's floor band asks for.
 
-### The uncategorised column is hatched, not grey
+### The uncategorised bar is hatched, not grey
 
 `--cat-uncategorised` is achromatic on purpose — the remainder is not a
 category and must not read as one. For the same reason it is always the **last**
-column, whatever its size, rather than ranked among the categories. But grey is
+row, whatever its size, rather than ranked among the categories. But grey is
 the one value that cannot be told from the teal/green end under simulated
 protanopia at *any* lightness (against the shipped values its worst CVD ΔE is
 0.9 winter / 1.9 night, both against `--cat-beverages`). So the chart draws that
-column — and a category id the taxonomy no longer knows, which wears the same
+bar — and a category id the taxonomy no longer knows, which wears the same
 grey — as a 45° hatch rather than a flat fill: texture, the same channel
-`ColumnChart` uses for the in-progress month, which survives both a
+"Monthly spending" uses for a period still running, which survives both a
 colour-blind check and greyscale.
 
 ### Re-running the search
@@ -360,11 +363,11 @@ works — but it also means the choice between them is now load-bearing:
 | 12px | `text-2xs` | non-reading marks only — row ordinals, decorative chips. **Never running prose, never a form label, never a link.** |
 
 `text-2xs` sits below the 13–16px range the muted-text floor above was validated for, which
-is why it is restricted to marks. Only two shipping sites use it: the `aria-hidden` row
-ordinal in `review-item-row.tsx` and the file-extension chip in `file-thumb.tsx`. The
+is why it is restricted to marks. Only one shipping site uses it: the file-extension chip
+in `file-thumb.tsx`. The
 dashboard had drifted to seven more (chart ticks, month labels, the category tag); they
 are all on `text-xs` now, and `app/lib/spacing-rhythm.test.ts` keeps `text-2xs` off the
-dashboard, the nav, and the upload and review flows, except those two sites.
+dashboard, the nav, and the upload and review flows, except that site.
 
 ### daisyUI components
 
@@ -395,11 +398,11 @@ app's alerts are all `alert-soft` now (status is never a solid fill), where the 
 ### Filter controls
 
 The `/receipts` search box, the dashboard date-range trigger and the "All categories"
-select share one quiet field look: a field border, regular `text-sm`, `h-8` (32px).
-`input-sm`/`select-sm` already land there via the sizing block above; the date-range
-trigger is a plain `<button>`, not an `input`/`select`, so it reads the same geometry
-off daisyUI's own field variables through the `field-trigger` utility in `app/app.css`
-instead. `focus-ring` covers its keyboard focus, replacing the input focus style it
+menu trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px
+tall below `sm`. `input-sm` already lands there via the sizing block above; the two
+triggers are plain `<button>`s, not `input`s, so they read the same geometry off
+daisyUI's own field variables through the `field-trigger` utility in `app/app.css`
+instead (and set their label `font-semibold`). `focus-ring` covers its keyboard focus, replacing the input focus style it
 opts out of by not being a real `.input`.
 
 ### Text link
@@ -407,13 +410,21 @@ opts out of by not being a real `.input`.
 An inline action inside running text — the review Items footer's "Add item", the
 receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
-`focus-ring` for keyboard focus. It is the store table's link look, pulled into a
-shared recipe. `link-primary` (blue, bold) isn't used in any app route; the `/dev/flow-a`
-gallery has leftovers from before this pass and is left alone.
+`focus-ring` for keyboard focus. It is the store list's link look, pulled into a
+shared recipe. The one `link-primary` (blue, bold) in the app is the dashboard Prices
+panel's "View all prices"; the `/dev/flow-a` gallery has leftovers from before this pass
+and is left alone.
 
 A standalone back link ("← Receipts", "Back to dashboard") keeps its own muted
 `text-base-content/70` with underline-on-hover look — it is not running prose, so it
 does not switch to `text-link`.
+
+### Whole-row links
+
+A row that holds other controls, or whose link is only part of it, takes
+`row-link-host`, and its one link takes `row-link`, which stretches the link over the
+row. The hover wash and focus ring are the row's; a control beside the link needs
+`relative z-10`.
 
 ## Spacing — the 4px grid
 
@@ -427,7 +438,8 @@ icons, bars and marks. That rules out Tailwind's fractional steps: no `1.5`, `2.
 rem (`1.75rem`, not `1.6rem`).
 
 - **The one exception is `0.5` (2px), and only as an optical nudge:** vertical padding
-  inside a chip or pill, and the gap between a nav link and its underline.
+  inside a chip or pill, the gap between a nav link and its underline, and lining a
+  checkbox, badge or icon up with the first line of its text.
 - **When two siblings need matching heights** — a panel header with a bare title beside
   one with a 32px `select-sm` — give both a grid-aligned `min-h-*` rather than
   fractional padding.
@@ -435,34 +447,33 @@ rem (`1.75rem`, not `1.6rem`).
 
 `app/lib/spacing-rhythm.test.ts` fails on a fractional step (and on `text-2xs` outside
 its two sanctioned sites) in the dashboard route, `app/components/dashboard/`, the app
-nav and its menus, `app/routes/upload.tsx` and `upload.review.tsx`, and
+nav and its menus, `app/routes/upload.tsx`, and
 `app/components/upload/`, `app/components/review/` and `app/components/ui/`; the `0.5`
-nudges and `text-2xs` sites it allows are listed there by file.
+nudges and the `text-2xs` site it allows are listed there by file.
 
 ## Dashboard panels
 
-`/dashboard` is four peer `PanelCard`s in a **2×2 grid from `lg`** — By category | By
-subcategory, then By store | By month — stacked in that order below `lg`
-(`app/routes/dashboard.tsx`). Rows keep the grid's default `items-stretch`, so two
-panels side by side are always one height. The nav's content, the sticky "Spending"
-header and the grid share one centred `max-w-7xl` column, so their left and right
-edges line up.
+`/dashboard` is four peer `PanelCard`s in a **2×2 grid from `lg`** — By category | Top
+subcategories, then Where you shopped | Monthly spending — stacked in that order below
+`lg`, with a fifth, Prices, across both columns underneath (`app/routes/dashboard.tsx`).
+Rows keep the grid's default `items-stretch`, so two panels side by side are always one
+height. With the full subcategory list open, Top subcategories spans both rows and
+Monthly spending goes full width below. The nav's content, the sticky "Spending" header
+and the grid share one centred `max-w-7xl` column, so their left and right edges line up.
 
 | Element | Recipe |
 | --- | --- |
-| Panel title | `h2`, `text-base font-medium` (16 / 500). One weight for every panel. |
-| Header row | `min-h-14 px-5 py-2 items-center` — 56px with a bare title or a 32px `select-sm`, so the header rules of side-by-side panels align. `py-3` would make the select's header 57px (32 + 24 + the 1px rule). |
-| Meta / caption | `text-xs text-base-content/70`, sans. Hidden when the panel has no data. |
-| Header control label | `text-sm` ("Filtered by"); its toggle button `btn-sm`. |
-| Row label | `text-base`, regular (16 / 400) — subcategory and store names. |
-| Row figure | `text-sm font-mono tabular-nums` (14) — amounts, counts, shares. |
-| Tag chip | `text-xs` on `bg-track`, `/80` ink, a fixed `h-5`. |
-| Chart ticks | `text-xs font-mono`; month and year labels `text-xs` sans, years `/70`. |
-| Chart tooltip | `ChartTooltip` (`chart-tooltip.tsx`), shared by both column charts: inverted ink, a `text-xs /80` title over a `text-sm` mono figure, on hover and keyboard focus. |
-| Category columns | An `h-52` plot with `top-5` headroom for the tallest bar's share label (`text-xs` mono `/70`); under each bar a 20px glyph and a `text-xs` short name. The body comes to 296px with `py-5`, `PanelEmpty`'s floor. |
-| Month columns | By month (`column-chart.tsx`) runs over the months up to the period's end, by quarter past two years. The plot, band and label row share one grid template: a month or quarter is `minmax(0,1fr)`, and a folded run of empty months is `minmax(2rem,0.6fr)` with a skewed `h-3 w-2` break mark across the baseline in `base-content/60`, the lightest step that clears 3:1 in both themes (3.6:1 winter, 4.7:1 night). `monthly-trend.ts` decides the labels: every slot up to 12; past that, every other month from `sm` (Jan / Apr / Jul / Oct below it), with folds unlabelled. A year sits under the first label and wherever the year changes, giving way to a year in the very next slot; a window inside one calendar year has no year line at all, since there is no boundary to mark and the meta line names the year. A fold's two month names outgrow its slot in a plot under 32rem (the 380px half panel at 1024px), so it falls back on its initials, `M–A`. Tooltips use `responsiveTooltipAlign`, since this is the one chart with tooltips on a phone: there the right third pins to its right edge. The body is 296px at every width and slot count. |
-| Page total | In the sticky header between "Spending" and the period picker: `text-2xl sm:text-3xl font-mono font-semibold`, plus a `text-xs /70` "total · 3 receipts · 12 items" caption from `md`. Its own row below `sm`. It is By category's total, so it equals the sum of the columns. |
-| Body inset | `px-5`, the header's own inset, so a title and its content start at one x. Lists `py-2`, tables `py-3`, charts `py-5`. |
+| Panel title | `h2`, `text-base font-medium` (16 / 500). One weight for every panel. A panel may add a `text-sm /70` description under it (Prices does). |
+| Header row | `min-h-14 px-4 py-2 items-center` — 56px with a bare title or a 32px control, so the header rules of side-by-side panels align. `py-3` would make a 32px control's header 57px (32 + 24 + the 1px rule). |
+| Header control | "All categories" (`CategoryFilterMenu`): a `field-trigger`, `text-sm font-semibold`. |
+| Row label | `text-base`, regular (16 / 400) — category, subcategory and store names; `text-sm` on a phone. |
+| Row figure | `text-sm font-mono tabular-nums` (14) — amounts and shares. |
+| Chart ticks | `text-xs font-mono`; column labels `text-sm` sans at `/80`. |
+| Chart tooltip | `ChartTooltip` (`chart-tooltip.tsx`), used by the month columns: inverted ink, a `text-xs /80` title over a `text-sm` mono figure, on hover and keyboard focus. |
+| Category bars | One full-width button per category: name, an 8px bar on `bg-track`, amount and share, hairlines between rows (`category-bars.tsx`). A row also filters Top subcategories. |
+| Monthly spending | The period beside its equivalent span as two columns (`period-comparison-chart.tsx`), or one column per month for Last 6 months (`monthly-columns-chart.tsx`), with a `bg-primary/10` strip under the chart. The body is `h-74`, `h-79` from `sm`. A period still running is hatched. |
+| Page total | In the sticky header under "Spending" and the period picker: `text-2xl sm:text-3xl font-mono font-semibold`, with a `text-sm /70` caption (dates · receipts · items), below it on a phone and beside it from `sm`. It is By category's total, so it equals the sum of its bars. |
+| Body inset | `px-4`, the header's own inset (By category: `px-3 sm:px-4`), so a title and its content start at one x. List rows `py-3`, charts `py-4`. |
 
 **Mono only for numbers.** Plex Mono is for figures a reader compares down a column —
 amounts, counts, shares, axis ticks. Captions, names, month labels and eyebrows are
@@ -470,7 +481,8 @@ sans, even when they contain a number ("3 receipts · 12 items").
 
 **Empty state.** A panel with nothing to show for the period keeps its title, drops its
 meta and renders `PanelEmpty` (`panel-card.tsx`) as its body: centred `text-base /70`
-copy, `flex-1` inside the panel's flex column, never shorter than its `min-h`. With a
+copy, `flex-1` inside the panel's flex column, never shorter than its `min-h`
+(`min-h-74`, `min-h-79` from `sm`). With a
 56px header on every panel, an empty period shows frames of one size rather than four
 different collapses. Every panel's empty branch goes through `PanelEmpty`.
 
@@ -520,7 +532,8 @@ than the page's. See § "daisyUI components" above.
 Every tone is `alert-soft` — a status is never a solid fill (see "Status colours").
 `success` (`alert-soft alert-success`) for an affirmative outcome, `neutral`
 (`alert-soft`) for one that merely happened — a discard is not a win; `warning` and
-`error` for the transient failures that stay up until dismissed.
+`error` for the transient failures that stay up until dismissed. `persistent` holds a
+toast of any tone until it is closed (the email-arrival notice).
 Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
 in-flow `alert`, because a toast is gone in six seconds.
 
@@ -574,7 +587,8 @@ The app nav (`app/routes/app/layout.tsx`) is a fixed `h-14` at every width and
 scrolls away with the page. The bar and its rule span the viewport, but its
 content sits in an inner `mx-auto max-w-7xl` column — the dashboard's — so on a
 wide screen the wordmark and the user menu line up with the "Spending" header and
-the panel edges. Only the dashboard header is sticky: `sticky top-0`, sitting
+the panel edges. The one sticky page header is the dashboard's (review keeps its
+own photo and save bar in view): `sticky top-0`, sitting
 below the nav at rest and pinning to the viewport edge once the nav has scrolled
 off. z-order: **dashboard header `z-30`, page loading bar `z-40`, date-range popover and toast `z-50`** — both are the top layer, and they can
 meet there: the popover is `absolute` under the header and scrolls, the toast is
