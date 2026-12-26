@@ -26,7 +26,11 @@ const globalSchema = z.object({
 	// inferred base URL is derived from the Host header, which also builds
 	// password-reset links.
 	BETTER_AUTH_URL: z.string().min(1).optional(),
-	RESEND_API_KEY: z.string().min(1).optional(),
+	// Blank counts as unset: `.env.example` ships it blank.
+	RESEND_API_KEY: z
+		.string()
+		.optional()
+		.transform((key) => key || undefined),
 	RESEND_FROM_EMAIL: z.string().min(1).default("onboarding@resend.dev"),
 });
 

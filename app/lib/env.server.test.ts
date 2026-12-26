@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
 	assertNotProductionCloud,
@@ -172,5 +172,20 @@ describe("assertNotProductionCloud", () => {
 		expect(() =>
 			assertNotProductionCloud(cloudinary, source({})),
 		).not.toThrow();
+	});
+});
+
+describe("env", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.resetModules();
+	});
+
+	// `.env.example` ships `RESEND_API_KEY=""`, so a fresh copy of it is this.
+	it("starts with a blank RESEND_API_KEY, read as unset", async () => {
+		vi.stubEnv("RESEND_API_KEY", "");
+		vi.resetModules();
+		const { env: started } = await import("./env.server");
+		expect(started.RESEND_API_KEY).toBeUndefined();
 	});
 });
