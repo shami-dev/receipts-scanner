@@ -11,6 +11,7 @@ import {
 	monthKeyOf,
 	monthKeysInRange,
 	monthsInRange,
+	parseDateParam,
 	RANGE_IDS,
 	resolveDateRange,
 	startOfDay,
@@ -285,5 +286,29 @@ describe("monthKeysInRange", () => {
 		expect(keys).toHaveLength(12);
 		expect(keys[0]).toBe("2025-09");
 		expect(keys[11]).toBe("2026-08");
+	});
+});
+
+describe("custom dates outside what a Date can hold", () => {
+	const NOW = new Date(2026, 7, 21, 15, 30);
+	const thisMonth = resolveDateRange("current-month", "", "", NOW);
+
+	it.each([
+		// The last day a `Date` reaches: its end is an Invalid Date.
+		["2026-01-01", "+275760-09-13"],
+		["-271821-04-20", "2026-01-01"],
+		// `Date` reads years 0 to 99 as 19xx.
+		["0099-12-31", "0100-01-01"],
+		["2026", "2026-01-01"],
+		["2026-02-30", "2026-03-05"],
+	])("reads %s to %s as this month", (from, to) => {
+		expect(resolveDateRange("custom", from, to, NOW)).toEqual(thisMonth);
+	});
+
+	it("reads a day the calendar has, and nothing else", () => {
+		expect(parseDateParam("2024-02-29")).toEqual(new Date(2024, 1, 29));
+		for (const value of ["", "2026-02-29", "2026-1-1", "0099-12-31"]) {
+			expect(parseDateParam(value)).toBeUndefined();
+		}
 	});
 });
