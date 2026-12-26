@@ -1,5 +1,6 @@
 import { data } from "react-router";
 import { themeCookie } from "~/lib/cookies.server";
+import { readFormData } from "~/lib/form-data.server";
 import { isTheme } from "~/lib/theme";
 
 import type { Route } from "./+types/resources.theme";
@@ -10,7 +11,7 @@ import type { Route } from "./+types/resources.theme";
  * choice, or `"system"` to forget it and fall back to the OS preference.
  */
 export async function action({ request }: Route.ActionArgs) {
-	const form = await request.formData();
+	const form = await readFormData(request);
 	const choice = form.get("theme");
 
 	if (choice === "system") {

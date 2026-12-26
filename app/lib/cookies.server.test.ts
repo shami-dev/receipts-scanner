@@ -58,6 +58,14 @@ describe("parseEmailSeen / advanceEmailSeen", () => {
 		});
 	}
 
+	it("ignores a time later than a Date can hold", async () => {
+		const request = await withSeen(1e15);
+		expect(await parseEmailSeen(request)).toBeNull();
+		expect(await advanceEmailSeen(request, 5)).toBe(
+			await emailSeenCookie.serialize(5),
+		);
+	});
+
 	async function seenAfter(header: string): Promise<Date | null> {
 		const cookie = header.split(";")[0];
 		return parseEmailSeen(

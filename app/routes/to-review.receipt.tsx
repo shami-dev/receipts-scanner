@@ -38,6 +38,7 @@ import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import { readFormData } from "~/lib/form-data.server";
 import { LATER_FALLBACK, laterDestination } from "~/lib/later-destination";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { asPacksSold } from "~/lib/pack-size";
@@ -324,7 +325,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		return actionError(405);
 	}
 
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const token = formData.get("token");
 	const intent = formData.get("intent");
 

@@ -18,6 +18,7 @@ import { isDemoUser } from "~/lib/demo.server";
 import { describeError } from "~/lib/describe-error";
 import { readInboundEmailEnv, selfOrigin } from "~/lib/env.server";
 import { readFlash } from "~/lib/flash.server";
+import { readFormData } from "~/lib/form-data.server";
 import {
 	describeCount,
 	formatCurrency,
@@ -135,7 +136,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	const user = context.get(userContext);
 	if (request.method !== "POST") return actionError(405);
 
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const intent = formData.get("intent");
 
 	if (intent === "replaceAddress") {

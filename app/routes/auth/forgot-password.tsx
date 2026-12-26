@@ -1,13 +1,14 @@
-import { APIError } from "better-auth/api";
 import { data, Link, redirect, useSearchParams } from "react-router";
 import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { auth, withResetOrigin } from "~/lib/auth.server";
+import { readAuthRefusal } from "~/lib/auth-error.server";
 import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
 import { isDemoEmail } from "~/lib/demo.server";
 import { resetOrigin } from "~/lib/env.server";
+import { readFormData } from "~/lib/form-data.server";
 import { RESET_PASSWORD_PATH } from "~/lib/reset-link";
 
 import type { Route } from "./+types/forgot-password";
@@ -17,7 +18,7 @@ export function meta() {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const email = formData.get("email");
 
 	if (typeof email !== "string" || !email) {
@@ -53,11 +54,9 @@ export async function action({ request }: Route.ActionArgs) {
 			}),
 		);
 	} catch (error) {
-		if (error instanceof APIError) {
-			return data(
-				{ error: error.body?.message ?? "Couldn't send the reset link" },
-				{ status: 400 },
-			);
+		const refusal = readAuthRefusal(error, "Couldn't send the reset link");
+		if (refusal) {
+			return data({ error: refusal.message }, { status: 400 });
 		}
 		throw error;
 	}

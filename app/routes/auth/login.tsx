@@ -1,14 +1,15 @@
-import { APIError } from "better-auth/api";
 import { data, Link, redirect } from "react-router";
 import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { auth } from "~/lib/auth.server";
+import { readAuthRefusal } from "~/lib/auth-error.server";
 import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
 import { withDemoEnded } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
+import { readFormData } from "~/lib/form-data.server";
 
 import type { Route } from "./+types/login";
 
@@ -23,7 +24,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const email = formData.get("email");
 	const password = formData.get("password");
 
@@ -53,15 +54,12 @@ export async function action({ request }: Route.ActionArgs) {
 			headers: await withDemoEnded(headers),
 		});
 	} catch (error) {
-		if (error instanceof APIError) {
-			return data(
-				{
-					error:
-						error.body?.message ??
-						"Couldn't sign you in. Check your email and password.",
-				},
-				{ status: error.statusCode },
-			);
+		const refusal = readAuthRefusal(
+			error,
+			"Couldn't sign you in. Check your email and password.",
+		);
+		if (refusal) {
+			return data({ error: refusal.message }, { status: refusal.status });
 		}
 		throw error;
 	}

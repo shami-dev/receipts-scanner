@@ -1,8 +1,9 @@
-import { APIError } from "better-auth/api";
 import { data, Link, useSearchParams } from "react-router";
 import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
 import { auth } from "~/lib/auth.server";
+import { readAuthRefusal } from "~/lib/auth-error.server";
 import { redirectWithToast } from "~/lib/flash.server";
+import { readFormData } from "~/lib/form-data.server";
 
 import type { Route } from "./+types/reset-password";
 
@@ -11,7 +12,7 @@ export function meta() {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-	const formData = await request.formData();
+	const formData = await readFormData(request);
 	const newPassword = formData.get("newPassword");
 	const confirmPassword = formData.get("confirmPassword");
 	const token = formData.get("token");
@@ -44,11 +45,9 @@ export async function action({ request }: Route.ActionArgs) {
 			headers: request.headers,
 		});
 	} catch (error) {
-		if (error instanceof APIError) {
-			return data(
-				{ error: error.body?.message ?? "Couldn't reset your password" },
-				{ status: 400 },
-			);
+		const refusal = readAuthRefusal(error, "Couldn't reset your password");
+		if (refusal) {
+			return data({ error: refusal.message }, { status: 400 });
 		}
 		throw error;
 	}
