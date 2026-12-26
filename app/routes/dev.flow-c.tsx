@@ -200,8 +200,9 @@ function comparisonCase(
 	selected: DemoTotals,
 	comparison: DemoTotals | null,
 	monthlyRows: MonthlySpendRow[] = [],
+	now: Date = MONTH_NOW,
 ): PeriodComparison {
-	const plan = resolveComparisonPlan(rangeId, span, MONTH_NOW, FIRST_RECEIPT);
+	const plan = resolveComparisonPlan(rangeId, span, now, FIRST_RECEIPT);
 	const built = buildPeriodComparison({
 		plan,
 		selectedTotals: {
@@ -215,7 +216,7 @@ function comparisonCase(
 		monthlyRows,
 		topSpend: { label: "Fruit & Vegetables", cents: 89_170 },
 		firstReceiptDate: FIRST_RECEIPT,
-		now: MONTH_NOW,
+		now,
 	});
 	if (!built) throw new Error("gallery comparison case has no receipts");
 	return built;
@@ -281,13 +282,34 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "Year to date — 1 Jan - 18 Sept against the same dates last year",
+		name: "Year to date — 1 Jan - 18 Sept against the same dates last year, labelled by year",
 		comparison: comparisonCase(
 			"year-to-date",
 			{ from: new Date(2026, 0, 1), to: MONTH_NOW },
 			{ cents: 284_000, receipts: 60 },
 			{ cents: 260_500, receipts: 51 },
 			flatMonths([2026, 1], [2026, 9]),
+		),
+	},
+	{
+		name: "Last 12 months on 25 December — each side sits in one calendar year, so labelled by year",
+		comparison: comparisonCase(
+			"12months",
+			{ from: new Date(2026, 0, 1), to: new Date(2026, 11, 25) },
+			{ cents: 360_000, receipts: 36 },
+			{ cents: 329, receipts: 1 },
+			flatMonths([2026, 1], [2026, 12]),
+			new Date(2026, 11, 25),
+		),
+	},
+	{
+		name: "Last 12 months in September — each side crosses a year end, so the bars are named, not dated",
+		comparison: comparisonCase(
+			"12months",
+			{ from: new Date(2025, 9, 1), to: MONTH_NOW },
+			{ cents: 284_000, receipts: 60 },
+			{ cents: 260_500, receipts: 51 },
+			flatMonths([2025, 10], [2026, 9]),
 		),
 	},
 	{
@@ -856,7 +878,7 @@ export default function DevFlowC() {
 
 				<Block
 					title="MonthlySpendingPanel"
-					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a strip gives the difference, its basis, the receipts each side rests on and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Last 6 months draws one column per calendar month instead, oldest first: the running month hatched and labelled “to date”, an empty month kept as a labelled slot with no figure, the exact figure and receipt count in a tooltip on hover or focus (Escape hides it), and whole-euro figures printed from a 448px panel; its strip says the month is in progress and gives the average. Each case is fixed to 18 September 2026, except where its name gives another day or first receipt, at 343px, 486px and 630px."
+					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a year-long pair reads “2025” and “2026”, or “Previous 12 months” and “Last 12 months” when it crosses a year end; a strip gives the difference, its basis, the receipts each side rests on and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Last 6 months draws one column per calendar month instead, oldest first: the running month hatched and labelled “to date”, an empty month kept as a labelled slot with no figure, the exact figure and receipt count in a tooltip on hover or focus (Escape hides it), and whole-euro figures printed from a 448px panel; its strip says the month is in progress and gives the average. Each case is fixed to 18 September 2026, except where its name gives another day or first receipt, at 343px, 486px and 630px."
 				>
 					<div className="flex flex-col gap-8">
 						{[

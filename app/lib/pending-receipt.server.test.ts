@@ -460,6 +460,31 @@ describe("listPendingReceipts", () => {
 	});
 });
 
+describe("listPendingReceiptIdsByPublicId", () => {
+	const open = (userId: string, publicId: string) =>
+		pendingReceipts.setPendingReceipt({
+			userId,
+			filename: "a.jpg",
+			cloudinaryPublicId: publicId,
+			contentType: "image/jpeg",
+			extracted,
+		});
+
+	it("finds the reviews open on the given files, and only this user's", async () => {
+		const mine = await open(USER_ID, "receipts/shared/a");
+		await open(USER_ID, "receipts/shared/not-asked-about");
+		await open(OTHER_USER_ID, "receipts/shared/b");
+
+		await expect(
+			pendingReceipts.listPendingReceiptIdsByPublicId(USER_ID, [
+				"receipts/shared/a",
+				"receipts/shared/b",
+				"receipts/shared/not-read-yet",
+			]),
+		).resolves.toEqual([mine]);
+	});
+});
+
 describe("summarizeEmailedReceiptsSince", () => {
 	const eqId = (id: string) => eq(schema.pendingReceipts.id, id);
 

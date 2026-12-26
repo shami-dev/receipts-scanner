@@ -336,6 +336,77 @@ describe("buildPeriodComparison", () => {
 		expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
 	});
 
+	describe("year-long labels", () => {
+		const bars = (id: string, from: Date, to: Date) => {
+			const c = buildPeriodComparison({
+				plan: plan(id, { from, to }, to),
+				selectedTotals: totals(93_779, 82),
+				comparisonTotals: totals(329, 1),
+				monthlyRows: [],
+				topSpend: null,
+				firstReceiptDate: first,
+				now: to,
+			});
+			// Both sizes print the same label.
+			expect(c?.bars.map((b) => b.wideLabel)).toEqual(
+				c?.bars.map((b) => b.label),
+			);
+			return c;
+		};
+
+		it("names the years for year to date, and keeps the dates in the strip", () => {
+			const c = bars("year-to-date", new Date(2026, 0, 1), now);
+			expect(c?.bars.map((b) => b.label)).toEqual(["2025", "2026"]);
+			expect(c?.bars[0].datesText).toBe("1 Jan – 18 Sept 2025");
+			expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
+		});
+
+		it("names the years for last 12 months in December", () => {
+			const c = bars("12months", new Date(2026, 0, 1), new Date(2026, 11, 25));
+			expect(c?.bars.map((b) => b.label)).toEqual(["2025", "2026"]);
+			expect(c?.headline?.detail).toBe("Compared with 7 Jan – 31 Dec 2025");
+		});
+
+		it("names the windows where last 12 months crosses a year end", () => {
+			const c = bars("12months", new Date(2025, 9, 1), now);
+			expect(c?.bars.map((b) => b.label)).toEqual([
+				"Previous 12 months",
+				"Last 12 months",
+			]);
+			expect(c?.bars[1].datesText).toBe("1 Oct 2025 – 18 Sept 2026");
+			expect(c?.headline?.detail).toBe(
+				"Compared with 13 Oct 2024 – 30 Sept 2025",
+			);
+		});
+
+		it("names the windows on 31 December of a leap year, 366 days long", () => {
+			const c = bars("12months", new Date(2028, 0, 1), new Date(2028, 11, 31));
+			expect(c?.bars.map((b) => b.label)).toEqual([
+				"Previous 12 months",
+				"Last 12 months",
+			]);
+		});
+
+		it("keeps the dates with nothing to compare", () => {
+			const c = build(
+				plan("12months", { from: new Date(2025, 9, 1), to: now }),
+				totals(93_779, 82),
+				totals(0, 0),
+			);
+			expect(c?.bars.map((b) => b.label)).toEqual([
+				"1 Oct 2025 – 18 Sept 2026",
+			]);
+		});
+
+		it("keeps the dates for a short period either side of New Year", () => {
+			const c = bars("3months", new Date(2026, 0, 1), new Date(2026, 2, 20));
+			expect(c?.bars.map((b) => b.label)).toEqual([
+				"14 Oct – 31 Dec",
+				"1 Jan – 20 Mar",
+			]);
+		});
+	});
+
 	it("quotes a monthly average only over three completed months", () => {
 		const rows = (from: number, to: number) =>
 			Array.from({ length: to - from + 1 }, (_, i) => ({
