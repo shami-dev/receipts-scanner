@@ -21,7 +21,7 @@ import {
 	subcategoryIdFor,
 } from "~/lib/receipt-taxonomy";
 import type { ReconciliationUnit } from "~/lib/reconciliation";
-import { chainOf } from "~/lib/store-chain";
+import { chainKeyOf, chainOf } from "~/lib/store-chain";
 
 /** How a line was sold — the extraction contract's own `UNITS`. */
 export type PriceHistoryUnit = ReconciliationUnit;
@@ -278,6 +278,66 @@ function samePrice(a: PriceHistoryPurchase, b: PriceHistoryPurchase): boolean {
 	return apart === 0 || (apart === 1 && (a.quantity > 1 || b.quantity > 1));
 }
 
+/** Whether one receipt has the product at two prices. */
+const twoPricesOnOneReceipt = (purchases: PriceHistoryPurchase[]) =>
+	purchases.some((p, i) =>
+		purchases
+			.slice(i + 1)
+			.some((q) => q.receiptId === p.receiptId && !samePrice(p, q)),
+	);
+
+/** How many purchases share their price with another. Several packs on one line do. */
+const repeatedPrices = (purchases: PriceHistoryPurchase[]) =>
+	purchases.filter(
+		(p) => p.quantity > 1 || purchases.some((q) => q !== p && samePrice(p, q)),
+	).length;
+
+/**
+ * Whether one product's 1 kg lines at one store are packs nobody weighed.
+ *
+ * A single line can't be told from a real kilo. Two or more can: scales almost
+ * never land on 1.000 kg twice, so either the pack really holds a kilo, and its
+ * price settles, or the price follows a weight the receipt doesn't give. Half
+ * the prices repeating isn't settled yet, as two packs can cost the same by
+ * chance. Two of three is: a real kilo often costs the same twice and then
+ * rises, which is worth showing.
+ */
+function areUnweighedPacks(oneKiloLines: PriceHistoryPurchase[]): boolean {
+	const regular = oneKiloLines.filter((p) => !isOffer(p));
+	if (regular.length < 2) return false;
+	return (
+		twoPricesOnOneReceipt(regular) ||
+		repeatedPrices(regular) * 2 <= regular.length
+	);
+}
+
+/**
+ * The purchases without the packs a receipt sold as 1 kg and never weighed.
+ *
+ * Froiz prints `1,000  6,21  6,21` for a pack of turkey steak whose weight is
+ * only on its own label. The price of the pack then passes for a price per kg,
+ * and a bigger pack for a dearer one. With no weight there is no price to
+ * follow or compare, so these are left out rather than shown as unknown.
+ *
+ * Lines with any other weight stay, so a pack whose weight was typed counts.
+ */
+export function withoutUnweighedPacks(
+	purchases: PriceHistoryPurchase[],
+): PriceHistoryPurchase[] {
+	const oneKiloLines = new Map<string, PriceHistoryPurchase[]>();
+	for (const p of purchases) {
+		if (p.unit !== "kg" || p.quantity !== 1) continue;
+		const key = `${p.productId}:${chainKeyOf(p.storeName, p.storeAddress)}`;
+		const lines = oneKiloLines.get(key);
+		if (lines) lines.push(p);
+		else oneKiloLines.set(key, [p]);
+	}
+	const unweighed = new Set(
+		[...oneKiloLines.values()].filter(areUnweighedPacks).flat(),
+	);
+	return purchases.filter((p) => !unweighed.has(p));
+}
+
 /** Whether two packs hold the same amount, however each size is written. */
 const sameSize = (a: PackSize, b: PackSize) =>
 	a.per === b.per &&
@@ -320,18 +380,14 @@ function packPriceRange(
 	const measured = known.filter((size) => size.per !== "piece");
 	if (!sizesDiffer && measured.length === sizes.length) return null;
 
-	const twoPricesOnOneReceipt = regular.some((p, i) =>
-		regular
-			.slice(i + 1)
-			.some((q) => q.receiptId === p.receiptId && !samePrice(p, q)),
-	);
-	const repeats = regular.filter(
-		(p) => p.quantity > 1 || regular.some((q) => q !== p && samePrice(p, q)),
-	).length;
 	const freshAndNeverSettles =
 		VARYING_PACK_SUBCATEGORY_IDS.has(first.subcategoryId) &&
-		repeats * 2 < regular.length;
-	if (!sizesDiffer && !twoPricesOnOneReceipt && !freshAndNeverSettles) {
+		repeatedPrices(regular) * 2 < regular.length;
+	if (
+		!sizesDiffer &&
+		!twoPricesOnOneReceipt(regular) &&
+		!freshAndNeverSettles
+	) {
 		return null;
 	}
 
