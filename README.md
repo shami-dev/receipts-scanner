@@ -136,10 +136,10 @@ USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
 USE_REMOTE_DB=1 npm run demo:seed -- --remote # load the demo into Turso
 ```
 
-`db:purge`, `demo:seed`, `db:merge-product-types` and `db:uppercase-store-names` need `--remote`
-on top of the opt-in: making the remote database *reachable*
-should not by itself make it *erasable* or *writable*. Resolution lives in one place,
-[`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and the scripts.
+`db:purge`, `demo:seed` and `db:merge-product-types` need `--remote` on top of the opt-in: making
+the remote database *reachable* should not by itself make it *erasable* or *writable*. Resolution
+lives in one place, [`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and the
+scripts.
 
 ### The demo
 
@@ -228,7 +228,6 @@ hand-computed Svix signature — see the fixture at
 | `npm run db:studio` | Drizzle Studio against the local database |
 | `npm run db:purge` | Wipe the local database (destructive) |
 | `npm run db:merge-product-types` | List similar product types; merge the ones you mark, with an undo file |
-| `npm run db:uppercase-store-names` | One-time backfill of stored store names to capitals |
 | `npm run demo:seed` | Load, or reload, the demo's sample receipts |
 | `npm run bench:*` | The extraction benchmark — see [`bench/README.md`](bench/README.md) |
 
