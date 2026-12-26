@@ -77,7 +77,6 @@ const inboundEmailSchema = z.object({
 
 export type Env = z.infer<typeof globalSchema>;
 export type InboundEmailEnv = z.infer<typeof inboundEmailSchema>;
-export type OpenAIEnv = z.infer<typeof openaiSchema>;
 export type CloudinaryEnv = z.infer<typeof cloudinarySchema>;
 
 export function parseEnv<T extends z.ZodType>(

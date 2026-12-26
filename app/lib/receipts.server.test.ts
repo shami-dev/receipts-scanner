@@ -2365,24 +2365,26 @@ describe("getProductTypeName", () => {
 
 describe("getReceiptMonthSubtotalsForUser", () => {
 	it("buckets receipts by calendar month, newest month first", async () => {
+		// With a time, as a scan reads it. A bare date is midnight UTC, which west
+		// of UTC falls in the month before.
 		await confirm(
 			receipt(
 				"Continente",
 				[line({ rawName: "Milk", totalPriceCents: 500 })],
 				undefined,
-				"2026-07-15",
+				"2026-07-15T12:00:00",
 			),
 			receipt(
 				"Lidl",
 				[line({ rawName: "Bread", totalPriceCents: 300 })],
 				undefined,
-				"2026-08-01",
+				"2026-08-01T12:00:00",
 			),
 			receipt(
 				"Lidl",
 				[line({ rawName: "Eggs", totalPriceCents: 400 })],
 				undefined,
-				"2026-08-20",
+				"2026-08-20T12:00:00",
 			),
 		);
 

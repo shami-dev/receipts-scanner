@@ -60,14 +60,12 @@ export function QuotaFacts({
 	limit,
 	resetLabel,
 	resetSub,
-	chargedLabel = "Nothing — 0 scans",
 	chargedSub,
 }: {
 	used: number;
 	limit: number;
 	resetLabel: string;
 	resetSub?: ReactNode;
-	chargedLabel?: string;
 	chargedSub?: ReactNode;
 }) {
 	return (
@@ -78,7 +76,7 @@ export function QuotaFacts({
 			<Fact label="Limit resets" value={resetLabel} sub={resetSub} />
 			<Fact
 				label="Charged for this attempt"
-				value={chargedLabel}
+				value="Nothing — 0 scans"
 				sub={chargedSub}
 			/>
 		</div>

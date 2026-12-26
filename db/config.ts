@@ -17,7 +17,7 @@ const REMOTE_ENV_FILE = ".env.remote";
 loadEnvFile();
 
 /** `USE_REMOTE_DB` is the loud, deliberate opt-in to a non-local database. */
-export const remoteOptIn = isTruthy(process.env.USE_REMOTE_DB);
+const remoteOptIn = isTruthy(process.env.USE_REMOTE_DB);
 
 if (remoteOptIn) {
 	// Turso credentials are kept out of `.env` so that no command which does
@@ -36,7 +36,7 @@ function isTruthy(value: string | undefined): boolean {
  * self-hosted sqld on `http://localhost:8080` counts as remote and needs the
  * opt-in, because guessing wrong in the other direction is unrecoverable.
  */
-export function isRemoteUrl(url: string): boolean {
+function isRemoteUrl(url: string): boolean {
 	return !url.startsWith("file:") && url !== ":memory:";
 }
 

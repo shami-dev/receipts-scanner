@@ -27,7 +27,7 @@ export interface SubcategoryItemsResponse {
 	items: SubcategoryItem[];
 }
 
-export const SUBCATEGORY_ITEMS_PATH = "/resources/subcategory-items";
+const SUBCATEGORY_ITEMS_PATH = "/resources/subcategory-items";
 
 /**
  * Shapes a subcategory's raw product-spend rows into the ranked list both the
