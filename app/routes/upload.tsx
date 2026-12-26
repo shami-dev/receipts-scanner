@@ -58,6 +58,13 @@ import {
 	UploadedFileRefSchema,
 } from "~/lib/receipt-upload";
 import {
+	forgetUploadFiles,
+	loadUploadFiles,
+	markUploadFilesSent,
+	saveUploadFiles,
+	settleSentUploadFiles,
+} from "~/lib/saved-upload-files";
+import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
 	dismissBatchFailedEntry,
@@ -125,7 +132,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			? { version: lastBatchRow.version, failed }
 			: null;
 
-	return { quota, failedBatch };
+	return {
+		// Whose picked files this browser is keeping — see `saved-upload-files`.
+		userId: user.id,
+		quota,
+		failedBatch,
+	};
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -286,8 +298,20 @@ export async function clientAction({
 	// Read from a clone up front: `serverAction` sends the original's body.
 	const intent = (await request.clone().formData()).get("intent");
 	try {
-		return await serverAction();
+		const result = await serverAction();
+		if (intent === "scan") {
+			void settleSentUploadFiles(result?.quotaExhausted === true);
+		}
+		return result;
 	} catch (error) {
+		// A full success redirects into the first review. Any other redirect is
+		// the auth check's, for a session that ended: nothing was read, so the
+		// files wait for the next sign-in. No answer at all leaves them marked as
+		// sent, so any that were never read can come back later.
+		if (intent === "scan" && error instanceof Response) {
+			const scanned = error.headers.get("Location")?.startsWith("/to-review");
+			void settleSentUploadFiles(!scanned);
+		}
 		// A navigation away aborts the request; the router drops its result.
 		if (request.signal.aborted) throw error;
 		if (intent !== "scan" || !(error instanceof Error)) throw error;
@@ -335,6 +359,18 @@ type CheckedFile = SelectedFile & {
  * to be one Cloudinary already holds.
  */
 const LOCALLY_RENDERABLE = ["image/jpeg", "image/png"];
+
+/** A file's row before its pre-flight, with a picture where one can be drawn. */
+function uncheckedRow(key: string, file: File): SelectedFile {
+	return {
+		key,
+		file,
+		objectUrl: LOCALLY_RENDERABLE.includes(file.type)
+			? URL.createObjectURL(file)
+			: null,
+		status: "checking",
+	};
+}
 
 function formatFileSize(bytes: number) {
 	if (bytes >= 1024 * 1024) {
@@ -497,7 +533,7 @@ function UploadForm({
 	loaderData,
 	actionData,
 }: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
-	const { quota, failedBatch } = loaderData;
+	const { userId, quota, failedBatch } = loaderData;
 	const [isDragging, setIsDragging] = useState(false);
 	const [selected, setSelected] = useState<SelectedFile[]>([]);
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -513,6 +549,10 @@ function UploadForm({
 	// full success redirects away instead); see the `useLayoutEffect` below.
 	const [scanningKeys, setScanningKeys] = useState<readonly string[]>([]);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+	// The page was reloaded, or left, while a scan was running, so nothing here
+	// will hear how it ended.
+	const [leftMidScan, setLeftMidScan] = useState(false);
 
 	const navigation = useNavigation();
 	const submit = useSubmit();
@@ -586,8 +626,11 @@ function UploadForm({
 	// revoke URLs that are still on screen.
 	const selectedRef = useRef<SelectedFile[]>(selected);
 	selectedRef.current = selected;
+	const mountedRef = useRef(false);
 	useEffect(() => {
+		mountedRef.current = true;
 		return () => {
+			mountedRef.current = false;
 			for (const row of selectedRef.current) {
 				if (row.objectUrl) URL.revokeObjectURL(row.objectUrl);
 			}
@@ -605,6 +648,7 @@ function UploadForm({
 	const scanningKeysRef = useRef<readonly string[]>(scanningKeys);
 	scanningKeysRef.current = scanningKeys;
 	const scanStarted = useRef(false);
+	const refusedForQuota = actionData?.quotaExhausted === true;
 	useLayoutEffect(() => {
 		if (scanning) {
 			scanStarted.current = true;
@@ -613,6 +657,12 @@ function UploadForm({
 		if (!scanStarted.current) return;
 		scanStarted.current = false;
 		const done = scanningKeysRef.current;
+		setScanningKeys([]);
+		if (refusedForQuota) {
+			// The daily limit turned the whole batch away unread, so the files
+			// are still the user's to scan: they stay listed, on hold.
+			return;
+		}
 		setSelected((rows) => {
 			for (const row of rows) {
 				if (done.includes(row.key) && row.objectUrl) {
@@ -621,8 +671,7 @@ function UploadForm({
 			}
 			return rows.filter((row) => !done.includes(row.key));
 		});
-		setScanningKeys([]);
-	}, [scanning]);
+	}, [scanning, refusedForQuota]);
 
 	function updateRow(key: string, patch: Partial<SelectedFile>) {
 		setSelected((rows) =>
@@ -631,6 +680,7 @@ function UploadForm({
 	}
 
 	function removeRow(key: string) {
+		void forgetUploadFiles([key]);
 		setSelected((rows) => {
 			const row = rows.find((candidate) => candidate.key === key);
 			if (row?.objectUrl) URL.revokeObjectURL(row.objectUrl);
@@ -640,6 +690,7 @@ function UploadForm({
 	}
 
 	function clearAll() {
+		void forgetUploadFiles(selected.map((row) => row.key));
 		setSelected((rows) => {
 			for (const row of rows) {
 				if (row.objectUrl) URL.revokeObjectURL(row.objectUrl);
@@ -660,6 +711,7 @@ function UploadForm({
 		try {
 			const read = await readReceiptFile(row.file);
 			if (!read.fileType) {
+				void forgetUploadFiles([row.key]);
 				updateRow(row.key, {
 					status: "error",
 					message: NOT_SUPPORTED_MESSAGE,
@@ -675,6 +727,8 @@ function UploadForm({
 			};
 
 			if (preflight.duplicate) {
+				// Already saved, so there is nothing a reload could lose.
+				void forgetUploadFiles([row.key]);
 				updateRow(row.key, {
 					...common,
 					status: "duplicate",
@@ -686,7 +740,9 @@ function UploadForm({
 			if (preflight.resumable) {
 				// An unfinished review already exists for this exact file. The
 				// user chooses; neither choice re-uploads, since the bytes are
-				// already stored.
+				// already stored — which is also why a reload has nothing to
+				// bring back: the receipt is waiting in To review.
+				void forgetUploadFiles([row.key]);
 				updateRow(row.key, {
 					...common,
 					status: "resumable",
@@ -718,6 +774,29 @@ function UploadForm({
 			});
 		}
 	}
+
+	// Bring back what was picked before a reload. After mount, since only the
+	// browser has it; each file is checked again, as its earlier answer (and
+	// the upload ticket that came with it) may be out of date.
+	const checkRowRef = useRef(checkRow);
+	checkRowRef.current = checkRow;
+	useEffect(() => {
+		let cancelled = false;
+		void loadUploadFiles(userId).then(({ files, scanRunning }) => {
+			if (cancelled) return;
+			if (scanRunning) setLeftMidScan(true);
+			const room = MAX_BATCH_FILES - selectedRef.current.length;
+			const restored = files
+				.slice(0, Math.max(0, room))
+				.map(({ key, file }) => uncheckedRow(key, file));
+			if (restored.length === 0) return;
+			setSelected((rows) => [...restored, ...rows]);
+			for (const row of restored) void checkRowRef.current(row);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [userId]);
 
 	function handleFilesSelected(e: ChangeEvent<HTMLInputElement>) {
 		const picked = Array.from(e.currentTarget.files ?? []);
@@ -765,20 +844,19 @@ function UploadForm({
 			);
 			if (alreadyListed) continue;
 
-			accepted.push({
-				key: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`,
-				file,
-				objectUrl: LOCALLY_RENDERABLE.includes(file.type)
-					? URL.createObjectURL(file)
-					: null,
-				status: "checking",
-			});
+			accepted.push(
+				uncheckedRow(
+					`${file.name}-${file.lastModified}-${crypto.randomUUID()}`,
+					file,
+				),
+			);
 		}
 
 		if (rejection) setClientError(rejection);
 		if (accepted.length === 0) return;
 
 		setSelected((rows) => [...rows, ...accepted]);
+		void saveUploadFiles(userId, accepted);
 		for (const row of accepted) void checkRow(row);
 	}
 
@@ -856,6 +934,7 @@ function UploadForm({
 		}
 
 		setPhase("uploading");
+		const startedOn = window.location.pathname;
 
 		// Uploaded concurrently for the same reason they are extracted
 		// concurrently: five small files should not take five times as long as
@@ -883,6 +962,12 @@ function UploadForm({
 				}
 			}),
 		);
+
+		// The user left Upload while the files were being sent. Submitting now
+		// would post the scan to whatever page they are on, so nothing is
+		// scanned; the files are still stored and wait for the next visit. The
+		// address is checked too: it changes just before this page unmounts.
+		if (!mountedRef.current || window.location.pathname !== startedOn) return;
 
 		// Built in order, so the submitted order is still the order on screen.
 		const refs: UploadedFileRef[] = [];
@@ -920,7 +1005,11 @@ function UploadForm({
 		// full success triggers, or via "Couldn't scan" and the To review list toast for
 		// anything else. They stay on screen until then (see `scanningKeys`) so
 		// the list doesn't collapse to a lone footer and jump.
-		setScanningKeys(outcomes.map((outcome) => outcome.row.key));
+		const sentKeys = outcomes.map((outcome) => outcome.row.key);
+		setScanningKeys(sentKeys);
+		// The server finishes a scan whether or not the page is still here, so a
+		// reload must not offer to spend a second one on these right away.
+		void markUploadFilesSent(sentKeys);
 		submitUpload(refs);
 	}
 
@@ -982,6 +1071,16 @@ function UploadForm({
 					<Link to="/to-review" className="link">
 						review in To review
 					</Link>
+				</Toast>
+			)}
+
+			{leftMidScan && (
+				<Toast tone="warning" onDismiss={() => setLeftMidScan(false)}>
+					You left this page during a scan. Any receipts we read will be in{" "}
+					<Link to="/to-review" className="link">
+						To review
+					</Link>{" "}
+					in about a minute.
 				</Toast>
 			)}
 

@@ -32,6 +32,7 @@ import { FlashToast } from "~/components/ui/flash-toast";
 import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useIsDemo } from "~/hooks/use-is-demo";
+import { useKeptDraft } from "~/hooks/use-kept-draft";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
@@ -53,7 +54,7 @@ import {
 	toExtractedReceipt,
 	validateDraft,
 } from "~/lib/receipt-draft";
-import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema.server";
+import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
@@ -561,6 +562,17 @@ function ReviewReceiptForm({
 		: !draftMatchesExtraction(draft, extracted);
 	// In the demo there is nowhere to keep the changes, so leaving just leaves.
 	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty && !demo);
+	// The parked draft, not `extracted`: that one also moves when an item name
+	// is learned on another receipt, which is no reason to lose edits.
+	const basis = useMemo(() => JSON.stringify(parked), [parked]);
+	const dropKeptEdits = useKeptDraft({
+		id: `review:${token}`,
+		basis,
+		draft,
+		isDirty,
+		onRestore: actions.replaceDraft,
+		enabled: !demo,
+	});
 	const savingNext = isSaving && navigation.formData?.get("next") === "1";
 	const serverError =
 		actionData && "error" in actionData ? actionData.error : null;
@@ -987,6 +999,10 @@ function ReviewReceiptForm({
 					/>
 					<UnsavedChangesDialog
 						{...unsavedChangesGuard}
+						onLeave={() => {
+							dropKeptEdits();
+							unsavedChangesGuard.onLeave();
+						}}
 						onKeep={() => {
 							const to = unsavedChangesGuard.destination;
 							unsavedChangesGuard.onStay();

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { data, Form, Link, useNavigation } from "react-router";
 import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
 import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
@@ -12,6 +12,7 @@ import { isDemoUser } from "~/lib/demo.server";
 import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
@@ -169,6 +170,12 @@ export default function ReceiptDetail({
 	} = loaderData;
 	const demo = useIsDemo();
 	const viewHref = `/receipts/${encodeURIComponent(id)}`;
+	// The read-only view is where an edit ends, saved or left. A save that
+	// changed nothing the database stores (a store name's capitals, say) would
+	// otherwise look unsaved, and come back on the next edit.
+	useEffect(() => {
+		if (!editing) dropKeptDraft(savedDraftId(id));
+	}, [editing, id]);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const deleteFormId = useId();
 	const navigation = useNavigation();
@@ -198,6 +205,7 @@ export default function ReceiptDetail({
 						previewUrl={previewUrl}
 						filename={filename}
 						knownProductTypes={knownProductTypes}
+						receiptId={id}
 						viewHref={viewHref}
 						serverError={
 							actionData && "error" in actionData ? actionData.error : null

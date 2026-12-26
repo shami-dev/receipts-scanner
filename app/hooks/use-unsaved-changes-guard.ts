@@ -17,7 +17,9 @@ interface UnsavedChangesGuard {
  * Blocks in-app navigation away from a dirty draft — a nav `<Link>`, Back or
  * Forward — behind a confirm (render the result as `<UnsavedChangesDialog
  * {...guard} />`), and warns on tab close or reload with the browser's own
- * `beforeunload` prompt instead, the only guard possible there.
+ * `beforeunload` prompt instead, the only guard possible there. iOS Safari
+ * never shows that prompt; `useKeptDraft` is what brings the edits back after
+ * a reload.
  *
  * Save and Discard need no special-casing to get past this: both submit to
  * the page's own URL, so the blocker's `pathname + search` comparison — not

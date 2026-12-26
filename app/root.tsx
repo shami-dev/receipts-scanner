@@ -11,7 +11,9 @@ import {
 
 import type { Route } from "./+types/root";
 import { parseTheme } from "./lib/cookies.server";
+import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
+import { forgetAllUploadFiles } from "./lib/saved-upload-files";
 
 export function meta(_: Route.MetaArgs) {
 	return [{ title: "Receipts Scanner" }];
@@ -37,10 +39,18 @@ import "./app.css";
  * is emptied before any of them runs — a form post, a fetcher, sign-out.
  * Sign-in and sign-out are posts too, which is what keeps one account's cached
  * pages from ever showing to the next: keep any new auth flow a non-GET action.
+ *
+ * Signing out also clears the unfinished work kept in this browser: photos
+ * waiting on /upload and unsaved edits to a receipt.
  */
 export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
 	({ request }) => {
-		if (request.method !== "GET") clearLoaderCache();
+		if (request.method === "GET") return;
+		clearLoaderCache();
+		if (new URL(request.url).pathname === "/logout") {
+			dropAllKeptDrafts();
+			void forgetAllUploadFiles();
+		}
 	},
 ];
 
