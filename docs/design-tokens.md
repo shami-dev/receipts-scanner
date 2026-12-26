@@ -240,9 +240,9 @@ its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
 
 Pantry is set by hand: hue 78 rather than the olive (≈110) the search produced, which
-sat too close to Nutrition's lime. The search script's Pantry window still covers only
-olive, so a re-run would bring it back. At hue 78 both values fall just outside sRGB,
-so its two ratios are for the clipped colour.
+sat too close to Nutrition's lime. The search script holds Pantry at these two values
+and scores the other categories against it, so a re-run keeps it. At hue 78 both values
+fall just outside sRGB, so its two ratios are for the clipped colour.
 
 `base-100` is the surface these were validated against because that is what the
 category chart's panel sits on. The lighter winter token `--cat-dairy`
@@ -317,7 +317,8 @@ Light goes first: it decides the hues, and night is derived from them. Paste
 light's output into `app/app.css` and into the script's own `LIGHT` constant,
 then run night. Annealing starts at random, so runs differ; the shipped night
 values are the best of three runs (0.973, against 0.964 and 0.955), light is a
-single run (1.069). Check either result with the `dataviz` skill's own
+single run (1.069). Those scores are from before Pantry was held fixed, so a run today
+is not comparable with them. Check either result with the `dataviz` skill's own
 `validate_palette.js --pairs all` — that tool has the final say — passing the
 hexes and the theme's `base-100` as the surface.
 

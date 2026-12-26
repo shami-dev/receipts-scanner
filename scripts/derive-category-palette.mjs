@@ -15,6 +15,9 @@
  * themes are one palette rather than two. So: run `light` first, paste its
  * output into `app/app.css` and into `LIGHT` below, then run `night`.
  *
+ * A category with a `fixed` colour (Pantry) is not searched in either mode. The
+ * others are scored against it.
+ *
  * What it optimises: the worst separation over **all pairs**. "By category" is
  * rows ranked by spend (`app/components/dashboard/category-bars.tsx`), so
  * any two categories can sit next to each other from one period to the next and no
@@ -61,7 +64,7 @@ const LIGHT = {
 	NUTRITION: "#5e8a21",
 	FROZEN: "#c274a9",
 	MEAT_SEAFOOD: "#ac2848",
-	PANTRY: "#727200",
+	PANTRY: "#916300",
 	PRODUCE: "#08633d",
 	SNACKS: "#774184",
 	OTHER: "#7b15f4",
@@ -71,13 +74,17 @@ const LIGHT = {
  * The semantic hue window per category, and the lightness window inside it.
  *
  * The hue window is the intent — produce green, meat & seafood crimson, deli
- * roast brown, dairy gold, bakery orange, pantry olive, frozen rose (not blue: the primary accent owns 205–285°),
+ * roast brown, dairy gold, bakery orange, pantry amber brown, frozen rose (not blue: the primary accent owns 205–285°),
  * beverages teal, nutrition lime, other violet, snacks plum, baby pink. The
  * lightness window is what keeps neighbouring hues apart: the warm run
  * (Deli/Bakery/Dairy/Pantry) and the pink end (Snacks/Baby) alternate dark and
  * light, so two adjacent hue windows can't settle on one colour. `light` uses
  * both; `night` uses neither (it inherits the hue and re-derives lightness
  * across the whole band). Windows must not straddle 0°.
+ *
+ * Pantry has no window. It was set by hand at hue 78 because the olive the search
+ * produced sat too close to Nutrition's lime. Both values are slightly outside
+ * sRGB, so they are clipped for scoring and skip the hard constraints.
  */
 const CATEGORIES = {
 	BABY: { hue: [344, 359], light: [0.58, 0.66] },
@@ -88,7 +95,12 @@ const CATEGORIES = {
 	NUTRITION: { hue: [120, 140], light: [0.52, 0.62] },
 	FROZEN: { hue: [332, 348], light: [0.6, 0.66] },
 	MEAT_SEAFOOD: { hue: [12, 32], light: [0.44, 0.56] },
-	PANTRY: { hue: [106, 126], light: [0.46, 0.66] },
+	PANTRY: {
+		fixed: {
+			light: { L: 0.534, C: 0.116, h: 78 },
+			night: { L: 0.667, C: 0.146, h: 78 },
+		},
+	},
 	PRODUCE: { hue: [132, 158], light: [0.44, 0.6] },
 	SNACKS: { hue: [318, 340], light: [0.44, 0.54] },
 	OTHER: { hue: [282, 306], light: [0.46, 0.6] },
@@ -154,11 +166,14 @@ function linFromOklab([L, a, b]) {
 	];
 }
 
-/** `null` when the OKLCH triple falls outside sRGB — the caller rejects it. */
-function lchToHex(L, C, h) {
+/**
+ * `null` when the OKLCH triple falls outside sRGB — the caller rejects it —
+ * unless `clip` is set, which clamps each channel instead.
+ */
+function lchToHex(L, C, h, clip = false) {
 	const rad = (h * Math.PI) / 180;
 	const rgb = linFromOklab([L, C * Math.cos(rad), C * Math.sin(rad)]);
-	if (rgb.some((v) => v < -0.0008 || v > 1.0008)) return null;
+	if (!clip && rgb.some((v) => v < -0.0008 || v > 1.0008)) return null;
 	const byte = (v) =>
 		Math.round(
 			Math.max(0, Math.min(1, lin2s(Math.max(0, Math.min(1, v))))) * 255,
@@ -198,7 +213,7 @@ const cvdSep = (a, b) =>
 // ---------------------------------------------------------------------------
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-const hexOf = (p) => lchToHex(p.L, p.C, p.h);
+const hexOf = (p) => lchToHex(p.L, p.C, p.h, p.fixed);
 const baseHue = Object.fromEntries(
 	NAMES.map((name) => [name, oklch(LIGHT[name])[2]]),
 );
@@ -248,6 +263,11 @@ function score(palette) {
 function seed() {
 	const palette = [];
 	for (const name of NAMES) {
+		const { fixed } = CATEGORIES[name];
+		if (fixed) {
+			palette.push({ ...fixed[MODE], fixed: true });
+			continue;
+		}
 		let found = null;
 		for (let attempt = 0; attempt < 20000 && found === null; attempt++) {
 			const [h0, h1] = hueBand(name);
@@ -264,6 +284,9 @@ function seed() {
 	return palette;
 }
 
+/** Indexes of the categories the search may move. */
+const FREE = NAMES.flatMap((name, i) => (CATEGORIES[name].fixed ? [] : [i]));
+
 const RUNS = 12;
 const STEPS = 60000;
 
@@ -279,7 +302,7 @@ for (let run = 0; run < RUNS; run++) {
 		// Linear cooling: wide moves early, fine ones as it settles.
 		const temp = 0.05 * (1 - step / STEPS) + 0.002;
 
-		const i = Math.floor(Math.random() * N);
+		const i = FREE[Math.floor(Math.random() * FREE.length)];
 		const name = NAMES[i];
 		const previous = { ...palette[i] };
 		const candidate = { ...previous };
@@ -323,9 +346,11 @@ console.log(
 	`mode=${MODE}  surface=${SURFACE}  objective=${bestScore.toFixed(3)}  (>= 1.0 clears the all-pairs floor)\n`,
 );
 NAMES.forEach((name, i) => {
-	const [L, C, h] = oklch(hexes[i]);
+	// A fixed colour prints as set: reading it back from the clipped hex would drift.
+	const { fixed } = CATEGORIES[name];
+	const [L, C, h] = fixed ? Object.values(fixed[MODE]) : oklch(hexes[i]);
 	console.log(
-		`${name.padEnd(12)} oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})  ${hexes[i]}  ${contrast(hexes[i], SURFACE).toFixed(2)}:1`,
+		`${name.padEnd(12)} oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})  ${hexes[i]}  ${contrast(hexes[i], SURFACE).toFixed(2)}:1${fixed ? "  fixed" : ""}`,
 	);
 });
 
