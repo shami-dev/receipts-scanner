@@ -65,6 +65,26 @@ describe("withLoaderCache", () => {
 		expect(load).toHaveBeenCalledTimes(2);
 	});
 
+	// Leaving the dashboard while its prices were still arriving cut them off,
+	// and the next visits within the minute showed no Prices panel.
+	it("reloads when something the page streams was cut off", async () => {
+		let cutOff: (reason: Error) => void = () => undefined;
+		const load = vi.fn(async () => ({
+			rows: 1,
+			panel: new Promise<string>((_, reject) => {
+				cutOff = reject;
+			}),
+		}));
+		await withLoaderCache(request("/dashboard"), load);
+		await withLoaderCache(request("/dashboard"), load);
+		expect(load).toHaveBeenCalledTimes(1);
+
+		cutOff(new Error("aborted"));
+		await Promise.resolve();
+		await withLoaderCache(request("/dashboard"), load);
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
 	it("doesn't store a load that was in flight when the cache was cleared", async () => {
 		let finish: (page: Page) => void = () => undefined;
 		const slow = () =>

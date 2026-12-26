@@ -74,6 +74,12 @@ export function servedFromLoaderCache(
 	return hit !== undefined && now - hit.storedAt < TTL_MS;
 }
 
+function deferredIn(data: unknown): Promise<unknown>[] {
+	return typeof data === "object" && data !== null
+		? Object.values(data).filter((value) => value instanceof Promise)
+		: [];
+}
+
 /**
  * The cached data for `request`'s URL if it is fresh, otherwise `load()`'s —
  * which is then stored for next time.
@@ -83,8 +89,9 @@ export function servedFromLoaderCache(
  * "Receipt deleted". The fresh result is returned untouched.
  *
  * A deferred (streamed) promise in the data is stored as-is and handed to
- * every later render, so it must never reject — catch it in the loader, as
- * the dashboard's price panel does.
+ * every later render, so one that rejects takes its entry with it: catching
+ * errors in the loader, as the dashboard's price panel does, doesn't cover a
+ * response cut off halfway by the next navigation.
  */
 export async function withLoaderCache<T>(
 	request: Request,
@@ -111,7 +118,13 @@ export async function withLoaderCache<T>(
 		for (const [cached, entry] of entries) {
 			if (storedAt - entry.storedAt >= TTL_MS) entries.delete(cached);
 		}
-		entries.set(key, { data: forget(data), storedAt });
+		const entry = { data: forget(data), storedAt };
+		entries.set(key, entry);
+		for (const streamed of deferredIn(entry.data)) {
+			streamed.catch(() => {
+				if (entries.get(key) === entry) entries.delete(key);
+			});
+		}
 		if (entries.size > MAX_ENTRIES) {
 			const oldest = entries.keys().next();
 			if (!oldest.done) entries.delete(oldest.value);
