@@ -6,7 +6,7 @@ import {
 	useSearchParams,
 	useSubmit,
 } from "react-router";
-import { MagnifyingGlassIcon } from "~/components/icons";
+import { MagnifyingGlassIcon, XIcon } from "~/components/icons";
 import { withParams } from "~/lib/receipts-link";
 import { type CategoryPick, readReceiptsSearch } from "~/lib/receipts-search";
 
@@ -89,6 +89,7 @@ function SearchForm({
 	const submit = useSubmit();
 	const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const formRef = useRef<HTMLFormElement>(null);
+	const inputRef = useRef<HTMLInputElement>(null);
 	useEffect(() => () => clearTimeout(debounce.current), []);
 
 	function search() {
@@ -102,6 +103,14 @@ function SearchForm({
 		if (typed === latest || (!hasWords(typed) && !hasWords(latest))) return;
 		onSearch(typed);
 		submit(form, { replace: true, state: OWN_SEARCH });
+	}
+
+	function clear() {
+		const input = inputRef.current;
+		if (!input) return;
+		input.value = "";
+		input.focus();
+		search();
 	}
 
 	// The timer runs whatever `search` is current when it fires: `latest` can
@@ -139,24 +148,39 @@ function SearchForm({
 					value={value}
 				/>
 			))}
-			<label className="input input-bordered input-sm flex flex-1 items-center gap-2 max-sm:h-11">
-				<MagnifyingGlassIcon
-					className="h-4 w-4 text-base-content/50"
-					aria-hidden="true"
-				/>
-				<input
-					type="search"
-					name="q"
-					className="grow"
-					placeholder="Store or product"
-					aria-label="Search stores or products"
-					defaultValue={query}
-					onChange={() => {
-						clearTimeout(debounce.current);
-						debounce.current = setTimeout(() => searchRef.current(), 300);
-					}}
-				/>
-			</label>
+			<div className="group relative flex flex-1">
+				<label className="input input-bordered input-sm flex flex-1 items-center gap-2 max-sm:h-11">
+					<MagnifyingGlassIcon
+						className="h-4 w-4 text-base-content/50"
+						aria-hidden="true"
+					/>
+					{/* The browser's own clear button is hidden: Safari on iPhone
+					    draws none, so the box brings its own. */}
+					<input
+						ref={inputRef}
+						type="search"
+						name="q"
+						className="grow not-placeholder-shown:mr-5 [&::-webkit-search-cancel-button]:hidden"
+						placeholder="Store or product"
+						aria-label="Search stores or products"
+						defaultValue={query}
+						onChange={() => {
+							clearTimeout(debounce.current);
+							debounce.current = setTimeout(() => searchRef.current(), 300);
+						}}
+					/>
+				</label>
+				{/* Shown by CSS while there is text, as the input is uncontrolled.
+				    Beside the label, not in it: a label may hold no other control. */}
+				<button
+					type="button"
+					aria-label="Clear search"
+					className="focus-ring-inset absolute inset-y-0 right-0 flex w-9 cursor-pointer items-center justify-center rounded-field text-base-content/50 hover:text-base-content group-has-[input:placeholder-shown]:hidden"
+					onClick={clear}
+				>
+					<XIcon aria-hidden className="h-3 w-3" />
+				</button>
+			</div>
 		</Form>
 	);
 }
