@@ -47,6 +47,13 @@ export type ReceiptItemDraft = {
 	 */
 	manual?: { categoryChosen: boolean };
 	/**
+	 * The editor of a saved receipt only: the user asked for this item's
+	 * category, subcategory and product type on their other receipts with the
+	 * same item too. Kept while there is nothing to change (`same-item.ts`), so
+	 * that a product type still being typed doesn't untick it.
+	 */
+	changeElsewhere?: boolean;
+	/**
 	 * How the line was sold before Qty or Size turned it from counted into
 	 * weighed, or the other way round (`soldAs`). Set only while it differs, so
 	 * that putting the fields back puts the line back, printed price included.
@@ -677,6 +684,14 @@ export function updateItemField<Field extends EditableItemField>(
 				: {}),
 		};
 	});
+}
+
+export function setChangeElsewhere(
+	draft: ReceiptDraft,
+	id: number,
+	changeElsewhere: boolean,
+): ReceiptDraft {
+	return mapItem(draft, id, (entry) => ({ ...entry, changeElsewhere }));
 }
 
 type AmountSold = Pick<ExtractedReceiptItem, "unit" | "quantity">;

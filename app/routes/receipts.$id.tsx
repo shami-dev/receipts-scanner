@@ -12,12 +12,14 @@ import { isDemoUser } from "~/lib/demo.server";
 import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import { describeCount } from "~/lib/format";
 import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	deleteReceiptForUser,
 	getReceiptForUser,
+	listItemsElsewhere,
 	listProductTypeNamesBySubcategory,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
@@ -27,6 +29,7 @@ import {
 	checkTransactionYear,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
+import { findSameItems } from "~/lib/same-item";
 import { savedReceiptToExtraction } from "~/lib/saved-receipt-draft";
 
 import type { Route } from "./+types/receipts.$id";
@@ -51,13 +54,15 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const { searchParams } = new URL(request.url);
 	const editing = !demo && searchParams.has("edit");
 
-	// The edit form's suggestion lists are only worth fetching when it's open.
-	// Global taxonomy tables, no user scoping — see the queries' own comments.
+	// Only the edit form needs the suggestion lists, which are global taxonomy
+	// tables with no user scoping, and the user's other receipts, for the same
+	// items on them — see the queries' own comments.
 	// The flash is "Changes saved", from an edit's own save redirecting back
 	// here.
-	const [receipt, knownProductTypes, flash] = await Promise.all([
+	const [receipt, knownProductTypes, elsewhere, flash] = await Promise.all([
 		getReceiptForUser(user.id, params.id),
 		editing ? listProductTypeNamesBySubcategory() : null,
+		editing ? listItemsElsewhere(user.id, params.id) : [],
 		readFlash(request),
 	]);
 	if (!receipt) {
@@ -92,10 +97,27 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 			matchedItems,
 			editing,
 			knownProductTypes: knownProductTypes ?? {},
+			sameItems: findSameItems(
+				receipt.items.map((item) => item.rawName),
+				elsewhere,
+			),
 			toast: flash.toast,
 		},
 		{ headers: flash.headers },
 	);
+}
+
+/** The positions a form field lists as JSON. Anything else in it is left out. */
+function readItemPositions(field: FormDataEntryValue | null): number[] {
+	if (typeof field !== "string") return [];
+	try {
+		const positions: unknown = JSON.parse(field);
+		return Array.isArray(positions)
+			? positions.filter((position) => Number.isInteger(position))
+			: [];
+	} catch {
+		return [];
+	}
 }
 
 export async function action({ request, params, context }: Route.ActionArgs) {
@@ -147,9 +169,14 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		return data({ error: transactionYearMessage(yearCheck) }, { status: 400 });
 	}
 
-	let updated: boolean;
+	let updated: Awaited<ReturnType<typeof updateReceiptForUser>>;
 	try {
-		updated = await updateReceiptForUser(user.id, params.id, edited);
+		updated = await updateReceiptForUser(
+			user.id,
+			params.id,
+			edited,
+			readItemPositions(formData.get("changeElsewhere")),
+		);
 	} catch {
 		return data({ error: ERROR_MESSAGE }, { status: 500 });
 	}
@@ -159,7 +186,10 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
 	return redirectWithToast(receiptHref(params.id, searchParams), {
 		tone: "success",
-		message: "Changes saved",
+		message:
+			updated.otherReceipts > 0
+				? `Changes saved here and in ${describeCount(updated.otherReceipts, "other receipt")}`
+				: "Changes saved",
 	});
 }
 
@@ -179,6 +209,7 @@ export default function ReceiptDetail({
 		matchedItems,
 		editing,
 		knownProductTypes,
+		sameItems,
 		toast,
 	} = loaderData;
 	const demo = useIsDemo();
@@ -220,6 +251,7 @@ export default function ReceiptDetail({
 						filename={filename}
 						matchedItems={matchedItems}
 						knownProductTypes={knownProductTypes}
+						sameItems={sameItems}
 						receiptId={id}
 						viewHref={viewHref}
 						serverError={

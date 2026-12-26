@@ -63,6 +63,7 @@ const receiptDraftSchema = z
 					unitInput: z.string(),
 					totalInput: z.string(),
 					manual: z.object({ categoryChosen: z.boolean() }).optional(),
+					changeElsewhere: z.boolean().optional(),
 					soldBefore: z
 						.object({
 							unit: z.enum(UNITS),

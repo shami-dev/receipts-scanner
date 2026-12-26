@@ -150,11 +150,16 @@ function describeSizeChange(
 	return isMeasuredUnit(now.unit) ? "sold by weight" : "sold by the piece";
 }
 
-/** Every way one line differs from how it was saved, each as one short phrase. */
+/**
+ * Every way one line differs from how it was saved, each as one short phrase.
+ * `elsewhere` says what the edit does to the same item on other receipts, and
+ * goes with the category or product type, the only thing it is about.
+ */
 function describeLineChanges(
 	before: ReceiptItemDraft,
 	after: ReceiptItemDraft,
 	currency: string,
+	elsewhere: string | undefined,
 ): string[] {
 	const name = lineLabel(after);
 	const was = before.item;
@@ -174,6 +179,9 @@ function describeLineChanges(
 	}
 	if (was.productType.trim() !== now.productType.trim()) {
 		changes.push(`${name}: ${was.productType} → ${now.productType}`);
+	}
+	if (elsewhere && changes.length > 0) {
+		changes.push(`${changes.pop()} (${elsewhere})`);
 	}
 	if (howMany(was) !== howMany(now)) {
 		changes.push(`${name}: quantity ${howMany(was)} → ${howMany(now)}`);
@@ -205,10 +213,14 @@ function describeLineChanges(
  * the saved order and `addItem` never reuses, so a removal can't make the lines
  * after it read as renamed. The amounts read as the form shows them: how many,
  * and how much in each.
+ *
+ * `elsewhere` holds a note per item id on what becomes of the same item on the
+ * user's other receipts, for the items that have one.
  */
 export function describeDraftChanges(
 	before: ReceiptDraft,
 	after: ReceiptDraft,
+	elsewhere?: ReadonlyMap<number, string>,
 ): string[] {
 	const { currency } = after;
 	const changes: string[] = [];
@@ -257,7 +269,9 @@ export function describeDraftChanges(
 			changes.push(`Removed ${lineLabel(entry)}`);
 			continue;
 		}
-		changes.push(...describeLineChanges(entry, now, currency));
+		changes.push(
+			...describeLineChanges(entry, now, currency, elsewhere?.get(entry.id)),
+		);
 	}
 	for (const entry of after.items) {
 		if (!beforeIds.has(entry.id)) changes.push(`Added ${lineLabel(entry)}`);

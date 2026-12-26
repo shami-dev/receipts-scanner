@@ -2612,7 +2612,7 @@ describe("updateReceiptForUser", () => {
 		);
 		await expect(
 			receiptsServer.updateReceiptForUser(USER_ID, before.id, edited),
-		).resolves.toBe(true);
+		).resolves.toEqual({ otherReceipts: 0 });
 
 		const after = await saved();
 		expect(after).toMatchObject({
@@ -2890,7 +2890,7 @@ describe("updateReceiptForUser", () => {
 		).toEqual(ownBefore);
 	});
 
-	it("returns false and changes nothing for another user's receipt", async () => {
+	it("returns null and changes nothing for another user's receipt", async () => {
 		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
 		const before = await saved();
 
@@ -2900,7 +2900,7 @@ describe("updateReceiptForUser", () => {
 				before.id,
 				receipt("Aldi", [line({ rawName: "Hacked" })]),
 			),
-		).resolves.toBe(false);
+		).resolves.toBeNull();
 
 		expect(await saved()).toEqual(before);
 	});
@@ -2949,5 +2949,202 @@ describe("updateReceiptForUser", () => {
 		).rejects.toThrow(/outside/);
 
 		expect(await saved()).toEqual(before);
+	});
+
+	describe("with the same item on other receipts", () => {
+		const eggWhites = (overrides: Partial<Line> = {}) =>
+			line({
+				rawName: "Clara de ovo 320 ml",
+				category: "DAIRY",
+				subcategory: "Eggs",
+				productType: "Pasteurized Egg Whites",
+				...overrides,
+			});
+		const fixed = (overrides: Partial<Line> = {}) =>
+			eggWhites({ productType: "Liquid Egg Whites", ...overrides });
+
+		/** Every saved item: whose, on which day's receipt, and what it is filed as. */
+		async function filed() {
+			return db
+				.select({
+					day: sql<string>`date(${schema.receipts.transactionDate}, 'unixepoch')`,
+					userId: schema.receipts.userId,
+					rawName: schema.products.rawName,
+					productId: schema.receiptItems.productId,
+					productTypeId: schema.products.productTypeId,
+					totalPriceCents: schema.receiptItems.totalPriceCents,
+					pantryRelevant: schema.receiptItems.pantryRelevant,
+				})
+				.from(schema.receiptItems)
+				.innerJoin(
+					schema.receipts,
+					eq(schema.receiptItems.receiptId, schema.receipts.id),
+				)
+				.innerJoin(
+					schema.products,
+					eq(schema.receiptItems.productId, schema.products.id),
+				)
+				.orderBy(schema.receipts.transactionDate, schema.products.rawName);
+		}
+
+		async function receiptOn(day: string, userId = USER_ID): Promise<string> {
+			const rows = await db.select().from(schema.receipts);
+			const row = rows.find(
+				(each) =>
+					each.userId === userId &&
+					each.transactionDate.toISOString().startsWith(day),
+			);
+			if (!row) throw new Error(`no receipt on ${day}`);
+			return row.id;
+		}
+
+		const on = (day: string, ...items: Line[]) =>
+			receipt("Froiz", items, undefined, day);
+
+		it("changes them too when asked, and leaves what was paid alone", async () => {
+			await confirm(
+				on("2026-08-01", eggWhites({ totalPriceCents: 210 })),
+				on(
+					"2026-08-02",
+					// Another spelling of the name and size, and another size.
+					eggWhites({ rawName: "CLARA DE OVO 320ML", totalPriceCents: 220 }),
+					eggWhites({ rawName: "Clara de ovo 500 ml" }),
+				),
+				on("2026-08-03", eggWhites()),
+			);
+
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					await receiptOn("2026-08-03"),
+					on("2026-08-03", fixed()),
+					[0],
+				),
+			).resolves.toEqual({ otherReceipts: 2 });
+
+			const rows = await filed();
+			const small = rows.filter((row) => !row.rawName.includes("500"));
+			expect(small.map((row) => row.totalPriceCents)).toEqual([210, 220, 100]);
+			expect(new Set(small.map((row) => row.productTypeId))).toEqual(
+				new Set(["DAIRY:eggs:liquid-egg-whites"]),
+			);
+			// One product, so one price history.
+			expect(new Set(small.map((row) => row.productId)).size).toBe(1);
+			const large = rows.filter((row) => row.rawName.includes("500"));
+			expect(large.map((row) => row.productTypeId)).toEqual([
+				"DAIRY:eggs:pasteurized-egg-whites",
+			]);
+		});
+
+		it("leaves them alone when not asked", async () => {
+			await confirm(
+				on("2026-08-01", eggWhites()),
+				on("2026-08-02", eggWhites()),
+			);
+			const [other] = await filed();
+
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					await receiptOn("2026-08-02"),
+					on("2026-08-02", fixed()),
+				),
+			).resolves.toEqual({ otherReceipts: 0 });
+
+			const [after, edited] = await filed();
+			expect(after).toEqual(other);
+			expect(edited.productTypeId).toBe("DAIRY:eggs:liquid-egg-whites");
+		});
+
+		it("never touches another account's receipts", async () => {
+			await confirmAs(OTHER_USER_ID, on("2026-08-01", eggWhites()));
+			await confirm(
+				on("2026-08-02", eggWhites()),
+				on("2026-08-03", eggWhites()),
+			);
+			const [theirs] = await filed();
+
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					await receiptOn("2026-08-03"),
+					on("2026-08-03", fixed()),
+					[0],
+				),
+			).resolves.toEqual({ otherReceipts: 1 });
+
+			const rows = await filed();
+			expect(rows.filter((row) => row.userId === OTHER_USER_ID)).toEqual([
+				theirs,
+			]);
+		});
+
+		it("changes nothing anywhere for someone else's receipt", async () => {
+			await confirmAs(OTHER_USER_ID, on("2026-08-01", eggWhites()));
+			await confirm(on("2026-08-02", eggWhites()));
+			const before = await filed();
+
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					await receiptOn("2026-08-01", OTHER_USER_ID),
+					on("2026-08-01", fixed()),
+					[0],
+				),
+			).resolves.toBeNull();
+			expect(await filed()).toEqual(before);
+		});
+
+		it("carries the food flag along, both ways", async () => {
+			await confirm(
+				on("2026-08-01", eggWhites()),
+				on("2026-08-02", eggWhites()),
+			);
+			const id = await receiptOn("2026-08-02");
+			const save = (item: Line) =>
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					id,
+					on("2026-08-02", item),
+					[0],
+				);
+
+			await save(
+				eggWhites({
+					category: "OTHER",
+					subcategory: "Not Food",
+					pantryRelevant: false,
+				}),
+			);
+			expect((await filed()).map((row) => row.pantryRelevant)).toEqual([
+				false,
+				false,
+			]);
+
+			await save(eggWhites());
+			expect((await filed()).map((row) => row.pantryRelevant)).toEqual([
+				true,
+				true,
+			]);
+		});
+
+		it("changes them when a second copy on this receipt already had the fix", async () => {
+			await confirm(
+				on("2026-08-01", eggWhites()),
+				on("2026-08-02", eggWhites(), fixed()),
+			);
+
+			await expect(
+				receiptsServer.updateReceiptForUser(
+					USER_ID,
+					await receiptOn("2026-08-02"),
+					on("2026-08-02", fixed(), fixed()),
+					[0],
+				),
+			).resolves.toEqual({ otherReceipts: 1 });
+			expect(new Set((await filed()).map((row) => row.productTypeId))).toEqual(
+				new Set(["DAIRY:eggs:liquid-egg-whites"]),
+			);
+		});
 	});
 });

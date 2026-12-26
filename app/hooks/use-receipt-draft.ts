@@ -18,6 +18,7 @@ import {
 	removeItem,
 	removeItemDiscount,
 	resumeReceiptDraft,
+	setChangeElsewhere,
 	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
@@ -51,6 +52,7 @@ export type ReceiptDraftActions = {
 	commitItemPackSizeInput: (id: number) => void;
 	setItemPriceInput: (id: number, field: PriceField, value: string) => void;
 	commitItemPriceInput: (id: number, field: PriceField) => void;
+	setItemChangeElsewhere: (id: number, changeElsewhere: boolean) => void;
 	addItem: () => void;
 	removeItem: (id: number) => void;
 	removeItemDiscount: (id: number) => void;
@@ -157,6 +159,12 @@ export function useReceiptDraft(
 		[],
 	);
 
+	const setItemChangeElsewhere = useCallback(
+		(id: number, changeElsewhere: boolean) =>
+			setDraft((prev) => setChangeElsewhere(prev, id, changeElsewhere)),
+		[],
+	);
+
 	const appendItem = useCallback(() => setDraft(addItem), []);
 
 	const dropItem = useCallback(
@@ -188,6 +196,7 @@ export function useReceiptDraft(
 			commitItemPackSizeInput,
 			setItemPriceInput,
 			commitItemPriceInput,
+			setItemChangeElsewhere,
 			addItem: appendItem,
 			removeItem: dropItem,
 			removeItemDiscount: dropItemDiscount,
