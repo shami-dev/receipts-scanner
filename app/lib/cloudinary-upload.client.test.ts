@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadToCloudinary } from "./cloudinary-upload.client";
-import type { ReceiptUploadTicket } from "./receipt-upload";
+import type { ReceiptUploadTicket } from "./receipt-upload-schema";
 
 /**
  * The browser's half of the upload. The one behaviour worth pinning here is

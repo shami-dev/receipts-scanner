@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { lazy, useEffect, useId, useState } from "react";
 import { data, Form, Link, useNavigation, useSearchParams } from "react-router";
 import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
-import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
@@ -15,6 +14,7 @@ import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
 import { describeCount } from "~/lib/format";
 import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
+import { loadChunk } from "~/lib/load-chunk";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
@@ -34,6 +34,15 @@ import { findSameItems } from "~/lib/same-item";
 import { savedReceiptToExtraction } from "~/lib/saved-receipt-draft";
 
 import type { Route } from "./+types/receipts.$id";
+
+// The editor is several times the size of the read-only view, and most visits
+// only look. There is no `<Suspense>` around it on purpose: the view stays up,
+// as during any other navigation, until the editor can be drawn, and the server
+// waits for it before it answers.
+const importEditor = () => import("~/components/receipts/receipt-edit-form");
+const ReceiptEditForm = lazy(async () => ({
+	default: (await loadChunk(importEditor)).ReceiptEditForm,
+}));
 
 const ERROR_MESSAGE =
 	"Couldn't save your changes. The receipt is as it was. Try again.";
@@ -228,6 +237,14 @@ export default function ReceiptDetail({
 	const isDeleting =
 		navigation.state !== "idle" &&
 		navigation.formData?.get("intent") === "delete";
+	// Fetched alongside the editor's data rather than after it.
+	const openingEditor =
+		navigation.state === "loading" &&
+		new URLSearchParams(navigation.location.search).has("edit");
+	useEffect(() => {
+		// Only a head start: a failure is dealt with when it's needed.
+		if (openingEditor) importEditor().catch(() => undefined);
+	}, [openingEditor]);
 
 	return (
 		<main className="container mx-auto max-w-6xl">

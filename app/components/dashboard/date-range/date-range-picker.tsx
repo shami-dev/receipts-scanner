@@ -1,8 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CalendarBlankIcon, CaretDownIcon } from "~/components/icons";
-import { CustomRangePanel } from "./custom-range-panel";
+import { loadChunk } from "~/lib/load-chunk";
 import { PresetMenu } from "./preset-menu";
+
+// The calendar is most of this control's code and few visits open it, so it is
+// fetched when the popover opens — ahead of the "Custom range…" click.
+const importCalendar = () => import("./custom-range-panel");
+type Calendar = Awaited<ReturnType<typeof importCalendar>>["CustomRangePanel"];
 
 /**
  * The dashboard's period control: a menu-button in the sticky header that opens
@@ -39,12 +44,32 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
 	const [open, setOpen] = useState(false);
 	const [view, setView] = useState<"presets" | "calendar">("presets");
+	const [CustomRangePanel, setCustomRangePanel] = useState<Calendar | null>(
+		null,
+	);
+	/** Counts the times the popover was opened. */
+	const openingRef = useRef(0);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const panelId = useId();
 
 	function close() {
 		setOpen(false);
+	}
+
+	// The presets stay up until the calendar is here, and for good if it can't
+	// be fetched: offline, a range picked in it couldn't be loaded either.
+	async function showCalendar() {
+		const opening = openingRef.current;
+		try {
+			const panel = (await loadChunk(importCalendar)).CustomRangePanel;
+			// Closed and opened again meanwhile: that click was for the last time.
+			if (openingRef.current !== opening) return;
+			setCustomRangePanel(() => panel);
+			setView("calendar");
+		} catch (error) {
+			console.error("Couldn't load the calendar", error);
+		}
 	}
 
 	// Close on a click anywhere outside the panel and the trigger.
@@ -105,9 +130,11 @@ export function DateRangePicker({
 	// Land focus inside the panel on open and on each view switch — imperatively,
 	// so no `autoFocus` prop (Biome a11y). `view` is a dependency precisely
 	// because the target element changes when the view does, though the effect
-	// body reads it only through the DOM.
+	// body reads it only through the DOM. A layout effect, so focus is back inside
+	// before the check above looks: the calendar arrives outside any click, when
+	// ordinary effects can run a frame late, and the popover would close.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-run on view switch is intentional
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!open) return;
 		panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
 	}, [open, view]);
@@ -134,8 +161,11 @@ export function DateRangePicker({
 					if (open) {
 						setOpen(false);
 					} else {
+						openingRef.current++;
 						setView("presets");
 						setOpen(true);
+						// Only a head start: a failure is dealt with when it's needed.
+						importCalendar().catch(() => undefined);
 					}
 				}}
 			>
@@ -154,12 +184,12 @@ export function DateRangePicker({
 					tabIndex={-1}
 					className="absolute top-full right-0 z-50 mt-2 w-88 max-w-[calc(100vw-2rem)] rounded-box border border-hairline bg-base-100 shadow-lg"
 				>
-					{view === "presets" ? (
+					{view === "presets" || !CustomRangePanel ? (
 						<PresetMenu
 							activeId={activeId}
 							presetHref={presetHref}
 							onNavigate={closeBeforeNavigate}
-							onCustom={() => setView("calendar")}
+							onCustom={() => void showCalendar()}
 						/>
 					) : (
 						<CustomRangePanel

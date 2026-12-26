@@ -25,6 +25,8 @@ import {
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 
+// The only tabs in the app are the galleries' own, so app.css leaves them out.
+import "daisyui/components/tab.css";
 import type { Route } from "./+types/dev.flow-b";
 
 /**

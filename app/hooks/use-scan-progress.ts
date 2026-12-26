@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-	countScanned,
-	type ScanProgressFile,
-	ScanProgressResponseSchema,
-} from "~/lib/scan-progress";
+import { loadUploadSchemas } from "~/lib/cloudinary-upload.client";
+import { countScanned, type ScanProgressFile } from "~/lib/scan-progress";
 
 /** A receipt takes about 20 seconds to read, so this keeps up without fuss. */
 const POLL_MS = 3_000;
@@ -32,6 +29,7 @@ export function useScanProgress(files: readonly ScanProgressFile[]): number {
 			if (asking || document.visibilityState !== "visible") return;
 			asking = true;
 			try {
+				const { ScanProgressResponseSchema } = await loadUploadSchemas();
 				const response = await fetch(`/resources/scan-progress?${query}`, {
 					signal: controller.signal,
 				});

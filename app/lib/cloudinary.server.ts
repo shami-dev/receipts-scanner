@@ -6,11 +6,8 @@ import {
 	EXTENSION_BY_TYPE,
 	RESOURCE_TYPE_BY_TYPE,
 } from "./file-type";
-import {
-	FILE_TOO_LARGE_MESSAGE,
-	MAX_FILE_SIZE_BYTES,
-	type ReceiptUploadTicket,
-} from "./receipt-upload";
+import { FILE_TOO_LARGE_MESSAGE, MAX_FILE_SIZE_BYTES } from "./receipt-upload";
+import type { ReceiptUploadTicket } from "./receipt-upload-schema";
 
 function getConfig() {
 	const env = requireCloudinaryEnv();

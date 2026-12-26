@@ -54,11 +54,13 @@ import {
 	FILE_TOO_LARGE_MESSAGE,
 	MAX_BATCH_FILES,
 	MAX_FILE_SIZE_BYTES,
-	type ReceiptUploadTicket,
 	TOO_MANY_FILES_MESSAGE,
+} from "~/lib/receipt-upload";
+import {
+	type ReceiptUploadTicket,
 	type UploadedFileRef,
 	UploadedFileRefSchema,
-} from "~/lib/receipt-upload";
+} from "~/lib/receipt-upload-schema";
 import {
 	forgetUploadFiles,
 	loadUploadFiles,

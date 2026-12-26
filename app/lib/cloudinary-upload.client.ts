@@ -1,11 +1,9 @@
 import { type DetectableFileType, detectFileType } from "./file-type";
-import {
-	CloudinaryUploadResponseSchema,
-	type PreflightRequest,
-	type PreflightResponse,
-	PreflightResponseSchema,
-	type ReceiptUploadTicket,
-} from "./receipt-upload";
+import type { PreflightRequest } from "./receipt-upload";
+import type {
+	PreflightResponse,
+	ReceiptUploadTicket,
+} from "./receipt-upload-schema";
 
 /**
  * The browser's half of the upload.
@@ -33,6 +31,8 @@ import {
 export async function readReceiptFile(
 	file: File,
 ): Promise<{ hash: string; fileType: DetectableFileType | null }> {
+	// Only a head start on the check that comes next, which reports a failure.
+	loadUploadSchemas().catch(() => undefined);
 	const bytes = await file.arrayBuffer();
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	const hash = Array.from(new Uint8Array(digest))
@@ -42,6 +42,22 @@ export async function readReceiptFile(
 }
 
 const GENERIC_ERROR = "Couldn't check this receipt. Try again.";
+
+/**
+ * Fetched on the first file, then kept by the browser for the rest. The likely
+ * reason it fails is a tab left open across a deploy, and only a reload gets
+ * past that. The picked files are kept through one.
+ */
+export async function loadUploadSchemas() {
+	try {
+		return await import("./receipt-upload-schema");
+	} catch (error) {
+		throw new Error(
+			"Couldn't check this receipt. Reload the page and try again.",
+			{ cause: error },
+		);
+	}
+}
 
 /**
  * Asks the server what this file is and, when it should be uploaded, where to
@@ -58,6 +74,8 @@ export async function preflightReceipt(
 	fileType: DetectableFileType,
 ): Promise<PreflightResponse> {
 	const body: PreflightRequest = { hash, fileType };
+	// First, so a check whose answer couldn't be read isn't spent.
+	const { PreflightResponseSchema } = await loadUploadSchemas();
 	const response = await fetch("/api/check-duplicate", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -91,6 +109,7 @@ export async function uploadToCloudinary(
 	file: File,
 	ticket: ReceiptUploadTicket,
 ): Promise<string> {
+	const { CloudinaryUploadResponseSchema } = await loadUploadSchemas();
 	const form = new FormData();
 	for (const [key, value] of Object.entries(ticket.fields)) {
 		form.append(key, value);

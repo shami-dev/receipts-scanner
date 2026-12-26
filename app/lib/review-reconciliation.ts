@@ -11,16 +11,17 @@
  * `ean`) have no representation in the review UI and are deliberately left
  * unrendered.
  *
- * Everything here is client-safe: `reconcileReceipt` and `toReconciliationReceipt`
- * are pure and not `*.server.ts`, and zod already ships to the browser via
- * `receipt-upload.ts`, so wiring this into the route adds nothing to the bundle
- * that was not already there.
+ * Everything here is client-safe and light: `reconcileReceipt` is pure and not
+ * `*.server.ts`. `toReconciliationReceipt`, which does the same bridging for a
+ * whole extraction, is left alone because its module builds the Zod schemas,
+ * and the read-only receipt page would download all of Zod for it.
  */
-import type { CanonicalReceipt } from "~/lib/extraction-schema";
-import { toReconciliationReceipt } from "~/lib/extraction-schema";
 import { lineDiscountCents } from "~/lib/line-discount";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
-import { reconcileReceipt } from "~/lib/reconciliation";
+import {
+	type ReconciliationReceipt,
+	reconcileReceipt,
+} from "~/lib/reconciliation";
 
 export interface DraftReconciliation {
 	/**
@@ -66,26 +67,12 @@ export interface DraftReconciliation {
  * is the oracle's — `matches` is its verdict, not a threshold reimplemented here.
  */
 export function reconcileDraft(draft: ReceiptDraft): DraftReconciliation {
-	// `toReconciliationReceipt` wants a `CanonicalReceipt` and only reads the
-	// totals, the basket discount, and each line's money — all of which the
-	// draft carries. `satisfies` documents the shape; it is not parse-valid
-	// (an empty `items` list or a noon-UTC `transactionDate` would fail the
-	// schema at runtime), but nothing here calls `.parse()`. `receiptKind` /
-	// `pantryRelevant` are required by the shared extraction contract but the
-	// app does not carry them on the draft (food-only tracker), so inert
-	// placeholders stand in — `toReconciliationReceipt` never reads them.
-	const canonical = {
-		store: { name: draft.store.name, address: draft.store.address ?? "" },
-		transactionDate: draft.transactionDate,
-		currency: draft.currency,
-		receiptKind: "receipt",
-		pantryRelevant: true,
+	// Only what the `total` oracle reads; the draft's items already have its shape.
+	const lineInput: ReconciliationReceipt = {
 		totalPaidCents: draft.totalPaidCents,
 		basketDiscountCents: draft.basketDiscountCents,
 		items: draft.items.map((entry) => entry.item),
-	} satisfies CanonicalReceipt;
-
-	const lineInput = toReconciliationReceipt(canonical);
+	};
 	// The deposit goes to the oracle as one more line, so `matches` covers
 	// `Items − Discounts + Deposits = Total paid` with the oracle's own
 	// tolerance; it is left out of `linesTotalCents`, which is the items alone.
