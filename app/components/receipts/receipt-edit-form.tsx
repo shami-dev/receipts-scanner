@@ -15,9 +15,11 @@ import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
+import { useKeptDraft } from "~/hooks/use-kept-draft";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { describeCount } from "~/lib/format";
+import { savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import {
 	createReceiptDraft,
@@ -40,6 +42,7 @@ interface ReceiptEditFormProps {
 	/** The items a search on `/receipts` found, by position as saved. */
 	matchedItems: number[];
 	knownProductTypes: Record<string, string[]>;
+	receiptId: string;
 	/** Where Cancel goes: the receipt's read-only view. */
 	viewHref: string;
 	serverError: string | null;
@@ -62,6 +65,7 @@ export function ReceiptEditForm({
 	filename,
 	matchedItems,
 	knownProductTypes,
+	receiptId,
 	viewHref,
 	serverError,
 }: ReceiptEditFormProps) {
@@ -83,6 +87,14 @@ export function ReceiptEditForm({
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const isDirty = changes.length > 0;
 	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
+	const basis = useMemo(() => JSON.stringify(extracted), [extracted]);
+	const dropKeptEdits = useKeptDraft({
+		id: savedDraftId(receiptId),
+		basis,
+		draft,
+		isDirty,
+		onRestore: actions.replaceDraft,
+	});
 	const errorMessage =
 		clientError ??
 		(!isSaving && serverError != null && !serverErrorDismissed
@@ -276,7 +288,13 @@ export function ReceiptEditForm({
 				</div>
 			</form>
 
-			<UnsavedChangesDialog {...unsavedChangesGuard} />
+			<UnsavedChangesDialog
+				{...unsavedChangesGuard}
+				onLeave={() => {
+					dropKeptEdits();
+					unsavedChangesGuard.onLeave();
+				}}
+			/>
 		</>
 	);
 }

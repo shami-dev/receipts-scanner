@@ -43,6 +43,7 @@ function itemRows(
 					filename={null}
 					matchedItems={matchedItems}
 					knownProductTypes={{}}
+					receiptId="r1"
 					viewHref="/receipts/1"
 					serverError={null}
 				/>

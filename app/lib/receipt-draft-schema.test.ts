@@ -12,7 +12,7 @@ import {
 import {
 	parseReceiptDraft,
 	parseReceiptDraftJson,
-} from "~/lib/receipt-draft-schema.server";
+} from "~/lib/receipt-draft-schema";
 
 const EXTRACTED: ExtractedReceipt = {
 	store: { name: "CONTINENTE", address: "Rua Joao Mendonca, 505" },

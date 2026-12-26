@@ -1,5 +1,5 @@
 import { data, redirect } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * `clientAction` turns a scan whose answer never arrived (iOS Safari drops the
@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("~/lib/rate-limit.server", () => ({}));
 vi.mock("~/lib/receipt-ingest.server", () => ({}));
 vi.mock("~/lib/upload-batch.server", () => ({}));
+const settleSentUploadFiles = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("~/lib/saved-upload-files", () => ({ settleSentUploadFiles }));
 
 const { clientAction } = await import("./upload");
 
@@ -98,5 +100,40 @@ describe("upload clientAction", () => {
 				),
 			),
 		).rejects.toBe(error);
+	});
+});
+
+describe("upload clientAction and the files kept in the browser", () => {
+	beforeEach(() => settleSentUploadFiles.mockClear());
+
+	async function scan(serverAction: () => Promise<unknown>) {
+		await clientAction(args("scan", serverAction)).catch(() => undefined);
+	}
+
+	it("lets them go once the server has answered", async () => {
+		await scan(async () => ({ scannedCount: 2 }));
+		await scan(async () => {
+			throw redirect("/to-review/receipt?token=t");
+		});
+		expect(settleSentUploadFiles.mock.calls).toEqual([[false], [false]]);
+	});
+
+	it("keeps them when the daily limit refused the batch", async () => {
+		await scan(async () => ({ error: "no", quotaExhausted: true }));
+		expect(settleSentUploadFiles.mock.calls).toEqual([[true]]);
+	});
+
+	it("keeps them when the session had ended", async () => {
+		await scan(async () => {
+			throw redirect("/login");
+		});
+		expect(settleSentUploadFiles.mock.calls).toEqual([[true]]);
+	});
+
+	it("leaves them marked as sent when no answer arrived", async () => {
+		await scan(async () => {
+			throw new TypeError("Load failed");
+		});
+		expect(settleSentUploadFiles).not.toHaveBeenCalled();
 	});
 });

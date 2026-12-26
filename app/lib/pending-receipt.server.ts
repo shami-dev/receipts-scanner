@@ -3,7 +3,7 @@ import { and, asc, count, eq, gt, inArray, max } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
-import { parseReceiptDraft } from "~/lib/receipt-draft-schema.server";
+import { parseReceiptDraft } from "~/lib/receipt-draft-schema";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;

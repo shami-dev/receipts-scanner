@@ -30,6 +30,8 @@ import {
 } from "~/lib/receipt-draft";
 
 export type ReceiptDraftActions = {
+	/** Swaps in a whole draft: edits kept across a reload. */
+	replaceDraft: (draft: ReceiptDraft) => void;
 	setStoreField: (field: "name" | "address", value: string) => void;
 	setTransactionDate: (isoDate: string) => void;
 	setTotalPaidInput: (value: string) => void;
@@ -170,6 +172,7 @@ export function useReceiptDraft(
 	return {
 		draft,
 		actions: {
+			replaceDraft: setDraft,
 			setStoreField,
 			setTransactionDate,
 			setTotalPaidInput,
