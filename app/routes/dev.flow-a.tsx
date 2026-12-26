@@ -145,7 +145,7 @@ function Selection() {
 				sub="Checked against your library. Nothing has been scanned yet."
 			/>
 
-			<Dropzone variant="compact" accept={ACCEPT} maxFiles={5} />
+			<Dropzone variant="compact" accept={ACCEPT} maxFiles={5} isFull />
 
 			<Panel
 				title="Ready to scan"
