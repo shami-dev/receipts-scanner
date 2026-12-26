@@ -1,14 +1,23 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClient } from "@libsql/client";
+import { type Client, createClient } from "@libsql/client";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub, RouterContextProvider } from "react-router";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import routes from "~/routes";
 
@@ -77,19 +86,36 @@ function request(path: string, init: RequestInit = {}, cookie = demoCookie) {
 	return new Request(`http://localhost${path}`, { ...init, headers });
 }
 
+async function tableNames(client: Client): Promise<string[]> {
+	const { rows } = await client.execute(
+		"select name from sqlite_master where type = 'table' order by name",
+	);
+	return rows.map(({ name }) => String(name));
+}
+
 /** Every row of every table, to compare before and after. */
 async function snapshot(): Promise<string> {
 	const client = createClient({ url: databaseUrl });
-	const tables = await client.execute(
-		"select name from sqlite_master where type = 'table' order by name",
-	);
 	const contents: Record<string, unknown> = {};
-	for (const { name } of tables.rows) {
+	for (const name of await tableNames(client)) {
 		const { rows } = await client.execute(`select * from "${name}"`);
-		contents[String(name)] = rows;
+		contents[name] = rows;
 	}
 	client.close();
 	return JSON.stringify(contents);
+}
+
+/** Empties every table, so no test sees what another one left behind. */
+async function emptyDatabase(): Promise<void> {
+	const client = createClient({ url: databaseUrl });
+	const deletes = (await tableNames(client)).map(
+		(name) => `delete from "${name}";`,
+	);
+	// Off for this connection only, so the tables can go in any order.
+	await client.executeMultiple(
+		`pragma foreign_keys = off; ${deletes.join(" ")}`,
+	);
+	client.close();
 }
 
 function post(file: string, fields: Record<string, string>, cookie = "") {
@@ -153,23 +179,32 @@ beforeAll(async () => {
 	demoCookie = asCookie(await demo.startDemoCookie());
 });
 
+// Every test starts from the sample account alone, with nothing saved in it.
+beforeEach(async () => {
+	await emptyDatabase();
+	const { db, schema } = await import("../../db");
+	await db
+		.insert(schema.user)
+		.values({ id: demo.DEMO_USER.id, email: demo.DEMO_USER.email });
+	sendResetEmail.mockClear();
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
 afterAll(() => {
 	rmSync(directory, { recursive: true, force: true });
 });
 
-// First, while the database has no sample account yet.
 describe("opening the demo", () => {
 	it("answers 404 until the sample account is loaded", async () => {
+		await emptyDatabase();
 		const { loader } = await load("routes/demo.ts");
 		const response = await outcome(() =>
 			loader?.({ request: request("/demo", {}, "") }),
 		);
 		expect(response).toMatchObject({ status: 404 });
-
-		const { db, schema } = await import("../../db");
-		await db
-			.insert(schema.user)
-			.values({ id: demo.DEMO_USER.id, email: demo.DEMO_USER.email });
 	});
 
 	it("sets the cookie and opens the dashboard with a full page load", async () => {
@@ -268,6 +303,9 @@ describe("who a request acts as", () => {
 		expect(signUp).toMatchObject({ init: { status: 422 } });
 
 		// The same form does send for a real account, so the check above bites.
+		await auth.api.signUpEmail({
+			body: { name: "Bo", email: "bo@example.test", password: "password1" },
+		});
 		await post("routes/auth/forgot-password.tsx", { email: "bo@example.test" });
 		expect(sendResetEmail).toHaveBeenCalledOnce();
 	});
@@ -338,7 +376,7 @@ describe("what the demo pages load", () => {
 	let receiptId = "";
 	let token = "";
 
-	beforeAll(async () => {
+	beforeEach(async () => {
 		const { db, schema } = await import("../../db");
 		const { persistExtractedReceipts } = await import("~/lib/receipts.server");
 		const { setPendingReceipt } = await import("~/lib/pending-receipt.server");
@@ -580,7 +618,6 @@ describe("what the demo pages load", () => {
 	});
 });
 
-// Last: loading the samples replaces the rows the tests above work with.
 describe("with the sample receipts loaded", () => {
 	const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -594,11 +631,13 @@ describe("with the sample receipts loaded", () => {
 		return row;
 	}
 
-	beforeAll(async () => {
+	beforeEach(async () => {
 		const { seedDemo } = await import("~/lib/demo-data.server");
 		await seedDemo(new Date(Date.now() - 5 * WEEK_MS));
 	});
 
+	// The only test here that may let the dates refresh: the process remembers
+	// it did, and wouldn't move the next test's old dates.
 	it("brings old dates up to this week for an open demo cookie", async () => {
 		const old = await newestReceipt();
 		// Neither a guest nor a refused write moves them.
