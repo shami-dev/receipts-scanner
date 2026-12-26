@@ -1,4 +1,10 @@
 import { Link } from "react-router";
+import {
+	itemRowId,
+	SEARCH_MATCH,
+	SearchMatchLabel,
+	useScrollToSearchMatch,
+} from "~/components/receipts/search-match";
 import { ItemSummary } from "~/components/review/item-summary";
 import { ReceiptSummary } from "~/components/review/receipt-summary";
 import { ReviewPreview } from "~/components/review/review-preview";
@@ -18,6 +24,8 @@ interface ReceiptViewProps {
 	storeName: string;
 	previewUrl: string | null;
 	filename: string | null;
+	/** The items a search on `/receipts` found, by position. */
+	matchedItems: number[];
 	/** Edit and Delete. Omit where the receipt can't be changed (the demo). */
 	manage?: { editHref: string; onDelete: () => void };
 }
@@ -37,8 +45,10 @@ export function ReceiptView({
 	storeName,
 	previewUrl,
 	filename,
+	matchedItems,
 	manage,
 }: ReceiptViewProps) {
+	useScrollToSearchMatch();
 	const { receipt, store } = extracted;
 	const draft = createReceiptDraft(extracted);
 	const reconciliation = reconcileDraft(draft);
@@ -128,37 +138,50 @@ export function ReceiptView({
 							</div>
 						}
 					>
-						{receipt.items.map((item, index) => (
-							<li
-								// Saved lines have no identity the page is given, and the
-								// list is never reordered here.
-								// biome-ignore lint/suspicious/noArrayIndexKey: static, read-only list
-								key={index}
-								className="flex px-5 py-4"
-							>
-								<ItemSummary
-									title={item.productType.trim() || item.rawName.trim()}
-									{...formatLinePrice(
-										item.totalPriceCents,
-										lineDiscountCents(item),
-										receipt.currency,
+						{receipt.items.map((item, index) => {
+							const matched = matchedItems.includes(index);
+							return (
+								<li
+									// Saved lines have no identity the page is given, and the
+									// list is never reordered here.
+									// biome-ignore lint/suspicious/noArrayIndexKey: static, read-only list
+									key={index}
+									data-search-match={matched || undefined}
+									className={`flex flex-col gap-2 scroll-mt-4 px-5 py-4 ${matched ? SEARCH_MATCH : ""}`}
+								>
+									{matched && <SearchMatchLabel />}
+									<ItemSummary
+										title={item.productType.trim() || item.rawName.trim()}
+										{...formatLinePrice(
+											item.totalPriceCents,
+											lineDiscountCents(item),
+											receipt.currency,
+										)}
+										priceDetails={purchaseDetails(item, receipt.currency)}
+										printedName={item.rawName.trim()}
+										categoryPath={[
+											CATEGORY_DISPLAY_NAMES[item.category],
+											item.subcategory.trim(),
+										]
+											.filter(Boolean)
+											.join(" → ")}
+										badges={
+											item.pantryRelevant === false ? (
+												<Badge tone="info">Not food</Badge>
+											) : undefined
+										}
+									/>
+									{matched && manage && (
+										<Link
+											to={`${manage.editHref}#${itemRowId(index)}`}
+											className="text-link focus-ring self-start text-sm"
+										>
+											Edit item
+										</Link>
 									)}
-									priceDetails={purchaseDetails(item, receipt.currency)}
-									printedName={item.rawName.trim()}
-									categoryPath={[
-										CATEGORY_DISPLAY_NAMES[item.category],
-										item.subcategory.trim(),
-									]
-										.filter(Boolean)
-										.join(" → ")}
-									badges={
-										item.pantryRelevant === false ? (
-											<Badge tone="info">Not food</Badge>
-										) : undefined
-									}
-								/>
-							</li>
-						))}
+								</li>
+							);
+						})}
 					</Panel>
 				</div>
 			</div>

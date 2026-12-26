@@ -22,7 +22,7 @@ import {
 	seedWithDateSwap,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
-import { chainOf, isKnownChain, matchesStoreSearch } from "~/lib/store-chain";
+import { chainOf, isKnownChain } from "~/lib/store-chain";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -63,7 +63,6 @@ describe("the sample receipts", () => {
 		for (const { store } of everything) {
 			expect(chainOf(store.name, store.address)).toBe(store.name);
 			expect(isKnownChain(store.name)).toBe(false);
-			expect(matchesStoreSearch(store, "continente")).toBe(false);
 		}
 	});
 

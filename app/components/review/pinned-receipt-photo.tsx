@@ -29,6 +29,17 @@ export function belowPinnedPhoto(previewUrl: string | null): string {
 }
 
 /**
+ * For an item the page scrolls to by itself: its top lands just below the
+ * pinned strip, or below the screen's edge where nothing is pinned. The strip
+ * is measured as in `belowPinnedPhoto`.
+ */
+export function clearOfPinnedPhoto(previewUrl: string | null): string {
+	return previewUrl
+		? "scroll-mt-4 max-lg:[@media(min-height:32rem)]:scroll-mt-[calc(max(25svh,10rem)+6rem)]"
+		: "scroll-mt-4";
+}
+
+/**
  * The receipt photo on the two editors, kept in view while the fields scroll
  * so a price can be checked against the paper without scrolling back up.
  *

@@ -21,7 +21,10 @@ const raspberries: ExtractedReceiptItem = {
 };
 
 /** Each item row of the saved-receipt editor, as it is first drawn. */
-function itemRows(items: ExtractedReceiptItem[]): string[] {
+function itemRows(
+	items: ExtractedReceiptItem[],
+	matchedItems: number[] = [],
+): string[] {
 	const Stub = createRoutesStub([
 		{
 			path: "/",
@@ -38,6 +41,7 @@ function itemRows(items: ExtractedReceiptItem[]): string[] {
 					}}
 					previewUrl={null}
 					filename={null}
+					matchedItems={matchedItems}
 					knownProductTypes={{}}
 					viewHref="/receipts/1"
 					serverError={null}
@@ -80,5 +84,13 @@ describe("ReceiptEditForm", () => {
 		expect(isOpen(fine)).toBe(false);
 		expect(isOpen(unfinished)).toBe(true);
 		expect(fieldsHidden(unfinished)).toBe(false);
+	});
+
+	it("marks the items a search found, still folded", () => {
+		const [other, found] = itemRows([raspberries, raspberries], [1]);
+		expect(other).not.toContain("data-search-match");
+		expect(found).toContain("data-search-match");
+		expect(found).toContain("Matches your search.");
+		expect(isOpen(found)).toBe(false);
 	});
 });

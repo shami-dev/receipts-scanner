@@ -26,7 +26,7 @@ function wordsOf(name: string): string[] {
 }
 
 /** The word, and every singular it could be the English plural of. */
-function singularForms(word: string): string[] {
+export function singularForms(word: string): string[] {
 	const forms = [word];
 	const add = (ending: string, singular: string) => {
 		const stem = word.slice(0, -ending.length);

@@ -181,25 +181,6 @@ export function chainKeyOf(storeName: string, address: string | null): string {
 	return normalizeStoreName(chainOf(storeName, address));
 }
 
-/**
- * Whether a `/receipts` store search finds this store: every word of the query
- * has to appear, whole or in part, in the store's chain or its own name. So
- * "continente", "bom sucesso" and "continente bom sucesso" all find
- * `CBD BOM SUCESSO`. Case, accents and punctuation don't count — the text is
- * read both with `WELL'S` as two words and as `WELLS` — and a query with no
- * letters or digits finds everything.
- */
-export function matchesStoreSearch(
-	store: { name: string; address: string | null },
-	query: string,
-): boolean {
-	const names = `${chainOf(store.name, store.address)} ${store.name}`;
-	const text = `${normalize(names)} ${normalize(names.replace(/['’´.]/g, ""))}`;
-	return normalize(query)
-		.split(" ")
-		.every((word) => text.includes(word));
-}
-
 /** Whether a chain name came from the map (a real chain) rather than being a
  *  single independent store's own confirmed name. */
 export function isKnownChain(name: string): boolean {

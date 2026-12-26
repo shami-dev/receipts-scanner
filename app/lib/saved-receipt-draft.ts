@@ -1,5 +1,8 @@
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type {
+	ExtractedReceipt,
+	ExtractedReceiptItem,
+} from "~/lib/openai.server";
 import {
 	asPacksSold,
 	linePackSize,
@@ -12,7 +15,7 @@ import {
 	CATEGORY_DISPLAY_NAMES,
 	isValidCategoryId,
 } from "~/lib/receipt-taxonomy";
-import type { ReceiptDetail } from "~/lib/receipts.server";
+import type { ReceiptDetail, ReceiptDetailItem } from "~/lib/receipts.server";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
 /**
@@ -22,15 +25,45 @@ import { isMeasuredUnit } from "~/lib/reconciliation";
  * the price (`toNetLine`). Read back as it is, that would pass for a price per
  * kg nobody printed.
  */
-function savedUnitPriceCents(
-	item: ReceiptDetail["items"][number],
-): number | null {
+function savedUnitPriceCents(item: ReceiptDetailItem): number | null {
 	const isStandIn =
 		item.unit !== null &&
 		isMeasuredUnit(item.unit) &&
 		item.quantityPrinted === null &&
 		item.unitPriceCents === item.totalPriceCents;
 	return isStandIn ? null : item.unitPriceCents;
+}
+
+/** One saved item in the extraction's shape; see `savedReceiptToExtraction`. */
+export function savedItemToExtraction(
+	item: ReceiptDetailItem,
+): ExtractedReceiptItem {
+	return asPacksSold({
+		rawName: item.rawName,
+		category: isValidCategoryId(item.categoryId) ? item.categoryId : "OTHER",
+		subcategory: item.subcategoryName,
+		productType: item.productTypeName,
+		// `?? item.quantity` (the net, already-defaulted column) would be
+		// wrong here: a genuinely unprinted amount on a row that HAS these
+		// columns must stay `null`, not silently become the net default —
+		// see `savedReceiptToExtraction`. Only a row that predates the columns
+		// (`unit === null`) falls back to the net quantity at all.
+		quantity: item.unit === null ? item.quantity : item.quantityPrinted,
+		unit: item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
+		unitPriceCents: savedUnitPriceCents(item),
+		grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
+		discountCents: item.discountCents ?? 0,
+		totalPriceCents: item.totalPriceCents,
+		taxClass: item.taxClass ?? "?",
+		taxRatePercent: item.taxRatePercent ?? 0,
+		originalUnitPriceCents: item.originalUnitPriceCents ?? undefined,
+		loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
+		discountPercent: item.discountPercent ?? undefined,
+		pantryRelevant: item.pantryRelevant,
+		...(item.packSize !== null && {
+			knownPackSize: { size: item.packSize },
+		}),
+	});
 }
 
 /**
@@ -67,37 +100,7 @@ export function savedReceiptToExtraction(
 			totalPaidCents: receipt.totalPaidCents,
 			depositCents: receipt.depositCents,
 			currency: receipt.currency,
-			items: receipt.items.map((item) =>
-				asPacksSold({
-					rawName: item.rawName,
-					category: isValidCategoryId(item.categoryId)
-						? item.categoryId
-						: "OTHER",
-					subcategory: item.subcategoryName,
-					productType: item.productTypeName,
-					// `?? item.quantity` (the net, already-defaulted column) would be
-					// wrong here: a genuinely unprinted amount on a row that HAS these
-					// columns must stay `null`, not silently become the net default —
-					// see the docstring above. Only a row that predates the columns
-					// (`unit === null`) falls back to the net quantity at all.
-					quantity: item.unit === null ? item.quantity : item.quantityPrinted,
-					unit:
-						item.unit ?? (Number.isInteger(item.quantity) ? "pieces" : "kg"),
-					unitPriceCents: savedUnitPriceCents(item),
-					grossPriceCents: item.grossPriceCents ?? item.totalPriceCents,
-					discountCents: item.discountCents ?? 0,
-					totalPriceCents: item.totalPriceCents,
-					taxClass: item.taxClass ?? "?",
-					taxRatePercent: item.taxRatePercent ?? 0,
-					originalUnitPriceCents: item.originalUnitPriceCents ?? undefined,
-					loyaltyDiscountCents: item.loyaltyDiscountCents ?? undefined,
-					discountPercent: item.discountPercent ?? undefined,
-					pantryRelevant: item.pantryRelevant,
-					...(item.packSize !== null && {
-						knownPackSize: { size: item.packSize },
-					}),
-				}),
-			),
+			items: receipt.items.map(savedItemToExtraction),
 		},
 	};
 }
