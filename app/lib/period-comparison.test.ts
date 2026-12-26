@@ -336,7 +336,7 @@ describe("buildPeriodComparison", () => {
 		expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
 	});
 
-	describe("year labels", () => {
+	describe("year-long labels", () => {
 		const bars = (id: string, from: Date, to: Date) => {
 			const c = buildPeriodComparison({
 				plan: plan(id, { from, to }, to),
@@ -367,10 +367,33 @@ describe("buildPeriodComparison", () => {
 			expect(c?.headline?.detail).toBe("Compared with 7 Jan – 31 Dec 2025");
 		});
 
-		it("keeps the dates where last 12 months crosses a year end", () => {
+		it("names the windows where last 12 months crosses a year end", () => {
 			const c = bars("12months", new Date(2025, 9, 1), now);
 			expect(c?.bars.map((b) => b.label)).toEqual([
-				"13 Oct 2024 – 30 Sept 2025",
+				"Previous 12 months",
+				"Last 12 months",
+			]);
+			expect(c?.bars[1].datesText).toBe("1 Oct 2025 – 18 Sept 2026");
+			expect(c?.headline?.detail).toBe(
+				"Compared with 13 Oct 2024 – 30 Sept 2025",
+			);
+		});
+
+		it("names the windows on 31 December of a leap year, 366 days long", () => {
+			const c = bars("12months", new Date(2028, 0, 1), new Date(2028, 11, 31));
+			expect(c?.bars.map((b) => b.label)).toEqual([
+				"Previous 12 months",
+				"Last 12 months",
+			]);
+		});
+
+		it("keeps the dates with nothing to compare", () => {
+			const c = build(
+				plan("12months", { from: new Date(2025, 9, 1), to: now }),
+				totals(93_779, 82),
+				totals(0, 0),
+			);
+			expect(c?.bars.map((b) => b.label)).toEqual([
 				"1 Oct 2025 – 18 Sept 2026",
 			]);
 		});
