@@ -27,7 +27,6 @@ interface DateRangePickerProps {
 	presetHref: (id: string) => string;
 	/** The page's current params with `range`/`from`/`to` stripped — carried as the custom-range form's hidden fields so the rest of the query survives the submit. */
 	customRangeParams: URLSearchParams;
-	className?: string;
 }
 
 export function DateRangePicker({
@@ -37,7 +36,6 @@ export function DateRangePicker({
 	customTo,
 	presetHref,
 	customRangeParams,
-	className,
 }: DateRangePickerProps) {
 	const [open, setOpen] = useState(false);
 	const [view, setView] = useState<"presets" | "calendar">("presets");
@@ -124,7 +122,7 @@ export function DateRangePicker({
 	}
 
 	return (
-		<div className={`relative shrink-0 ${className ?? ""}`}>
+		<div className="relative shrink-0">
 			<button
 				ref={triggerRef}
 				type="button"

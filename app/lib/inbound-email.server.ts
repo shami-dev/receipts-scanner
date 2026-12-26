@@ -1021,15 +1021,6 @@ export async function listScanningInboundEmails(
 	return (await listInboundEmailsToShow(userId, options)).scanning;
 }
 
-/** How many failed emails are waiting for a look — folded into the nav badge. */
-export async function countFailedInboundEmails(
-	userId: string,
-	options: { request?: Request } = {},
-): Promise<number> {
-	const rows = await listFailedInboundEmails(userId, options);
-	return rows.length;
-}
-
 /** "Dismiss" on a failed-email row — hides it without touching any receipt. */
 export async function dismissInboundEmail(
 	emailId: string,

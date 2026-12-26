@@ -90,7 +90,7 @@ export const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
  * Cloudinary's side or a server bug should fail loudly here, not surface as
  * "upload succeeded" with a `publicId` that turns out to be `undefined`.
  */
-export const ReceiptUploadTicketSchema = z.object({
+const ReceiptUploadTicketSchema = z.object({
 	/** Where the browser POSTs the file. */
 	url: z.string(),
 	/** Form fields to send alongside it, signed as a set. */

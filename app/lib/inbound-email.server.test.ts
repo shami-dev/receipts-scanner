@@ -894,7 +894,7 @@ describe("listing failed emails for the To review list", () => {
 			},
 		]);
 		// Nothing to act on yet, so it isn't counted as waiting on the user.
-		expect(await inbound.countFailedInboundEmails(USER_ID)).toBe(0);
+		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([]);
 	});
 
 	it("moves a scanning row to failed once it goes stale", async () => {
@@ -912,20 +912,6 @@ describe("listing failed emails for the To review list", () => {
 		expect(await inbound.listFailedInboundEmails(USER_ID)).toEqual([
 			expect.objectContaining({ id: "email-stalled", failure: "transient" }),
 		]);
-	});
-
-	it("counts the same rows listFailedInboundEmails returns", async () => {
-		await db.insert(schema.inboundEmails).values({
-			id: "email-count",
-			userId: USER_ID,
-			providerEmailId: "provider-count",
-			from: "shop@example.com",
-			subject: null,
-			status: "failed",
-			results: { attachments: [], failure: "no-attachment" },
-		});
-
-		expect(await inbound.countFailedInboundEmails(USER_ID)).toBe(1);
 	});
 });
 

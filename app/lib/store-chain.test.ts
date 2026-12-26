@@ -149,11 +149,9 @@ describe("buildChainBreakdown", () => {
 			input("BOAVISTA", 1000, 1, ELSEWHERE),
 		]);
 		expect(totalCents).toBe(6000);
-		expect(
-			rows.map((r) => [r.name, r.totalCents, r.receiptCount, r.shopCount]),
-		).toEqual([
-			["CONTINENTE", 5000, 12, 2],
-			["BOAVISTA", 1000, 1, 1],
+		expect(rows.map((r) => [r.name, r.totalCents, r.receiptCount])).toEqual([
+			["CONTINENTE", 5000, 12],
+			["BOAVISTA", 1000, 1],
 		]);
 	});
 
@@ -175,7 +173,6 @@ describe("buildChainBreakdown", () => {
 		expect(pingoDoce).toMatchObject({
 			totalCents: 5000,
 			receiptCount: 5,
-			shopCount: 2,
 			grouped: false,
 		});
 		expect(rows.reduce((sum, r) => sum + r.totalCents, 0)).toBe(totalCents);
@@ -204,7 +201,6 @@ describe("buildChainBreakdown", () => {
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: 3000,
 			receiptCount: 3,
-			shopCount: 3,
 		});
 		expect(rows[rows.length - 1]).toBe(grouped);
 		expect(rows.reduce((sum, r) => sum + r.totalCents, 0)).toBe(totalCents);
@@ -217,7 +213,7 @@ describe("buildChainBreakdown", () => {
 		]);
 
 		const independent = rows.find((r) => r.name === "Frutaria do Bairro");
-		expect(independent).toMatchObject({ grouped: false, shopCount: 1 });
+		expect(independent).toMatchObject({ grouped: false });
 		expect(rows.some((r) => r.grouped)).toBe(false);
 	});
 

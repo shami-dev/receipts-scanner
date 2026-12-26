@@ -200,8 +200,6 @@ export interface ChainRow {
 	name: string;
 	totalCents: number;
 	receiptCount: number;
-	/** Distinct store names folded into this row. */
-	shopCount: number;
 	/** The muted, grouped tail row — dimmed and italic in the list. */
 	grouped: boolean;
 }
@@ -214,7 +212,7 @@ export const INDEPENDENT_ROW_LABEL = "Independent / other";
  * chains are never collapsed, however small — shopping at Aldi once is a fact
  * worth a row.
  */
-export const DEFAULT_TAIL_SHARE_THRESHOLD = 0.05;
+const TAIL_SHARE_THRESHOLD = 0.05;
 
 /**
  * Folds store rows onto chains and collapses the independent long tail.
@@ -223,12 +221,10 @@ export const DEFAULT_TAIL_SHARE_THRESHOLD = 0.05;
  * independents above the threshold, and the grouped tail together sum back to
  * the input total, so "By store" reconciles with the period's total spend.
  */
-export function buildChainBreakdown(
-	inputs: StoreSpendInput[],
-	options: { tailShareThreshold?: number } = {},
-): { rows: ChainRow[]; totalCents: number } {
-	const threshold = options.tailShareThreshold ?? DEFAULT_TAIL_SHARE_THRESHOLD;
-
+export function buildChainBreakdown(inputs: StoreSpendInput[]): {
+	rows: ChainRow[];
+	totalCents: number;
+} {
 	const folded = new Map<
 		string,
 		{ totalCents: number; receiptCount: number; shops: Set<string> }
@@ -260,12 +256,11 @@ export function buildChainBreakdown(
 
 	for (const [name, entry] of folded) {
 		const share = totalCents > 0 ? entry.totalCents / totalCents : 0;
-		if (isKnownChain(name) || share >= threshold) {
+		if (isKnownChain(name) || share >= TAIL_SHARE_THRESHOLD) {
 			kept.push({
 				name,
 				totalCents: entry.totalCents,
 				receiptCount: entry.receiptCount,
-				shopCount: entry.shops.size,
 				grouped: false,
 			});
 		} else {
@@ -284,7 +279,6 @@ export function buildChainBreakdown(
 			name: [...only.shops][0],
 			totalCents: only.totalCents,
 			receiptCount: only.receiptCount,
-			shopCount: 1,
 			grouped: false,
 		});
 		kept.sort((a, b) => b.totalCents - a.totalCents);
@@ -293,7 +287,6 @@ export function buildChainBreakdown(
 			name: INDEPENDENT_ROW_LABEL,
 			totalCents: tail.reduce((sum, e) => sum + e.totalCents, 0),
 			receiptCount: tail.reduce((sum, e) => sum + e.receiptCount, 0),
-			shopCount: tail.reduce((sum, e) => sum + e.shops.size, 0),
 			grouped: true,
 		});
 	}

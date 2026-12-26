@@ -227,7 +227,7 @@ function PricePanelSkeleton() {
  * in its order, with "View all prices" to the rest. Not drawn at all when no
  * product qualifies.
  */
-export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
+function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
 	return (
 		<PanelCard
 			title="Prices"

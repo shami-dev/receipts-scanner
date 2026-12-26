@@ -290,12 +290,12 @@ function createEmptyItem(): ExtractedReceiptItem {
 
 /* ---------- Value conversion ---------- */
 
-export function centsToInput(cents: number): string {
+function centsToInput(cents: number): string {
 	return (cents / 100).toFixed(2);
 }
 
 /** Parses an input's raw text, treating anything unparseable as zero. */
-export function parseAmount(value: string): number {
+function parseAmount(value: string): number {
 	const parsed = Number.parseFloat(value);
 	return Number.isNaN(parsed) ? 0 : parsed;
 }
@@ -311,7 +311,7 @@ export const VALID_DEPOSIT_INPUT = /^(-?\d+(\.\d{1,2})?)?$/;
 export const VALID_DISCOUNT_INPUT = /^(\d+(\.\d{1,2})?)?$/;
 
 /** The Deposits field stays blank, rather than `0.00`, on a receipt with none. */
-export function depositToInput(cents: number): string {
+function depositToInput(cents: number): string {
 	return cents === 0 ? "" : centsToInput(cents);
 }
 
