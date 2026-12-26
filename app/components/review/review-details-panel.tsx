@@ -34,8 +34,6 @@ interface ReviewDetailsPanelProps {
 	totalsStatus: TotalsStatus;
 	/** Rings the total field when the `total` oracle reports an unresolved gap. */
 	totalPaidWarning?: boolean;
-	/** Extra hint under the total field, e.g. when it disagrees with the lines. */
-	totalFieldHint?: string;
 	/** Raw text of the Deposits field: blank for none, negative for a refund. */
 	depositInput: string;
 	/**
@@ -85,7 +83,6 @@ export function ReviewDetailsPanel({
 	totalPaidInput,
 	totalsStatus,
 	totalPaidWarning,
-	totalFieldHint,
 	depositInput,
 	basketDiscountInput,
 	dateCue,
@@ -239,11 +236,6 @@ export function ReviewDetailsPanel({
 						aria-invalid={totalPaidWarning}
 						required
 					/>
-					{totalFieldHint && (
-						<span className="text-xs text-base-content/70">
-							{totalFieldHint}
-						</span>
-					)}
 				</label>
 
 				{/* One amount for every bottle/can deposit on the receipt, kept

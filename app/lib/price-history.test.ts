@@ -28,7 +28,11 @@ function purchase(
 	};
 }
 
-const d = (iso: string) => new Date(iso);
+/**
+ * Noon on the given day where the server is, as a scanned receipt is saved. A
+ * bare `new Date("2026-06-01")` is midnight UTC, which west of UTC is still May.
+ */
+const d = (day: string) => new Date(`${day}T12:00:00`);
 
 describe("buildPriceHistory", () => {
 	it("leaves out a product seen in only one calendar month", () => {

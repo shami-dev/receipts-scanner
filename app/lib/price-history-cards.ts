@@ -32,7 +32,7 @@ import {
 import { type PackSize, pricePerMeasureCents } from "~/lib/product-name";
 
 /** Lines drawn per card: the headline store and the next two by spend. */
-export const MAX_CHART_STORES = 3;
+const MAX_CHART_STORES = 3;
 
 /** The headline store is a circle; the others take the next shape in turn. */
 export type StoreMarker = "circle" | "square" | "diamond";

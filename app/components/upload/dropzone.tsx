@@ -1,4 +1,4 @@
-import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
+import type { ChangeEvent, DragEvent, Ref } from "react";
 import { PlusIcon, ReceiptIcon } from "~/components/icons";
 
 /**
@@ -15,14 +15,11 @@ interface DropzoneProps {
 	/** Comma-separated MIME list for the `<input accept>`. */
 	accept?: string;
 	maxFiles?: number;
-	inputId?: string;
 	inputRef?: Ref<HTMLInputElement>;
 	onFilesSelected?: (e: ChangeEvent<HTMLInputElement>) => void;
 	onDragOver?: (e: DragEvent<HTMLLabelElement>) => void;
 	onDragLeave?: (e: DragEvent<HTMLLabelElement>) => void;
 	onDrop?: (e: DragEvent<HTMLLabelElement>) => void;
-	/** Overrides the default icon in the hero variant. */
-	icon?: ReactNode;
 	/** Set while a batch uploads or scans, so nothing is added mid-flight. */
 	disabled?: boolean;
 	/**
@@ -34,6 +31,8 @@ interface DropzoneProps {
 
 const FORMATS = "JPG · PNG · HEIC · PDF";
 
+const INPUT_ID = "receipt-files";
+
 /** The input is invisible, so its focus ring is drawn on the button instead. */
 const FOCUS_RING =
 	"group-has-focus-visible:outline-1 group-has-focus-visible:outline-base-content group-has-focus-visible:outline-offset-1";
@@ -43,13 +42,11 @@ export function Dropzone({
 	isDragging,
 	accept,
 	maxFiles = 5,
-	inputId = "receipt-files",
 	inputRef,
 	onFilesSelected,
 	onDragOver,
 	onDragLeave,
 	onDrop,
-	icon,
 	disabled,
 	isFull,
 }: DropzoneProps) {
@@ -73,7 +70,7 @@ export function Dropzone({
 
 	const input = (
 		<input
-			id={inputId}
+			id={INPUT_ID}
 			ref={inputRef}
 			type="file"
 			// Blank, so the browser doesn't show its own "No file chosen" tooltip.
@@ -95,7 +92,7 @@ export function Dropzone({
 		// that could take more files once a selection sat under it.
 		return (
 			<label
-				htmlFor={inputId}
+				htmlFor={INPUT_ID}
 				className={`group relative flex flex-col items-center gap-4 rounded-box border border-dashed px-6 py-6 text-center sm:flex-row sm:justify-between sm:text-left ${pointer} ${dimmed} ${dragged}`}
 				{...dragHandlers}
 			>
@@ -127,17 +124,15 @@ export function Dropzone({
 
 	return (
 		<label
-			htmlFor={inputId}
+			htmlFor={INPUT_ID}
 			className={`group relative flex flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${pointer} ${dimmed} ${dragged}`}
 			{...dragHandlers}
 		>
 			{input}
 			<div className="pointer-events-none flex flex-col items-center gap-4">
-				{icon ?? (
-					<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow-sm">
-						<ReceiptIcon aria-hidden className="h-6 w-6 text-base-content/70" />
-					</div>
-				)}
+				<div className="flex h-12 w-12 items-center justify-center rounded-full bg-base-100 shadow-sm">
+					<ReceiptIcon aria-hidden className="h-6 w-6 text-base-content/70" />
+				</div>
 				{/* No heading of its own: the only page this lands on is already
 				 * titled "Upload receipts", and "Drop receipts here" above the
 				 * button said the same thing a second time. */}

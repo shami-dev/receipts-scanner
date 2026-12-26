@@ -89,14 +89,6 @@ export async function getTotalsForUserInRange(
 	};
 }
 
-export async function getTotalsForUser(userId: string): Promise<{
-	totalSpentCents: number;
-	receiptCount: number;
-	itemCount: number;
-}> {
-	return getTotalsForUserInRange(userId);
-}
-
 /**
  * The earliest receipt on record for a user — the "All time" period tab's
  * lower bound, and the "First receipt {date} — N months" it reports.

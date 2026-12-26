@@ -296,7 +296,7 @@ function createEmptyItem(): ExtractedReceiptItem {
 
 /* ---------- Value conversion ---------- */
 
-export function centsToInput(cents: number): string {
+function centsToInput(cents: number): string {
 	return (cents / 100).toFixed(2);
 }
 
@@ -305,7 +305,7 @@ export function centsToInput(cents: number): string {
  * number than a receipt can hold (a barcode pasted into a price, `1e400`) stops
  * at the first amount that is too much, which `validateDraft` refuses.
  */
-export function parseAmount(value: string): number {
+function parseAmount(value: string): number {
 	const parsed = Number.parseFloat(value);
 	const tooMuch = TOO_MUCH_CENTS / 100;
 	return Number.isNaN(parsed)
@@ -324,7 +324,7 @@ export const VALID_DEPOSIT_INPUT = /^(-?\d+(\.\d{1,2})?)?$/;
 export const VALID_DISCOUNT_INPUT = /^(\d+(\.\d{1,2})?)?$/;
 
 /** The Deposits field stays blank, rather than `0.00`, on a receipt with none. */
-export function depositToInput(cents: number): string {
+function depositToInput(cents: number): string {
 	return cents === 0 ? "" : centsToInput(cents);
 }
 
