@@ -7,6 +7,7 @@ import {
 	heldZoom,
 	renderedSize,
 	snapsTo,
+	touchesOn,
 } from "./review-preview";
 
 /**
@@ -247,5 +248,27 @@ describe("heldZoom", () => {
 	it("leaves a width change (a rotation) alone", () => {
 		const rotated = { ...tallReceipt, panelWidth: 400, panelHeight: 300 };
 		expect(heldZoom(437, tallReceipt, rotated)).toBe(437);
+	});
+});
+
+describe("touchesOn", () => {
+	const photo = new EventTarget();
+	const field = new EventTarget();
+	const panel = { contains: (node: unknown) => node === photo };
+	const touch = (identifier: number, target: EventTarget) =>
+		({ identifier, target }) as Touch;
+
+	it("leaves out a finger resting elsewhere on the page", () => {
+		const onPhoto = touch(1, photo);
+		expect(touchesOn(panel, [touch(0, field), onPhoto])).toEqual([onPhoto]);
+	});
+
+	it("keeps both fingers of a pinch on the photo, in order", () => {
+		const first = touch(1, photo);
+		const second = touch(2, photo);
+		expect(touchesOn(panel, [first, touch(0, field), second])).toEqual([
+			first,
+			second,
+		]);
 	});
 });

@@ -206,13 +206,25 @@ function readPaperBounds(img: HTMLImageElement): PaperBounds | null {
 	}
 }
 
-function touchDistance(touches: TouchList): number {
-	const [a, b] = [touches[0], touches[1]];
+/**
+ * The touches that started on `panel`. An event's own `touches` lists every
+ * finger on the screen, so a thumb resting on the fields below would otherwise
+ * count as half of a pinch.
+ */
+export function touchesOn(
+	panel: Pick<Node, "contains">,
+	touches: ArrayLike<Touch>,
+): Touch[] {
+	return Array.from(touches).filter((touch) =>
+		panel.contains(touch.target as Node),
+	);
+}
+
+function touchDistance([a, b]: Touch[]): number {
 	return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
 
-function touchMidpoint(touches: TouchList): { x: number; y: number } {
-	const [a, b] = [touches[0], touches[1]];
+function touchMidpoint([a, b]: Touch[]): { x: number; y: number } {
 	return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
 }
 
@@ -486,34 +498,42 @@ function ZoomablePreview({
 	// panel already tells the browser not to pinch-zoom there; cancelling the
 	// two-finger `touchmove` covers browsers that ignore it, and it stops the
 	// browser's own two-finger scroll so the drag is tracked here instead.
+	// Only fingers on the photo count: with one on it and one elsewhere on the
+	// page, neither the photo nor the page zooms.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: attached once; reads live values through refs.
 	useEffect(() => {
 		const container = containerRef.current;
 		if (!container) return;
 
+		const onPhoto = (event: TouchEvent) => touchesOn(container, event.touches);
+		let fingersOnPhoto = 0;
+
 		function onTouchStart(event: TouchEvent) {
-			if (event.touches.length !== 2) return;
+			const touches = onPhoto(event);
+			fingersOnPhoto = touches.length;
+			if (touches.length !== 2) return;
 			if (event.cancelable) event.preventDefault();
 			pinchRef.current = {
-				startDistance: touchDistance(event.touches),
+				startDistance: touchDistance(touches),
 				startZoom: zoomRef.current,
-				lastMid: touchMidpoint(event.touches),
+				lastMid: touchMidpoint(touches),
 			};
 		}
 
 		function onTouchMove(event: TouchEvent) {
 			const pinch = pinchRef.current;
 			if (!pinch) return;
+			const touches = onPhoto(event);
 			// A third finger ends the pinch rather than pausing it — resuming
 			// later from a stale midpoint would jump the photo.
-			if (event.touches.length !== 2) {
+			if (touches.length !== 2) {
 				pinchRef.current = null;
 				return;
 			}
 			if (event.cancelable) event.preventDefault();
-			const mid = touchMidpoint(event.touches);
+			const mid = touchMidpoint(touches);
 			const next = clamp(
-				(pinch.startZoom * touchDistance(event.touches)) /
+				(pinch.startZoom * touchDistance(touches)) /
 					Math.max(1, pinch.startDistance),
 				WHOLE,
 				MAX_PANEL_WIDTHS * fillWidthRef.current,
@@ -523,7 +543,8 @@ function ZoomablePreview({
 		}
 
 		function onTouchEnd(event: TouchEvent) {
-			if (!pinchRef.current || event.touches.length >= 2) return;
+			fingersOnPhoto = onPhoto(event).length;
+			if (!pinchRef.current || fingersOnPhoto >= 2) return;
 			pinchRef.current = null;
 			pinchEndedAt.current = performance.now();
 			// Whichever of the two is nearer (by ratio) — their snap windows
@@ -537,25 +558,30 @@ function ZoomablePreview({
 		}
 
 		// Safari's own pinch gesture events — cancelling them is what stops
-		// an iOS page zoom where `touch-action` alone doesn't.
-		function onGesture(event: Event) {
-			event.preventDefault();
-		}
+		// an iOS page zoom where `touch-action` alone doesn't. Heard on the
+		// document, since a gesture with one finger off the photo may not be
+		// sent to the panel. A Mac trackpad pinch over the photo sends no
+		// touches, only its target. Anywhere else the pinch is the page's.
+		const onGesture = (event: Event) => {
+			if (fingersOnPhoto > 0 || container.contains(event.target as Node)) {
+				event.preventDefault();
+			}
+		};
 
 		const active = { passive: false };
 		container.addEventListener("touchstart", onTouchStart, active);
 		container.addEventListener("touchmove", onTouchMove, active);
 		container.addEventListener("touchend", onTouchEnd);
 		container.addEventListener("touchcancel", onTouchEnd);
-		container.addEventListener("gesturestart", onGesture, active);
-		container.addEventListener("gesturechange", onGesture, active);
+		document.addEventListener("gesturestart", onGesture, active);
+		document.addEventListener("gesturechange", onGesture, active);
 		return () => {
 			container.removeEventListener("touchstart", onTouchStart);
 			container.removeEventListener("touchmove", onTouchMove);
 			container.removeEventListener("touchend", onTouchEnd);
 			container.removeEventListener("touchcancel", onTouchEnd);
-			container.removeEventListener("gesturestart", onGesture);
-			container.removeEventListener("gesturechange", onGesture);
+			document.removeEventListener("gesturestart", onGesture);
+			document.removeEventListener("gesturechange", onGesture);
 		};
 	}, []);
 
