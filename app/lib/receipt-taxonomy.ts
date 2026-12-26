@@ -229,6 +229,11 @@ export function subcategoryIdFor(categoryId: CategoryId, name: string): string {
 	return `${categoryId}:${subcategoryKey(name)}`;
 }
 
+/** The `product_types` row id for a product type name under a subcategory. */
+export function productTypeIdFor(subcategoryId: string, name: string): string {
+	return `${subcategoryId}:${subcategoryKey(name)}`;
+}
+
 /** The list's own spelling for a category, indexed by key. Built once. */
 const NAME_BY_KEY: Map<CategoryId, Map<string, SubcategoryName>> = new Map(
 	CATEGORY_IDS.map((categoryId) => [

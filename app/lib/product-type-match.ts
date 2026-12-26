@@ -184,3 +184,11 @@ export function searchProductTypes(
 export function tidyProductType(name: string): string {
 	return name.trim().replace(/\s+/g, " ");
 }
+
+/** The product type an item is saved with: its printed name when none is given. */
+export function productTypeToSave(item: {
+	productType: string;
+	rawName: string;
+}): string {
+	return tidyProductType(item.productType) || item.rawName.trim();
+}

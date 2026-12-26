@@ -33,6 +33,7 @@ import {
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
+import { changesElsewhere, type SameItems } from "~/lib/same-item";
 import { describeDraftChanges } from "~/lib/saved-receipt-draft";
 
 interface ReceiptEditFormProps {
@@ -42,6 +43,8 @@ interface ReceiptEditFormProps {
 	/** The items a search on `/receipts` found, by position as saved. */
 	matchedItems: number[];
 	knownProductTypes: Record<string, string[]>;
+	/** The items the user's other receipts have too. */
+	sameItems: SameItems;
 	receiptId: string;
 	/** Where Cancel goes: the receipt's read-only view. */
 	viewHref: string;
@@ -65,6 +68,7 @@ export function ReceiptEditForm({
 	filename,
 	matchedItems,
 	knownProductTypes,
+	sameItems,
 	receiptId,
 	viewHref,
 	serverError,
@@ -75,9 +79,16 @@ export function ReceiptEditForm({
 	const original = useMemo(() => createReceiptDraft(extracted), [extracted]);
 	// By id, which removing or adding an item doesn't shift.
 	const matchedIds = matchedItems.map((index) => original.items[index]?.id);
+
+	const elsewhere = useMemo(
+		() => changesElsewhere(original, draft, sameItems),
+		[original, draft, sameItems],
+	);
+	// The notes are there ticked or not, as the checkbox may be folded away or
+	// off the screen.
 	const changes = useMemo(
-		() => describeDraftChanges(original, draft),
-		[original, draft],
+		() => describeDraftChanges(original, draft, elsewhere.notes),
+		[original, draft, elsewhere],
 	);
 
 	const [clientError, setClientError] = useState<string | null>(null);
@@ -145,6 +156,7 @@ export function ReceiptEditForm({
 		const fd = new FormData();
 		fd.set("intent", "update");
 		fd.set("payload", JSON.stringify(toExtractedReceipt(draft)));
+		fd.set("changeElsewhere", JSON.stringify(elsewhere.positions));
 		submit(fd, { method: "post" });
 	}
 
@@ -243,30 +255,42 @@ export function ReceiptEditForm({
 								/>
 							}
 						>
-							{draft.items.map((entry, index) => (
-								<ReviewItemRow
-									key={entry.id}
-									entry={entry}
-									index={index}
-									canRemove={draft.items.length > 1}
-									knownProductTypes={knownProductTypes}
-									onFieldChange={actions.setItemField}
-									onQuantityChange={actions.setItemQuantityInput}
-									onQuantityBlur={actions.commitItemQuantityInput}
-									onPackSizeChange={actions.setItemPackSizeInput}
-									onPackSizeBlur={actions.commitItemPackSizeInput}
-									onPriceChange={actions.setItemPriceInput}
-									onPriceBlur={actions.commitItemPriceInput}
-									onRemove={actions.removeItem}
-									onRemoveDiscount={actions.removeItemDiscount}
-									currency={draft.currency}
-									searchMatch={
-										matchedIds.includes(entry.id)
-											? clearOfPinnedPhoto(previewUrl)
-											: undefined
-									}
-								/>
-							))}
+							{draft.items.map((entry, index) => {
+								const receiptCount = elsewhere.offers.get(entry.id);
+								return (
+									<ReviewItemRow
+										key={entry.id}
+										entry={entry}
+										index={index}
+										canRemove={draft.items.length > 1}
+										knownProductTypes={knownProductTypes}
+										onFieldChange={actions.setItemField}
+										onQuantityChange={actions.setItemQuantityInput}
+										onQuantityBlur={actions.commitItemQuantityInput}
+										onPackSizeChange={actions.setItemPackSizeInput}
+										onPackSizeBlur={actions.commitItemPackSizeInput}
+										onPriceChange={actions.setItemPriceInput}
+										onPriceBlur={actions.commitItemPriceInput}
+										onRemove={actions.removeItem}
+										onRemoveDiscount={actions.removeItemDiscount}
+										elsewhere={
+											receiptCount === undefined
+												? undefined
+												: {
+														receiptCount,
+														change: entry.changeElsewhere ?? false,
+														onChange: actions.setItemChangeElsewhere,
+													}
+										}
+										currency={draft.currency}
+										searchMatch={
+											matchedIds.includes(entry.id)
+												? clearOfPinnedPhoto(previewUrl)
+												: undefined
+										}
+									/>
+								);
+							})}
 						</Panel>
 
 						<ReviewSaveBar

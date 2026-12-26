@@ -19,6 +19,7 @@ import { ItemSummary } from "~/components/review/item-summary";
 import { ProductTypeInput } from "~/components/review/product-type-input";
 import { SizeInput } from "~/components/review/size-input";
 import { Badge } from "~/components/ui/badge";
+import { describeCount } from "~/lib/format";
 import {
 	formatLinePrice,
 	lineDiscountCents,
@@ -76,6 +77,13 @@ interface ReviewItemRowProps {
 	onRemove: (id: number) => void;
 	/** Puts the line back at its undiscounted price (`removeItemDiscount`). */
 	onRemoveDiscount: (id: number) => void;
+	/** Set when the user's other receipts have this item and could take the
+	 * same change (`otherReceiptsToChange`): on how many, and the user's answer. */
+	elsewhere?: {
+		receiptCount: number;
+		change: boolean;
+		onChange: (id: number, change: boolean) => void;
+	};
 	/** For the collapsed summary's price and the discount hint. */
 	currency?: string;
 	/** Set on an item the user searched for: how far from the top it scrolls
@@ -212,6 +220,7 @@ export function ReviewItemRow({
 	onPriceBlur,
 	onRemove,
 	onRemoveDiscount,
+	elsewhere,
 	currency = "EUR",
 	searchMatch,
 }: ReviewItemRowProps) {
@@ -697,6 +706,22 @@ export function ReviewItemRow({
 							))}
 						</Select>
 					</label>
+
+					{elsewhere && (
+						<label className="flex w-fit cursor-pointer items-start gap-2 text-sm">
+							<input
+								id={`item-${index}-elsewhere`}
+								type="checkbox"
+								className="checkbox checkbox-sm"
+								checked={elsewhere.change}
+								onChange={(e) => elsewhere.onChange(id, e.target.checked)}
+							/>
+							<span className="text-pretty">
+								Also change it in{" "}
+								{describeCount(elsewhere.receiptCount, "other receipt")}
+							</span>
+						</label>
+					)}
 				</div>
 
 				<div className="flex flex-col gap-3">

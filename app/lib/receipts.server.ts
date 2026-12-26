@@ -9,6 +9,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
+	ne,
 	or,
 	type SQL,
 	sql,
@@ -20,18 +21,20 @@ import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
 import type { PriceHistoryPurchase } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
-import { tidyProductType } from "~/lib/product-type-match";
+import { productTypeToSave } from "~/lib/product-type-match";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
 	canonicalizeSubcategory,
 	isNotFood,
 	isValidCategoryId,
-	subcategoryKey,
+	productTypeIdFor,
+	subcategoryIdFor,
 } from "~/lib/receipt-taxonomy";
 import type { SearchRow } from "~/lib/receipts-search";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
+import type { ItemElsewhere } from "~/lib/same-item";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
 import { db, schema } from "../../db";
@@ -1178,14 +1181,14 @@ export function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
 			`"${item.subcategory}" is not a ${categoryId} subcategory.`,
 		);
 	}
-	const subcategoryId = `${categoryId}:${subcategoryKey(subcategory)}`;
-	const productType = tidyProductType(item.productType) || item.rawName.trim();
+	const subcategoryId = subcategoryIdFor(categoryId, subcategory);
+	const productType = productTypeToSave(item);
 
 	return {
 		category: { id: categoryId, name: categoryId },
 		subcategory: { id: subcategoryId, name: subcategory, categoryId },
 		productType: {
-			id: `${subcategoryId}:${subcategoryKey(productType)}`,
+			id: productTypeIdFor(subcategoryId, productType),
 			name: productType,
 			subcategoryId,
 		},
@@ -1905,6 +1908,30 @@ export async function withLearnedClassifications(
 }
 
 /**
+ * Every product on the user's receipts but one, once per receipt that has it:
+ * what the editor of that one looks for the same item in (`same-item.ts`).
+ *
+ * All of them, as the names are compared in JS (`normalizeProductName`), which
+ * SQLite can't run.
+ */
+export async function listItemsElsewhere(
+	userId: string,
+	receiptId: string,
+): Promise<ItemElsewhere[]> {
+	return db
+		.selectDistinct({
+			receiptId: receiptItems.receiptId,
+			productId: products.id,
+			rawName: products.rawName,
+			productTypeId: products.productTypeId,
+		})
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.where(and(eq(receipts.userId, userId), ne(receipts.id, receiptId)));
+}
+
+/**
  * Overwrites a saved receipt with an edited copy, in one userId-scoped atomic
  * batch: store, date, total and deposits on the `receipts` row, and every
  * line replaced.
@@ -1933,16 +1960,24 @@ export async function withLearnedClassifications(
  *
  * All four taxonomy tables are global, so nothing here updates a row.
  *
- * Returns whether a matching receipt existed, so the route can 404 a missing
- * or someone-else's id. Throws on an unpersistable date, before anything is
- * written.
+ * `changeElsewhere` names lines, by position, whose classification the user
+ * wants on their other receipts with the same item too. Those receipts' items
+ * move to the product this line lands on, so the item keeps one price history,
+ * and the food flag follows as it does on a scan (`withLearnedClassifications`).
+ * What was bought and paid there stays. The move is by product and not by item
+ * id, as saving another receipt meanwhile gives its items new ids.
+ *
+ * Returns how many other receipts changed, or null when there is no such
+ * receipt, so the route can 404 a missing or someone-else's id. Throws on an
+ * unpersistable date, before anything is written.
  */
 export async function updateReceiptForUser(
 	userId: string,
 	id: string,
 	edited: ExtractedReceipt,
-): Promise<boolean> {
-	const [[row], store, currentLines, aliasRows] = await Promise.all([
+	changeElsewhere: number[] = [],
+): Promise<{ otherReceipts: number } | null> {
+	const [[row], store, currentLines, aliasRows, elsewhere] = await Promise.all([
 		db
 			.select({ id: receipts.id })
 			.from(receipts)
@@ -1959,8 +1994,9 @@ export async function updateReceiptForUser(
 			.innerJoin(products, eq(receiptItems.productId, products.id))
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
 		readLearnedAliases(userId, lineNames(edited.receipt.items)),
+		changeElsewhere.length > 0 ? listItemsElsewhere(userId, id) : [],
 	]);
-	if (!row) return false;
+	if (!row) return null;
 
 	const transactionDate = persistableTransactionDate(
 		edited.receipt.transactionDate,
@@ -1984,7 +2020,10 @@ export async function updateReceiptForUser(
 
 	const taxonomies: LineTaxonomy[] = [];
 	const writes: WriteStatement[] = [];
-	for (const item of edited.receipt.items) {
+	// By name: other receipts can take one answer per item, so the last of two
+	// lines asked for decides.
+	const moved = new Map<string, AliasTarget & { pantryRelevant: boolean }>();
+	for (const [index, item] of edited.receipt.items.entries()) {
 		const taxonomy = lineTaxonomy(item);
 		const productTypeId = taxonomy.productType.id;
 		// A line saved before a blank product type fell back to the name sits
@@ -1994,10 +2033,25 @@ export async function updateReceiptForUser(
 		const savedBlank =
 			item.productType.trim() === "" &&
 			unchanged.has(lineKey(item.rawName, `${taxonomy.subcategory.id}:`));
-		if (!savedBlank && !unchanged.has(lineKey(item.rawName, productTypeId))) {
+		const isUnchanged =
+			savedBlank || unchanged.has(lineKey(item.rawName, productTypeId));
+		const normalizedName = normalizeProductName(item.rawName);
+		// Asked for by name, so it is a fix even where a second line of the same
+		// item makes this one look unchanged.
+		const movesOthers =
+			changeElsewhere.includes(index) && normalizedName !== "";
+		if (!isUnchanged || movesOthers) {
 			writes.push(
 				...lineWrites(item, ownedReceiptId, userId, targets, taxonomies),
 			);
+			// Where `lineWrites` just put the line.
+			const [target] = targets.get(normalizedName) ?? [];
+			if (movesOthers && target) {
+				moved.set(normalizedName, {
+					...target,
+					pantryRelevant: !isNotFood(item),
+				});
+			}
 			continue;
 		}
 		taxonomies.push(taxonomy);
@@ -2007,6 +2061,26 @@ export async function updateReceiptForUser(
 				ownedReceiptId,
 				productIdFor(productTypeId, item.rawName),
 				item,
+			),
+		);
+	}
+
+	const otherReceiptIds = new Set<string>();
+	const moves: WriteStatement[] = [];
+	for (const [name, target] of moved) {
+		const others = elsewhere.filter(
+			(other) =>
+				other.productTypeId !== target.productTypeId &&
+				normalizeProductName(other.rawName) === name,
+		);
+		if (others.length === 0) continue;
+		for (const { receiptId } of others) otherReceiptIds.add(receiptId);
+		moves.push(
+			moveItemsElsewhere(
+				userId,
+				id,
+				[...new Set(others.map((other) => other.productId))],
+				target,
 			),
 		);
 	}
@@ -2025,7 +2099,34 @@ export async function updateReceiptForUser(
 			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
 		db.delete(receiptItems).where(eq(receiptItems.receiptId, ownedReceiptId)),
 		...writes,
+		...moves,
 	]);
 
-	return true;
+	return { otherReceipts: otherReceiptIds.size };
+}
+
+/** Points the user's items of some products, on every receipt but one, at another product. */
+function moveItemsElsewhere(
+	userId: string,
+	receiptId: string,
+	fromProductIds: string[],
+	to: { productId: string | SQL; pantryRelevant: boolean },
+): WriteStatement {
+	return db
+		.update(receiptItems)
+		.set({ productId: to.productId, pantryRelevant: to.pantryRelevant })
+		.where(
+			and(
+				inArray(receiptItems.productId, fromProductIds),
+				inArray(
+					receiptItems.receiptId,
+					db
+						.select({ id: receipts.id })
+						.from(receipts)
+						.where(
+							and(eq(receipts.userId, userId), ne(receipts.id, receiptId)),
+						),
+				),
+			),
+		);
 }

@@ -8,6 +8,7 @@ import {
 	updateItemField,
 	updateItemPackSizeInput,
 	updateItemPriceInput,
+	updateItemQuantityInput,
 	updateTotalPaidInput,
 } from "~/lib/receipt-draft";
 import type { ReceiptDetail } from "~/lib/receipts.server";
@@ -172,6 +173,18 @@ describe("describeDraftChanges", () => {
 		expect(describeDraftChanges(original, draft)).toEqual([
 			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Cans & Jars (Pantry)",
 		]);
+	});
+
+	it("says what becomes of other receipts beside the change they'd take", () => {
+		let draft = updateItemField(original, 1, "subcategory", "Fresh Poultry");
+		draft = updateItemQuantityInput(draft, 1, "2");
+		const notes = new Map([[1, "also in 3 other receipts"]]);
+		const [filed, ...rest] = describeDraftChanges(original, draft, notes);
+		expect(filed).toBe(
+			"Frango: Fresh Beef, Pork & Lamb → Fresh Poultry (also in 3 other receipts)",
+		);
+		expect(rest.length).toBeGreaterThan(0);
+		expect(rest.join()).not.toContain("other receipts");
 	});
 
 	it("restates a size that was typed, corrected or cleared", () => {

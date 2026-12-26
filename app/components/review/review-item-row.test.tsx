@@ -28,9 +28,11 @@ function rowOf(
 	{
 		handAdded = false,
 		known = {},
+		elsewhere,
 	}: {
 		handAdded?: boolean;
 		known?: Record<string, string[]>;
+		elsewhere?: { receiptCount: number; change: boolean };
 	} = {},
 ): string {
 	const scanned = createReceiptDraft({
@@ -58,6 +60,7 @@ function rowOf(
 			onPriceBlur={noop}
 			onRemove={noop}
 			onRemoveDiscount={noop}
+			elsewhere={elsewhere && { ...elsewhere, onChange: noop }}
 		/>,
 	);
 }
@@ -69,6 +72,18 @@ function inputValue(html: string, id: string): string | undefined {
 }
 
 describe("ReviewItemRow", () => {
+	it("offers the same change on other receipts only when there are some", () => {
+		expect(rowOf(line)).not.toContain("Also change it in");
+		const offered = rowOf(line, {
+			elsewhere: { receiptCount: 1, change: false },
+		});
+		expect(offered).toMatch(/Also change it in(?: |<!-- -->)+1 other receipt</);
+		expect(offered).not.toMatch(/<input[^>]*elsewhere[^>]*checked/);
+		expect(
+			rowOf(line, { elsewhere: { receiptCount: 3, change: true } }),
+		).toMatch(/<input[^>]*elsewhere[^>]*checked/);
+	});
+
 	it("shows the size in the name beside the quantity, not in its place", () => {
 		const html = rowOf(line);
 		expect(inputValue(html, "item-0-quantity")).toBe("1");
