@@ -35,6 +35,7 @@ import {
 	readPackSize,
 	readTypedPackSize,
 } from "~/lib/product-name";
+import { readQuantity } from "~/lib/receipt-limits";
 import { isNotFood } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
@@ -139,10 +140,10 @@ export function readWeighedAmount(
 	if (size === null || size.per === "piece") return null;
 	if (size.count > 1 || size.drained) return null;
 	if (soldBy !== size.per && !SCALE_AMOUNT.test(text)) return null;
-	const quantity = Number(
+	const quantity = readQuantity(
 		(size.totalInBaseUnit / BASE_UNITS_PER[size.per]).toFixed(3),
 	);
-	return quantity > 0 ? { unit: size.per, quantity } : null;
+	return quantity ? { unit: size.per, quantity } : null;
 }
 
 /** Whether the size shown is last time's, which this receipt doesn't print. */
@@ -264,11 +265,11 @@ export function amountOf(
 	}
 	const packs = quantity ?? 1;
 	if (size === null || packs <= 0 || mayCountSingles(size, packs)) return null;
-	return {
-		per: size.per,
-		totalInBaseUnit: Math.round(size.totalInBaseUnit * packs),
-		drained: size.drained,
-	};
+	const total = Math.round(size.totalInBaseUnit * packs);
+	// 0.001 of a pack of 4 rounds to nothing, which has no price per piece.
+	return total > 0
+		? { per: size.per, totalInBaseUnit: total, drained: size.drained }
+		: null;
 }
 
 /** `amountOf` for a line, with the size it has on record or in its name. */

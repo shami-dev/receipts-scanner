@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalLineSchema, UNITS } from "~/lib/extraction-schema";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
+import { CURRENCY_CODE } from "~/lib/receipt-limits";
 import { CATEGORY_IDS } from "~/lib/receipt-taxonomy";
 
 const centsSchema = z.number().int();
@@ -47,7 +48,7 @@ const receiptDraftSchema = z
 			address: z.string().nullable(),
 		}),
 		transactionDate: z.string(),
-		currency: z.string(),
+		currency: z.string().regex(CURRENCY_CODE),
 		totalPaidCents: centsSchema,
 		totalPaidInput: z.string(),
 		basketDiscountCents: centsSchema.optional(),

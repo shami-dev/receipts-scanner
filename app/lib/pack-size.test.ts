@@ -186,6 +186,13 @@ describe("a count of pieces", () => {
 });
 
 describe("amountBought", () => {
+	// Used to come back as 0 pieces, shown as "€∞ per piece".
+	it("is unknown when the quantity rounds it to nothing", () => {
+		const line = item("OVOS 4 UN", 100, { quantity: 0.001 });
+		expect(amountBought(line)).toBeNull();
+		expect(pricePerMeasureText(line, "EUR")).toBeUndefined();
+	});
+
 	const amount = (
 		rawName: string,
 		overrides: Partial<ExtractedReceiptItem> = {},
