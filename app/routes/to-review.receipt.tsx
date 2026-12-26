@@ -948,7 +948,6 @@ function ReviewReceiptForm({
 									onPriceBlur={actions.commitItemPriceInput}
 									onRemove={actions.removeItem}
 									onRemoveDiscount={actions.removeItemDiscount}
-									collapsible
 									currency={draft.currency}
 								/>
 							))}

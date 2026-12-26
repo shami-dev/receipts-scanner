@@ -6,7 +6,6 @@ import {
 	INDEPENDENT_ROW_LABEL,
 	isKnownChain,
 	KNOWN_CHAIN_NAMES,
-	matchesStoreSearch,
 	type StoreSpendInput,
 } from "~/lib/store-chain";
 
@@ -115,58 +114,6 @@ describe("chainOf with the address", () => {
 
 	it("lets a chain in the name beat the address", () => {
 		expect(chainOf("LIDL BOAVISTA", PINGO_DOCE_OFFICE)).toBe("LIDL");
-	});
-});
-
-describe("matchesStoreSearch", () => {
-	const bomDia = { name: "CBD BOM SUCESSO", address: CONTINENTE_OFFICE };
-
-	it.each([
-		"continente",
-		"Contin",
-		"CBD",
-		"bom sucesso",
-		"  sucesso ",
-		"continente bom sucesso",
-		"continente - bom sucesso",
-	])("finds a branch by its chain or its own name: %s", (query) => {
-		expect(matchesStoreSearch(bomDia, query)).toBe(true);
-	});
-
-	it("needs every word", () => {
-		expect(matchesStoreSearch(bomDia, "continente colombo")).toBe(false);
-		expect(matchesStoreSearch(bomDia, "pingo doce")).toBe(false);
-	});
-
-	it("ignores case, accents and punctuation on both sides", () => {
-		const store = { name: "MINIPREÇO - SÃO BENTO", address: null };
-		expect(matchesStoreSearch(store, "minipreco sao")).toBe(true);
-		expect(matchesStoreSearch(store, "Minipreço, São")).toBe(true);
-	});
-
-	it("finds a name with an apostrophe or dots typed either way", () => {
-		const wells = { name: "WELL'S BOAVISTA", address: null };
-		expect(matchesStoreSearch(wells, "wells")).toBe(true);
-		expect(matchesStoreSearch(wells, "well's")).toBe(true);
-		const leclerc = { name: "E.LECLERC", address: null };
-		expect(matchesStoreSearch(leclerc, "eleclerc")).toBe(true);
-	});
-
-	it("still finds a renamed chain by its old and its current name", () => {
-		const store = { name: "JUMBO CASCAIS", address: null };
-		expect(matchesStoreSearch(store, "jumbo")).toBe(true);
-		expect(matchesStoreSearch(store, "auchan")).toBe(true);
-	});
-
-	it("doesn't find a same-named shop by the chain", () => {
-		expect(
-			matchesStoreSearch({ name: "BOAVISTA", address: ELSEWHERE }, "pingo"),
-		).toBe(false);
-	});
-
-	it("finds everything for a query with nothing to match on", () => {
-		expect(matchesStoreSearch(bomDia, "")).toBe(true);
-		expect(matchesStoreSearch(bomDia, " - ")).toBe(true);
 	});
 });
 

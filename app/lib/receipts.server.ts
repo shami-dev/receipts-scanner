@@ -28,6 +28,7 @@ import {
 	isValidCategoryId,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
+import type { SearchRow } from "~/lib/receipts-search";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
@@ -110,20 +111,19 @@ export async function getFirstReceiptDateForUser(
 export interface ReceiptListFilter {
 	from?: Date;
 	to?: Date;
-	/** Store ids already resolved from a `?chain=` or `?store=` filter — see `storeIdsForUser`. An empty array matches no receipts, distinct from `undefined`'s "no store filter". */
+	/** Store ids already resolved from a `?chain=` filter — see `storeIdsForUser`. An empty array matches no receipts, distinct from `undefined`'s "no store filter". */
 	storeIds?: string[];
-	/** Restricts to receipts holding at least one line of this product type — the dashboard's "By subcategory" drill-down link. */
-	productTypeId?: string;
+	/** The receipts a search found — see `searchReceipts`. An empty array matches none. */
+	receiptIds?: string[];
 }
 
 /**
- * The store ids a `?chain=`/`?store=` filter resolves to, for `ReceiptListFilter.storeIds`.
+ * The store ids a `?chain=` filter resolves to, for `ReceiptListFilter.storeIds`.
  *
  * Resolved against the stores this user has actually bought from, not the
  * whole `stores` table: a user's distinct stores are a small set, so folding
- * `predicate` over that set in JS is cheap and lets the caller use
- * `chainOf`/`matchesStoreSearch` — neither of which SQLite can compute — same
- * as `resolveStore` and `findPossibleDuplicateReceipt` already do.
+ * `predicate` over that set in JS is cheap and lets the caller use `chainOf`,
+ * which SQLite can't compute — same as `resolveStore` and `findPossibleDuplicateReceipt` already do.
  */
 export async function storeIdsForUser(
 	userId: string,
@@ -153,25 +153,10 @@ function receiptListConditions(userId: string, filter: ReceiptListFilter) {
 		// that matched no stores correctly returns no rows rather than every row.
 		conditions.push(inArray(receipts.storeId, filter.storeIds));
 	}
-	if (filter.productTypeId !== undefined) {
-		conditions.push(sql`exists (
-			select 1 from ${receiptItems}
-			inner join ${products} on ${products.id} = ${receiptItems.productId}
-			where ${receiptItems.receiptId} = ${receipts.id}
-			and ${products.productTypeId} = ${filter.productTypeId}
-		)`);
-	}
+	if (filter.receiptIds !== undefined)
+		conditions.push(inArray(receipts.id, filter.receiptIds));
 	return conditions;
 }
-
-/** One receipt line matching a `productTypeId` filter — the printed wording a
- *  misread looks like, not the resolved product-type name the filter itself
- *  ranks by. */
-export type ReceiptListMatchedLine = {
-	rawName: string;
-	quantity: number;
-	totalPriceCents: number;
-};
 
 export type ReceiptListRow = {
 	id: string;
@@ -182,9 +167,6 @@ export type ReceiptListRow = {
 	itemCount: number;
 	sourcePublicId: string | null;
 	sourceContentType: string | null;
-	/** Only populated when the filter carries a `productTypeId` — the lines on
-	 *  this receipt that matched it. */
-	matchedLines?: ReceiptListMatchedLine[];
 };
 
 export type ReceiptListPage = {
@@ -193,7 +175,7 @@ export type ReceiptListPage = {
 	hasMore: boolean;
 };
 
-const RECEIPTS_PAGE_SIZE = 30;
+export const RECEIPTS_PAGE_SIZE = 30;
 
 /**
  * The first `pages` pages of a user's saved receipts, newest first — the
@@ -235,97 +217,52 @@ export async function listReceiptsForUser(
 	const hasMore = rows.length > limit;
 	const page = hasMore ? rows.slice(0, limit) : rows;
 
-	const matchesByReceipt = await matchedLinesByReceipt(
-		page.map((row) => row.id),
-		filter.productTypeId,
-	);
-
 	return {
-		rows: page.map((row) => ({
-			...row,
-			itemCount: Number(row.itemCount),
-			matchedLines: matchesByReceipt?.get(row.id) ?? undefined,
-		})),
+		rows: page.map((row) => ({ ...row, itemCount: Number(row.itemCount) })),
 		hasMore,
 	};
 }
 
 /**
- * The printed lines behind a `productTypeId` filter, one page's worth of
- * receipts at a time — the "why is milk so high" view: each matched receipt
- * shows the exact wording it was bought under, not the product-type name the
- * filter itself ranks by. `undefined` (not an empty map) when there is no
- * filter at all, so the caller can tell "no filter" from "filtered, no
- * matches on this page" — the latter can't happen since every row here came
- * from a query already scoped to receipts holding at least one match.
+ * Every item on the receipts a filter covers, newest receipt first in the
+ * list's own order and then as printed, for `searchReceipts` to go through.
+ *
+ * All of them, on each search: the matching can't be done in SQL (see
+ * `receipts-search.ts`). So this carries only what matching and the totals
+ * need; `getItemsForUser` reads the rest for the few that are shown.
  */
-async function matchedLinesByReceipt(
-	receiptIds: string[],
-	productTypeId: string | undefined,
-): Promise<Map<string, ReceiptListMatchedLine[]> | undefined> {
-	if (productTypeId === undefined) return undefined;
-	const byReceipt = new Map<string, ReceiptListMatchedLine[]>();
-	if (receiptIds.length === 0) return byReceipt;
-
-	const rows = await db
-		.select({
-			receiptId: receiptItems.receiptId,
-			rawName: products.rawName,
-			quantity: receiptItems.quantity,
-			totalPriceCents: receiptItems.totalPriceCents,
-		})
-		.from(receiptItems)
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.where(
-			and(
-				eq(products.productTypeId, productTypeId),
-				inArray(receiptItems.receiptId, receiptIds),
-			),
-		)
-		// Unqualified `rowid` is ambiguous once `products` is joined in — unlike
-		// `getReceiptForUser`'s single-table use of the same trick.
-		.orderBy(sql`${receiptItems}.rowid`);
-
-	for (const row of rows) {
-		const lines = byReceipt.get(row.receiptId) ?? [];
-		lines.push({
-			rawName: row.rawName,
-			quantity: row.quantity,
-			totalPriceCents: row.totalPriceCents,
-		});
-		byReceipt.set(row.receiptId, lines);
-	}
-	return byReceipt;
-}
-
-/**
- * The total lines and receipts a `productTypeId` filter matches across the
- * *whole* filtered set, not just one page — the `/receipts` header's "N lines
- * on M receipts" once a product-type drill-down is active. Mirrors
- * `getReceiptMonthSubtotalsForUser`'s "whole set, not the page" shape.
- */
-export async function getProductTypeMatchTotals(
+export async function getSearchRowsForUser(
 	userId: string,
-	filter: ReceiptListFilter & { productTypeId: string },
-): Promise<{ lineCount: number; receiptCount: number }> {
-	const conditions = receiptListConditions(userId, filter);
-	const [row] = await db
+	filter: ReceiptListFilter = {},
+): Promise<SearchRow[]> {
+	return db
 		.select({
-			lineCount: sql<number>`count(*)`,
-			receiptCount: sql<number>`count(distinct ${receipts.id})`,
+			itemId: receiptItems.id,
+			totalPriceCents: receiptItems.totalPriceCents,
+			receiptId: receipts.id,
+			transactionDate: receipts.transactionDate,
+			totalPaidCents: receipts.totalPaidCents,
+			storeName: stores.name,
+			storeAddress: stores.address,
+			rawName: products.rawName,
+			productTypeId: productTypes.id,
+			productTypeName: productTypes.name,
+			subcategoryId: subcategories.id,
+			categoryId: subcategories.categoryId,
 		})
 		.from(receiptItems)
 		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.leftJoin(stores, eq(receipts.storeId, stores.id))
+		.innerJoin(stores, eq(receipts.storeId, stores.id))
 		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.where(
-			and(...conditions, eq(products.productTypeId, filter.productTypeId)),
+		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
+		.where(and(...receiptListConditions(userId, filter)))
+		.orderBy(
+			desc(receipts.transactionDate),
+			desc(receipts.id),
+			// Unqualified `rowid` is ambiguous once other tables are joined in.
+			sql`${receiptItems}.rowid`,
 		);
-
-	return {
-		lineCount: Number(row?.lineCount ?? 0),
-		receiptCount: Number(row?.receiptCount ?? 0),
-	};
 }
 
 /**
@@ -423,7 +360,9 @@ export type ReceiptDetailItem = {
 	id: string;
 	rawName: string;
 	categoryId: string;
+	subcategoryId: string;
 	subcategoryName: string;
+	productTypeId: string;
 	productTypeName: string;
 	quantity: number;
 	unitPriceCents: number;
@@ -460,6 +399,48 @@ export type ReceiptDetail = {
 	items: ReceiptDetailItem[];
 };
 
+/** What `toDetailItem` needs read along with an item: the names it goes by. */
+const ITEM_NAMES = {
+	product: {
+		columns: { rawName: true, productTypeId: true },
+		with: { productType: { with: { subcategory: true } } },
+	},
+} as const;
+
+type ItemWithNames = typeof receiptItems.$inferSelect & {
+	product: Pick<typeof products.$inferSelect, "rawName" | "productTypeId"> & {
+		productType: typeof productTypes.$inferSelect & {
+			subcategory: typeof subcategories.$inferSelect;
+		};
+	};
+};
+
+function toDetailItem(item: ItemWithNames): ReceiptDetailItem {
+	return {
+		id: item.id,
+		rawName: item.product.rawName,
+		categoryId: item.product.productType.subcategory.categoryId,
+		subcategoryId: item.product.productType.subcategoryId,
+		subcategoryName: item.product.productType.subcategory.name,
+		productTypeId: item.product.productTypeId,
+		productTypeName: item.product.productType.name,
+		quantity: item.quantity,
+		unitPriceCents: item.unitPriceCents,
+		totalPriceCents: item.totalPriceCents,
+		pantryRelevant: item.pantryRelevant,
+		grossPriceCents: item.grossPriceCents,
+		discountCents: item.discountCents,
+		taxClass: item.taxClass,
+		taxRatePercent: item.taxRatePercent,
+		originalUnitPriceCents: item.originalUnitPriceCents,
+		loyaltyDiscountCents: item.loyaltyDiscountCents,
+		discountPercent: item.discountPercent,
+		unit: item.unit,
+		quantityPrinted: item.quantityPrinted,
+		packSize: item.packSize,
+	};
+}
+
 /**
  * One saved receipt with its lines — the `/receipts/:id` view, and the seed of
  * its edit form (`savedReceiptToExtraction`). `undefined` covers both "no such
@@ -480,12 +461,7 @@ export async function getReceiptForUser(
 			store: { columns: { name: true, address: true } },
 			items: {
 				orderBy: sql`rowid`,
-				with: {
-					product: {
-						columns: { rawName: true },
-						with: { productType: { with: { subcategory: true } } },
-					},
-				},
+				with: ITEM_NAMES,
 			},
 		},
 	});
@@ -502,28 +478,33 @@ export async function getReceiptForUser(
 		sourcePublicId: row.sourcePublicId,
 		sourceFilename: row.sourceFilename,
 		sourceContentType: row.sourceContentType,
-		items: row.items.map((item) => ({
-			id: item.id,
-			rawName: item.product.rawName,
-			categoryId: item.product.productType.subcategory.categoryId,
-			subcategoryName: item.product.productType.subcategory.name,
-			productTypeName: item.product.productType.name,
-			quantity: item.quantity,
-			unitPriceCents: item.unitPriceCents,
-			totalPriceCents: item.totalPriceCents,
-			pantryRelevant: item.pantryRelevant,
-			grossPriceCents: item.grossPriceCents,
-			discountCents: item.discountCents,
-			taxClass: item.taxClass,
-			taxRatePercent: item.taxRatePercent,
-			originalUnitPriceCents: item.originalUnitPriceCents,
-			loyaltyDiscountCents: item.loyaltyDiscountCents,
-			discountPercent: item.discountPercent,
-			unit: item.unit,
-			quantityPrinted: item.quantityPrinted,
-			packSize: item.packSize,
-		})),
+		items: row.items.map(toDetailItem),
 	};
+}
+
+/**
+ * Some of a user's items in full, by id: what a search shows of the ones it
+ * found. Someone else's id finds nothing, like one that doesn't exist.
+ */
+export async function getItemsForUser(
+	userId: string,
+	ids: string[],
+): Promise<ReceiptDetailItem[]> {
+	if (ids.length === 0) return [];
+	const rows = await db.query.receiptItems.findMany({
+		where: and(
+			inArray(receiptItems.id, ids),
+			inArray(
+				receiptItems.receiptId,
+				db
+					.select({ id: receipts.id })
+					.from(receipts)
+					.where(eq(receipts.userId, userId)),
+			),
+		),
+		with: ITEM_NAMES,
+	});
+	return rows.map(toDetailItem);
 }
 
 /**

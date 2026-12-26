@@ -727,7 +727,6 @@ export default function DevFlowB() {
 												onPriceBlur={actions.commitItemPriceInput}
 												onRemove={actions.removeItem}
 												onRemoveDiscount={actions.removeItemDiscount}
-												collapsible
 												currency={draft.currency}
 											/>
 										))}

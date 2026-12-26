@@ -25,6 +25,11 @@ interface DropzoneProps {
 	icon?: ReactNode;
 	/** Set while a batch uploads or scans, so nothing is added mid-flight. */
 	disabled?: boolean;
+	/**
+	 * The list already holds `maxFiles`. Turns the picker off like `disabled`,
+	 * but the strip stays readable, because it now says how to make room.
+	 */
+	isFull?: boolean;
 }
 
 const FORMATS = "JPG · PNG · HEIC · PDF";
@@ -46,9 +51,25 @@ export function Dropzone({
 	onDrop,
 	icon,
 	disabled,
+	isFull,
 }: DropzoneProps) {
-	const dragged = isDragging ? "border-primary bg-wash" : "border-hairline";
-	const pointer = disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer";
+	const isOff = disabled || isFull;
+	const dragged =
+		isDragging && !isOff ? "border-primary bg-wash" : "border-hairline";
+	const pointer = isOff ? "cursor-not-allowed" : "cursor-pointer";
+	const dimmed = disabled ? "opacity-50" : "";
+
+	// A disabled input doesn't take a drop, and the browser's answer to a file
+	// nobody took is to open it, which would leave the page and lose the list.
+	const refuseDrag = (e: DragEvent<HTMLLabelElement>) => {
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "none";
+	};
+	const dragHandlers = {
+		onDragOver: isOff ? refuseDrag : onDragOver,
+		onDragLeave,
+		onDrop: isOff ? refuseDrag : onDrop,
+	};
 
 	const input = (
 		<input
@@ -62,7 +83,7 @@ export function Dropzone({
 			aria-label={variant === "compact" ? "Add more receipts" : "Choose files"}
 			multiple
 			accept={accept}
-			disabled={disabled}
+			disabled={isOff}
 			className={`absolute inset-0 h-full w-full opacity-0 ${pointer}`}
 			onChange={onFilesSelected}
 		/>
@@ -75,23 +96,27 @@ export function Dropzone({
 		return (
 			<label
 				htmlFor={inputId}
-				className={`group relative flex flex-col items-center gap-4 rounded-box border border-dashed px-6 py-6 text-center sm:flex-row sm:justify-between sm:text-left ${pointer} ${dragged}`}
-				onDragOver={onDragOver}
-				onDragLeave={onDragLeave}
-				onDrop={onDrop}
+				className={`group relative flex flex-col items-center gap-4 rounded-box border border-dashed px-6 py-6 text-center sm:flex-row sm:justify-between sm:text-left ${pointer} ${dimmed} ${dragged}`}
+				{...dragHandlers}
 			>
 				{input}
 				<div className="pointer-events-none text-pretty">
-					<p className="text-sm font-medium">Have more receipts?</p>
+					<p className="text-sm font-medium">
+						{isFull
+							? `${maxFiles} of ${maxFiles} files added`
+							: "Have more receipts?"}
+					</p>
 					<p className="mt-1 font-mono text-xs text-base-content/80">
 						{FORMATS} — up to {maxFiles} files
 					</p>
 					<p className="mt-1 text-xs text-base-content/70">
-						One receipt per photo — scan each separately.
+						{isFull
+							? "To add another, remove one first."
+							: "One receipt per photo — scan each separately."}
 					</p>
 				</div>
 				<span
-					className={`btn btn-outline btn-sm pointer-events-none shrink-0 ${FOCUS_RING}`}
+					className={`btn btn-outline btn-sm pointer-events-none shrink-0 ${isFull ? "btn-disabled" : ""} ${FOCUS_RING}`}
 				>
 					<PlusIcon aria-hidden className="h-4 w-4" />
 					Add more
@@ -103,10 +128,8 @@ export function Dropzone({
 	return (
 		<label
 			htmlFor={inputId}
-			className={`group relative flex flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${pointer} ${dragged}`}
-			onDragOver={onDragOver}
-			onDragLeave={onDragLeave}
-			onDrop={onDrop}
+			className={`group relative flex flex-col items-center gap-4 rounded-box border-2 border-dashed bg-base-200/40 px-8 py-14 text-center ${pointer} ${dimmed} ${dragged}`}
+			{...dragHandlers}
 		>
 			{input}
 			<div className="pointer-events-none flex flex-col items-center gap-4">

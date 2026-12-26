@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import {
-	data,
-	Form,
-	Link,
-	useNavigation,
-	useSearchParams,
-	useSubmit,
-} from "react-router";
+import { data, Link, useNavigation, useSearchParams } from "react-router";
 import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
-import { MagnifyingGlassIcon, XIcon } from "~/components/icons";
+import { XIcon } from "~/components/icons";
+import {
+	CategoryPicks,
+	ReceiptsSearchBox,
+} from "~/components/receipts/receipts-search-box";
+import { ItemSummary } from "~/components/review/item-summary";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
 import { FileThumb } from "~/components/upload/file-thumb";
@@ -27,24 +24,41 @@ import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash } from "~/lib/flash.server";
 import { describeCount, formatCurrency, formatReceiptDate } from "~/lib/format";
+import { formatLinePrice, lineDiscountCents } from "~/lib/line-discount";
 import { withLoaderCache } from "~/lib/loader-cache";
+import { pricePerMeasureText } from "~/lib/pack-size";
+import { purchaseDetails } from "~/lib/quantity-label";
+import { CATEGORY_DISPLAY_NAMES } from "~/lib/receipt-taxonomy";
 import {
 	getFirstReceiptDateForUser,
-	getProductTypeMatchTotals,
+	getItemsForUser,
 	getProductTypeName,
 	getReceiptMonthSubtotalsForUser,
+	getSearchRowsForUser,
 	listReceiptsForUser,
-	type ReceiptListMatchedLine,
+	RECEIPTS_PAGE_SIZE,
+	type ReceiptDetailItem,
+	type ReceiptListFilter,
 	type ReceiptListRow,
-	type ReceiptMonthSubtotal,
 	storeIdsForUser,
 } from "~/lib/receipts.server";
 import {
 	MAX_RECEIPT_PAGES,
 	parsePagesParam,
+	receiptHref,
 	withParams,
 } from "~/lib/receipts-link";
-import { chainOf, matchesStoreSearch } from "~/lib/store-chain";
+import {
+	categoryPicks,
+	type MonthTotal,
+	type ReceiptsSearch,
+	readReceiptsSearch,
+	searchReceipts,
+	subcategoryName,
+} from "~/lib/receipts-search";
+import { isMeasuredUnit } from "~/lib/reconciliation";
+import { savedItemToExtraction } from "~/lib/saved-receipt-draft";
+import { chainOf } from "~/lib/store-chain";
 
 import type { Route } from "./+types/receipts";
 
@@ -58,11 +72,48 @@ interface ReceiptRow {
 	currency: string;
 	itemCount: number;
 	thumbnailUrl: string | null;
-	/** Only present with a `?productType=` filter — the printed lines that matched it. */
-	matchedLines?: ReceiptListMatchedLine[];
+	/** The items a search found on this receipt, the first few of them. */
+	found: FoundItem[];
+	/** How many more it found than `found` holds. */
+	moreFound: number;
 }
 
-function toReceiptRow(row: ReceiptListRow): ReceiptRow {
+/** An item found, as `ItemSummary` prints it. */
+interface FoundItem {
+	id: string;
+	title: string;
+	printedName: string;
+	priceText: string;
+	discountText?: string;
+	priceDetails: string[];
+}
+
+/** Under one receipt. A category can cover most of a big shop. */
+const MAX_FOUND_SHOWN = 5;
+
+function toFoundItem(saved: ReceiptDetailItem, currency: string): FoundItem {
+	const item = savedItemToExtraction(saved);
+	const printedName = item.rawName.trim();
+	// The receipt page leaves this off an item sold by weight. Here the price
+	// is what was searched for, to hold against another store's.
+	const perMeasure = isMeasuredUnit(item.unit)
+		? pricePerMeasureText(item, currency)
+		: undefined;
+	return {
+		id: saved.id,
+		title: item.productType.trim() || printedName,
+		printedName,
+		...formatLinePrice(item.totalPriceCents, lineDiscountCents(item), currency),
+		priceDetails: [
+			...purchaseDetails(item, currency),
+			...(perMeasure ? [perMeasure] : []),
+		],
+	};
+}
+
+function toReceiptRow(
+	row: ReceiptListRow,
+): Omit<ReceiptRow, "found" | "moreFound"> {
 	const fileType =
 		row.sourcePublicId && row.sourceContentType
 			? fileTypeFromContentType(row.sourceContentType)
@@ -79,7 +130,97 @@ function toReceiptRow(row: ReceiptListRow): ReceiptRow {
 			row.sourcePublicId && fileType
 				? receiptThumbnailUrl(row.sourcePublicId, fileType)
 				: demoPictureUrl(row),
-		matchedLines: row.matchedLines,
+	};
+}
+
+/** Everything the page shows of the receipts it lists, bar the filters. */
+interface Listing {
+	rows: ReceiptRow[];
+	hasMore: boolean;
+	/** Over the whole filtered set, not just the pages below. */
+	months: MonthTotal[];
+	totalCents: number;
+	receiptCount: number;
+	itemCount: number;
+	/** What `months` and `totalCents` add up; see `SearchResults.counts`. */
+	counts: "items" | "receipts";
+	picks: ReturnType<typeof categoryPicks>;
+}
+
+/** The plain list: every receipt the filter covers. */
+async function listReceipts(
+	userId: string,
+	filter: ReceiptListFilter,
+	pages: number,
+): Promise<Listing> {
+	// The month subtotals cover the whole filtered set, independent of the
+	// pages listed — a header must read right even before "Load more" has pulled
+	// that month's later receipts in, and the two together give the page total
+	// for free instead of a third query.
+	const [list, subtotals] = await Promise.all([
+		listReceiptsForUser(userId, { ...filter, pages }),
+		getReceiptMonthSubtotalsForUser(userId, filter),
+	]);
+	const receiptCount = subtotals.reduce((sum, m) => sum + m.receiptCount, 0);
+	return {
+		rows: list.rows.map((row) => ({
+			...toReceiptRow(row),
+			found: [],
+			moreFound: 0,
+		})),
+		hasMore: list.hasMore,
+		months: subtotals.map(({ monthKey, receiptCount: count, totalCents }) => ({
+			monthKey,
+			count,
+			totalCents,
+		})),
+		totalCents: subtotals.reduce((sum, m) => sum + m.totalCents, 0),
+		receiptCount,
+		itemCount: 0,
+		counts: "receipts",
+		picks: [],
+	};
+}
+
+/** The receipts a search finds, each with the items it found there. */
+async function listSearchResults(
+	userId: string,
+	filter: ReceiptListFilter,
+	pages: number,
+	search: ReceiptsSearch,
+): Promise<Listing> {
+	const searchRows = await getSearchRowsForUser(userId, filter);
+	const results = searchReceipts(searchRows, search);
+	// Both queries only read what the pages on screen show.
+	const shownIds = results.receiptIds.slice(0, pages * RECEIPTS_PAGE_SIZE);
+	const shownItemIds = shownIds.flatMap(
+		(id) => results.itemIds.get(id)?.slice(0, MAX_FOUND_SHOWN) ?? [],
+	);
+	const [list, items] = await Promise.all([
+		listReceiptsForUser(userId, { receiptIds: shownIds, pages }),
+		getItemsForUser(userId, shownItemIds),
+	]);
+	const itemById = new Map(items.map((item) => [item.id, item]));
+	return {
+		rows: list.rows.map((row) => {
+			const ids = results.itemIds.get(row.id) ?? [];
+			const found = ids.slice(0, MAX_FOUND_SHOWN).flatMap((id) => {
+				const item = itemById.get(id);
+				return item ? [toFoundItem(item, row.currency)] : [];
+			});
+			return {
+				...toReceiptRow(row),
+				found,
+				moreFound: Math.max(0, ids.length - MAX_FOUND_SHOWN),
+			};
+		}),
+		hasMore: results.receiptIds.length > shownIds.length,
+		months: results.months,
+		totalCents: results.totalCents,
+		receiptCount: results.receiptIds.length,
+		itemCount: results.itemCount,
+		counts: results.counts,
+		picks: categoryPicks(search, searchRows),
 	};
 }
 
@@ -128,37 +269,38 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const fromParam = url.searchParams.get("from") ?? "";
 	const toParam = url.searchParams.get("to") ?? "";
 	const chain = url.searchParams.get("chain") ?? "";
-	const storeQuery = url.searchParams.get("store") ?? "";
+	const query = url.searchParams.get("q") ?? "";
 	const pages = parsePagesParam(url.searchParams.get("pages"));
+
+	const requested = readReceiptsSearch(url.searchParams);
 
 	// A stale or hand-edited id resolves to no name; that is read as "ignore
 	// this filter" rather than a 404 — see `getProductTypeName`'s doc comment.
-	const productTypeIdParam = url.searchParams.get("productType") || undefined;
-
-	// `?chain=` (a "By store" dashboard link) and `?store=` (this page's own
-	// search box) can both be set at once, so a search typed after arriving
-	// from a chain link narrows within it rather than replacing it. Resolved
-	// once, over this user's own stores — `chainOf`/`matchesStoreSearch` are JS
-	// functions SQLite cannot run.
-	// Neither depends on the other, so they run concurrently.
+	//
+	// `?chain=` (a "By store" dashboard link) narrows a search typed after
+	// arriving from it. Resolved over this user's own stores, as `chainOf` is a
+	// JS function SQLite can't run. Neither depends on the other, so they run
+	// concurrently.
 	const [productTypeName, storeIds] = await Promise.all([
-		productTypeIdParam
+		requested?.productTypeId
 			? getProductTypeName(
-					productTypeIdParam,
+					requested.productTypeId,
 					isDemoUser(user) ? user.id : undefined,
 				)
 			: null,
-		chain || storeQuery.trim()
+		chain
 			? storeIdsForUser(
 					user.id,
-					(store) =>
-						(!chain || chainOf(store.name, store.address) === chain) &&
-						matchesStoreSearch(store, storeQuery),
+					(store) => chainOf(store.name, store.address) === chain,
 				)
 			: undefined,
 	]);
-	const productTypeId =
-		productTypeName !== null ? productTypeIdParam : undefined;
+	let search = requested;
+	if (requested?.productTypeId && productTypeName === null) {
+		const rest = new URLSearchParams(url.searchParams);
+		rest.delete("productType");
+		search = readReceiptsSearch(rest);
+	}
 
 	const now = new Date();
 	const {
@@ -169,50 +311,31 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	const filter = {
-		from,
-		to,
-		storeIds,
-		productTypeId,
-	};
-
-	// The month subtotals cover the whole filtered set, independent of the pages
-	// below — a header must read right even before "Load more" has pulled that
-	// month's later receipts in, and the two together give the page total for
-	// free instead of a third query.
-	const [list, monthSubtotals, productTypeMatch] = await Promise.all([
-		listReceiptsForUser(user.id, { ...filter, pages }),
-		getReceiptMonthSubtotalsForUser(user.id, filter),
-		productTypeId
-			? getProductTypeMatchTotals(user.id, { ...filter, productTypeId })
-			: null,
-	]);
-
-	const totalCents = monthSubtotals.reduce((sum, m) => sum + m.totalCents, 0);
-	const receiptCount =
-		productTypeMatch?.receiptCount ??
-		monthSubtotals.reduce((sum, m) => sum + m.receiptCount, 0);
+	const filter = { from, to, storeIds };
+	const listing = search
+		? await listSearchResults(user.id, filter, pages, search)
+		: await listReceipts(user.id, filter, pages);
 
 	return data(
 		{
 			ready: true as const,
 			toast,
-			rows: list.rows.map(toReceiptRow),
+			...listing,
 			pages,
 			// At the ceiling, a further "Load more" would only clamp back to it.
-			hasMore: list.hasMore && pages < MAX_RECEIPT_PAGES,
-			monthSubtotals,
-			totalCents,
-			receiptCount,
+			hasMore: listing.hasMore && pages < MAX_RECEIPT_PAGES,
 			rangeParam,
 			rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
 			customFrom: rangeParam === "custom" ? fromParam : "",
 			customTo: rangeParam === "custom" ? toParam : "",
 			chain: chain || null,
-			storeQuery,
-			productTypeId: productTypeId ?? null,
+			query,
+			searching: search !== null,
+			categoryName: search?.categoryId
+				? CATEGORY_DISPLAY_NAMES[search.categoryId]
+				: null,
+			subcategoryName: subcategoryName(search?.subcategoryId),
 			productTypeName,
-			itemCount: productTypeMatch?.lineCount ?? 0,
 		},
 		{ headers },
 	);
@@ -230,7 +353,7 @@ function monthLabelFromKey(monthKey: string): string {
 	});
 }
 
-/** A removable filter, arrived at from a dashboard link — "Store: Continente ×". The `×` is a link to the same list without `param`. */
+/** A removable filter, from a dashboard link or a category pick — "Store: Continente ×". The `×` is a link to the same list without `param`. */
 function FilterChip({ label, param }: { label: string; param: string }) {
 	const [searchParams] = useSearchParams();
 	return (
@@ -248,136 +371,47 @@ function FilterChip({ label, param }: { label: string; param: string }) {
 	);
 }
 
-/**
- * The store search: a GET form carrying the rest of the query as hidden
- * fields, submitted 300ms after typing stops (or on Enter). The input is
- * uncontrolled — the URL owns its value — and is remounted through `key` only
- * when `?store=` changes by something other than this form's own submit
- * (Back/forward, a nav link to bare `/receipts`). Remounting on its own submit
- * would drop focus mid-typing.
- */
-function StoreSearch({ storeQuery }: { storeQuery: string }) {
-	const [searchParams] = useSearchParams();
-	const submit = useSubmit();
-	const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
-	// Adjusted during render rather than in an effect: `seen` is the last
-	// `?store=` this render knew, `submitted` the one this form last sent.
-	const [seen, setSeen] = useState(storeQuery);
-	const [submitted, setSubmitted] = useState<string | null>(null);
-	const [inputKey, setInputKey] = useState(0);
-	if (storeQuery !== seen) {
-		setSeen(storeQuery);
-		if (storeQuery !== submitted) setInputKey((key) => key + 1);
-	}
-	// Cleared whenever it matches, not only when `?store=` changes: a submit of
-	// the value already in the URL changes nothing, and a `submitted` left set
-	// by it would later mistake a Back to that value for this form's own echo.
-	if (submitted !== null && storeQuery === submitted) setSubmitted(null);
-
-	useEffect(() => () => clearTimeout(debounce.current), []);
-
-	function submitStore(form: HTMLFormElement) {
-		clearTimeout(debounce.current);
-		const value = new FormData(form).get("store");
-		setSubmitted(typeof value === "string" ? value : "");
-	}
-
+/** The items a search found on a receipt, each with what was paid for it. */
+function FoundItems({ row }: { row: ReceiptRow }) {
 	return (
-		<Form
-			method="get"
-			action="/receipts"
-			replace
-			role="search"
-			className="flex flex-1"
-			onSubmit={(event) => submitStore(event.currentTarget)}
-		>
-			{[...withParams(searchParams, { store: null })].map(([name, value]) => (
-				<input
-					key={`${name}=${value}`}
-					type="hidden"
-					name={name}
-					value={value}
-				/>
-			))}
-			<label className="input input-bordered input-sm flex flex-1 items-center gap-2">
-				<MagnifyingGlassIcon
-					className="h-4 w-4 text-base-content/50"
-					aria-hidden="true"
-				/>
-				<input
-					key={inputKey}
-					type="search"
-					name="store"
-					className="grow"
-					placeholder="Search by store…"
-					aria-label="Search by store"
-					defaultValue={storeQuery}
-					onChange={(event) => {
-						const form = event.currentTarget.form;
-						if (!form) return;
-						clearTimeout(debounce.current);
-						debounce.current = setTimeout(() => {
-							submitStore(form);
-							submit(form, { replace: true });
-						}, 300);
-					}}
-				/>
-			</label>
-		</Form>
-	);
-}
-
-/** The printed lines a `?productType=` filter matched on this receipt — what a
- *  misread looks like, under the row it happened on. */
-function MatchedLines({
-	lines,
-	currency,
-}: {
-	lines: ReceiptListMatchedLine[];
-	currency: string;
-}) {
-	return (
-		<ul className="mt-1 flex flex-col gap-0.5 pl-1">
-			{lines.map((line, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: a receipt's lines carry no id of their own, and this list never reorders under its parent
-				<li key={i} className="flex items-baseline gap-1.5 text-sm">
-					<span aria-hidden="true" className="text-base-content/50">
-						└
-					</span>
-					<span className="min-w-0 truncate text-base-content/80">
-						{line.rawName}
-					</span>
-					<span className="shrink-0 text-base-content/70">
-						×{line.quantity} · {formatCurrency(line.totalPriceCents, currency)}
-					</span>
+		<ul className="flex flex-col gap-3 border-hairline border-l pl-4">
+			{row.found.map(({ id, ...item }) => (
+				<li key={id} className="flex">
+					<ItemSummary {...item} categoryPath="" />
 				</li>
 			))}
+			{row.moreFound > 0 && (
+				<li className="text-base-content/70 text-sm">
+					{row.moreFound} more on this receipt
+				</li>
+			)}
 		</ul>
 	);
 }
 
 function ReceiptRowItem({ row }: { row: ReceiptRow }) {
+	const [searchParams] = useSearchParams();
 	return (
 		<li>
 			<Link
-				to={`/receipts/${row.id}`}
+				to={receiptHref(row.id, searchParams)}
 				prefetch="intent"
-				className="focus-ring flex items-center gap-3 px-5 py-3 hover:bg-base-200/40"
+				className="focus-ring flex flex-col gap-3 px-5 py-3 hover:bg-base-200/40"
 			>
-				<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />
-				<div className="min-w-0 flex-1">
-					<p className="truncate font-medium">{row.storeName}</p>
-					<p className="text-base-content/70 text-sm">
-						{formatReceiptDate(row.transactionDateIso, { year: undefined })} ·{" "}
-						{describeCount(row.itemCount, "item")}
-					</p>
-					{row.matchedLines && row.matchedLines.length > 0 && (
-						<MatchedLines lines={row.matchedLines} currency={row.currency} />
-					)}
+				<div className="flex items-center gap-3">
+					<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />
+					<div className="min-w-0 flex-1">
+						<p className="truncate font-medium">{row.storeName}</p>
+						<p className="text-base-content/70 text-sm">
+							{formatReceiptDate(row.transactionDateIso, { year: undefined })} ·{" "}
+							{describeCount(row.itemCount, "item")}
+						</p>
+					</div>
+					<span className="shrink-0 font-mono font-semibold tabular-nums">
+						{formatCurrency(row.totalPaidCents, row.currency)}
+					</span>
 				</div>
-				<span className="shrink-0 font-mono font-semibold tabular-nums">
-					{formatCurrency(row.totalPaidCents, row.currency)}
-				</span>
+				{row.found.length > 0 && <FoundItems row={row} />}
 			</Link>
 		</li>
 	);
@@ -411,12 +445,17 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		customFrom,
 		customTo,
 		chain,
-		storeQuery,
-		monthSubtotals,
+		query,
+		searching,
+		months,
 		totalCents,
 		receiptCount,
-		productTypeName,
 		itemCount,
+		counts,
+		picks,
+		categoryName,
+		subcategoryName,
+		productTypeName,
 	} = data;
 
 	function presetHref(range: string) {
@@ -437,22 +476,34 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		navigation.location.pathname === "/receipts" &&
 		navigation.location.search === loadMoreSearch;
 
-	const subtotalByMonth = new Map<string, ReceiptMonthSubtotal>(
-		monthSubtotals.map((m) => [m.monthKey, m]),
-	);
+	const totalByMonth = new Map(months.map((m) => [m.monthKey, m]));
+	const countNoun = counts === "items" ? "item" : "receipt";
 	const groups = groupRowsByMonth(rows);
 
 	return (
 		<div className="mx-auto max-w-3xl">
-			{(chain || productTypeName) && (
+			{(chain || productTypeName || categoryName || subcategoryName) && (
 				<div className="mb-3 flex flex-wrap items-center gap-2">
-					<Link
-						to="/dashboard"
-						className="focus-ring text-link text-base-content/70 text-sm"
-					>
-						Back to dashboard
-					</Link>
+					{/* These two are the dashboard's own links; a category is
+					    picked on this page. */}
+					{(chain || productTypeName) && (
+						<Link
+							to="/dashboard"
+							className="focus-ring text-link text-base-content/70 text-sm"
+						>
+							Back to dashboard
+						</Link>
+					)}
 					{chain && <FilterChip label={`Store: ${chain}`} param="chain" />}
+					{categoryName && (
+						<FilterChip label={`Category: ${categoryName}`} param="category" />
+					)}
+					{subcategoryName && (
+						<FilterChip
+							label={`Subcategory: ${subcategoryName}`}
+							param="subcategory"
+						/>
+					)}
 					{productTypeName && (
 						<FilterChip
 							label={`Product type: ${productTypeName}`}
@@ -465,22 +516,21 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 			<header className="mb-4">
 				<h1 className="font-semibold text-2xl tracking-tight">Receipts</h1>
 				<p className="text-base-content/70 text-sm">
-					{productTypeName ? (
-						<>
-							{describeCount(itemCount, "item")} on{" "}
-							{describeCount(receiptCount, "receipt")}
-						</>
+					{searching && receiptCount === 0 ? (
+						"No matches"
 					) : (
 						<>
+							{counts === "items" && `${describeCount(itemCount, "item")} on `}
 							{describeCount(receiptCount, "receipt")} ·{" "}
-							{formatCurrency(totalCents)} in this period
+							{formatCurrency(totalCents)}
+							{!searching && " in this period"}
 						</>
 					)}
 				</p>
 			</header>
 
 			<div className="mb-4 flex flex-wrap gap-2">
-				<StoreSearch storeQuery={storeQuery} />
+				<ReceiptsSearchBox query={query} />
 				<DateRangePicker
 					activeId={rangeParam}
 					buttonLabel={rangeButtonLabel}
@@ -491,18 +541,20 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 				/>
 			</div>
 
+			<CategoryPicks picks={picks} />
+
 			{groups.length > 0 ? (
 				<div className="rounded-box border border-hairline">
 					{groups.map((group) => {
-						const subtotal = subtotalByMonth.get(group.monthKey);
+						const total = totalByMonth.get(group.monthKey);
 						return (
 							<div key={group.monthKey}>
 								<div className="flex items-baseline justify-between border-hairline-soft border-b bg-base-200/40 px-5 py-2 text-base-content/70 text-sm">
 									<span>{monthLabelFromKey(group.monthKey)}</span>
-									{subtotal && (
+									{total && (
 										<span>
-											{describeCount(subtotal.receiptCount, "receipt")} ·{" "}
-											{formatCurrency(subtotal.totalCents)}
+											{describeCount(total.count, countNoun)} ·{" "}
+											{formatCurrency(total.totalCents)}
 										</span>
 									)}
 								</div>
@@ -528,11 +580,27 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 					)}
 				</div>
 			) : (
-				<p className="rounded-box border border-hairline px-5 py-10 text-center text-base-content/70">
-					{storeQuery || chain || productTypeName
-						? "No receipts match these filters."
-						: "No receipts in this period."}
-				</p>
+				<div className="flex flex-col items-center gap-2 rounded-box border border-hairline px-5 py-10 text-center text-base-content/70">
+					<p className="text-pretty">
+						{searching
+							? picks.length > 0
+								? "No store or product has that name. Pick a category above to see what's in it."
+								: rangeParam === "all-time"
+									? "Nothing you've bought matches this search."
+									: "Nothing matches this search in this period."
+							: chain
+								? "No receipts match these filters."
+								: "No receipts in this period."}
+					</p>
+					{searching && rangeParam !== "all-time" && (
+						<Link
+							to={presetHref("all-time")}
+							className="focus-ring text-link text-sm"
+						>
+							Search all time
+						</Link>
+					)}
+				</div>
 			)}
 		</div>
 	);

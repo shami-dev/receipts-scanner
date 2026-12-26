@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { useNavigation, useSubmit } from "react-router";
+import { useScrollToSearchMatch } from "~/components/receipts/search-match";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import {
 	belowPinnedPhoto,
+	clearOfPinnedPhoto,
 	PinnedReceiptPhoto,
 } from "~/components/review/pinned-receipt-photo";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
@@ -37,6 +39,8 @@ interface ReceiptEditFormProps {
 	extracted: ExtractedReceipt;
 	previewUrl: string | null;
 	filename: string | null;
+	/** The items a search on `/receipts` found, by position as saved. */
+	matchedItems: number[];
 	knownProductTypes: Record<string, string[]>;
 	receiptId: string;
 	/** Where Cancel goes: the receipt's read-only view. */
@@ -59,14 +63,18 @@ export function ReceiptEditForm({
 	extracted,
 	previewUrl,
 	filename,
+	matchedItems,
 	knownProductTypes,
 	receiptId,
 	viewHref,
 	serverError,
 }: ReceiptEditFormProps) {
+	useScrollToSearchMatch();
 	const { draft, actions } = useReceiptDraft(extracted);
 	// Same seed `useReceiptDraft` built from, so line ids line up for the diff.
 	const original = useMemo(() => createReceiptDraft(extracted), [extracted]);
+	// By id, which removing or adding an item doesn't shift.
+	const matchedIds = matchedItems.map((index) => original.items[index]?.id);
 	const changes = useMemo(
 		() => describeDraftChanges(original, draft),
 		[original, draft],
@@ -252,6 +260,11 @@ export function ReceiptEditForm({
 									onRemove={actions.removeItem}
 									onRemoveDiscount={actions.removeItemDiscount}
 									currency={draft.currency}
+									searchMatch={
+										matchedIds.includes(entry.id)
+											? clearOfPinnedPhoto(previewUrl)
+											: undefined
+									}
 								/>
 							))}
 						</Panel>

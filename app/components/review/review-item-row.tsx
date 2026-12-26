@@ -1,10 +1,20 @@
-import { type ComponentProps, useEffect, useState } from "react";
+import {
+	type ComponentProps,
+	useEffect,
+	useLayoutEffect,
+	useState,
+} from "react";
 import {
 	CaretDownIcon,
 	CheckIcon,
 	ExclamationMarkIcon,
 	XIcon,
 } from "~/components/icons";
+import {
+	itemRowId,
+	SEARCH_MATCH,
+	SearchMatchLabel,
+} from "~/components/receipts/search-match";
 import { ItemSummary } from "~/components/review/item-summary";
 import { ProductTypeInput } from "~/components/review/product-type-input";
 import { SizeInput } from "~/components/review/size-input";
@@ -66,12 +76,11 @@ interface ReviewItemRowProps {
 	onRemove: (id: number) => void;
 	/** Puts the line back at its undiscounted price (`removeItemDiscount`). */
 	onRemoveDiscount: (id: number) => void;
-	/** Progressive disclosure: collapse to a one-glance summary and open the
-	 * fields only for a flagged, empty or malformed line. Off for the saved-
-	 * receipt editor, which is all editing. */
-	collapsible?: boolean;
 	/** For the collapsed summary's price and the discount hint. */
 	currency?: string;
+	/** Set on an item the user searched for: how far from the top it scrolls
+	 * to (`clearOfPinnedPhoto`). */
+	searchMatch?: string;
 }
 
 const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
@@ -138,6 +147,10 @@ function listMissing(missing: ManualItemField[]): string {
  * including `productType`; the category select renders `CATEGORY_DISPLAY_NAMES`
  * rather than the raw ids the old card showed.
  *
+ * Every row folds to a one-glance summary, on a new scan and in the
+ * saved-receipt editor alike: correcting a receipt starts with finding the
+ * one item that is wrong, which a page of open forms makes hard.
+ *
  * Fields split into two stacks — what it is, and how much — so nothing is ever
  * squeezed to a sliver of a column the way Qty used to be, clipped to a single
  * glyph inside a shared 12-column grid. Reordering is gone too: it was
@@ -199,8 +212,8 @@ export function ReviewItemRow({
 	onPriceBlur,
 	onRemove,
 	onRemoveDiscount,
-	collapsible = false,
 	currency = "EUR",
+	searchMatch,
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
 	// Only an explicit `false` flags a line as non-food: a draft written before
@@ -256,7 +269,13 @@ export function ReviewItemRow({
 	useEffect(() => {
 		if (invalid) setOpen(true);
 	}, [invalid]);
-	const expanded = !collapsible || open;
+	// A link straight to this item (`itemRowId`) opens it. After mounting, as
+	// the server never sees that part of the address, and by the place it had
+	// then: removing an item above moves the others up.
+	const [startIndex] = useState(index);
+	useLayoutEffect(() => {
+		if (window.location.hash === `#${itemRowId(startIndex)}`) setOpen(true);
+	}, [startIndex]);
 
 	// "Look right." records that the user has seen and accepted the model's
 	// call — it writes nothing back (the subcategory text and the pantry flag
@@ -518,78 +537,85 @@ export function ReviewItemRow({
 	);
 
 	return (
-		<li className={`${TONE_ROW_TINT[tone]} ${collapsible ? "" : "px-5 py-4"}`}>
-			{collapsible && (
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-controls={`item-${index}-fields`}
-					onClick={() => setOpen((v) => !v)}
-					className={`focus-ring-inset flex w-full cursor-pointer items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-wash ${
-						open ? "bg-wash" : ""
-					}`}
+		<li
+			id={itemRowId(index)}
+			data-search-match={searchMatch !== undefined || undefined}
+			className={
+				searchMatch === undefined
+					? TONE_ROW_TINT[tone]
+					: `${SEARCH_MATCH} ${searchMatch}`
+			}
+		>
+			{searchMatch !== undefined && <SearchMatchLabel />}
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={`item-${index}-fields`}
+				onClick={() => setOpen((v) => !v)}
+				className={`focus-ring-inset flex w-full cursor-pointer items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-wash ${
+					open ? "bg-wash" : ""
+				}`}
+			>
+				{/* One glyph style throughout — a small shape (never itself a
+				    circle, a triangle or any other shape with a border of
+				    its own) centered in our own thin-bordered ring, so
+				    every tone reads at the same weight. Phosphor's own
+				    "Warning" (a triangle) and "Info" (a filled ring with a
+				    dot) both have that problem — nested in this wrapper
+				    they draw two outlines instead of one, and standalone
+				    they read heavier than the plain check beside them.
+				    `warning` and `info` use the same bare exclamation
+				    mark, told apart only by the ring colour, same as
+				    `success`'s check is told apart by its own colour —
+				    color is the tone signal here, not the glyph's shape.
+				    Same default `bold` outline as the rest of the app,
+				    one shared size (`h-4 w-4`) for all three. */}
+				<span
+					aria-hidden="true"
+					className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-[1.5px] ${TONE_CIRCLE[tone]}`}
 				>
-					{/* One glyph style throughout — a small shape (never itself a
-					    circle, a triangle or any other shape with a border of
-					    its own) centered in our own thin-bordered ring, so
-					    every tone reads at the same weight. Phosphor's own
-					    "Warning" (a triangle) and "Info" (a filled ring with a
-					    dot) both have that problem — nested in this wrapper
-					    they draw two outlines instead of one, and standalone
-					    they read heavier than the plain check beside them.
-					    `warning` and `info` use the same bare exclamation
-					    mark, told apart only by the ring colour, same as
-					    `success`'s check is told apart by its own colour —
-					    color is the tone signal here, not the glyph's shape.
-					    Same default `bold` outline as the rest of the app,
-					    one shared size (`h-4 w-4`) for all three. */}
-					<span
-						aria-hidden="true"
-						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-[1.5px] ${TONE_CIRCLE[tone]}`}
-					>
-						{tone === "success" ? (
-							<CheckIcon className="h-4 w-4" />
-						) : (
-							<ExclamationMarkIcon className="h-4 w-4" />
-						)}
-					</span>
-					{/* Badges are named for what they're about, now that they
-					    sit in the summary rather than by the field (or, for
-					    non-food, the row-level control) they flag — a reader
-					    scanning collapsed rows shouldn't have to expand one to
-					    learn a generic "needs attention" means the subcategory,
-					    or that this line isn't food at all. */}
-					<ItemSummary
-						title={productType || printedName || "New item"}
-						priceText={priceText}
-						discountText={discountText}
-						printedName={printedName}
-						categoryPath={categoryPath}
-						note={
-							missing.length > 0 ? `Needs ${listMissing(missing)}` : undefined
-						}
-						badges={
-							showBadges ? (
-								<Badge tone={badgeTone} icon={badgeIcon}>
-									Not food
-								</Badge>
-							) : undefined
-						}
+					{tone === "success" ? (
+						<CheckIcon className="h-4 w-4" />
+					) : (
+						<ExclamationMarkIcon className="h-4 w-4" />
+					)}
+				</span>
+				{/* Badges are named for what they're about, now that they
+				    sit in the summary rather than by the field (or, for
+				    non-food, the row-level control) they flag — a reader
+				    scanning collapsed rows shouldn't have to expand one to
+				    learn a generic "needs attention" means the subcategory,
+				    or that this line isn't food at all. */}
+				<ItemSummary
+					title={productType || printedName || "New item"}
+					priceText={priceText}
+					discountText={discountText}
+					printedName={printedName}
+					categoryPath={categoryPath}
+					note={
+						missing.length > 0 ? `Needs ${listMissing(missing)}` : undefined
+					}
+					badges={
+						showBadges ? (
+							<Badge tone={badgeTone} icon={badgeIcon}>
+								Not food
+							</Badge>
+						) : undefined
+					}
+				/>
+				<span
+					aria-hidden="true"
+					className="flex h-6 shrink-0 items-center text-base-content/70"
+				>
+					<CaretDownIcon
+						className={`h-4 w-4 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
 					/>
-					<span
-						aria-hidden="true"
-						className="flex h-6 shrink-0 items-center text-base-content/70"
-					>
-						<CaretDownIcon
-							className={`h-4 w-4 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-						/>
-					</span>
-				</button>
-			)}
+				</span>
+			</button>
 			<div
 				id={`item-${index}-fields`}
-				hidden={!expanded}
-				className={`grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 ${collapsible ? "px-5 pt-3 pb-4" : ""}`}
+				hidden={!open}
+				className="grid grid-cols-1 gap-x-4 gap-y-3 px-5 pt-3 pb-4 sm:grid-cols-2"
 			>
 				<div className="flex flex-col gap-3">
 					<label className="flex flex-col gap-2">

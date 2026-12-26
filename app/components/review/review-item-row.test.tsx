@@ -28,11 +28,9 @@ function rowOf(
 	{
 		handAdded = false,
 		known = {},
-		collapsible = true,
 	}: {
 		handAdded?: boolean;
 		known?: Record<string, string[]>;
-		collapsible?: boolean;
 	} = {},
 ): string {
 	const scanned = createReceiptDraft({
@@ -60,7 +58,6 @@ function rowOf(
 			onPriceBlur={noop}
 			onRemove={noop}
 			onRemoveDiscount={noop}
-			collapsible={collapsible}
 		/>,
 	);
 }
@@ -107,6 +104,9 @@ describe("ReviewItemRow", () => {
 
 	it("offers a size on a hand-added item", () => {
 		const html = rowOf(line, { handAdded: true });
+		// Unfinished, so it opens itself; a scanned item starts folded.
+		expect(html).toContain('aria-expanded="true"');
+		expect(rowOf(line)).toContain('aria-expanded="false"');
 		expect(inputValue(html, "item-0-size")).toBe("");
 		expect(inputValue(html, "item-0-totalPrice")).toBe("");
 		expect(inputValue(html, "item-0-unitPrice")).toBeUndefined();
@@ -186,11 +186,6 @@ describe("ReviewItemRow", () => {
 			expect(html).toContain('aria-describedby="item-0-productType-note"');
 			// Only a suggestion: the row stays ready to save.
 			expect(html).not.toContain("bg-warning/5");
-		});
-
-		it("says it in the saved-receipt editor too", () => {
-			const html = rowOf(banana, { known, collapsible: false });
-			expect(html).toContain("New product type, close to Bananas");
 		});
 
 		it("says nothing for a saved name, or a new one like no other", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { data, Form, Link, useNavigation } from "react-router";
+import { data, Form, Link, useNavigation, useSearchParams } from "react-router";
 import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
 import { ReceiptEditForm } from "~/components/receipts/receipt-edit-form";
 import { ReceiptView } from "~/components/receipts/receipt-view";
@@ -21,6 +21,8 @@ import {
 	listProductTypeNamesBySubcategory,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
+import { backToReceiptsHref, receiptHref } from "~/lib/receipts-link";
+import { readReceiptsSearch, receiptsMatcher } from "~/lib/receipts-search";
 import {
 	checkTransactionYear,
 	transactionYearMessage,
@@ -46,7 +48,8 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
 	const demo = isDemoUser(user);
 	// The demo can't save an edit, so a typed `?edit` shows the plain receipt.
-	const editing = !demo && new URL(request.url).searchParams.has("edit");
+	const { searchParams } = new URL(request.url);
+	const editing = !demo && searchParams.has("edit");
 
 	// The edit form's suggestion lists are only worth fetching when it's open.
 	// Global taxonomy tables, no user scoping — see the queries' own comments.
@@ -60,6 +63,13 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	if (!receipt) {
 		throw new Response("Not Found", { status: 404 });
 	}
+
+	// Opened from a search on /receipts: which of the items it was for.
+	const search = readReceiptsSearch(searchParams);
+	const matches = search && receiptsMatcher(search);
+	const matchedItems = receipt.items.flatMap((item, index) =>
+		matches?.(receipt, item).item ? [index] : [],
+	);
 
 	const fileType =
 		receipt.sourcePublicId && receipt.sourceContentType
@@ -79,6 +89,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 				receipt.sourcePublicId && fileType
 					? storedReceiptPreviewUrl(receipt.sourcePublicId, fileType)
 					: demoPictureUrl(receipt),
+			matchedItems,
 			editing,
 			knownProductTypes: knownProductTypes ?? {},
 			toast: flash.toast,
@@ -89,6 +100,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 
 export async function action({ request, params, context }: Route.ActionArgs) {
 	const user = context.get(userContext);
+	const { searchParams } = new URL(request.url);
 
 	if (request.method !== "POST") {
 		return data({ error: ERROR_MESSAGE }, { status: 405 });
@@ -103,7 +115,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 			throw new Response("Not Found", { status: 404 });
 		}
 		// A consequence, not a win — the quiet tone, like a discard.
-		return redirectWithToast("/receipts", {
+		return redirectWithToast(backToReceiptsHref(searchParams), {
 			tone: "neutral",
 			message: "Receipt deleted",
 		});
@@ -145,7 +157,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		throw new Response("Not Found", { status: 404 });
 	}
 
-	return redirectWithToast(`/receipts/${encodeURIComponent(params.id)}`, {
+	return redirectWithToast(receiptHref(params.id, searchParams), {
 		tone: "success",
 		message: "Changes saved",
 	});
@@ -164,12 +176,14 @@ export default function ReceiptDetail({
 		filename,
 		extracted,
 		previewUrl,
+		matchedItems,
 		editing,
 		knownProductTypes,
 		toast,
 	} = loaderData;
 	const demo = useIsDemo();
-	const viewHref = `/receipts/${encodeURIComponent(id)}`;
+	const [searchParams] = useSearchParams();
+	const viewHref = receiptHref(id, searchParams);
 	// The read-only view is where an edit ends, saved or left. A save that
 	// changed nothing the database stores (a store name's capitals, say) would
 	// otherwise look unsaved, and come back on the next edit.
@@ -204,6 +218,7 @@ export default function ReceiptDetail({
 						extracted={extracted}
 						previewUrl={previewUrl}
 						filename={filename}
+						matchedItems={matchedItems}
 						knownProductTypes={knownProductTypes}
 						receiptId={id}
 						viewHref={viewHref}
@@ -215,7 +230,7 @@ export default function ReceiptDetail({
 			) : (
 				<>
 					<Link
-						to="/receipts"
+						to={backToReceiptsHref(searchParams)}
 						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
 					>
 						Back to receipts
@@ -225,11 +240,12 @@ export default function ReceiptDetail({
 						storeName={storeName}
 						previewUrl={previewUrl}
 						filename={filename}
+						matchedItems={matchedItems}
 						manage={
 							demo
 								? undefined
 								: {
-										editHref: `${viewHref}?edit`,
+										editHref: receiptHref(id, searchParams, { edit: true }),
 										onDelete: () => setDeleteOpen(true),
 									}
 						}
