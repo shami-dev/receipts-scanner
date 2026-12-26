@@ -239,9 +239,10 @@ inside the mode's band (0.43–0.77 light, 0.48–0.67 dark), chroma ≥ 0.10, a
 its winter hue, so this is one palette lifted onto the dark surface rather than
 two palettes.
 
-Pantry ships at hue 78 in `app/app.css`, while the search script still carries the
-olive hue (≈110) it produced. At hue 78 both values fall just outside sRGB, so its
-two ratios are for the clipped colour.
+Pantry is set by hand: hue 78 rather than the olive (≈110) the search produced, which
+sat too close to Nutrition's lime. The search script's Pantry window still covers only
+olive, so a re-run would bring it back. At hue 78 both values fall just outside sRGB,
+so its two ratios are for the clipped colour.
 
 `base-100` is the surface these were validated against because that is what the
 category chart's panel sits on. The lighter winter token `--cat-dairy`

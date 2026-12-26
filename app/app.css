@@ -498,16 +498,17 @@
 /* Category palette — `--cat-*`, the one place hue carries identity.          */
 /*                                                                            */
 /* Everywhere else in this app series identity is kept off hue (see the chart  */
-/* ramp above). "By category" is the exception: its columns are ranked by     */
+/* ramp above). "By category" is the exception: its rows are ranked by        */
 /* spend and labelled directly, and colour is the lookup key that holds still */
 /* across periods while a category's rank moves.                              */
 /*                                                                            */
-/* Not hand-picked. Each of the twelve categories has a semantic hue window    */
+/* Searched, not hand-picked, except Pantry (moved by hand to hue 78, away    */
+/* from Nutrition). Each of the twelve categories has a semantic hue window   */
 /* (produce green, meat & seafood crimson, deli roast brown, dairy gold,       */
-/* bakery terracotta, pantry olive, frozen ice-blue, beverages teal, nutrition */
-/* blue, other violet, snacks plum, baby pink) and the lightness/chroma inside */
+/* bakery terracotta, pantry amber brown, frozen rose, beverages teal,        */
+/* nutrition lime, other violet, snacks plum, baby pink) and the lightness/chroma inside */
 /* it came out of a search that maximised the worst separation over all pairs */
-/* — ranked columns can put any two side by side — under simulated protanopia */
+/* — ranked rows can put any two next to each other — under simulated protanopia */
 /* and deuteranopia (Machado-Oliveira-Fernandes 2009, severity 1.0) and normal */
 /* vision. Measured numbers and how to re-run it: docs/design-tokens.md §      */
 /* "Category palette".                                                        */
@@ -535,7 +536,7 @@
 	--cat-nutrition: oklch(58.1% 0.14 130); /* 4.09:1 */
 	--cat-frozen: oklch(66% 0.119 340); /* 3.30:1 */
 	--cat-meat-seafood: oklch(49.7% 0.168 12.2); /* 6.66:1 */
-	--cat-pantry: oklch(53.4% 0.116 78); /* 5.09:1 */
+	--cat-pantry: oklch(53.4% 0.116 78); /* 5.26:1, clipped to sRGB */
 	--cat-produce: oklch(44.1% 0.1 158.1); /* 7.34:1 */
 	--cat-snacks: oklch(46.9% 0.12 319.6); /* 7.31:1 */
 	--cat-other: oklch(52% 0.278 293.7); /* 6.45:1 */
@@ -551,7 +552,7 @@
 		--cat-nutrition: oklch(66.5% 0.14 129.8); /* 6.09:1 on night base-100 */
 		--cat-frozen: oklch(60.4% 0.12 339.9); /* 4.32:1 on night base-100 */
 		--cat-meat-seafood: oklch(58.7% 0.209 6.1); /* 3.84:1 on night base-100 */
-		--cat-pantry: oklch(66.7% 0.146 78); /* 6.00:1 on night base-100 */
+		--cat-pantry: oklch(66.7% 0.146 78); /* 5.81:1 on night base-100, clipped */
 		--cat-produce: oklch(66.6% 0.136 161.5); /* 6.25:1 on night base-100 */
 		--cat-snacks: oklch(54.6% 0.246 325.6); /* 3.15:1 on night base-100 */
 		--cat-other: oklch(53.9% 0.269 292.3); /* 3.04:1 on night base-100 */
@@ -567,7 +568,7 @@
 	--cat-nutrition: oklch(66.5% 0.14 129.8); /* 6.09:1 on night base-100 */
 	--cat-frozen: oklch(60.4% 0.12 339.9); /* 4.32:1 on night base-100 */
 	--cat-meat-seafood: oklch(58.7% 0.209 6.1); /* 3.84:1 on night base-100 */
-	--cat-pantry: oklch(66.7% 0.146 78); /* 6.00:1 on night base-100 */
+	--cat-pantry: oklch(66.7% 0.146 78); /* 5.81:1 on night base-100, clipped */
 	--cat-produce: oklch(66.6% 0.136 161.5); /* 6.25:1 on night base-100 */
 	--cat-snacks: oklch(54.6% 0.246 325.6); /* 3.15:1 on night base-100 */
 	--cat-other: oklch(53.9% 0.269 292.3); /* 3.04:1 on night base-100 */

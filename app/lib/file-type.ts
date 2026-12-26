@@ -7,12 +7,8 @@
  * reached OpenAI and Cloudinary. The bytes are the only part of an upload the
  * client cannot lie about.
  *
- * Started as PDF-only (the app's only accepted format); the bench's prep
- * layer needs to tell HEIC phone photos and PNG app-share screenshots apart
- * from PDFs too, so the sniffing generalized here. The app still only
- * accepts PDF today — `isPdf` is unchanged — this just gives the bench (and
- * the app's later multi-format upload) a shared, dependency-free place to
- * read from.
+ * The app accepts PDF, JPEG, PNG and HEIC, and the bench's prep layer needs
+ * to tell the same formats apart, so both read from here.
  *
  * Pure and dependency-free (`Uint8Array`, not `Buffer`) so it can be unit
  * tested without a server environment.
