@@ -387,7 +387,8 @@
 
 /* -------------------------------------------------------------------------- */
 /* Quiet field controls — one look for the search box, the date-range         */
-/* trigger and the category select: field border, `text-sm`, `h-8`.          */
+/* trigger and the category select: field border, `text-sm`, `h-8`. The       */
+/* search box's text is 16px on touch screens, as every field's is there.     */
 /*                                                                            */
 /* `input-sm`/`select-sm` already land on this look via the daisyUI sizing    */
 /* block above. `field-trigger` gives a plain `<button>` (the date-range      */
@@ -640,9 +641,9 @@ input[type="number"]::-webkit-outer-spin-button {
 /* emits no rule to read these properties — those lines sit inert until it is */
 /* used, which is the point: the mapping is already in place when it lands.   */
 /*                                                                            */
-/* Known gap: iOS zooms on focus for any input under 16px, so `input-sm` at   */
-/* 14px still triggers it. The review row grid cannot take 16px inputs        */
-/* without a height rework; map `.input-sm` to `--text-base` if that changes. */
+/* iOS zooms the page into any focused field under 16px and leaves it there.  */
+/* daisyUI guards against that, but from its sub-layer, so the sizes set here */
+/* beat its guard too. The touch rule after the field sizes restores it.      */
 /* -------------------------------------------------------------------------- */
 @layer utilities {
 	/* Property-driven — daisyUI reads `font-size: var(--fontsize, …)`. The
@@ -684,6 +685,17 @@ input[type="number"]::-webkit-outer-spin-button {
 	:where(.input-md, .select-md, .textarea-md) {
 		--font-size-min: var(--text-base);
 		--font-size: var(--text-base);
+	}
+	/* No field under 16px on a touch screen, or iOS zooms in on focus. Always,
+	 * not only while focused as daisyUI does it: the text would jump on every
+	 * tap, and a `<select>` has no such rule there at all. Must stay after the
+	 * sized rules above, which are equally specific. */
+	@media (pointer: coarse) {
+		:where(.input-xs, .select-xs, .textarea-xs),
+		:where(.input-sm, .select-sm, .textarea-sm) {
+			--font-size-min: var(--text-base);
+			--font-size: var(--text-base);
+		}
 	}
 
 	/* Not variant-aware: the app only uses a bare `.card`. If `card-sm`/`card-lg`

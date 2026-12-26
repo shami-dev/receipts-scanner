@@ -379,9 +379,10 @@ A block at the end of `app/app.css` re-maps every one of them onto the scale, so
 values. Those overrides are zero-specificity `:where()` rules, so an explicit `text-*`
 utility on the element still wins when you need to escape.
 
-One known gap: iOS zooms on focus for any input under 16px, so `input-sm` at 14px still
-triggers it. Fixing that means mapping `.input-sm` to `--text-base`, which the review row
-grid cannot absorb without a height rework.
+On touch screens (`pointer: coarse`) `input-sm` and `select-sm` are 16px instead of 14px:
+iOS zooms the page into any focused field with smaller text and doesn't zoom back out. Don't
+put a `text-*` utility under 16px on a text field or a `<select>`, as it would win over that
+rule.
 
 **daisyUI re-declares `color`, too, and that one bites inside an `alert`.** `.btn`
 sets `color: var(--btn-fg)` and `.btn-ghost` sets it to `--color-base-content` outright —
@@ -398,13 +399,13 @@ app's alerts are all `alert-soft` now (status is never a solid fill), where the 
 
 ### Filter controls
 
-The `/receipts` search box, the dashboard date-range trigger and the "All categories"
-menu trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px
-tall below `sm`. `input-sm` already lands there via the sizing block above; the two
-triggers are plain `<button>`s, not `input`s, so they read the same geometry off
-daisyUI's own field variables through the `field-trigger` utility in `app/app.css`
-instead (and set their label `font-semibold`). `focus-ring` covers its keyboard focus, replacing the input focus style it
-opts out of by not being a real `.input`.
+The `/receipts` search box, the dashboard date-range trigger and the "All categories" menu
+trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px tall below
+`sm`. The search box's text is 16px on touch screens. `input-sm` already lands there via the
+sizing block above; the two triggers are plain `<button>`s, not `input`s, so they read the
+same geometry off daisyUI's own field variables through the `field-trigger` utility in
+`app/app.css` instead (and set their label `font-semibold`). `focus-ring` covers its
+keyboard focus, replacing the input focus style it opts out of by not being a real `.input`.
 
 ### Text link
 
