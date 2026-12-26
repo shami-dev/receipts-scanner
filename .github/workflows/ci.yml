@@ -25,9 +25,15 @@ jobs:
 
       - run: npm ci
       - run: npx biome check .
-      - run: npm run typecheck
-      - run: npm test --if-present
-      - run: npm run build
+
+      # Run at the same time, each with its own log. A failure in any of them
+      # fails the job, after the others have finished. `typecheck` generates
+      # `.react-router/` and `build` writes `build/` and `.vercel/`; none of
+      # the three reads another's output.
+      - parallel:
+          - run: npm run typecheck
+          - run: npm test --if-present
+          - run: npm run build
 
   bench:
     runs-on: ubuntu-latest
