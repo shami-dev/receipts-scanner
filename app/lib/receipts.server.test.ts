@@ -15,7 +15,7 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { chainOf, matchesStoreSearch } from "~/lib/store-chain";
+import { chainOf } from "~/lib/store-chain";
 
 /**
  * Entity resolution is a property of what ends up in the database after a
@@ -2091,22 +2091,6 @@ describe("storeIdsForUser", () => {
 		});
 		expect(page.rows.map((r) => r.storeName)).toEqual(["BOAVISTA"]);
 	});
-
-	it("lets the predicate fold accents and case, via matchesStoreSearch", async () => {
-		await confirm(
-			receipt("MINIPREÇO", [line({ rawName: "Milk" })]),
-			receipt("Lidl", [line({ rawName: "Bread" })]),
-		);
-
-		const ids = await receiptsServer.storeIdsForUser(USER_ID, (store) =>
-			matchesStoreSearch(store, "minipreco"),
-		);
-
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeIds: ids,
-		});
-		expect(page.rows.map((r) => r.storeName)).toEqual(["MINIPREÇO"]);
-	});
 });
 
 describe("listReceiptsForUser", () => {
@@ -2197,92 +2181,123 @@ describe("listReceiptsForUser", () => {
 		).resolves.toEqual({ rows: [], hasMore: false });
 	});
 
-	it("filters by productTypeId to only the receipts holding a matching line, and attaches the matched lines", async () => {
+	it("filters to a set of receiptIds, still only this user's", async () => {
 		await confirm(
-			receipt("Continente", [
-				line({ rawName: "LEITE MG UHT 1L", productType: "Whole Milk" }),
-				line({ rawName: "Pão", productType: "Bread" }),
-			]),
-			receipt("Lidl", [
-				line({ rawName: "Milbona Leite", productType: "Whole Milk" }),
-			]),
-			receipt("Pingo Doce", [line({ rawName: "Ovos", productType: "Eggs" })]),
+			receipt("Continente", [line({ rawName: "Milk" })]),
+			receipt("Lidl", [line({ rawName: "Bread" })]),
 		);
+		await confirmAs(
+			OTHER_USER_ID,
+			receipt("Aldi", [line({ rawName: "Eggs" })]),
+		);
+		const all = await db.select().from(schema.receipts);
+		const lidl = (
+			await receiptsServer.listReceiptsForUser(USER_ID)
+		).rows.filter((row) => row.storeName === "LIDL");
 
-		const [milk] = await db
-			.select()
-			.from(schema.productTypes)
-			.where(eq(schema.productTypes.name, "Whole Milk"));
-
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			productTypeId: milk.id,
+		await expect(
+			receiptsServer.listReceiptsForUser(USER_ID, {
+				receiptIds: lidl.map((row) => row.id),
+			}),
+		).resolves.toMatchObject({ rows: [{ storeName: "LIDL" }] });
+		const everyId = await receiptsServer.listReceiptsForUser(USER_ID, {
+			receiptIds: all.map((row) => row.id),
 		});
-		expect(page.rows.map((r) => r.storeName).sort()).toEqual([
+		expect(everyId.rows.map((row) => row.storeName).sort()).toEqual([
 			"CONTINENTE",
 			"LIDL",
 		]);
-		// The full item count stays the receipt's whole line count, not just the
-		// matched ones — Continente's row still has both its lines.
-		const continente = page.rows.find((r) => r.storeName === "CONTINENTE");
-		expect(continente?.itemCount).toBe(2);
-		expect(continente?.matchedLines).toEqual([
-			{ rawName: "LEITE MG UHT 1L", quantity: 1, totalPriceCents: 100 },
-		]);
-
-		const lidl = page.rows.find((r) => r.storeName === "LIDL");
-		expect(lidl?.matchedLines).toEqual([
-			{ rawName: "Milbona Leite", quantity: 1, totalPriceCents: 100 },
-		]);
-	});
-
-	it("leaves matchedLines unset with no productTypeId filter", async () => {
-		await confirm(receipt("Continente", [line({ rawName: "Milk" })]));
-		const page = await receiptsServer.listReceiptsForUser(USER_ID);
-		expect(page.rows[0].matchedLines).toBeUndefined();
+		await expect(
+			receiptsServer.listReceiptsForUser(USER_ID, { receiptIds: [] }),
+		).resolves.toEqual({ rows: [], hasMore: false });
 	});
 });
 
-describe("getProductTypeMatchTotals", () => {
-	it("counts lines and distinct receipts across the whole filtered set, not just one page", async () => {
+describe("getSearchRowsForUser", () => {
+	it("reads every item with its names, newest receipt first and then as printed", async () => {
 		await confirm(
-			receipt("Continente", [
-				line({ rawName: "Leite A", productType: "Whole Milk" }),
-				line({ rawName: "Leite B", productType: "Whole Milk" }),
-			]),
-			receipt("Lidl", [
-				line({ rawName: "Leite C", productType: "Whole Milk" }),
-			]),
-			receipt("Pingo Doce", [line({ rawName: "Ovos", productType: "Eggs" })]),
+			receipt(
+				"Continente",
+				[
+					line({ rawName: "LEITE MG UHT 1L", productType: "Whole Milk" }),
+					line({ rawName: "Pao", productType: "Bread" }),
+				],
+				undefined,
+				"2026-08-01",
+			),
+			receipt(
+				"Lidl",
+				[
+					line({
+						rawName: "Ovos",
+						productType: "Eggs",
+						category: "DAIRY",
+						subcategory: "Eggs",
+						totalPriceCents: 230,
+					}),
+				],
+				undefined,
+				"2026-08-02",
+			),
 		);
 
-		const [milk] = await db
-			.select()
-			.from(schema.productTypes)
-			.where(eq(schema.productTypes.name, "Whole Milk"));
-
-		await expect(
-			receiptsServer.getProductTypeMatchTotals(USER_ID, {
-				productTypeId: milk.id,
-			}),
-		).resolves.toEqual({ lineCount: 3, receiptCount: 2 });
+		const rows = await receiptsServer.getSearchRowsForUser(USER_ID);
+		expect(rows.map((row) => row.rawName)).toEqual([
+			"Ovos",
+			"LEITE MG UHT 1L",
+			"Pao",
+		]);
+		expect(rows[0]).toMatchObject({
+			storeName: "LIDL",
+			productTypeName: "Eggs",
+			subcategoryId: "DAIRY:eggs",
+			categoryId: "DAIRY",
+			totalPriceCents: 230,
+			totalPaidCents: 230,
+			transactionDate: new Date("2026-08-02"),
+		});
+		// The same order as the list, which pages through the receipts found.
+		const list = await receiptsServer.listReceiptsForUser(USER_ID);
+		expect([...new Set(rows.map((row) => row.receiptId))]).toEqual(
+			list.rows.map((row) => row.id),
+		);
 	});
 
-	it("scopes to the requesting user", async () => {
+	it("covers only the period asked for, and the requesting user", async () => {
 		await confirm(
-			receipt("Continente", [
-				line({ rawName: "Leite", productType: "Whole Milk" }),
-			]),
+			receipt("Lidl", [line({ rawName: "Old" })], undefined, "2026-01-10"),
+			receipt("Lidl", [line({ rawName: "New" })], undefined, "2026-08-10"),
 		);
-		const [milk] = await db
-			.select()
-			.from(schema.productTypes)
-			.where(eq(schema.productTypes.name, "Whole Milk"));
-
+		const rows = await receiptsServer.getSearchRowsForUser(USER_ID, {
+			from: new Date("2026-08-01"),
+		});
+		expect(rows.map((row) => row.rawName)).toEqual(["New"]);
 		await expect(
-			receiptsServer.getProductTypeMatchTotals("someone-else", {
-				productTypeId: milk.id,
-			}),
-		).resolves.toEqual({ lineCount: 0, receiptCount: 0 });
+			receiptsServer.getSearchRowsForUser(OTHER_USER_ID),
+		).resolves.toEqual([]);
+	});
+});
+
+describe("getItemsForUser", () => {
+	it("reads items as the receipt page does, and no one else's", async () => {
+		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
+		await confirmAs(
+			OTHER_USER_ID,
+			receipt("Lidl", [line({ rawName: "Ovos" })]),
+		);
+		const ids = (await db.select().from(schema.receiptItems)).map(
+			(item) => item.id,
+		);
+		expect(ids).toHaveLength(2);
+
+		const [saved] = (await receiptsServer.listReceiptsForUser(USER_ID)).rows;
+		const page = await receiptsServer.getReceiptForUser(USER_ID, saved.id);
+		await expect(receiptsServer.getItemsForUser(USER_ID, ids)).resolves.toEqual(
+			page?.items,
+		);
+		await expect(receiptsServer.getItemsForUser(USER_ID, [])).resolves.toEqual(
+			[],
+		);
 	});
 });
 

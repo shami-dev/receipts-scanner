@@ -1,10 +1,20 @@
-import { type ComponentProps, useEffect, useState } from "react";
+import {
+	type ComponentProps,
+	useEffect,
+	useLayoutEffect,
+	useState,
+} from "react";
 import {
 	CaretDownIcon,
 	CheckIcon,
 	ExclamationMarkIcon,
 	XIcon,
 } from "~/components/icons";
+import {
+	itemRowId,
+	SEARCH_MATCH,
+	SearchMatchLabel,
+} from "~/components/receipts/search-match";
 import { ItemSummary } from "~/components/review/item-summary";
 import { ProductTypeInput } from "~/components/review/product-type-input";
 import { SizeInput } from "~/components/review/size-input";
@@ -68,6 +78,9 @@ interface ReviewItemRowProps {
 	onRemoveDiscount: (id: number) => void;
 	/** For the collapsed summary's price and the discount hint. */
 	currency?: string;
+	/** Set on an item the user searched for: how far from the top it scrolls
+	 * to (`clearOfPinnedPhoto`). */
+	searchMatch?: string;
 }
 
 const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
@@ -200,6 +213,7 @@ export function ReviewItemRow({
 	onRemove,
 	onRemoveDiscount,
 	currency = "EUR",
+	searchMatch,
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
 	// Only an explicit `false` flags a line as non-food: a draft written before
@@ -255,6 +269,13 @@ export function ReviewItemRow({
 	useEffect(() => {
 		if (invalid) setOpen(true);
 	}, [invalid]);
+	// A link straight to this item (`itemRowId`) opens it. After mounting, as
+	// the server never sees that part of the address, and by the place it had
+	// then: removing an item above moves the others up.
+	const [startIndex] = useState(index);
+	useLayoutEffect(() => {
+		if (window.location.hash === `#${itemRowId(startIndex)}`) setOpen(true);
+	}, [startIndex]);
 
 	// "Look right." records that the user has seen and accepted the model's
 	// call — it writes nothing back (the subcategory text and the pantry flag
@@ -516,7 +537,16 @@ export function ReviewItemRow({
 	);
 
 	return (
-		<li className={TONE_ROW_TINT[tone]}>
+		<li
+			id={itemRowId(index)}
+			data-search-match={searchMatch !== undefined || undefined}
+			className={
+				searchMatch === undefined
+					? TONE_ROW_TINT[tone]
+					: `${SEARCH_MATCH} ${searchMatch}`
+			}
+		>
+			{searchMatch !== undefined && <SearchMatchLabel />}
 			<button
 				type="button"
 				aria-expanded={open}

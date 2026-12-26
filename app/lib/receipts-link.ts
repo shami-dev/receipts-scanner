@@ -1,4 +1,5 @@
 import { toDateParam } from "~/lib/date-range";
+import { readReceiptsSearch } from "~/lib/receipts-search";
 
 /**
  * The dashboard's selected period, in the shape its own `?range=`/`?from=`/
@@ -59,7 +60,7 @@ export function receiptsHrefForRange(from: Date, to: Date): string {
 /**
  * Ceiling on `?pages=` — "Load more" re-reads every page up to N, so a
  * hand-edited `?pages=100000` must not turn into one enormous query (or an
- * `IN (…)` list past SQLite's bound-parameter limit for the matched lines).
+ * `IN (…)` list past SQLite's bound-parameter limit for the items found).
  * 100 pages is 3,000 receipts in one period — far past anyone scrolling.
  */
 export const MAX_RECEIPT_PAGES = 100;
@@ -95,4 +96,33 @@ export function withParams(
 		else next.set(key, value);
 	}
 	return next;
+}
+
+/**
+ * The list's query as a receipt page carries it, so it can point out what was
+ * searched for and lead back to the results. Empty with no search on: a
+ * receipt opened from the plain list has nothing to carry.
+ */
+function carriedSearch(searchParams: URLSearchParams): string {
+	if (readReceiptsSearch(searchParams) === null) return "";
+	const carried = new URLSearchParams(searchParams);
+	carried.delete("edit");
+	return `?${carried}`;
+}
+
+/** A saved receipt's page, opened from the list or from the page itself. */
+export function receiptHref(
+	id: string,
+	searchParams: URLSearchParams,
+	{ edit = false }: { edit?: boolean } = {},
+): string {
+	const search = carriedSearch(searchParams);
+	const path = `/receipts/${encodeURIComponent(id)}`;
+	if (!edit) return `${path}${search}`;
+	return search ? `${path}${search}&edit` : `${path}?edit`;
+}
+
+/** Back from a receipt to the list, or to the search it was opened from. */
+export function backToReceiptsHref(searchParams: URLSearchParams): string {
+	return `/receipts${carriedSearch(searchParams)}`;
 }

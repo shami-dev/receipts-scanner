@@ -18,7 +18,7 @@
 
 const TTL_MS = 60_000;
 
-/** Every `?store=` keystroke and "Load more" is its own entry; keep the newest. */
+/** Every `?q=` keystroke and "Load more" is its own entry; keep the newest. */
 const MAX_ENTRIES = 30;
 
 type Entry = { data: unknown; storedAt: number };
