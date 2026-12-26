@@ -314,7 +314,7 @@ ${numberedItems}`;
  * rules and the list, and none of any one receipt. Any edit to either gives a
  * new hash.
  */
-export const CLASSIFICATION_PROMPT_HASH = hashPrompt(
+const CLASSIFICATION_PROMPT_HASH = hashPrompt(
 	buildClassificationPrompt("{store}", ["{product}"]),
 );
 

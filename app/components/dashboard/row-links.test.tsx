@@ -23,7 +23,6 @@ describe("StoreList", () => {
 	const store = (name: string, grouped: boolean): StoreTableRow => ({
 		name,
 		grouped,
-		shopCount: 1,
 		rank: grouped ? null : 1,
 		totalCents: 1000,
 		receiptCount: 2,

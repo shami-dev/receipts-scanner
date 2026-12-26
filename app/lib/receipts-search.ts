@@ -124,7 +124,7 @@ export function readReceiptsSearch(
 }
 
 /** Whether the search is held to one category, subcategory or product type. */
-export function hasItemFilter(search: ReceiptsSearch): boolean {
+function hasItemFilter(search: ReceiptsSearch): boolean {
 	return (
 		search.categoryId !== undefined ||
 		search.subcategoryId !== undefined ||

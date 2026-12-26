@@ -18,14 +18,11 @@ interface ReviewSaveBarBaseProps {
 	detail?: ReactNode;
 	/** Button label — "Save" at review, "Save changes" when editing a saved receipt. */
 	saveLabel: string;
-	/** Shorter label for a phone-width bar so all three buttons fit on one line. */
-	saveLabelShort?: string;
 	/** The left button's label — "Discard" at review, "Cancel" when editing a saved receipt. */
 	discardLabel?: string;
 	/** Holds Save back without the busy state, e.g. an edit with nothing changed yet. */
 	saveDisabled?: boolean;
 	isSaving: boolean;
-	laterLabel?: string;
 	/**
 	 * Save, then open the next receipt waiting in To review. Omit when none is
 	 * waiting — plain Save is then the only way forward.
@@ -123,7 +120,6 @@ export function ReviewSaveBar({
 	headline,
 	detail,
 	saveLabel,
-	saveLabelShort = saveLabel,
 	discardLabel = "Discard",
 	saveDisabled = false,
 	isSaving,
@@ -131,7 +127,6 @@ export function ReviewSaveBar({
 	discardHref,
 	onLater,
 	laterHref,
-	laterLabel = "Review later",
 	onSaveAndNext,
 	savingNext = false,
 }: ReviewSaveBarProps) {
@@ -165,7 +160,7 @@ export function ReviewSaveBar({
 			/>
 			{(onLater || laterHref) && (
 				<ExitAction
-					label={laterLabel}
+					label="Review later"
 					isSaving={isSaving}
 					className={`btn btn-ghost btn-sm ${cell}`}
 					onClick={onLater}
@@ -197,14 +192,7 @@ export function ReviewSaveBar({
 				{isSaving && !savingNext && (
 					<span className="loading loading-spinner loading-xs" />
 				)}
-				{isSaving && !savingNext ? (
-					"Saving…"
-				) : (
-					<>
-						<span className="sm:hidden">{saveLabelShort}</span>
-						<span className="hidden sm:inline">{saveLabel}</span>
-					</>
-				)}
+				{isSaving && !savingNext ? "Saving…" : saveLabel}
 			</button>
 		</div>
 	);

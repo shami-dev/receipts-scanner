@@ -24,7 +24,7 @@ const TARGET_INTERVALS = 3;
  * the chart's ceiling, so the tallest column never touches the frame and every
  * gridline is a whole number of euros (at least €10 apart).
  */
-export function axisTicks(maxCents: number): number[] {
+function axisTicks(maxCents: number): number[] {
 	const raw = Math.max(maxCents, 1) / TARGET_INTERVALS;
 	const magnitude = Math.max(1_000, 10 ** Math.floor(Math.log10(raw)));
 	const step =
@@ -104,7 +104,7 @@ export const MIN_PERCENT_BASE_CENTS = 2_000;
 const SAME_TOLERANCE = 0.01;
 
 /** The fewest completed months a monthly average is quoted over. */
-export const MIN_AVERAGE_MONTHS = 3;
+const MIN_AVERAGE_MONTHS = 3;
 
 // A fixed table rather than `toLocaleDateString`, so the names never depend on
 // the runtime's ICU version.

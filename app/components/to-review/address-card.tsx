@@ -5,7 +5,6 @@ import { Panel } from "~/components/ui/panel";
 interface AddressCardProps {
 	email: string;
 	onReplace: () => void;
-	className?: string;
 }
 
 /** How long "Copied" stays shown before the button reverts. */
@@ -19,7 +18,7 @@ const COPIED_FEEDBACK_MS = 2000;
  * Laid out as a narrow column: it is the page's side rail on desktop, and sits
  * below the queue (or inside the empty state) on mobile.
  */
-export function AddressCard({ email, onReplace, className }: AddressCardProps) {
+export function AddressCard({ email, onReplace }: AddressCardProps) {
 	const [copied, setCopied] = useState(false);
 	const at = email.lastIndexOf("@");
 	const local = at > 0 ? email.slice(0, at) : email;
@@ -39,7 +38,6 @@ export function AddressCard({ email, onReplace, className }: AddressCardProps) {
 	return (
 		<Panel
 			title="Forward receipts by email"
-			className={className}
 			footer={
 				<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 					<p className="text-pretty text-xs text-base-content/70">

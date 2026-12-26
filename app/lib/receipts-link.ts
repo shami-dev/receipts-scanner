@@ -1,4 +1,3 @@
-import { toDateParam } from "~/lib/date-range";
 import { readReceiptsSearch } from "~/lib/receipts-search";
 
 /**
@@ -44,16 +43,6 @@ export function receiptsHrefForProductType(
 ): string {
 	const params = periodParams(period);
 	params.set("productType", productTypeId);
-	return `/receipts?${params}`;
-}
-
-/** "By month" column → `/receipts` scoped to exactly that month or quarter, overriding whatever period the dashboard had selected. */
-export function receiptsHrefForRange(from: Date, to: Date): string {
-	const params = new URLSearchParams({
-		range: "custom",
-		from: toDateParam(from),
-		to: toDateParam(to),
-	});
 	return `/receipts?${params}`;
 }
 

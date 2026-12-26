@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	describeAverageMonth,
 	endOfDay,
 	getAllTimeRange,
 	getCurrentMonthRange,
@@ -124,28 +123,22 @@ describe("getAllTimeRange", () => {
 
 	it("spans from the first receipt to now with a descriptive label", () => {
 		const firstReceiptDate = new Date(2025, 3, 12);
-		const { from, to, label, periodMonths } = getAllTimeRange(
-			firstReceiptDate,
-			now,
-		);
+		const { from, to, label } = getAllTimeRange(firstReceiptDate, now);
 		expect(from).toEqual(new Date(2025, 3, 12, 0, 0, 0, 0));
 		expect(to).toEqual(endOfDay(now));
 		expect(label).toBe("First receipt 12 Apr 2025 — 17 months");
-		expect(periodMonths).toBe(17);
 	});
 
 	it("uses singular 'month' for a first receipt this month", () => {
-		const { label, periodMonths } = getAllTimeRange(new Date(2026, 7, 3), now);
+		const { label } = getAllTimeRange(new Date(2026, 7, 3), now);
 		expect(label).toBe("First receipt 3 Aug 2026 — 1 month");
-		expect(periodMonths).toBe(1);
 	});
 
 	it("falls back to an empty today when there is no first receipt", () => {
-		const { from, to, label, periodMonths } = getAllTimeRange(null, now);
+		const { from, to, label } = getAllTimeRange(null, now);
 		expect(from).toEqual(startOfDay(now));
 		expect(to).toEqual(endOfDay(now));
 		expect(label).toBe("All time");
-		expect(periodMonths).toBe(1);
 	});
 });
 
@@ -153,47 +146,40 @@ describe("resolveDateRange", () => {
 	const now = new Date(2026, 7, 21, 10, 0, 0);
 
 	it("resolves current-month", () => {
-		expect(resolveDateRange("current-month", "", "", now)).toEqual({
-			...getCurrentMonthRange(now),
-			periodMonths: 1,
-		});
+		expect(resolveDateRange("current-month", "", "", now)).toEqual(
+			getCurrentMonthRange(now),
+		);
 	});
 
 	it("resolves last-month as the previous whole calendar month", () => {
-		expect(resolveDateRange("last-month", "", "", now)).toEqual({
-			...getLastMonthRange(now),
-			periodMonths: 1,
-		});
+		expect(resolveDateRange("last-month", "", "", now)).toEqual(
+			getLastMonthRange(now),
+		);
 	});
 
 	it("resolves last-30-days as a rolling 30-day window", () => {
-		expect(resolveDateRange("last-30-days", "", "", now)).toEqual({
-			...getTrailingDaysRange(now, 30, "Last 30 days"),
-			periodMonths: 1,
-		});
+		expect(resolveDateRange("last-30-days", "", "", now)).toEqual(
+			getTrailingDaysRange(now, 30, "Last 30 days"),
+		);
 	});
 
 	it("resolves 3months, 6months and 12months as trailing calendar months", () => {
-		expect(resolveDateRange("3months", "", "", now)).toEqual({
-			...getTrailingMonthsRange(now, 3, "Last 3 months"),
-			periodMonths: 3,
-		});
-		expect(resolveDateRange("6months", "", "", now)).toEqual({
-			...getTrailingMonthsRange(now, 6, "Last 6 months"),
-			periodMonths: 6,
-		});
-		expect(resolveDateRange("12months", "", "", now)).toEqual({
-			...getTrailingMonthsRange(now, 12, "Last 12 months"),
-			periodMonths: 12,
-		});
+		expect(resolveDateRange("3months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 3, "Last 3 months"),
+		);
+		expect(resolveDateRange("6months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 6, "Last 6 months"),
+		);
+		expect(resolveDateRange("12months", "", "", now)).toEqual(
+			getTrailingMonthsRange(now, 12, "Last 12 months"),
+		);
 	});
 
-	it("resolves year-to-date from Jan 1st with a calendar-month count", () => {
+	it("resolves year-to-date from Jan 1st", () => {
 		const range = resolveDateRange("year-to-date", "", "", now);
 		expect(range.from).toEqual(new Date(2026, 0, 1, 0, 0, 0, 0));
 		expect(range.to).toEqual(endOfDay(now));
 		expect(range.label).toBe("Year to date");
-		expect(range.periodMonths).toBe(8);
 	});
 
 	it("resolves a valid custom range", () => {
@@ -201,62 +187,30 @@ describe("resolveDateRange", () => {
 		expect(range.from).toEqual(new Date(2026, 0, 5, 0, 0, 0, 0));
 		expect(range.to).toEqual(new Date(2026, 0, 10, 23, 59, 59, 999));
 		expect(range.label).toBe("5 Jan 2026 – 10 Jan 2026");
-		// ~6 days elapsed → floored to 1.
-		expect(range.periodMonths).toBe(1);
-	});
-
-	it("gives a custom range a fractional month count from its elapsed span", () => {
-		const range = resolveDateRange("custom", "2026-01-01", "2026-03-31", now);
-		expect(range.periodMonths).toBeCloseTo(2.957, 2);
 	});
 
 	it("falls back to current-month when custom from is after to", () => {
 		expect(resolveDateRange("custom", "2026-01-10", "2026-01-05", now)).toEqual(
-			{
-				...getCurrentMonthRange(now),
-				periodMonths: 1,
-			},
+			getCurrentMonthRange(now),
 		);
 	});
 
 	it("falls back to current-month when custom dates are missing", () => {
-		expect(resolveDateRange("custom", "", "", now)).toEqual({
-			...getCurrentMonthRange(now),
-			periodMonths: 1,
-		});
+		expect(resolveDateRange("custom", "", "", now)).toEqual(
+			getCurrentMonthRange(now),
+		);
 	});
 
 	it("falls back to current-month when custom dates are invalid", () => {
 		expect(resolveDateRange("custom", "not-a-date", "2026-01-05", now)).toEqual(
-			{ ...getCurrentMonthRange(now), periodMonths: 1 },
+			getCurrentMonthRange(now),
 		);
 	});
 
 	it("falls back to current-month for an unknown range param", () => {
-		expect(resolveDateRange("bogus", "", "", now)).toEqual({
-			...getCurrentMonthRange(now),
-			periodMonths: 1,
-		});
-	});
-});
-
-describe("describeAverageMonth", () => {
-	it("names the window for the short calendar presets", () => {
-		expect(describeAverageMonth("current-month", 1)).toBe("This month so far");
-		expect(describeAverageMonth("last-month", 1)).toBe("Across last month");
-		expect(describeAverageMonth("last-30-days", 1)).toBe(
-			"Across the last 30 days",
+		expect(resolveDateRange("bogus", "", "", now)).toEqual(
+			getCurrentMonthRange(now),
 		);
-	});
-
-	it("keeps one decimal for a fractional custom month count", () => {
-		expect(describeAverageMonth("custom", 1.4)).toBe("Over 1.4 months");
-		expect(describeAverageMonth("custom", 2.96)).toBe("Over 3.0 months");
-	});
-
-	it("states whole-month presets without a decimal", () => {
-		expect(describeAverageMonth("12months", 12)).toBe("Over 12 months");
-		expect(describeAverageMonth("all-time", 1)).toBe("Over 1 month");
 	});
 });
 

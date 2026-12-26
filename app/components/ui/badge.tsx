@@ -40,8 +40,6 @@ interface BadgeProps {
 	tone: BadgeTone;
 	/** An icon in the 12px slot before the label — size it `h-3 w-3`. */
 	icon?: ReactNode;
-	/** Layout utilities only (grid placement, truncation) — never a tone override. */
-	className?: string;
 	children: ReactNode;
 	/** Hide from the accessibility tree when the surrounding element already announces the count. */
 	"aria-hidden"?: boolean;
@@ -50,17 +48,11 @@ interface BadgeProps {
 export function Badge({
 	tone,
 	icon,
-	className,
 	children,
 	"aria-hidden": ariaHidden,
 }: BadgeProps) {
 	return (
-		<span
-			aria-hidden={ariaHidden}
-			className={
-				className ? `${TONE_CLASS[tone]} ${className}` : TONE_CLASS[tone]
-			}
-		>
+		<span aria-hidden={ariaHidden} className={TONE_CLASS[tone]}>
 			{icon}
 			{children}
 		</span>

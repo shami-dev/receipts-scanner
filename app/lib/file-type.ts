@@ -51,13 +51,6 @@ export function isPdf(data: Uint8Array): boolean {
 	return false;
 }
 
-/** Shown to the user when a file fails {@link isPdf}. */
-export const NOT_A_PDF_MESSAGE =
-	"That file isn't a PDF. Choose a PDF receipt instead.";
-
-/** The only content type {@link isPdf} accepts. */
-export const PDF_CONTENT_TYPE = "application/pdf";
-
 /** JFIF/Exif JPEG always starts with the SOI + APP marker pair. */
 const JPEG_HEADER = [0xff, 0xd8, 0xff];
 

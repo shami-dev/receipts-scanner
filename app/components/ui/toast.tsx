@@ -60,8 +60,6 @@ const TONE_CLASS: Record<ToastTone, string> = {
 
 interface ToastProps {
 	tone?: ToastTone;
-	/** Overrides the self-dismissal delay, in ms. */
-	duration?: number;
 	/**
 	 * Stays until closed, whatever the tone — for a notice about something that
 	 * happened while the user was away (the email-arrival notice), which they
@@ -75,7 +73,6 @@ interface ToastProps {
 
 export function Toast({
 	tone = "neutral",
-	duration = TOAST_DURATION_MS,
 	persistent = false,
 	onDismiss,
 	children,
@@ -94,9 +91,9 @@ export function Toast({
 
 	useEffect(() => {
 		if (held || persistent || PERSISTENT_TONES.has(tone)) return;
-		const timer = window.setTimeout(() => dismiss.current(), duration);
+		const timer = window.setTimeout(() => dismiss.current(), TOAST_DURATION_MS);
 		return () => window.clearTimeout(timer);
-	}, [duration, held, persistent, tone]);
+	}, [held, persistent, tone]);
 
 	return (
 		<div className="toast toast-end z-50">

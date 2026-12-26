@@ -9,13 +9,6 @@
  *   Concentration is descriptive, so it does not wear the money colour.
  * - `muted` — the grouped "Independent / other" chain row (`base-content/45`,
  *   2.47:1); always paired with a visible label, never standing alone.
- *
- * `colorVar` is the one deliberate exception: "Top subcategories" ties a
- * row's bar to its parent category's `--cat-*` token (`category-visuals.ts`),
- * the same colour "By category" fills that category's own bar with, so a
- * reader can match a subcategory back to its category by eye. It overrides
- * `tone` entirely rather than adding a fourth tone, since a `--cat-*` value
- * isn't one of this component's own colours.
  */
 export type MetricBarTone = "primary" | "neutral" | "muted";
 
@@ -34,26 +27,20 @@ interface MetricBarProps {
 	/** 0–1. Clamped, so callers can pass a raw ratio. */
 	fraction: number;
 	tone?: MetricBarTone;
-	/** A `--cat-*` custom property name (e.g. `--cat-frozen`) — overrides `tone`. */
-	colorVar?: string;
 	className?: string;
 }
 
 export function MetricBar({
 	fraction,
 	tone = "primary",
-	colorVar,
 	className,
 }: MetricBarProps) {
 	const pct = Math.max(0, Math.min(1, fraction)) * 100;
 	return (
 		<div className={`${BAR_TRACK} ${className ?? ""}`}>
 			<div
-				className={`h-2 rounded-full ${colorVar ? "" : FILL[tone]}`}
-				style={{
-					width: `${pct.toFixed(1)}%`,
-					...(colorVar ? { background: `var(${colorVar})` } : {}),
-				}}
+				className={`h-2 rounded-full ${FILL[tone]}`}
+				style={{ width: `${pct.toFixed(1)}%` }}
 			/>
 		</div>
 	);
