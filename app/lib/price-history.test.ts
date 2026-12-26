@@ -3,6 +3,7 @@ import {
 	buildPriceHistory,
 	type PriceHistoryPurchase,
 	rankPriceHistoryBySpend,
+	withoutUnweighedPacks,
 } from "~/lib/price-history";
 
 function purchase(
@@ -821,6 +822,125 @@ describe("packs of varying weight", () => {
 			["LIDL", true],
 			["MERCADONA", false],
 		]);
+	});
+});
+
+describe("withoutUnweighedPacks", () => {
+	/** `[date, cents, kg]` lines of one product, as Froiz prints a pack: 1,000 kg. */
+	const lines = (
+		bought: [on: string, cents: number, kg?: number][],
+		overrides: Partial<PriceHistoryPurchase> = {},
+	) =>
+		bought.map(([on, cents, quantity = 1]) =>
+			purchase({
+				transactionDate: d(on),
+				productId: "turkey",
+				productName: "Bife peru com pimentão emb. kg",
+				storeName: "FROIZ",
+				quantity,
+				printedUnitPriceCents: Math.round(cents / quantity),
+				grossPriceCents: cents,
+				...overrides,
+			}),
+		);
+	/** What each kept line cost. */
+	const kept = (purchases: PriceHistoryPurchase[]) =>
+		withoutUnweighedPacks(purchases).map((p) => p.grossPriceCents);
+
+	it("leaves out packs sold as 1 kg at ever-changing prices", () => {
+		const packs = lines([
+			["2026-09-10", 542],
+			["2026-12-05", 639],
+			["2026-12-23", 621],
+		]);
+		expect(kept(packs)).toEqual([]);
+	});
+
+	it("leaves them out when two happen to cost the same", () => {
+		const packs = lines([
+			["2026-09-10", 542],
+			["2026-10-05", 639],
+			["2026-11-23", 621],
+			["2026-12-23", 621],
+		]);
+		expect(kept(packs)).toEqual([]);
+	});
+
+	it("goes by two prices on one receipt, even with a repeat", () => {
+		const packs = lines([
+			["2026-09-10", 542],
+			["2026-09-10", 621],
+			["2026-12-23", 621],
+		]);
+		expect(kept(packs)).toEqual([]);
+	});
+
+	it("keeps a single 1 kg line, among weighed ones or alone", () => {
+		const carrots = lines([
+			["2026-09-10", 54, 0.455],
+			["2026-10-10", 129],
+			["2026-12-10", 90, 0.7],
+		]);
+		expect(kept(carrots)).toEqual([54, 129, 90]);
+		expect(kept(lines([["2026-12-23", 621]]))).toEqual([621]);
+	});
+
+	it("keeps a pack that really holds a kilo, and its price rise", () => {
+		const twiceThenDearer = lines([
+			["2026-09-10", 119],
+			["2026-10-10", 119],
+			["2026-12-10", 129],
+		]);
+		const [history] = buildPriceHistory(withoutUnweighedPacks(twiceThenDearer));
+		expect(history).toMatchObject({
+			unit: "kg",
+			purchaseCount: 3,
+			stores: [{ packRange: null, changePercent: 8 }],
+		});
+	});
+
+	it("keeps a pack whose weight was typed", () => {
+		const packs = lines([
+			["2026-09-10", 542],
+			["2026-12-05", 639],
+			["2026-12-23", 621, 0.78],
+		]);
+		expect(kept(packs)).toEqual([621]);
+	});
+
+	it("doesn't take an offer for a second price", () => {
+		const kilos = lines([
+			["2026-09-10", 119],
+			["2026-10-10", 129],
+		]);
+		kilos[1].discountCents = 30;
+		expect(kept(kilos)).toEqual([119, 129]);
+	});
+
+	it("looks past a loyalty card, which changes no shelf price", () => {
+		const kilos = lines([
+			["2026-09-10", 119],
+			["2026-10-10", 119],
+		]);
+		kilos[1].discountCents = 30;
+		kilos[1].loyaltyDiscountCents = 30;
+		expect(kept(kilos)).toEqual([119, 119]);
+	});
+
+	it("judges each product at each store by itself", () => {
+		const one = lines([["2026-09-10", 542]]);
+		const elsewhere = lines([["2026-10-10", 621]], { storeName: "LIDL" });
+		const another = lines([["2026-11-10", 300]], { productId: "pear" });
+		expect(kept([...one, ...elsewhere, ...another])).toEqual([542, 621, 300]);
+	});
+
+	it("leaves litres and pieces alone", () => {
+		const prices: [string, number][] = [
+			["2026-09-10", 542],
+			["2026-12-05", 639],
+		];
+		expect(kept(lines(prices, { unit: "l" }))).toEqual([542, 639]);
+		expect(kept(lines(prices, { unit: "pieces" }))).toEqual([542, 639]);
 	});
 });
 

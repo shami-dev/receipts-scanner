@@ -19,7 +19,10 @@ import { monthKeyOf } from "~/lib/date-range";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import type { MonthlySpendRow } from "~/lib/period-comparison";
-import type { PriceHistoryPurchase } from "~/lib/price-history";
+import {
+	type PriceHistoryPurchase,
+	withoutUnweighedPacks,
+} from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
 import { productTypeToSave } from "~/lib/product-type-match";
 import { toNetLine } from "~/lib/receipt-net-price";
@@ -900,6 +903,8 @@ export interface PriceHistoryPurchases {
  *   problem — `quantity`'s default of `1` is the correct reading of "the
  *   receipt didn't say, so it was one" — so only measured lines are checked.
  *   Counted, not just dropped — see `omittedForNoPrintedAmount`.
+ * - **A pack sold as 1 kg that nobody weighed** (`withoutUnweighedPacks`). Not
+ *   counted: a missing weight is normal for these, and nothing to act on.
  *
  * A pack whose size was read as a weight sold is counted as a pack
  * (`asPacksSold`), so its product has one history and not one of each kind.
@@ -992,7 +997,10 @@ export async function getPriceHistoryPurchasesForUser(
 			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
 		});
 	}
-	return { purchases, omittedForNoPrintedAmount };
+	return {
+		purchases: withoutUnweighedPacks(purchases),
+		omittedForNoPrintedAmount,
+	};
 }
 
 /**

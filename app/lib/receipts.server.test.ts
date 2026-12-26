@@ -1822,6 +1822,44 @@ describe("getPriceHistoryPurchasesForUser", () => {
 		expect([...omittedForNoPrintedAmount.values()]).toEqual([1]);
 	});
 
+	it("leaves out packs sold as 1 kg at changing prices, uncounted", async () => {
+		for (const [day, cents] of [
+			["2026-01-10", 542],
+			["2026-02-10", 621],
+		] as const) {
+			const bought = receipt("Froiz", [
+				line({
+					rawName: "Bife peru emb. kg",
+					productType: "Turkey steak",
+					unit: "kg",
+					quantity: 1,
+					unitPriceCents: cents,
+					grossPriceCents: cents,
+					totalPriceCents: cents,
+				}),
+				line({
+					rawName: "Cenoura kg",
+					productType: "Carrot",
+					unit: "kg",
+					quantity: 1,
+					unitPriceCents: 119,
+					grossPriceCents: 119,
+					totalPriceCents: 119,
+				}),
+			]);
+			bought.receipt.transactionDate = `${day}T12:00:00.000Z`;
+			await confirm(bought);
+		}
+
+		const { purchases, omittedForNoPrintedAmount } =
+			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
+		expect(purchases.map((p) => [p.productName, p.unit, p.quantity])).toEqual([
+			["Cenoura kg", "kg", 1],
+			["Cenoura kg", "kg", 1],
+		]);
+		expect(omittedForNoPrintedAmount.size).toBe(0);
+	});
+
 	it("leaves a negative line out of price history, uncounted", async () => {
 		await confirm(
 			receipt("Pingo Doce", [
