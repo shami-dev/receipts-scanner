@@ -492,7 +492,15 @@ export async function ingestReceiptBytes({
 		return failed("Couldn't store your receipt. Try again.", 502);
 	}
 
-	const quota = await consumeDailyQuota(userId, "receipt_upload");
+	let quota: Awaited<ReturnType<typeof consumeDailyQuota>>;
+	try {
+		quota = await consumeDailyQuota(userId, "receipt_upload");
+	} catch (err) {
+		// Counting fails when the account was deleted while this email was being
+		// read. The file just stored would then belong to nobody.
+		await deleteReceiptFile(publicId).catch(() => undefined);
+		throw err;
+	}
 	if (!quota.allowed) {
 		return failed(dailyLimitMessage(quota, "receipt_upload"), 429);
 	}

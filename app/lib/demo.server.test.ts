@@ -340,6 +340,7 @@ describe("the demo is read-only", () => {
 			if ((await load(file)).action) withAction.push(file);
 		}
 		expect(withAction.sort()).toEqual([
+			"routes/account.delete.ts", // calls `requireUser`, which refuses writes
 			"routes/api/auth.ts", // needs a session
 			"routes/api/check-duplicate.ts", // needs a session, tested below
 			"routes/api/inbound-email-continue.ts", // needs a one-time key

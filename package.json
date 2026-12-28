@@ -20,6 +20,7 @@
 		"db:studio": "drizzle-kit studio",
 		"db:purge": "tsx scripts/purge-db.ts",
 		"db:merge-product-types": "tsx scripts/merge-product-types.ts",
+		"account:delete": "tsx scripts/delete-account.ts",
 		"demo:seed": "tsx scripts/seed-demo.ts",
 		"bench:install": "npm --prefix bench install",
 		"bench:typecheck": "npm --prefix bench run typecheck",

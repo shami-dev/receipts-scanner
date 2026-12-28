@@ -811,6 +811,20 @@ describe("ingesting bytes with no browser involved", () => {
 		await expect(uploadCount()).resolves.toBe(1);
 	});
 
+	it("leaves no file behind when the account was deleted meanwhile", async () => {
+		await expect(
+			ingest.ingestReceiptBytes({
+				userId: "deleted-user",
+				bytes: JPEG,
+				filename: "receipt.jpg",
+				source: { kind: "email", from: "shop@example.com" },
+			}),
+		).rejects.toThrow();
+
+		expect(cloudinary.uploadReceiptBuffer).toHaveBeenCalledOnce();
+		expect(cloudinary.stored.size).toBe(0);
+	});
+
 	it("rejects a format the app does not take, without spending quota", async () => {
 		const result = await ingest.ingestReceiptBytes({
 			userId: USER_ID,

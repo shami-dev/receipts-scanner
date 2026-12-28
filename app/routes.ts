@@ -19,6 +19,8 @@ export default [
 	route("resources/email-seen", "routes/resources.email-seen.tsx"),
 	// Action-only (no page): the user menu's Sign out button posts here.
 	route("logout", "routes/logout.ts"),
+	// Action-only (no page): the user menu's Delete account dialog posts here.
+	route("account/delete", "routes/account.delete.ts"),
 	// No page: a GET opens the read-only demo, a POST leaves it.
 	route("demo", "routes/demo.ts"),
 	// The demo's receipt pictures, drawn from its sample data.

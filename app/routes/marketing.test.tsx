@@ -32,9 +32,9 @@ function render(signedIn: boolean): string {
 	const Page: ComponentType = () =>
 		createElement(
 			Marketing as ComponentType<{
-				loaderData: { signedIn: boolean; dailyScans: number };
+				loaderData: { signedIn: boolean; dailyScans: number; toast: null };
 			}>,
-			{ loaderData: { signedIn, dailyScans: 20 } },
+			{ loaderData: { signedIn, dailyScans: 20, toast: null } },
 		);
 	const Stub = createRoutesStub([{ path: "/", Component: Page }]);
 	return renderToStaticMarkup(<Stub />);

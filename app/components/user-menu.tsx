@@ -1,7 +1,13 @@
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { Form, useNavigation } from "react-router";
+import { DeleteAccountDialog } from "~/components/delete-account-dialog";
 import { ExitDemoForm } from "~/components/demo/exit-demo-form";
-import { CaretDownIcon, SignOutIcon, UserCircleIcon } from "~/components/icons";
+import {
+	CaretDownIcon,
+	SignOutIcon,
+	TrashIcon,
+	UserCircleIcon,
+} from "~/components/icons";
 import { ThemeOptions } from "~/components/theme-menu";
 import { scansLeftLabel } from "~/components/upload/quota";
 
@@ -22,7 +28,7 @@ const MENU_ITEM =
 /**
  * The identity control in the app nav: a daisyUI Popover-API dropdown holding
  * the signed-in user's contact info, the scans-left figure, theme options and
- * a Sign out button. The trigger's accessible name is the user's name at
+ * the Sign out and Delete account buttons. The trigger's accessible name is the user's name at
  * every width, and the icon + name are visible next to each other at every
  * width too, the name truncated to the room the nav leaves; the panel only
  * adds the email above the fold, since the name is already shown on the
@@ -36,6 +42,8 @@ export function UserMenu({ name, email, quota, demo = false }: UserMenuProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const panelId = useId();
 	const navigation = useNavigation();
+	// `opening` counts the times it was opened: the dialog's key.
+	const [deleteDialog, setDeleteDialog] = useState({ opening: 0, open: false });
 	// Stays true through the redirect's "loading" phase, until the marketing
 	// page has loaded and this menu unmounts.
 	const signingOut =
@@ -110,8 +118,38 @@ export function UserMenu({ name, email, quota, demo = false }: UserMenuProps) {
 							</>
 						)}
 					</li>
+					{!demo && (
+						<li>
+							<button
+								type="button"
+								className={`${MENU_ITEM} cursor-pointer`}
+								// Closed first: the panel hands focus back to the trigger, which
+								// is where the dialog then returns it on Cancel.
+								onClick={() => {
+									panelRef.current?.hidePopover();
+									setDeleteDialog(({ opening }) => ({
+										opening: opening + 1,
+										open: true,
+									}));
+								}}
+							>
+								<TrashIcon aria-hidden className="h-4 w-4" />
+								Delete account
+							</button>
+						</li>
+					)}
 				</ul>
 			</div>
+
+			{deleteDialog.opening > 0 && (
+				<DeleteAccountDialog
+					key={deleteDialog.opening}
+					open={deleteDialog.open}
+					onCancel={() =>
+						setDeleteDialog(({ opening }) => ({ opening, open: false }))
+					}
+				/>
+			)}
 		</>
 	);
 }

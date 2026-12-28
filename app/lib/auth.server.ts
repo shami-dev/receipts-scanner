@@ -62,12 +62,14 @@ export const auth = betterAuth({
 		// remote Turso database without this. A signed cookie of the session
 		// lets those reads (and the next several requests) skip it entirely.
 		//
-		// This is only safe because nothing today revokes a session out from
-		// under its owner except the user's own sign-out, which clears this
-		// cookie directly. A future feature that revokes sessions another way
-		// (an admin ban, "sign out other devices", invalidating every session
-		// on password reset) has up to `maxAge` seconds of lag here and must
-		// account for it.
+		// The price is up to `maxAge` seconds of lag when a session is revoked
+		// from anywhere but the browser holding it. Sign-out clears this cookie
+		// directly. Deleting an account does too, but another device signed in
+		// to it stays signed in for that long: there is nothing left for it to
+		// read, and rows it tries to add have no user to belong to. A future
+		// feature that revokes sessions another way (an admin ban, "sign out
+		// other devices", invalidating every session on password reset) must
+		// account for the lag as well.
 		cookieCache: {
 			enabled: true,
 			maxAge: 60,

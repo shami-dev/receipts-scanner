@@ -93,7 +93,7 @@ Use one word for one thing, everywhere. The guard test flags the "Not" column wh
 
 | Verb | Means | Example |
 | --- | --- | --- |
-| **Delete** | A saved receipt, permanently | "Delete this receipt?" |
+| **Delete** | A saved receipt or an account, permanently | "Delete this receipt?" |
 | **Discard** | An unsaved receipt, before it counts | "Discard this receipt?" |
 | **Remove** | A row or filter. Nothing is lost beyond it | "Remove item", "Remove filter" |
 | **Dismiss** | A notice or a failed email | "Dismiss all" |
