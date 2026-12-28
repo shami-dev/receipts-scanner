@@ -144,6 +144,20 @@ export default function Register({ actionData }: Route.ComponentProps) {
 							/>
 						</div>
 
+						{/* A new tab, so what's typed in the form isn't lost. */}
+						<p className="text-pretty text-base-content/70 text-sm">
+							See what we keep and who handles it in{" "}
+							<Link
+								to="/privacy"
+								target="_blank"
+								className="focus-ring text-link text-primary"
+							>
+								Privacy
+								<span className="sr-only"> (opens in a new tab)</span>
+							</Link>
+							.
+						</p>
+
 						<div className="card-actions mt-6 flex flex-col gap-2">
 							<button
 								type="submit"

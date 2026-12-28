@@ -1,9 +1,10 @@
 import { useId, useRef, useState } from "react";
-import { Form, useNavigation } from "react-router";
+import { Form, Link, useNavigation } from "react-router";
 import { DeleteAccountDialog } from "~/components/delete-account-dialog";
 import { ExitDemoForm } from "~/components/demo/exit-demo-form";
 import {
 	CaretDownIcon,
+	InfoIcon,
 	SignOutIcon,
 	TrashIcon,
 	UserCircleIcon,
@@ -94,6 +95,18 @@ export function UserMenu({ name, email, quota, demo = false }: UserMenuProps) {
 				<ThemeOptions onSelect={() => panelRef.current?.hidePopover()} />
 				<hr className="my-1 border-hairline-soft" />
 				<ul>
+					<li>
+						<Link
+							to="/privacy"
+							className={MENU_ITEM}
+							// The panel is in the top layer: left open, it would sit over the
+							// unsaved-changes dialog when that stops the navigation.
+							onClick={() => panelRef.current?.hidePopover()}
+						>
+							<InfoIcon aria-hidden className="h-4 w-4" />
+							Privacy
+						</Link>
+					</li>
 					<li>
 						{demo ? (
 							<ExitDemoForm

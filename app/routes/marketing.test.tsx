@@ -42,6 +42,14 @@ function render(signedIn: boolean): string {
 
 const demoLinks = () => links.filter((link) => link.to === "/demo");
 
+describe("the privacy link on the home page", () => {
+	it("is there signed in or out", () => {
+		for (const signedIn of [false, true]) {
+			expect(render(signedIn)).toMatch(/<a [^>]*href="\/privacy"[^>]*>/);
+		}
+	});
+});
+
 describe("the demo link on the home page", () => {
 	it("offers the demo to a signed-out visitor", () => {
 		const html = render(false);
