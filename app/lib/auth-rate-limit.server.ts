@@ -7,7 +7,8 @@ import { db, schema } from "../../db";
 const { authRateLimit } = schema;
 
 /**
- * Attempt caps for the signed-out auth forms.
+ * Attempt caps for the signed-out auth forms, and for the password that
+ * confirms deleting an account.
  *
  * Their actions call better-auth through `auth.api.*`, which never reaches
  * better-auth's own limiter (that runs only in its HTTP router, from process
@@ -31,7 +32,11 @@ export const AUTH_RATE_LIMITS = {
 	perIp: 20,
 } as const;
 
-export type AuthAttemptKind = "sign_in" | "sign_up" | "password_reset";
+export type AuthAttemptKind =
+	| "sign_in"
+	| "sign_up"
+	| "password_reset"
+	| "delete_account";
 
 export type AuthAttemptResult =
 	| { allowed: true }

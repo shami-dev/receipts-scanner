@@ -136,10 +136,10 @@ USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
 USE_REMOTE_DB=1 npm run demo:seed -- --remote # load the demo into Turso
 ```
 
-`db:purge`, `demo:seed` and `db:merge-product-types` need `--remote` on top of the opt-in: making
-the remote database *reachable* should not by itself make it *erasable* or *writable*. Resolution
-lives in one place, [`db/config.ts`](db/config.ts), shared by the app, the Drizzle config and the
-scripts.
+`db:purge`, `demo:seed`, `db:merge-product-types` and `account:delete` need `--remote` on top of
+the opt-in: making the remote database *reachable* should not by itself make it *erasable* or
+*writable*. Resolution lives in one place, [`db/config.ts`](db/config.ts), shared by the app, the
+Drizzle config and the scripts.
 
 ### The demo
 
@@ -169,6 +169,31 @@ To go further you need keys, and each one gates exactly one thing:
 | `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/to-review` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
 
 Every variable is documented in [`.env.example`](.env.example).
+
+### Deleting an account
+
+People can delete their own account from the user menu. For a request that comes by email,
+or to finish a deletion that left files behind, there is a script:
+
+```bash
+npm run account:delete -- someone@example.com            # show what would go
+npm run account:delete -- someone@example.com --delete   # delete it for good
+```
+
+It takes a user id too, which is what to use once the account itself is gone. Both ways
+delete the account's rows and its stored files. Shared products, product types and stores
+stay, and the demo account can't be deleted.
+
+For the remote database, add `USE_REMOTE_DB=1` and `--remote`, and fill in the
+`REMOTE_CLOUDINARY_*` keys in `.env.remote`: the files have to come out of the same
+Cloudinary account that database's receipts went into. Clear them again afterwards.
+
+Two copies are out of its reach:
+
+- **Forwarded emails.** Resend has no call to delete a received email. It drops them itself
+  after 30 days, so there is nothing to do by hand.
+- **Cloudinary backups.** If automatic backup is on, deleted files stay in the backup. Check
+  the setting, and delete the backed-up versions there if so.
 
 ### Separate environments
 
@@ -229,6 +254,7 @@ hand-computed Svix signature — see the fixture at
 | `npm run db:purge` | Wipe the local database (destructive) |
 | `npm run db:merge-product-types` | List similar product types; merge the ones you mark, with an undo file |
 | `npm run demo:seed` | Load, or reload, the demo's sample receipts |
+| `npm run account:delete` | Show, then delete, one account and everything tied to it |
 | `npm run bench:*` | The extraction benchmark — see [`bench/README.md`](bench/README.md) |
 
 The ones that connect resolve the *local* database unless `USE_REMOTE_DB=1` is set —

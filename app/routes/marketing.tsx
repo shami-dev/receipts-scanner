@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { data, Link } from "react-router";
 import {
 	CameraIcon,
 	EnvelopeIcon,
@@ -7,7 +7,9 @@ import {
 	type Icon,
 } from "~/components/icons";
 import { HeroScheme } from "~/components/marketing/hero-scheme";
+import { FlashToast } from "~/components/ui/flash-toast";
 import { auth } from "~/lib/auth.server";
+import { readFlash } from "~/lib/flash.server";
 import { DAILY_LIMITS } from "~/lib/rate-limit.server";
 import { MAX_BATCH_FILES } from "~/lib/receipt-upload";
 import type { Route } from "./+types/marketing";
@@ -27,14 +29,22 @@ export function meta(_: Route.MetaArgs) {
  * Public, so no `requireUserMiddleware`: a session only swaps the header's
  * Sign in / Create account for Open dashboard, and leaves the demo out. The
  * scan allowance comes from the limiter itself, so the page can't promise a
- * number the app doesn't keep.
+ * number the app doesn't keep. The one flash that lands here is a deleted
+ * account's.
  */
 export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api.getSession({ headers: request.headers });
-	return {
-		signedIn: session !== null,
-		dailyScans: DAILY_LIMITS.receipt_upload,
-	};
+	const [session, { toast, headers }] = await Promise.all([
+		auth.api.getSession({ headers: request.headers }),
+		readFlash(request),
+	]);
+	return data(
+		{
+			signedIn: session !== null,
+			dailyScans: DAILY_LIMITS.receipt_upload,
+			toast,
+		},
+		{ headers },
+	);
 }
 
 const REPO_URL = "https://github.com/shami-dev/receipts-scanner";
@@ -316,9 +326,10 @@ function Footer() {
 }
 
 export default function Marketing({ loaderData }: Route.ComponentProps) {
-	const { signedIn, dailyScans } = loaderData;
+	const { signedIn, dailyScans, toast } = loaderData;
 	return (
 		<div className="flex min-h-screen flex-col bg-base-100">
+			<FlashToast toast={toast} />
 			<Header signedIn={signedIn} />
 			<main className="flex flex-1 flex-col">
 				<Hero signedIn={signedIn} dailyScans={dailyScans} />

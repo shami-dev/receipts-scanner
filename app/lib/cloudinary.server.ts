@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { v2 as cloudinary } from "cloudinary";
+import { v2 as cloudinary, type ResourceApiResponse } from "cloudinary";
 import { requireCloudinaryEnv } from "./env.server";
 import {
 	type DetectableFileType,
@@ -608,4 +608,118 @@ export async function deleteReceiptFile(publicId: string): Promise<void> {
 			})
 			.catch(() => undefined);
 	}
+}
+
+/** The most the Admin API lists per call. */
+const LIST_PAGE_SIZE = 500;
+
+/** How many files are deleted at once. */
+const DELETE_CONCURRENCY = 10;
+
+/**
+ * Pages before giving up: far past any real account, and what stops a listing
+ * that never empties.
+ */
+const MAX_LIST_PAGES = 50;
+
+/** A PDF is `raw`; photos and PDF preview copies are `image`. */
+const STORED_RESOURCE_TYPES = ["image", "raw"] as const;
+
+/** Trailing slash included, so `user-1` never matches `user-10`'s files. */
+function userFilesPrefix(userId: string): string {
+	if (!/^[\w-]+$/.test(userId)) {
+		throw new Error(`Not a user id: "${userId}"`);
+	}
+	return `receipts/${userId}/`;
+}
+
+async function listStoredFiles(
+	prefix: string,
+	resourceType: (typeof STORED_RESOURCE_TYPES)[number],
+	cursor?: string,
+): Promise<{ publicIds: string[]; nextCursor: string | undefined }> {
+	const page: ResourceApiResponse = await cloudinary.api.resources({
+		type: "upload",
+		resource_type: resourceType,
+		prefix,
+		max_results: LIST_PAGE_SIZE,
+		...(cursor ? { next_cursor: cursor } : {}),
+	});
+	return {
+		publicIds: page.resources.map(({ public_id }) => public_id),
+		nextCursor: page.next_cursor,
+	};
+}
+
+/** The `public_id` of every file stored for this user, PDF preview copies included. */
+export async function listUserFiles(userId: string): Promise<string[]> {
+	const prefix = userFilesPrefix(userId);
+	cloudinary.config(getConfig());
+
+	const publicIds: string[] = [];
+	for (const resourceType of STORED_RESOURCE_TYPES) {
+		let cursor: string | undefined;
+		do {
+			const page = await listStoredFiles(prefix, resourceType, cursor);
+			publicIds.push(...page.publicIds);
+			cursor = page.nextCursor;
+		} while (cursor);
+	}
+	return publicIds;
+}
+
+/**
+ * Deletes every file stored for this user and returns how many went. Works
+ * from the storage listing, not the database, so it also reaches files no row
+ * names: ones uploaded but refused before a scan.
+ *
+ * One `destroy` per file rather than the Admin API's delete-by-prefix, which
+ * doesn't clear the delivery cache by default: a deleted photo would stay
+ * viewable at its old address.
+ *
+ * Throws unless every listed file is confirmed gone. Safe to run again.
+ */
+export async function deleteUserFiles(userId: string): Promise<number> {
+	const prefix = userFilesPrefix(userId);
+	cloudinary.config(getConfig());
+
+	let deleted = 0;
+	for (const resourceType of STORED_RESOURCE_TYPES) {
+		deleted += await deleteStoredFiles(prefix, resourceType);
+	}
+	return deleted;
+}
+
+async function deleteStoredFiles(
+	prefix: string,
+	resourceType: (typeof STORED_RESOURCE_TYPES)[number],
+): Promise<number> {
+	let deleted = 0;
+	for (let page = 0; page < MAX_LIST_PAGES; page++) {
+		// Always the first page: the files of the last one are gone by now.
+		const { publicIds } = await listStoredFiles(prefix, resourceType);
+		if (publicIds.length === 0) return deleted;
+
+		let deletedNow = 0;
+		for (let i = 0; i < publicIds.length; i += DELETE_CONCURRENCY) {
+			const results = await Promise.all(
+				publicIds.slice(i, i + DELETE_CONCURRENCY).map(async (publicId) => {
+					const { result } = await cloudinary.uploader.destroy(publicId, {
+						resource_type: resourceType,
+						invalidate: true,
+					});
+					if (result !== "ok" && result !== "not found") {
+						throw new Error(`Couldn't delete a stored file: ${result}`);
+					}
+					return result;
+				}),
+			);
+			deletedNow += results.filter((result) => result === "ok").length;
+		}
+		deleted += deletedNow;
+		// Storage says every listed file is already gone, so the listing is only
+		// behind.
+		if (deletedNow === 0) return deleted;
+	}
+	throw new Error("Couldn't delete every stored file: too many to list");
 }
