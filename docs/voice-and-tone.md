@@ -109,8 +109,9 @@ must not open a dialog titled "Discard this receipt?".
 - Never name a vendor in user-facing copy: OpenAI, Cloudinary, Turso, Resend or Vercel. Say
   what happened to the receipt ("We couldn't read this receipt"), not which service did it.
   Log the detail with `console.error`.
-- The "Under the hood" strip on the marketing page is the one exception. It's written for
-  engineers, and it names the stack on purpose.
+- There are two exceptions. The "Under the hood" strip on the marketing page is written for
+  engineers, and it names the stack on purpose. The privacy page (`app/routes/privacy.tsx`)
+  names every service that handles someone's data, because they have a right to know.
 
 ## Punctuation and format
 

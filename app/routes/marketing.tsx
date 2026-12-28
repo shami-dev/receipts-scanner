@@ -317,9 +317,12 @@ function Footer() {
 	return (
 		<footer className="border-hairline border-t">
 			<Container>
-				<p className="py-6 text-center text-base-content/70 text-sm">
-					Built by Shamil Khaibullov
-				</p>
+				<div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 py-6 text-base-content/70 text-sm">
+					<p>Built by Shamil Khaibullov</p>
+					<Link to="/privacy" className="focus-ring text-link">
+						Privacy
+					</Link>
+				</div>
 			</Container>
 		</footer>
 	);

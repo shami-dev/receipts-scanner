@@ -45,6 +45,7 @@ export default [
 	route("dev/flow-b", "routes/dev.flow-b.tsx"),
 	route("dev/flow-c", "routes/dev.flow-c.tsx"),
 	index("routes/marketing.tsx"),
+	route("privacy", "routes/privacy.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
 		route("prices", "routes/prices.tsx"),
