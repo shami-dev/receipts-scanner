@@ -8,10 +8,10 @@
  * (`subcategoryKey`); this finds the ones that don't but look like the same
  * word: a plural, "Ice Cream" beside "Icecream", a small typo.
  *
- * It only ever suggests. Being wrong must stay cheap, so nothing here renames
- * or merges anything, and it leans towards saying nothing: "Red Apples" and
- * "Green Apples", or "Salted Butter" and "Unsalted Butter", are different
- * products.
+ * Being wrong must stay cheap, so nothing here renames or merges anything. At
+ * most a new name isn't offered, beside the one it repeats. And it leans
+ * towards saying nothing: "Red Apples" and "Green Apples", or "Salted Butter"
+ * and "Unsalted Butter", are different products.
  */
 
 import { subcategoryKey } from "~/lib/receipt-taxonomy";
@@ -109,6 +109,32 @@ function nameDistance(a: string, b: string): number | null {
 	const typos = matches.filter((match) => match === "typo").length;
 	if (matches.includes(null) || typos > 1) return null;
 	return typos === 1 ? 2 : 1;
+}
+
+/**
+ * Whether two names are the same words in any order, with at most one slip:
+ * "Shiitake dried" and "Dried shiitake".
+ *
+ * Another order can also be another product, as `nameDistance` says, so this
+ * alone doesn't make two names one product.
+ */
+export function hasSameWords(a: string, b: string): boolean {
+	if (nameDistance(a, b) !== null) return true;
+	let toFind = wordsOf(a);
+	const left = wordsOf(b);
+	if (toFind.length === 0 || toFind.length !== left.length) return false;
+	let typos = 0;
+	// The best matches first, so that a word isn't taken by one merely like it.
+	for (const kind of ["same", "plural", "typo"] as const) {
+		toFind = toFind.filter((word) => {
+			const at = left.findIndex((other) => matchWords(word, other) === kind);
+			if (at === -1) return true;
+			left.splice(at, 1);
+			if (kind === "typo") typos++;
+			return false;
+		});
+	}
+	return toFind.length === 0 && typos <= 1;
 }
 
 /** The saved name that `name` would be filed under as it is, if there is one. */

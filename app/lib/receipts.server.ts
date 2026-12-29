@@ -1127,10 +1127,20 @@ type AddedProduct = Pick<
 	"name" | "subcategoryId"
 > & { nameKey: string };
 
-/** Every product an account has added (`product_types`), by its name key. */
+/**
+ * Every product an account has added (`product_types`), by its name key, or
+ * with `only: "used"` the ones an item on its receipts is.
+ */
 async function readAddedProducts(
 	userId: string,
+	only?: "used",
 ): Promise<Map<string, AddedProduct>> {
+	const onReceipts = db
+		.select({ id: products.productTypeId })
+		.from(receiptItems)
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.innerJoin(products, eq(receiptItems.productId, products.id))
+		.where(eq(receipts.userId, userId));
 	const rows = await db
 		.select({
 			name: productTypes.name,
@@ -1138,7 +1148,12 @@ async function readAddedProducts(
 			subcategoryId: productTypes.subcategoryId,
 		})
 		.from(productTypes)
-		.where(eq(productTypes.userId, userId))
+		.where(
+			and(
+				eq(productTypes.userId, userId),
+				only === "used" ? inArray(productTypes.id, onReceipts) : undefined,
+			),
+		)
 		.orderBy(asc(productTypes.name));
 	return new Map(
 		rows.map((row): [string, AddedProduct] => {
@@ -1148,13 +1163,18 @@ async function readAddedProducts(
 	);
 }
 
-/** What the review and edit pages offer beside the product list: the account's own. */
+/**
+ * What the review and edit pages offer beside the product list: the account's
+ * own, while a receipt of theirs has one. So one added by mistake is no longer
+ * offered once its items are something else. Its row stays, and saving an item
+ * under that name again brings it back.
+ */
 export async function listAddedProductNames(
 	userId: string,
 ): Promise<AddedNames> {
 	const names: AddedNames = {};
 	for (const { name, subcategoryId } of (
-		await readAddedProducts(userId)
+		await readAddedProducts(userId, "used")
 	).values()) {
 		names[subcategoryId] = [...(names[subcategoryId] ?? []), name];
 	}
@@ -1906,7 +1926,8 @@ const classified = (
  * store's, then the global one — so the review screen opens on exactly what
  * Save will write, and a category changed there is a deliberate fix
  * (`lineWrites`). A line with no alias keeps the scan's answer, unless that is
- * a product to add which the account has added already.
+ * a product to add that one of its
+ * receipts already has.
  *
  * What the scan made of the name (`scanPick`) goes with it. An answer that is
  * the account's own is never questioned: it stands in for the scan's pick, with
@@ -1979,10 +2000,11 @@ async function readLearned(
 		keys: ReadonlySet<string>;
 	}
 > {
-	const [store, aliasRows, added] = await Promise.all([
+	const [store, aliasRows, added, used] = await Promise.all([
 		findStore(printedStore),
 		readLearnedAliases(userId, lineNames(receipt.items)),
 		readAddedProducts(userId),
+		readAddedProducts(userId, "used"),
 	]);
 	const learned = learnedAliasesFor(aliasRows, store?.id);
 	const isAdded = (nameKey: string) => added.has(nameKey);
@@ -2005,9 +2027,12 @@ async function readLearned(
 		const asScanned = { item, isOwn: false, keys };
 		const [alias] = known;
 		const suggested = item.scanPick?.suggested;
+		// What was learned for this very name holds, whatever became of
+		// that receipt. A product no receipt has any more isn't matched by its
+		// name alone: that one is asked about, like any new one.
 		const key = alias
 			? storedProductKey(alias.productType, isAdded)
-			: suggested && isAdded(subcategoryKey(suggested.name))
+			: suggested && used.has(subcategoryKey(suggested.name))
 				? addedProductKey(subcategoryKey(suggested.name))
 				: null;
 		if (key === null) return asScanned;

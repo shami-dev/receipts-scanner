@@ -396,6 +396,25 @@ describe("a product an account adds", () => {
 		expect(item.scanPick?.productId).toEqual(expect.any(String));
 		expect(await open(OTHER, scanned)).toEqual([scanned]);
 	});
+
+	it("is asked about again once no receipt has it", async () => {
+		await save(ME, line("ALHO NEGRO", BLACK_GARLIC));
+		const [{ id }] = await db.select().from(schema.receipts);
+		await server.deleteReceiptForUser(ME, id);
+
+		const scanPick = {
+			productId: null,
+			choices: ["garlic"],
+			suggested: { name: "Black garlic" },
+		};
+		const other = line("DENTES ALHO NEGRO 80G", { ...BLACK_GARLIC, scanPick });
+		const same = line("ALHO NEGRO", { ...BLACK_GARLIC, scanPick });
+		const [asked, known] = await open(ME, other, same);
+		expect(asked).toEqual(other);
+		// The same printed name is still what the account said it was.
+		expect(known).toMatchObject(BLACK_GARLIC);
+		expect(known.scanPick?.choices).toBeUndefined();
+	});
 });
 
 describe("what a save learns from a new scan", () => {

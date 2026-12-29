@@ -34,7 +34,7 @@ import {
 } from "~/lib/receipt-taxonomy";
 import type { ScanPick } from "~/lib/scan-pick";
 
-/** The names an account has added, by the id of the subcategory each is in. */
+/** The names an account has added and uses, by the id of the subcategory each is in. */
 export type AddedNames = Record<string, string[]>;
 
 /** The part of an item that says what it is. */

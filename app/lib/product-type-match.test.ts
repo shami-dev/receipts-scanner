@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	closeProductType,
+	hasSameWords,
 	savedProductType,
 	tidyProductType,
 } from "~/lib/product-type-match";
@@ -74,6 +75,33 @@ describe("closeProductType", () => {
 
 	it("prefers a plural to a typo", () => {
 		expect(closeProductType("Yogurt", ["Yoghurt", "Yogurts"])).toBe("Yogurts");
+	});
+});
+
+describe("hasSameWords", () => {
+	it.each([
+		["Shiitake dried", "Dried shiitake"],
+		["Tomato cherry", "Cherry tomatoes"],
+		["Shitake dried", "Dried shiitake"],
+		["Milk Chocolate", "Chocolate Milk"],
+		["Banana", "Bananas"],
+		["Icecream", "Ice Cream"],
+	])("finds the words of %j in %j, either way round", (a, b) => {
+		expect(hasSameWords(a, b)).toBe(true);
+		expect(hasSameWords(b, a)).toBe(true);
+	});
+
+	it.each([
+		["Shiitake", "Dried shiitake"],
+		["Green apples", "Apples red"],
+		["Milk milk", "Oat milk"],
+		["B12 vitamin", "Vitamin B6"],
+		// Two slips are two too many.
+		["Yogurt brocoli", "Broccoli yoghurt"],
+		["", ""],
+	])("tells %j from %j", (a, b) => {
+		expect(hasSameWords(a, b)).toBe(false);
+		expect(hasSameWords(b, a)).toBe(false);
 	});
 });
 

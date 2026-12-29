@@ -64,7 +64,8 @@ function makeRoomForList(field: HTMLElement) {
  *
  * Opened, it shows what the item is and could be. Typing searches every
  * product, in the words the list has for it in three languages, and highlights
- * the first, so Enter picks it. A name that isn't there gets its own "Add".
+ * the first, so Enter picks it. A name that isn't there, in any spelling, gets
+ * its own "Add".
  *
  * Only a pick changes the item. Text left without one goes back to the product
  * that was there, so half a word never becomes a product.
@@ -97,7 +98,7 @@ export function ProductInput({
 		: isSearching
 			? searchProducts(typed, added)
 			: productsBeforeTyping(entry);
-	const newName = open && isSearching ? nameToAdd(typed, added) : null;
+	const newName = open && isSearching ? nameToAdd(typed, added, found) : null;
 	const choices: Choice[] = [
 		...found.map((product) => ({ isNew: false, product }) as const),
 		...(newName === null

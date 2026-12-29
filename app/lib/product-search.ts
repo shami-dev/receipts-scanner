@@ -20,6 +20,7 @@ import {
 } from "~/lib/product-list";
 import {
 	closeProductType,
+	hasSameWords,
 	isMisspelling,
 	productTypeToSave,
 	tidyProductType,
@@ -201,14 +202,26 @@ export function searchProducts(
 /**
  * The typed text as the name of a product to add, or null when it is too short
  * to be one or there is one with that name already.
+ *
+ * A listed product in `found`, what the text finds, also has it when the name
+ * is only in another number or has a slip. With the words in another order it
+ * has to be the first one found: "Chocolate milk" has the words of Milk
+ * chocolate but finds Flavoured milk first, so it can be added. One the account
+ * added has to have the very name: it could be the misspelt one of the two.
  */
 export function nameToAdd(
 	text: string,
 	added: readonly ProductChoice[],
+	found: readonly ProductChoice[],
 ): string | null {
 	const name = tidyProductType(text);
 	if (name.length < 2 || subcategoryKey(name) === "") return null;
 	if (listedProductNamed(name) || namedLike(name, added)) return null;
+	const isListedAs = (other: ProductChoice, i: number) =>
+		!isAddedName(other.name) &&
+		(closeProductType(name, [other.name]) !== undefined ||
+			(i === 0 && hasSameWords(name, other.name)));
+	if (found.some(isListedAs)) return null;
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -311,11 +324,13 @@ export function questionChoices(
 	if (!scanPick) return [];
 	const now = productOf(entry.item);
 	const nowKey = now === null ? null : subcategoryKey(now);
-	const suggested =
-		scanPick.productId === null && scanPick.suggested
-			? [productCalled(scanPick.suggested.name, entry, added)]
-			: [];
 	const listed = (scanPick.choices ?? []).flatMap(listedChoice);
+	const suggestedName =
+		scanPick.productId === null ? scanPick.suggested?.name : undefined;
+	const suggested =
+		suggestedName === undefined || repeatsOneOf(listed, suggestedName)
+			? []
+			: [productCalled(suggestedName, entry, added)];
 	const byName = new Map(
 		[...suggested, ...listed].map((product) => [product.name, product]),
 	);
@@ -324,6 +339,18 @@ export function questionChoices(
 		isPicked: subcategoryKey(product.name) === nowKey,
 		isNew: isAddedName(product.name) && !namedLike(product.name, added),
 	}));
+}
+
+/**
+ * Whether a name is only another spelling of one of these listed products, by
+ * the rule the search has for it (`nameToAdd`). It searches only when one has
+ * the same words, as this runs on every render.
+ */
+function repeatsOneOf(listed: ProductChoice[], name: string): boolean {
+	return (
+		listed.some((product) => hasSameWords(name, product.name)) &&
+		nameToAdd(name, [], searchProducts(name, [])) === null
+	);
 }
 
 /**

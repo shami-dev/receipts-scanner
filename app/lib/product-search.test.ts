@@ -129,18 +129,45 @@ describe("searchProducts", () => {
 });
 
 describe("nameToAdd", () => {
+	const toAdd = (text: string, added: ProductChoice[] = []) =>
+		nameToAdd(text, added, searchProducts(text, added));
+
 	it("tidies the typed text", () => {
-		expect(nameToAdd("  black   garlic ", [])).toBe("Black garlic");
+		expect(toAdd("  black   garlic ")).toBe("Black garlic");
 	});
 
 	it("offers nothing for a name there is already, however it is typed", () => {
-		expect(nameToAdd("BANANAS", [])).toBeNull();
-		expect(nameToAdd("finger LIMES", [FINGER_LIMES])).toBeNull();
+		expect(toAdd("BANANAS")).toBeNull();
+		expect(toAdd("finger LIMES", [FINGER_LIMES])).toBeNull();
 	});
 
 	it("offers nothing for text too short to be a name", () => {
-		expect(nameToAdd("b", [])).toBeNull();
-		expect(nameToAdd("&&", [])).toBeNull();
+		expect(toAdd("b")).toBeNull();
+		expect(toAdd("&&")).toBeNull();
+	});
+
+	it.each([
+		"Shiitake dried",
+		"Dried shitake",
+		"Banana",
+		// Finds Grapefruit first, then Grapes.
+		"Grape",
+		"tomato cherry",
+		"Icecream",
+	])("offers nothing for %j, a listed name spelt another way", (text) => {
+		expect(toAdd(text)).toBeNull();
+	});
+
+	it("still offers a name that only shares words with a listed one", () => {
+		expect(toAdd("Coconut butter")).toBe("Coconut butter");
+		expect(toAdd("Red apples")).toBe("Red apples");
+		// It has Milk chocolate's words, but finds Flavoured milk first.
+		expect(toAdd("Chocolate milk")).toBe("Chocolate milk");
+	});
+
+	it("doesn't let a misspelt product of the account's own block the right one", () => {
+		const misspelt = { ...FINGER_LIMES, name: "Figner limes" };
+		expect(toAdd("Finger limes", [misspelt])).toBe("Finger limes");
 	});
 });
 
@@ -248,6 +275,30 @@ describe("questionChoices", () => {
 		const sure = entryOf({ scanPick: { productId: "bananas" } });
 		expect(questionChoices(sure, [])).toEqual([]);
 		expect(questionChoices(entryOf({}), [])).toEqual([]);
+	});
+
+	it("offers to add what the scan suggests, unless a listed choice is that", () => {
+		const namesOffered = (suggested: string, choice = "dried-shiitake") =>
+			questionChoices(
+				entryOf({
+					scanPick: {
+						productId: null,
+						choices: [choice],
+						suggested: { name: suggested },
+					},
+				}),
+				[],
+			).map(({ product }) => product.name);
+		expect(namesOffered("Dried morels")).toEqual([
+			"Dried morels",
+			"Dried shiitake",
+		]);
+		expect(namesOffered("Shiitake dried")).toEqual(["Dried shiitake"]);
+		// The same words, but another product.
+		expect(namesOffered("Chocolate milk", "milk-chocolate")).toEqual([
+			"Chocolate milk",
+			"Milk chocolate",
+		]);
 	});
 });
 
