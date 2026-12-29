@@ -833,7 +833,9 @@ scorer that treats every printed "savings" figure the same way will be wrong on 
 other.** `DESCONTO DIRETO` and `DESCONTO MENU` on the same chain work the same way. Prompts v1 and v2
 told the model that any discount printed under an item comes off it, which is wrong here; v3 has it
 compare the printed prices with the total first. The app also checks the answer in code
-(`app/lib/receipt-settlement.ts`). The bench doesn't run that check: it scores what the model read.
+(`app/lib/receipt-settlement.ts`), and reads the receipt once more when it still doesn't add up
+(`readAgain` in `app/lib/openai.server.ts`). The bench does neither: it scores one read, as the
+model gave it.
 
 **Two discount tiers on one line** (Lidl app receipts). A generic `Promoção` and a
 `Promoção Lidl Plus` stack on the same item, each with its own receipt-level total, so
