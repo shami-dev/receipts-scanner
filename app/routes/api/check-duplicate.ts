@@ -44,7 +44,7 @@ const RequestSchema = z.object({
 export async function action({ request }: Route.ActionArgs) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) {
-		return json({ error: "Unauthorized" }, 401);
+		return json({ error: "Couldn't check this receipt. Sign in again." }, 401);
 	}
 
 	// A cross-origin `<form>` can send `text/plain` and still land here as

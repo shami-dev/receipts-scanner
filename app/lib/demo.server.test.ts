@@ -368,6 +368,9 @@ describe("the demo is read-only", () => {
 			}),
 		});
 		expect(response).toMatchObject({ status: 401 });
+		await expect((response as Response).json()).resolves.toEqual({
+			error: "Couldn't check this receipt. Sign in again.",
+		});
 		expect(await snapshot()).toBe(before);
 	});
 });

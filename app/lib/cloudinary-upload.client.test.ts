@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { uploadToCloudinary } from "./cloudinary-upload.client";
+import {
+	preflightReceipt,
+	uploadErrorMessage,
+	uploadToCloudinary,
+} from "./cloudinary-upload.client";
 import type { ReceiptUploadTicket } from "./receipt-upload-schema";
 
 /**
@@ -79,6 +83,80 @@ describe("uploadToCloudinary", () => {
 
 		await expect(uploadToCloudinary(file, ticket)).rejects.toThrow(
 			/unexpected place/,
+		);
+	});
+});
+
+describe("uploadErrorMessage", () => {
+	const fallback = "Couldn't do that. Try again.";
+
+	it.each([
+		["checking", () => preflightReceipt("a".repeat(64), "jpeg")],
+		["uploading", () => uploadToCloudinary(file, ticket)],
+	])("replaces the browser's words when %s loses the connection", async (_, run) => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		vi.spyOn(globalThis, "fetch").mockRejectedValue(
+			new TypeError("Load failed"),
+		);
+
+		const error = await run().catch((err: unknown) => err);
+
+		expect(uploadErrorMessage(error, fallback)).toBe(fallback);
+		expect(console.error).toHaveBeenCalledWith("TypeError: Load failed");
+	});
+
+	it("keeps a sentence the upload worded itself", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response("{}", { status: 400 }),
+		);
+
+		const error = await uploadToCloudinary(file, ticket).catch(
+			(err: unknown) => err,
+		);
+
+		expect(uploadErrorMessage(error, fallback)).toBe(
+			"Couldn't upload this file. Try again, or choose a different file.",
+		);
+	});
+});
+
+describe("a refused check", () => {
+	const generic = "Couldn't check this receipt. Try again.";
+
+	async function rowMessage(body: string, status: number) {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(body, { status }),
+		);
+		const error = await preflightReceipt("a".repeat(64), "jpeg").catch(
+			(err: unknown) => err,
+		);
+		return uploadErrorMessage(error, "fallback");
+	}
+
+	it.each([
+		[
+			429,
+			"You've reached today's limit for checking receipts. Try again in 3 hours.",
+		],
+		[401, "Couldn't check this receipt. Sign in again."],
+	])("shows the server's sentence for a %i", async (status, sentence) => {
+		await expect(
+			rowMessage(JSON.stringify({ error: sentence }), status),
+		).resolves.toBe(sentence);
+	});
+
+	it.each([
+		"{}",
+		'{"error":""}',
+		'{"error":{"code":"x"}}',
+	])("is generic when %s has no sentence", async (body) => {
+		await expect(rowMessage(body, 500)).resolves.toBe(generic);
+	});
+
+	it("is generic when the reply isn't JSON", async () => {
+		await expect(rowMessage("<html>Bad gateway</html>", 502)).resolves.toBe(
+			generic,
 		);
 	});
 });
