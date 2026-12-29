@@ -93,7 +93,9 @@ A `product_types` row is one of three kinds:
 - **Added**: a product someone added because the list doesn't have it. `user_id` says whose it
   is. Nobody else is offered it, and it is deleted with the account.
 - **Old**: saved before there was a list, with an id made of its category, subcategory and name.
-  Those still open and count, but nothing new gets one.
+  Those still open and count, but nothing new gets one, and
+  [`npm run db:move-to-product-list`](#moving-old-products-to-the-list) turns them into the
+  other two.
 
 `product_aliases` remembers which product a printed name turned out to be. A name is shared
 only when it means a listed product; a user's own correction applies to that user alone.
@@ -151,12 +153,13 @@ USE_REMOTE_DB=1 npm run db:migrate            # apply migrations to Turso
 USE_REMOTE_DB=1 npm run db:studio             # browse Turso
 USE_REMOTE_DB=1 npm run db:purge -- --remote  # wipe Turso (destructive)
 USE_REMOTE_DB=1 npm run demo:seed -- --remote # load the demo into Turso
+USE_REMOTE_DB=1 npm run db:move-to-product-list -- --remote # list Turso's old products
 ```
 
-`db:purge`, `demo:seed`, `db:merge-product-types` and `account:delete` need `--remote` on top of
-the opt-in: making the remote database *reachable* should not by itself make it *erasable* or
-*writable*. Resolution lives in one place, [`db/config.ts`](db/config.ts), shared by the app, the
-Drizzle config and the scripts.
+`db:purge`, `demo:seed`, `db:merge-product-types`, `db:move-to-product-list` and `account:delete`
+need `--remote` on top of the opt-in: making the remote database *reachable* should not by itself
+make it *erasable* or *writable*. Resolution lives in one place, [`db/config.ts`](db/config.ts),
+shared by the app, the Drizzle config and the scripts.
 
 ### The demo
 
@@ -186,6 +189,32 @@ To go further you need keys, and each one gates exactly one thing:
 | `RESEND_WEBHOOK_SECRET` / `INBOUND_EMAIL_DOMAIN` | Email intake — `/to-review` shows no "Your receipts address" card, and `/api/inbound-email` answers 404 |
 
 Every variable is documented in [`.env.example`](.env.example).
+
+### Moving old products to the list
+
+What was saved before there was a product list keeps the name the scan made up, so an old "Banana"
+and the listed "Bananas" show side by side. This moves the old ones over, for every account:
+
+```bash
+npm run db:migrate                                      # first, for the list itself
+npm run demo:seed                                       # and for the demo, whose receipts it replaces
+npm run db:move-to-product-list                         # writes a file that says where each goes
+npm run db:move-to-product-list -- <list file>          # says what would change
+npm run db:move-to-product-list -- --apply <list file>  # changes it, and writes an undo file
+npm run db:move-to-product-list -- --undo <undo file>   # puts it all back
+```
+
+Read the list file before applying it. It has the clear matches first, then the ones that need a
+decision with the best guess filled in, then the names that aren't on the list, which become a
+product of each account that has them. Change what is right of an arrow, or delete an entry to leave
+that product as it is.
+
+It all changes in one go or not at all. What was saved after the list was made is left out and named.
+An undo leaves alone what someone has changed since, and names that too. Printed names, prices, sizes,
+dates and receipt totals never change.
+
+The files go in `db/data/product-list-moves/`, which is gitignored, as they hold names from real
+receipts. Each only works on the database it was made from.
 
 ### Deleting an account
 
@@ -270,6 +299,7 @@ hand-computed Svix signature — see the fixture at
 | `npm run db:studio` | Drizzle Studio against the local database |
 | `npm run db:purge` | Wipe the local database (destructive) |
 | `npm run db:merge-product-types` | List similar product types; merge the ones you mark, with an undo file |
+| `npm run db:move-to-product-list` | List the products saved before the product list; move them to it once you checked where each goes, with an undo file |
 | `npm run demo:seed` | Load, or reload, the demo's sample receipts |
 | `npm run scan:check-picks` | Say what measuring the scan's product picks would cost; `-- --send` does it, with paid OpenAI calls |
 | `npm run account:delete` | Show, then delete, one account and everything tied to it |

@@ -20,6 +20,7 @@
 		"db:studio": "drizzle-kit studio",
 		"db:purge": "tsx scripts/purge-db.ts",
 		"db:merge-product-types": "tsx scripts/merge-product-types.ts",
+		"db:move-to-product-list": "tsx scripts/move-to-product-list.ts",
 		"account:delete": "tsx scripts/delete-account.ts",
 		"demo:seed": "tsx scripts/seed-demo.ts",
 		"scan:check-picks": "tsx --import ./scripts/raw-imports.mjs scripts/check-scan-picks.ts",

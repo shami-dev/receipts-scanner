@@ -10,7 +10,11 @@
 import { randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import { addedProductKey, homeIdOf } from "~/lib/product-filing";
+import {
+	addedProductKey,
+	type FiledItem,
+	homeIdOf,
+} from "~/lib/product-filing";
 import { type ListedProduct, listedProductNamed } from "~/lib/product-list";
 import { productTypeToSave } from "~/lib/product-type-match";
 import {
@@ -89,7 +93,7 @@ export function fileListed(product: ListedProduct): Filing {
  * the user cleared — means the item's own name.
  */
 export function fileItem(
-	item: ReceiptLine,
+	item: FiledItem & Partial<Pick<ReceiptLine, "pantryRelevant">>,
 	userId: string,
 	oldKeys: ReadonlySet<string> = new Set(),
 ): Filing {
