@@ -16,10 +16,10 @@ interface NonPurchaseCueProps {
  *
  * The clear case — Pass 2 says "not a purchase" *and* nothing was paid — is
  * refused at ingest and never reaches this screen. What gets here is Pass 2's
- * unaided suspicion about a receipt that does have a total, where a
- * `gpt-4o-mini` misread would otherwise be an unrecoverable loss. So this
- * offers a way out (Discard) and a way past (Leave it), and never blocks Save
- * — same footing as `ReviewDuplicateNotice` and the relevance panel.
+ * unaided suspicion about a receipt that does have a total, where a misread
+ * would otherwise be an unrecoverable loss. So this offers a way out (Discard)
+ * and a way past (Leave it), and never blocks Save — same footing as
+ * `ReviewDuplicateNotice` and the relevance panel.
  *
  * `warning`, not `danger`: Save still works here, so it reads as "check this"
  * like the other advisory cues. `danger` is reserved for a banner that means

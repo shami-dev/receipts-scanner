@@ -19,10 +19,10 @@
  * - **Hard refuse at ingest** when `isPurchase` is false *and* nothing was paid
  *   — `shouldRefuseAsNonPurchase`. The scan never becomes a review, the same
  *   outcome a non-EUR receipt gets today.
- * - **Review-time cue** for every other `isPurchase: false` — a `gpt-4o-mini`
- *   misread on a genuine receipt that reconciles to a real total must not be
- *   silently thrown away, so that case falls through to a dismissible warning
- *   on the review screen instead.
+ * - **Review-time cue** for every other `isPurchase: false` — a misread of a
+ *   genuine receipt that reconciles to a real total must not be silently
+ *   thrown away, so that case falls through to a dismissible warning on the
+ *   review screen instead.
  *
  * Deliberately not a reconciliation oracle and not in `canonicalReceiptSchema`
  * — this has nothing to do with extraction-accuracy scoring, the same reason

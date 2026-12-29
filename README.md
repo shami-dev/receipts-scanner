@@ -99,7 +99,7 @@ Better Auth owns `user`, `session`, `account` and `verification`
 | Language | TypeScript, strict — route types generated via `./+types/*` |
 | Database | Turso / libSQL + Drizzle ORM |
 | Auth | Better Auth (email + password) |
-| Extraction | OpenAI `gpt-5.4-mini` reads, `gpt-4o-mini` sorts; structured output, Zod-validated |
+| Extraction | OpenAI `gpt-5.4-mini` reads, `gpt-4o-mini` sorts (`gpt-5.4-mini` again if that model returns an error); structured output, Zod-validated |
 | Blob store | Cloudinary (the uploaded originals, content-hash public ids) |
 | Email | Resend (password reset, and receipts forwarded by email) |
 | UI | Tailwind CSS 4 + daisyUI 5 |

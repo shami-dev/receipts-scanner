@@ -4,6 +4,7 @@ import type {
 	ResponseInputContent,
 	ResponseInputImage,
 } from "openai/resources/responses/responses";
+import type { Reasoning } from "openai/resources/shared";
 import { z } from "zod";
 import { describeError } from "./describe-error";
 import { requireOpenAIEnv } from "./env.server";
@@ -55,7 +56,9 @@ import { type ReconciliationResult, reconcileReceipt } from "./reconciliation";
  * `timeout x (retries + 1)` per call, twice per receipt; that has to stay under
  * it, so raising either number means raising the platform limit first. The
  * second read (`readAgain`) is not in that sum: it only follows a quick first
- * one, and has a limit of its own.
+ * one, and has a limit of its own. Nor is the call to
+ * `CLASSIFICATION_FALLBACK`: it follows an error OpenAI sent back, and those
+ * normally come quickly.
  */
 const OPENAI_TIMEOUT_MS = 90_000;
 const OPENAI_MAX_RETRIES = 1;
@@ -525,6 +528,23 @@ const EXTRACTION_VERBOSITY = "low";
 // independently — and dated for the same reason as the extraction model, even
 // though nothing has measured this pass yet.
 const CLASSIFICATION_MODEL = "gpt-4o-mini-2024-07-18";
+/**
+ * Classifies when OpenAI answers `CLASSIFICATION_MODEL` with an error, which
+ * from 14 January 2027 is every time: that is the day it shuts that model down
+ * (https://developers.openai.com/api/docs/deprecations). Without this, every
+ * scan would fail from then on, its upload deleted.
+ *
+ * The model that has just read the receipt, so there is no new one to depend
+ * on. It costs more than the one it stands in for, and neither how well nor
+ * how fast it classifies has been measured.
+ *
+ * `low` because the answer may have to come quickly — see
+ * `SECOND_READ_TIMEOUT_MS`.
+ */
+const CLASSIFICATION_FALLBACK = {
+	model: EXTRACTION_MODEL,
+	reasoning: { effort: "low" },
+} as const;
 
 /**
  * `detail: "original"` lifts the image past the 2048px / 2,500-patch ceiling
@@ -745,25 +765,49 @@ async function readReceipt(
 	return { receipt, reconciliation, output: parsed };
 }
 
+/**
+ * Any error OpenAI answers with moves on to the fallback, not only "no such
+ * model": there is no knowing ahead which one a retired model gives. An
+ * overloaded or rate-limited model gets there too, but only after the SDK's
+ * own retry, which waits as long as OpenAI asks — so that can be too late.
+ *
+ * No answer at all — a timeout, a lost connection — still fails. It says
+ * nothing about the model, and the SDK has already asked twice.
+ */
 async function classifyReceipt(
 	client: OpenAI,
 	storeName: string,
 	rawNames: string[],
-): Promise<{ classification: ReceiptClassification; output: unknown }> {
-	const response = await withReadableSchemaError("item classification", () =>
-		client.responses.parse({
-			model: CLASSIFICATION_MODEL,
-			input: [
-				{
-					role: "user",
-					content: buildClassificationPrompt(storeName, rawNames),
-				},
-			],
-			text: { format: zodTextFormat(ClassificationSchema, "classification") },
-		}),
+): Promise<{
+	classification: ReceiptClassification;
+	output: unknown;
+	model: string;
+}> {
+	const prompt = buildClassificationPrompt(storeName, rawNames);
+	const ask = async (using: { model: string; reasoning?: Reasoning }) => {
+		const response = await withReadableSchemaError("item classification", () =>
+			client.responses.parse({
+				...using,
+				input: [{ role: "user", content: prompt }],
+				text: { format: zodTextFormat(ClassificationSchema, "classification") },
+			}),
+		);
+		return { model: using.model, parsed: response.output_parsed };
+	};
+
+	const { model, parsed } = await ask({ model: CLASSIFICATION_MODEL }).catch(
+		(error: unknown) => {
+			// The SDK gives an error a status only when OpenAI sent one.
+			if (!(error instanceof OpenAI.APIError) || error.status === undefined) {
+				throw error;
+			}
+			console.warn(
+				`Classifying with ${CLASSIFICATION_FALLBACK.model} instead: ${describeError(error)}`,
+			);
+			return ask(CLASSIFICATION_FALLBACK);
+		},
 	);
 
-	const parsed = response.output_parsed;
 	if (parsed === null || parsed === undefined) {
 		console.error("Classification returned no content");
 		throw new Error("Couldn't read this receipt. Try again.");
@@ -775,6 +819,7 @@ async function classifyReceipt(
 			items: validateClassification(parsed.items, rawNames.length),
 		},
 		output: parsed,
+		model,
 	};
 }
 
@@ -828,12 +873,15 @@ export async function extractReceiptFromFile(
 		// included, which is what the paper adds up.
 		const { lines, depositCents } = separateDeposits(extraction.items);
 
-		const { classification, output: classificationOutput } =
-			await classifyReceipt(
-				client,
-				extraction.store.name,
-				lines.map((item) => item.rawName),
-			);
+		const {
+			classification,
+			output: classificationOutput,
+			model: classificationModel,
+		} = await classifyReceipt(
+			client,
+			extraction.store.name,
+			lines.map((item) => item.rawName),
+		);
 
 		// A coupon or information slip forced through Pass 1's `.min(1)` items
 		// array, corroborated by nothing having been paid. Refused here the same
@@ -885,7 +933,7 @@ export async function extractReceiptFromFile(
 				extractionModel: EXTRACTION_MODEL,
 				extractionReasoningEffort: EXTRACTION_REASONING_EFFORT,
 				extractionPromptHash: EXTRACTION_PROMPT_HASH,
-				classificationModel: CLASSIFICATION_MODEL,
+				classificationModel,
 				classificationPromptHash: CLASSIFICATION_PROMPT_HASH,
 				extractionOutput,
 				classificationOutput,
