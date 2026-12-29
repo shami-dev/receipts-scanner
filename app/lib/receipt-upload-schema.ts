@@ -67,9 +67,11 @@ export const PreflightResponseSchema = z.object({
 			currency: z.string(),
 		})
 		.optional(),
-	error: z.string().optional(),
 });
 export type PreflightResponse = z.infer<typeof PreflightResponseSchema>;
+
+/** What the pre-flight answers when it refuses: a sentence for the row. */
+export const PreflightErrorSchema = z.object({ error: z.string().min(1) });
 
 /**
  * One entry of the `/upload` action's form data, JSON-encoded.

@@ -90,7 +90,8 @@ export async function preflightReceipt(
 ): Promise<PreflightResponse> {
 	const body: PreflightRequest = { hash, fileType };
 	// First, so a check whose answer couldn't be read isn't spent.
-	const { PreflightResponseSchema } = await loadUploadSchemas();
+	const { PreflightErrorSchema, PreflightResponseSchema } =
+		await loadUploadSchemas();
 	const response = await fetch("/api/check-duplicate", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -98,14 +99,17 @@ export async function preflightReceipt(
 		credentials: "same-origin",
 	});
 
-	const parsed = PreflightResponseSchema.safeParse(
-		await response.json().catch(() => null),
-	);
+	const reply: unknown = await response.json().catch(() => null);
+	// A refusal has a shape of its own, so it is read before the answer's is
+	// asked for: the daily limit's sentence is the only thing that says trying
+	// again won't help yet.
+	if (!response.ok) {
+		const refusal = PreflightErrorSchema.safeParse(reply);
+		throw new UploadError(refusal.success ? refusal.data.error : GENERIC_ERROR);
+	}
+	const parsed = PreflightResponseSchema.safeParse(reply);
 	if (!parsed.success) {
 		throw new UploadError(GENERIC_ERROR);
-	}
-	if (!response.ok) {
-		throw new UploadError(parsed.data.error ?? GENERIC_ERROR);
 	}
 	return parsed.data;
 }

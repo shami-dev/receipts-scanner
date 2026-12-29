@@ -120,3 +120,35 @@ describe("uploadErrorMessage", () => {
 		);
 	});
 });
+
+describe("a refused check", () => {
+	const generic = "Couldn't check this receipt. Try again.";
+
+	async function rowMessage(body: string, status: number) {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(body, { status }),
+		);
+		const error = await preflightReceipt("a".repeat(64), "jpeg").catch(
+			(err: unknown) => err,
+		);
+		return uploadErrorMessage(error, "fallback");
+	}
+
+	it.each([
+		[
+			429,
+			"You've reached today's limit for checking receipts. Try again in 3 hours.",
+		],
+		[401, "Couldn't check this receipt. Sign in again."],
+	])("shows the server's sentence for a %i", async (status, sentence) => {
+		await expect(
+			rowMessage(JSON.stringify({ error: sentence }), status),
+		).resolves.toBe(sentence);
+	});
+
+	it("is generic when the reply isn't JSON", async () => {
+		await expect(rowMessage("<html>Bad gateway</html>", 502)).resolves.toBe(
+			generic,
+		);
+	});
+});
