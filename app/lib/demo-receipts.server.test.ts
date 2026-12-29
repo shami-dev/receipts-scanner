@@ -14,6 +14,7 @@ import {
 } from "~/lib/demo-receipts.server";
 import { buildPriceHistory } from "~/lib/price-history";
 import { buildPricePanel, buildPricesPage } from "~/lib/price-history-cards";
+import { listedProductNamed } from "~/lib/product-list";
 import { createReceiptDraft } from "~/lib/receipt-draft";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
 import {
@@ -22,6 +23,7 @@ import {
 	seedWithDateSwap,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
+import { pickOf } from "~/lib/scan-pick";
 import { chainOf, isKnownChain } from "~/lib/store-chain";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -157,7 +159,9 @@ describe("the receipts waiting in To review", () => {
 	it("starts with one that has nothing wrong", () => {
 		for (const anchor of ANCHORS) {
 			const { extracted, printed } = review("demo-review-1", anchor);
-			expect(extracted.receipt.items).toEqual(printed.items);
+			expect(
+				extracted.receipt.items.map(({ scanPick, ...item }) => item),
+			).toEqual(printed.items);
 			expect(extracted.receipt.reconciliation?.ok).toBe(true);
 			expect(reconcileDraft(createReceiptDraft(extracted)).matches).toBe(true);
 			for (const days of [0, 7]) {
@@ -167,6 +171,17 @@ describe("the receipts waiting in To review", () => {
 						new Date(anchor.getTime() + days * DAY_MS),
 					),
 				).toEqual({ plausible: true, suggestion: null });
+			}
+		}
+	});
+
+	it("has picks a real scan would be just as sure of", () => {
+		for (const { extracted } of scannedSamples(ANCHORS[0])) {
+			for (const { rawName, productType, scanPick } of extracted.receipt
+				.items) {
+				const product = listedProductNamed(productType);
+				if (!product) throw new Error(`${productType} isn't on the list.`);
+				expect(scanPick, rawName).toEqual(pickOf(rawName, product));
 			}
 		}
 	});

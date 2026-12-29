@@ -13,12 +13,12 @@
 import { monthKeyOf } from "~/lib/date-range";
 import { singularForms } from "~/lib/product-type-match";
 import {
+	ALL_SUBCATEGORIES,
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	type CategoryId,
 	isValidCategoryId,
-	SUBCATEGORIES_BY_CATEGORY,
-	subcategoryIdFor,
+	subcategoryById,
 } from "~/lib/receipt-taxonomy";
 import { chainOf } from "~/lib/store-chain";
 
@@ -90,18 +90,9 @@ const storeText = ({ storeName, storeAddress }: SearchableStore) =>
 const itemText = ({ rawName, productTypeName }: SearchableItem) =>
 	`${productTypeName} ${rawName}`;
 
-/** Every subcategory by its id, for a `?subcategory=` and its name. */
-const SUBCATEGORIES = new Map(
-	CATEGORY_IDS.flatMap((categoryId) =>
-		SUBCATEGORIES_BY_CATEGORY[categoryId].map(
-			(name) => [subcategoryIdFor(categoryId, name), name] as const,
-		),
-	),
-);
-
 /** A subcategory's name, or `null` for an id that isn't on the list. */
 export function subcategoryName(id: string | undefined): string | null {
-	return (id !== undefined && SUBCATEGORIES.get(id)) || null;
+	return (id !== undefined && subcategoryById(id)?.name) || null;
 }
 
 /**
@@ -303,9 +294,9 @@ export function categoryPicks(
 			id,
 			name: CATEGORY_DISPLAY_NAMES[id],
 		})),
-		...[...SUBCATEGORIES]
-			.filter(([id]) => subcategoryIds.has(id))
-			.map(([id, name]) => ({ kind: "subcategory" as const, id, name })),
+		...ALL_SUBCATEGORIES.filter(({ id }) => subcategoryIds.has(id)).map(
+			({ id, name }) => ({ kind: "subcategory" as const, id, name }),
+		),
 	]
 		.filter((pick) => named(pick.name))
 		.slice(0, MAX_PICKS);

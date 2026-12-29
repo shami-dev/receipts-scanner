@@ -22,7 +22,7 @@ vi.mock("openai", async (importOriginal) => {
 
 import { extractReceiptFromFile } from "./openai.server";
 
-const MAIN = "gpt-4o-mini-2024-07-18";
+const MAIN = "gpt-6-luna";
 const FALLBACK = "gpt-5.4-mini-2026-03-17";
 
 const answer = (output_parsed: unknown) => ({ output: [], output_parsed });
@@ -62,17 +62,10 @@ const READ = answer({
 		},
 	],
 });
-const classified = (productType: string) =>
+const classified = (product: string) =>
 	answer({
 		isPurchase: true,
-		items: [
-			{
-				category: "PANTRY",
-				subcategory: "Soups & Stock",
-				productType,
-				pantryRelevant: true,
-			},
-		],
+		items: [{ product, suggestedName: "", suggestedSubcategory: "" }],
 	});
 
 /** An error OpenAI answered with, built the way the SDK builds it. */
@@ -115,20 +108,20 @@ describe("classifying when the main model can't", () => {
 		parse.mockResolvedValueOnce(classified("Soup"));
 
 		expect(await scan()).toEqual({ productType: "Soup", model: MAIN });
-		expect(asked()).toEqual([expect.objectContaining({ model: MAIN })]);
-		// An older model refuses the parameter outright.
-		expect(asked()[0]).not.toHaveProperty("reasoning");
+		expect(asked()).toEqual([
+			expect.objectContaining({ model: MAIN, reasoning: { effort: "low" } }),
+		]);
 		expect(warn).not.toHaveBeenCalled();
 	});
 
 	it("asks the fallback the same question once the main model is gone", async () => {
 		parse
 			.mockRejectedValueOnce(refused(404, "model_not_found"))
-			.mockResolvedValueOnce(classified("Vegetable Soup"));
+			.mockResolvedValueOnce(classified("Stock"));
 
 		// The record names the model that answered, not the one asked first.
 		expect(await scan()).toEqual({
-			productType: "Vegetable Soup",
+			productType: "Stock",
 			model: FALLBACK,
 		});
 		const [first, second] = asked();

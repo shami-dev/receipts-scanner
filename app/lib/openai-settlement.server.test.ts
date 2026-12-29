@@ -55,10 +55,9 @@ describe("extractReceiptFromFile", () => {
 			answer({
 				isPurchase: true,
 				items: MISREAD.items.map(() => ({
-					category: "PANTRY",
-					subcategory: "Cans & Jars",
-					productType: "Food",
-					pantryRelevant: true,
+					product: "Olives",
+					suggestedName: "",
+					suggestedSubcategory: "",
 				})),
 			}),
 		);

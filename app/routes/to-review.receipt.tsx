@@ -53,14 +53,14 @@ import {
 	draftMatchesExtraction,
 	draftsMatch,
 	toExtractedReceipt,
-	validateDraft,
 } from "~/lib/receipt-draft";
 import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema";
+import { validateDraft } from "~/lib/receipt-draft-validation";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
 	getTypedPackSizesForUser,
-	listProductTypeNamesBySubcategory,
+	listAddedProductNames,
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 	withLearnedClassifications,
@@ -261,10 +261,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// another receipt is waiting after this one — "Save and next" only shows
 	// when there is.
 	//
-	// The subcategory select offers the canonical vocabulary plus everything
-	// already stored, so a name accepted once is offered thereafter. Global
-	// taxonomy table, no user scoping — see the query's own comment. The
-	// product-type suggestions are the same shape, one level down.
+	// The products this account has added are offered beside the product list,
+	// which the page has already.
 	//
 	// The duplicate check runs alongside it: same shop, date and total as a
 	// receipt already saved means this is probably the same purchase, whatever
@@ -278,17 +276,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// here rather than at ingest so a fix made on another receipt since this
 	// one was scanned is already reflected. Sizes typed on earlier purchases
 	// are filled in with it, for the same reason.
-	const [queue, knownProductTypes, possibleDuplicate, flash, extracted] =
+	const [queue, addedProducts, possibleDuplicate, flash, extracted] =
 		await Promise.all([
 			listPendingReceiptIds(user.id),
-			listProductTypeNamesBySubcategory(demo ? user.id : undefined),
+			listAddedProductNames(user.id),
 			findPossibleDuplicateReceipt(
 				user.id,
 				duplicateCriteria(draft ? toExtractedReceipt(draft) : seed),
 			),
 			readFlash(request),
-			// The demo keeps the sample as written: the shared aliases carry
-			// names other accounts typed.
+			// The demo keeps the sample as written, whatever other accounts have
+			// taught the shared aliases.
 			draft || demo ? seed : withWhatWasLearned(seed, user.id),
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
@@ -297,7 +295,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		{
 			token,
 			hasNext,
-			knownProductTypes,
+			addedProducts,
 			filename: pending.filename,
 			// The picture of the receipt, rendered beside the fields. Cloudinary
 			// made it at upload time; `CLOUDINARY_CLOUD_NAME` is server-only, so a
@@ -394,7 +392,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	// here too because the action trusts nothing from the payload. Money must
 	// be integer cents and quantities finite (both feed `toNetLine`'s
 	// arithmetic), and each line's category and subcategory must be a pair
-	// from the fixed taxonomy, which `lineTaxonomy` (`receipts.server.ts`)
+	// from the fixed taxonomy, which `fileItem` (`product-rows.server.ts`)
 	// would otherwise refuse mid-save.
 	if (!isWritableReceiptEdit(edited)) {
 		return actionError(400);
@@ -537,7 +535,7 @@ function ReviewReceiptForm({
 		previewUrl,
 		extracted,
 		draft: parked,
-		knownProductTypes,
+		addedProducts,
 		possibleDuplicate,
 		dateSwap,
 		toast,
@@ -939,7 +937,7 @@ function ReviewReceiptForm({
 									entry={entry}
 									index={index}
 									canRemove={draft.items.length > 1}
-									knownProductTypes={knownProductTypes}
+									addedProducts={addedProducts}
 									onFieldChange={actions.setItemField}
 									onQuantityChange={actions.setItemQuantityInput}
 									onQuantityBlur={actions.commitItemQuantityInput}

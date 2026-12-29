@@ -16,9 +16,9 @@ import {
 	updateItemPriceInput,
 	updateItemQuantityInput,
 	updateTotalPaidInput,
-	validateDraft,
 } from "~/lib/receipt-draft";
 import { parseReceiptDraft } from "~/lib/receipt-draft-schema";
+import { validateDraft } from "~/lib/receipt-draft-validation";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 
 /** Numbers no receipt has, each of which used to break a page once typed or posted. */

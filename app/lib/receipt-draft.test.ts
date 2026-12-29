@@ -15,7 +15,6 @@ import {
 	fromDateInputValue,
 	inputToCents,
 	isPricedPerMeasure,
-	missingItemFields,
 	type ReceiptDraft,
 	removeItem,
 	removeItemDiscount,
@@ -32,8 +31,11 @@ import {
 	updateStore,
 	updateTotalPaidInput,
 	updateTransactionDate,
-	validateDraft,
 } from "~/lib/receipt-draft";
+import {
+	missingItemFields,
+	validateDraft,
+} from "~/lib/receipt-draft-validation";
 import { toNetLine } from "~/lib/receipt-net-price";
 
 function makeExtracted(): ExtractedReceipt {
@@ -1399,6 +1401,25 @@ describe("a hand-added row", () => {
 			"subcategory",
 		]);
 		expect(missingItemFields(draft.items[0])).toEqual([]);
+	});
+
+	it("needs a product type for a listed name in another subcategory", () => {
+		const { store, receipt } = makeExtracted();
+		const item = {
+			...receipt.items[0],
+			rawName: "BANANAS",
+			category: "PRODUCE" as const,
+			subcategory: "Cut Fruit & Vegetables",
+			productType: "",
+		};
+		const draft = createReceiptDraft({
+			store,
+			receipt: { ...receipt, items: [item] },
+		});
+		expect(missingItemFields(draft.items[0])).toEqual(["productType"]);
+		expect(validateDraft(draft)).toBe("Finish item 1 or remove it");
+		const named = updateItemField(draft, 0, "productType", "Fruit salad");
+		expect(missingItemFields(named.items[0])).toEqual([]);
 	});
 
 	it("lists a blanked-out quantity as missing too", () => {

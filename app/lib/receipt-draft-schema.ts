@@ -35,6 +35,15 @@ const draftItemSchema = canonicalLineSchema
 					.optional(),
 			})
 			.optional(),
+		scanPick: z
+			.object({
+				productId: z.string().nullable(),
+				choices: z.array(z.string()).optional(),
+				suggested: z
+					.object({ name: z.string(), subcategoryId: z.string().optional() })
+					.optional(),
+			})
+			.optional(),
 	})
 	// Drop, don't refuse, a field this list doesn't know: a row scanned before
 	// one was retired still carries it, and Save never reads it.

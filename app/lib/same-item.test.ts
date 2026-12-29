@@ -36,12 +36,12 @@ const eggWhites: ExtractedReceiptItem = {
 const elsewhere = (
 	receiptId: string,
 	rawName: string,
-	productTypeId = PASTEURIZED,
+	productKey = PASTEURIZED,
 ): ItemElsewhere => ({
 	receiptId,
 	rawName,
-	productTypeId,
-	productId: `${rawName}/${productTypeId}`,
+	productKey,
+	productId: `${rawName}/${productKey}`,
 });
 
 const draft = createReceiptDraft({
@@ -125,6 +125,14 @@ describe("otherReceiptsToChange", () => {
 		],
 	])("offers nothing when %s", (_, changes) => {
 		expect(otherReceiptsToChange(saved, edit(...changes), sameItems)).toBe(0);
+	});
+
+	it("offers nothing when a product the account added is only moved", () => {
+		// It has one home, so the other receipts follow by themselves.
+		const added = { "DAIRY:eggs": ["Pasteurized Egg Whites"] };
+		const moved = edit(["category", "OTHER"], ["subcategory", "Other Food"]);
+		expect(otherReceiptsToChange(saved, moved, sameItems, added)).toBe(0);
+		expect(otherReceiptsToChange(saved, moved, sameItems)).toBe(3);
 	});
 
 	it("offers nothing for an item added by hand", () => {

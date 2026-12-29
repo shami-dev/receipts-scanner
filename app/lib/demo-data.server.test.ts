@@ -168,10 +168,10 @@ describe("loading the demo", () => {
 		expect(products.filter((p) => p.raw_name === "WHOLE MILK 1L")).toHaveLength(
 			1,
 		);
-		// Its first spelling stays, whoever typed it.
-		expect(
-			types.filter((t) => t.id === "DAIRY:milk-cream:whole-milk"),
-		).toMatchObject([{ name: "Whole Milk" }]);
+		// One listed product, whoever saved it first and however they typed it.
+		expect(types.filter((t) => t.id === "whole-milk")).toMatchObject([
+			{ name: "Whole milk", user_id: null },
+		]);
 	});
 
 	it("gives nobody a way in to the demo account", async () => {
