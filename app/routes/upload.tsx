@@ -28,6 +28,7 @@ import { useScanProgress } from "~/hooks/use-scan-progress";
 import {
 	preflightReceipt,
 	readReceiptFile,
+	uploadErrorMessage,
 	uploadToCloudinary,
 } from "~/lib/cloudinary-upload.client";
 import { userContext } from "~/lib/context";
@@ -783,10 +784,10 @@ function UploadForm({
 		} catch (err) {
 			updateRow(row.key, {
 				status: "error",
-				message:
-					err instanceof Error
-						? err.message
-						: "Couldn't check this receipt. Try again.",
+				message: uploadErrorMessage(
+					err,
+					"Couldn't check this receipt. Try again.",
+				),
 			});
 		}
 	}
@@ -970,10 +971,10 @@ function UploadForm({
 					return {
 						row,
 						ok: false as const,
-						message:
-							err instanceof Error
-								? err.message
-								: "This file couldn't be uploaded. Try again.",
+						message: uploadErrorMessage(
+							err,
+							"Couldn't upload this file. Try again.",
+						),
 					};
 				}
 			}),

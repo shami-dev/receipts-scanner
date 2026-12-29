@@ -1,3 +1,4 @@
+import { describeError } from "./describe-error";
 import { type DetectableFileType, detectFileType } from "./file-type";
 import type { PreflightRequest } from "./receipt-upload";
 import type {
@@ -43,6 +44,20 @@ export async function readReceiptFile(
 
 const GENERIC_ERROR = "Couldn't check this receipt. Try again.";
 
+/** A failure worded for the person, so its message can go on the page. */
+class UploadError extends Error {}
+
+/**
+ * What a row says when checking or uploading its file fails. Anything this
+ * module didn't word itself is the browser's or a library's own text, such as
+ * "Failed to fetch" or Safari's "Load failed", so it is logged and replaced.
+ */
+export function uploadErrorMessage(err: unknown, fallback: string): string {
+	if (err instanceof UploadError) return err.message;
+	console.error(describeError(err));
+	return fallback;
+}
+
 /**
  * Fetched on the first file, then kept by the browser for the rest. The likely
  * reason it fails is a tab left open across a deploy, and only a reload gets
@@ -52,7 +67,7 @@ export async function loadUploadSchemas() {
 	try {
 		return await import("./receipt-upload-schema");
 	} catch (error) {
-		throw new Error(
+		throw new UploadError(
 			"Couldn't check this receipt. Reload the page and try again.",
 			{ cause: error },
 		);
@@ -87,10 +102,10 @@ export async function preflightReceipt(
 		await response.json().catch(() => null),
 	);
 	if (!parsed.success) {
-		throw new Error(GENERIC_ERROR);
+		throw new UploadError(GENERIC_ERROR);
 	}
 	if (!response.ok) {
-		throw new Error(parsed.data.error ?? GENERIC_ERROR);
+		throw new UploadError(parsed.data.error ?? GENERIC_ERROR);
 	}
 	return parsed.data;
 }
@@ -130,7 +145,7 @@ export async function uploadToCloudinary(
 			`Cloudinary upload failed (${response.status})`,
 			body?.error?.message ?? "(no message)",
 		);
-		throw new Error(
+		throw new UploadError(
 			"Couldn't upload this file. Try again, or choose a different file.",
 		);
 	}
@@ -139,7 +154,7 @@ export async function uploadToCloudinary(
 		await response.json().catch(() => null),
 	);
 	if (!parsed.success || parsed.data.public_id !== ticket.publicId) {
-		throw new Error("Your receipt was stored in an unexpected place.");
+		throw new UploadError("Your receipt was stored in an unexpected place.");
 	}
 	return ticket.publicId;
 }

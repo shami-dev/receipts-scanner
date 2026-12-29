@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
+import OpenAI from "openai";
 import {
 	afterAll,
 	afterEach,
@@ -685,7 +686,7 @@ describe("when extraction fails", () => {
 
 		await expect(ingestOf(hash, fileType)).resolves.toEqual({
 			ok: false,
-			message: "Model unavailable.",
+			message: "Couldn't read this receipt. Try again.",
 			status: 500,
 			reason: "transient",
 			fix: "retry",
@@ -742,6 +743,78 @@ describe("when extraction fails", () => {
 		await ingestOf(hash, fileType);
 
 		await expect(uploadCount()).resolves.toBe(0);
+	});
+});
+
+describe("what a failed file's row says", () => {
+	const PLAIN = "Couldn't read this receipt. Try again.";
+
+	beforeEach(() => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+	});
+
+	it.each([
+		[
+			"an OpenAI error with a status",
+			new OpenAI.APIError(
+				429,
+				undefined,
+				"You exceeded your current quota.",
+				new Headers(),
+			),
+		],
+		["a timeout", new OpenAI.APIConnectionTimeoutError()],
+		["a lost connection", new OpenAI.APIConnectionError({})],
+	])("is plain for %s, and logs the detail", async (_, error) => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(error);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			message: PLAIN,
+			status: 500,
+			fix: "retry",
+		});
+		expect(console.error).toHaveBeenCalledWith(
+			expect.stringContaining(error.message),
+		);
+	});
+
+	it("is plain when the connection drops while converting a photo", async () => {
+		const { publicId, hash, fileType } = await upload(HEIC, "heic");
+		vi.spyOn(globalThis, "fetch").mockRejectedValue(
+			new TypeError("fetch failed"),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			message: PLAIN,
+			status: 500,
+			fix: "retry",
+		});
+		expect(cloudinary.stored.has(publicId)).toBe(false);
+	});
+
+	it("is plain when fetching the stored file fails", async () => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		cloudinary.fetchReceiptOriginal.mockRejectedValueOnce(
+			new TypeError("fetch failed"),
+		);
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({
+			message: "Couldn't read the uploaded file. Try again.",
+			status: 502,
+		});
+	});
+
+	it.each([
+		"Couldn't read this receipt. Try again, or try a clearer photo.",
+		'"a.jpg" is priced in USD. Only EUR receipts can be added.',
+		"Reading this receipt took too long. Try it on its own.",
+		"Couldn't convert your photo. Try again.",
+	])("keeps the app's own sentence: %s", async (message) => {
+		const { hash, fileType } = await upload(JPEG, "jpeg");
+		extractReceiptFromFile.mockRejectedValue(new Error(message));
+
+		await expect(ingestOf(hash, fileType)).resolves.toMatchObject({ message });
 	});
 });
 

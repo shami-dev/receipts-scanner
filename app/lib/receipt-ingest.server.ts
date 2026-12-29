@@ -49,6 +49,8 @@ export type ReceiptSource =
  */
 
 const UNKNOWN_FILE_MESSAGE = "Couldn't find that file. Try again.";
+const UNFETCHED_MESSAGE = "Couldn't read the uploaded file. Try again.";
+const CONVERSION_MESSAGE = "Couldn't convert your photo. Try again.";
 
 /**
  * What a Cloudinary blob means, once it is no longer true that the server is
@@ -208,6 +210,33 @@ const EXTRACTION_TIMEOUT_MS = 120_000;
 const TIMEOUT_MESSAGE =
 	"Reading this receipt took too long. Try it on its own.";
 
+const UNREADABLE_MESSAGE = "Couldn't read this receipt. Try again.";
+
+/**
+ * The sentences written for the person that reading a file can throw. Anything
+ * else comes from a library or the network, in words and status codes nobody
+ * should see, so a new message has to be added here to reach the page.
+ * `NonPurchaseError` is recognised by its type instead.
+ */
+const OWN_MESSAGES: ReadonlySet<string> = new Set([
+	TIMEOUT_MESSAGE,
+	UNREADABLE_MESSAGE,
+	"Couldn't read this receipt. Try again, or try a clearer photo.",
+	CONVERSION_MESSAGE,
+]);
+
+/** `openai.server.ts` words this one around the filename and the currency. */
+const CURRENCY_MESSAGE =
+	/^".*" is priced in .+\. Only EUR receipts can be added\.$/s;
+
+function isOwnError(err: unknown): err is Error {
+	return (
+		err instanceof NonPurchaseError ||
+		(err instanceof Error &&
+			(OWN_MESSAGES.has(err.message) || CURRENCY_MESSAGE.test(err.message)))
+	);
+}
+
 /**
  * Rejects if `work` has not settled within `ms`.
  *
@@ -293,7 +322,7 @@ export async function ingestReceiptFile({
 		verdict = await classifyReceiptFile(userId, publicId);
 	} catch (err) {
 		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
-		return failed("Couldn't read the uploaded file. Try again.", 502);
+		return failed(UNFETCHED_MESSAGE, 502);
 	}
 
 	if (verdict.kind === "saved") {
@@ -320,19 +349,16 @@ export async function ingestReceiptFile({
 	try {
 		data = await fetchReceiptOriginal(publicId);
 	} catch (err) {
-		const message =
-			err instanceof Error
-				? err.message
-				: "Couldn't read the uploaded file. Try again.";
 		// The one failure worth deleting the blob over: a client that ignored
 		// the size cap when it uploaded. Every other fetch failure (a transient
 		// 5xx, a network blip) should leave the file for the next attempt to
 		// read, not erase it out from under a retry.
-		if (message === FILE_TOO_LARGE_MESSAGE) {
+		if (err instanceof Error && err.message === FILE_TOO_LARGE_MESSAGE) {
 			await deleteReceiptFile(publicId).catch(() => undefined);
-			return failed(message, 400, "too-large");
+			return failed(FILE_TOO_LARGE_MESSAGE, 400, "too-large");
 		}
-		return failed(message, 502);
+		console.error(`Could not fetch ${publicId}: ${describeError(err)}`);
+		return failed(UNFETCHED_MESSAGE, 502);
 	}
 
 	// The rule that survived the move: the bytes decide, not the filename — and
@@ -371,10 +397,11 @@ export async function ingestReceiptFile({
 		// — recoverable, since `classifyReceiptFile` now reads one correctly,
 		// but still storage nobody asked for.
 		await deleteReceiptFile(publicId).catch(() => undefined);
-		const message =
-			err instanceof Error
-				? err.message
-				: "Couldn't read this receipt. Try again.";
+		const own = isOwnError(err);
+		if (!own) {
+			console.error(`Could not read ${publicId}: ${describeError(err)}`);
+		}
+		const message = own ? err.message : UNREADABLE_MESSAGE;
 		// Pass 2 read this as a coupon or information slip, not a purchase, and
 		// nothing was paid to say otherwise. The bytes are the problem, so a
 		// retry of the same file lands here again — ask for a different one,
@@ -473,7 +500,7 @@ export async function ingestReceiptBytes({
 		verdict = await classifyReceiptFile(userId, publicId);
 	} catch (err) {
 		console.error(`Could not classify ${publicId}: ${describeError(err)}`);
-		return failed("Couldn't read the uploaded file. Try again.", 502);
+		return failed(UNFETCHED_MESSAGE, 502);
 	}
 
 	if (verdict.kind === "saved") {
@@ -527,7 +554,7 @@ async function modelReadableCopy(
 
 	const converted = await fetch(receiptJpegUrl(publicId));
 	if (!converted.ok) {
-		throw new Error("Couldn't convert your photo. Try again.");
+		throw new Error(CONVERSION_MESSAGE);
 	}
 	return {
 		filename,
