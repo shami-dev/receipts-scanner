@@ -21,6 +21,8 @@ db/data/*-shm
 db/data/*-wal
 # Lists and undo records from `npm run db:merge-product-types`: real product names.
 db/data/product-type-merges/
+# The same from `npm run db:move-to-product-list`.
+db/data/product-list-moves/
 
 # Bench corpus: real receipts. They carry the customer NIF, card digits and a
 # complete record of what the household buys — this repo is going public.

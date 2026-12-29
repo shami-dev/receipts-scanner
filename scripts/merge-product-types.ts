@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import {
 	applyProductTypeMerge,
 	findSimilarProductTypes,
@@ -11,37 +10,14 @@ import {
 	formatMergeList,
 	parseMergeList,
 } from "../app/lib/product-type-merge-list";
-import { type DbConfig, describeDbUrl, resolveDbConfig } from "../db/config";
+import { resolveDbConfig } from "../db/config";
+import { checkDatabase, nameDatabase, writeNewFile } from "./database-files";
 
 const REMOTE_FLAG = "--remote";
 const UNDO_FLAG = "--undo";
 const COMMAND = "npm run db:merge-product-types --";
 /** Gitignored: the lists and records hold names from real receipts. */
 const DIRECTORY = "db/data/product-type-merges";
-
-/**
- * Names the database in full, as the files are only good for that one: a local
- * path is the same text in every checkout. Without its query, which can hold a
- * token.
- */
-function nameDatabase({ url, isRemote }: DbConfig): string {
-	const [base] = describeDbUrl(url).split("?");
-	return isRemote ? base : `file:${resolve(base.replace(/^file:/, ""))}`;
-}
-
-/** Writes a new file, never over an earlier one, and returns its path. */
-function writeNewFile(name: string, content: string): string {
-	mkdirSync(DIRECTORY, { recursive: true });
-	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-	const path = resolve(join(DIRECTORY, name.replace("*", stamp)));
-	writeFileSync(path, content, { flag: "wx" });
-	return path;
-}
-
-function checkDatabase(database: string, target: string) {
-	if (database !== target)
-		throw new Error(`That file is for ${database}, but this is ${target}.`);
-}
 
 async function list(target: string, remote: string) {
 	const pairs = await findSimilarProductTypes();
@@ -50,7 +26,7 @@ async function list(target: string, remote: string) {
 		return;
 	}
 	const text = formatMergeList(pairs, target);
-	const path = writeNewFile("similar-*.txt", text);
+	const path = writeNewFile(DIRECTORY, "similar-*.txt", text);
 	console.log(`\n${text}\nNothing was changed. Mark the pairs to merge in:`);
 	console.log(`  ${path}\nThen run:\n  ${COMMAND} "${path}"${remote}`);
 }
@@ -64,7 +40,11 @@ async function merge(file: string, target: string, remote: string) {
 	}
 	const record = await planProductTypeMerge(merges, target);
 	// Written before the merge, so there is a way back however it ends.
-	const path = writeNewFile("undo-*.json", JSON.stringify(record, null, "\t"));
+	const path = writeNewFile(
+		DIRECTORY,
+		"undo-*.json",
+		JSON.stringify(record, null, "\t"),
+	);
 	await applyProductTypeMerge(record);
 	for (const { from, to } of record.merges)
 		console.log(`Merged ${from.name} into ${to.name}`);

@@ -95,7 +95,7 @@ export function isMisspelling(a: string, b: string): boolean {
  * or another order is usually another product: "Milk" and "Oat Milk", "Milk
  * Chocolate" and "Chocolate Milk". Only one word may hold a typo.
  */
-function nameDistance(a: string, b: string): number | null {
+export function nameDistance(a: string, b: string): number | null {
 	const wordsOfA = wordsOf(a);
 	const wordsOfB = wordsOf(b);
 	const joined = wordsOfA.join("");
