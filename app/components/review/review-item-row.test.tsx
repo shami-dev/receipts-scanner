@@ -133,6 +133,11 @@ describe("ReviewItemRow", () => {
 		expect(inputValue(html, "item-0-unitPrice")).toBeUndefined();
 	});
 
+	it("can be closed from its foot as well as its summary", () => {
+		const fields = rowOf(line).split('id="item-0-fields"')[1];
+		expect(fields).toMatch(/Remove item<\/button>.*<button[^>]*>Close item</);
+	});
+
 	it("shows a weight as the size of one, beside its price per kg", () => {
 		const bananas: ExtractedReceiptItem = {
 			...line,

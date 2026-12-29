@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
 	CaretDownIcon,
@@ -142,10 +142,9 @@ function toDecimalText(value: string): string {
  * field stacks (a call about the whole line, not one field). Ticking it turns
  * the badge green with a check rather than removing it, so the summary keeps
  * its height and the checkbox stays under the pointer. Removing a
- * line is a separate, always-available "Remove item" link — at the foot of the
- * right stack, or on a non-food line across from that checkbox — on every line,
- * food or not, with its own yes/no rather than a second option paired with
- * keeping it.
+ * line is a separate, always-available "Remove item" link at the left of the
+ * item's foot, on every line, food or not, with its own yes/no rather than a
+ * second option paired with keeping it.
  *
  * How much was bought takes two fields for any food: Qty is how many, Size how
  * much in each. Two 300 ml bottles are 2 and 300 ml, and bananas off the scales
@@ -164,6 +163,12 @@ function toDecimalText(value: string): string {
  * open — otherwise, toggling one row among many gives no lasting sign of
  * which row it was once the list has reflowed around it; the caret alone
  * isn't enough once that row has scrolled away from wherever you clicked.
+ *
+ * An open item is taller than what a phone shows between the pinned photo and
+ * the save bar, so its summary has scrolled away by the time the last field is
+ * checked. "Close item" at the foot closes it from there, and brings the
+ * summary back into view with the next item under it. It stays inside the
+ * item's padding so it doesn't read as another row of the list.
  *
  * The parent renders `<ul className="divide-y">`.
  */
@@ -295,6 +300,17 @@ export function ReviewItemRow({
 				? // Said under Category too, but Save doesn't wait for a look there.
 					movesNote
 				: undefined;
+
+	const rowRef = useRef<HTMLLIElement>(null);
+	const summaryRef = useRef<HTMLButtonElement>(null);
+	const closeFromFoot = () => {
+		// Folded before scrolling, so the row is measured at its folded height.
+		// "nearest" leaves the page alone if the summary is still in view.
+		flushSync(() => setOpen(false));
+		rowRef.current?.scrollIntoView({ block: "nearest" });
+		// The button that had focus is hidden now.
+		summaryRef.current?.focus({ preventScroll: true });
+	};
 
 	const goToProductField = () => {
 		// Focused in the same tap that opens the row: later, a phone wouldn't
@@ -466,15 +482,9 @@ export function ReviewItemRow({
 	// On every line — food or not — so removing one is never buried behind a
 	// reason-specific control. Confirms in place rather than acting on the
 	// first click: a receipt line is one click away from an unconfirmed
-	// delete. It sits at the foot of the right stack,
-	// except on a non-food line, where it shares the full-width footer with
-	// that line's "I reviewed" checkbox — stacked, the two sat on separate
-	// lines at opposite edges and read as misaligned.
-	const removePlacement = isFlagged ? "ml-auto" : "self-end sm:mt-auto";
+	// delete.
 	const removeControl = confirmingRemove ? (
-		<div
-			className={`flex items-center justify-end gap-2 text-sm ${removePlacement}`}
-		>
+		<div className="flex items-center gap-2 text-sm">
 			<span className="text-base-content/70">Remove this item?</span>
 			<button
 				type="button"
@@ -496,7 +506,7 @@ export function ReviewItemRow({
 	) : (
 		<button
 			type="button"
-			className={`text-link focus-ring text-sm disabled:cursor-not-allowed disabled:opacity-50 ${removePlacement}`}
+			className="text-link focus-ring text-sm disabled:cursor-not-allowed disabled:opacity-50"
 			onClick={() => setConfirmingRemove(true)}
 			disabled={!canRemove}
 		>
@@ -506,12 +516,14 @@ export function ReviewItemRow({
 
 	return (
 		<li
+			ref={rowRef}
 			id={itemRowId(index)}
 			data-search-match={isSearchMatch || undefined}
 			className={`${isSearchMatch ? SEARCH_MATCH : TONE_ROW_TINT[tone]} ${scrollMargin}`}
 		>
 			{isSearchMatch && <SearchMatchLabel />}
 			<button
+				ref={summaryRef}
 				type="button"
 				aria-expanded={open}
 				aria-controls={`item-${index}-fields`}
@@ -585,7 +597,7 @@ export function ReviewItemRow({
 			<div
 				id={`item-${index}-fields`}
 				hidden={!open}
-				className="grid grid-cols-1 gap-x-4 gap-y-3 px-5 pt-3 pb-4 sm:grid-cols-2"
+				className="grid grid-cols-1 gap-x-4 gap-y-3 px-5 pt-3 pb-5 sm:grid-cols-2"
 			>
 				<div className="flex flex-col gap-3">
 					{!manual && (
@@ -671,29 +683,34 @@ export function ReviewItemRow({
 						</div>
 						{discountRow}
 					</div>
-
-					{!isFlagged && removeControl}
 				</div>
 
 				{/* Non-food's acknowledgment is a plain "I reviewed" checkbox,
 				    not a radio pair, since keeping a line is never destructive
-				    and there's nothing to confirm. "Remove item" shares this footer row, on the far
-				    side, so the two line up at every width. */}
+				    and there's nothing to confirm. */}
 				{isFlagged && (
-					<div className="col-span-full flex flex-wrap items-center gap-3">
-						<label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-							<input
-								id={`item-${index}-nonfood-reviewed`}
-								type="checkbox"
-								className="checkbox checkbox-info checkbox-sm"
-								checked={acknowledged}
-								onChange={(e) => setAcknowledged(e.target.checked)}
-							/>
-							I reviewed
-						</label>
-						{removeControl}
-					</div>
+					<label className="col-span-full flex w-fit cursor-pointer items-center gap-2 text-sm">
+						<input
+							id={`item-${index}-nonfood-reviewed`}
+							type="checkbox"
+							className="checkbox checkbox-info checkbox-sm"
+							checked={acknowledged}
+							onChange={(e) => setAcknowledged(e.target.checked)}
+						/>
+						I reviewed
+					</label>
 				)}
+
+				<div className="col-span-full flex flex-wrap items-center gap-3">
+					{removeControl}
+					<button
+						type="button"
+						className="btn btn-outline btn-sm ml-auto"
+						onClick={closeFromFoot}
+					>
+						Close item
+					</button>
+				</div>
 			</div>
 		</li>
 	);
