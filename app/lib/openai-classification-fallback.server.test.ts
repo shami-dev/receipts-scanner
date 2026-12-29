@@ -22,7 +22,7 @@ vi.mock("openai", async (importOriginal) => {
 
 import { extractReceiptFromFile } from "./openai.server";
 
-const MAIN = "gpt-4o-mini-2024-07-18";
+const MAIN = "gpt-6-luna";
 const FALLBACK = "gpt-5.4-mini-2026-03-17";
 
 const answer = (output_parsed: unknown) => ({ output: [], output_parsed });
@@ -108,9 +108,9 @@ describe("classifying when the main model can't", () => {
 		parse.mockResolvedValueOnce(classified("Soup"));
 
 		expect(await scan()).toEqual({ productType: "Soup", model: MAIN });
-		expect(asked()).toEqual([expect.objectContaining({ model: MAIN })]);
-		// An older model refuses the parameter outright.
-		expect(asked()[0]).not.toHaveProperty("reasoning");
+		expect(asked()).toEqual([
+			expect.objectContaining({ model: MAIN, reasoning: { effort: "low" } }),
+		]);
 		expect(warn).not.toHaveBeenCalled();
 	});
 
