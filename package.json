@@ -22,6 +22,7 @@
 		"db:merge-product-types": "tsx scripts/merge-product-types.ts",
 		"account:delete": "tsx scripts/delete-account.ts",
 		"demo:seed": "tsx scripts/seed-demo.ts",
+		"scan:check-picks": "tsx --import ./scripts/raw-imports.mjs scripts/check-scan-picks.ts",
 		"bench:install": "npm --prefix bench install",
 		"bench:typecheck": "npm --prefix bench run typecheck",
 		"bench:test": "npm --prefix bench test",

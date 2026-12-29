@@ -19,7 +19,6 @@ import {
 	RANGE_IDS,
 	resolveDateRange,
 } from "~/lib/date-range";
-import { isDemoUser } from "~/lib/demo.server";
 import { demoPictureUrl } from "~/lib/demo-picture.server";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash } from "~/lib/flash.server";
@@ -283,10 +282,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// concurrently.
 	const [productTypeName, storeIds] = await Promise.all([
 		requested?.productTypeId
-			? getProductTypeName(
-					requested.productTypeId,
-					isDemoUser(user) ? user.id : undefined,
-				)
+			? getProductTypeName(user.id, requested.productTypeId)
 			: null,
 		chain
 			? storeIdsForUser(

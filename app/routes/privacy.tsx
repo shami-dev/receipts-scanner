@@ -9,7 +9,7 @@ import { Link } from "react-router";
  * Public and static: it reads the same signed in or out, so there is no loader.
  */
 
-const UPDATED = "28 December 2026";
+const UPDATED = "29 December 2026";
 const CONTACT_EMAIL = "shamil@shamil.dev";
 
 export function meta() {
@@ -35,6 +35,11 @@ const KEPT: Fact[] = [
 		term: "Your receipts",
 		detail:
 			"The photo or file, what we read from it (such as the store, date, items and prices) and the corrections you make.",
+	},
+	{
+		term: "Products you add",
+		detail:
+			"The names of products our list doesn’t have. No other account is offered them.",
 	},
 	{
 		term: "Emails you forward",
@@ -153,9 +158,9 @@ export default function Privacy() {
 						it without signing in.
 					</Text>
 					<Text>
-						Product names, including ones you type, and store details join a
-						shared list that helps sort everyone’s receipts. Someone else may be
-						offered a product name from it, but never sees who bought it.
+						Item names as printed on receipts, with any corrections you make to
+						them, and store details join a shared list that helps sort
+						everyone’s receipts. Other people never see who bought what.
 					</Text>
 				</Section>
 
@@ -170,21 +175,22 @@ export default function Privacy() {
 				<Section title="How long we keep it">
 					<Text>
 						Receipts stay until you delete or discard them, including the ones
-						waiting in To review. That removes the photo, items and prices.
-						Product names and store details stay, with no link to the receipt.
+						waiting in To review. That removes the photo, items and prices. Item
+						names and store details stay, with no link to the receipt.
 					</Text>
 					<Text>
 						Everything else stays until you delete your account: sign-in
-						records, saved corrections to product names, the record of emails
-						you forwarded and any file that was uploaded but never scanned.
+						records, products you added, saved corrections to product names, the
+						record of emails you forwarded and any file that was uploaded but
+						never scanned.
 					</Text>
 					<Text>
 						You can delete your account at any time from the menu under your
 						name. That deletes your receipts, photos and everything else tied to
-						you straight away, and can’t be undone. Only the shared product
-						names and store details stay. Copies held by the services that read
-						receipts and handle email expire on their own, normally within about
-						30 days.
+						you straight away, and can’t be undone. Only the shared item names
+						and store details stay, and product names saved before the app had
+						its own product list. Copies held by the services that read receipts
+						and handle email expire on their own, normally within about 30 days.
 					</Text>
 				</Section>
 

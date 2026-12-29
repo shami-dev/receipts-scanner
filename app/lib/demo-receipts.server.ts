@@ -1,9 +1,6 @@
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import {
-	type CategoryId,
-	isNotFood,
-	type SUBCATEGORIES_BY_CATEGORY,
-} from "~/lib/receipt-taxonomy";
+import { type ListedProductId, listedProduct } from "~/lib/product-list";
+import { isNotFood } from "~/lib/receipt-taxonomy";
 import { reconcileReceipt } from "~/lib/reconciliation";
 import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
 
@@ -43,16 +40,12 @@ type PriceSteps = readonly (readonly [daysAgo: number, cents: number])[];
 type Product = {
 	/** As printed. The same at every store, so its prices can be compared. */
 	name: string;
-	type: string;
+	/** What it is on the product list. */
+	product: ListedProductId;
 	unit?: "kg";
 	tax?: "B" | "C";
 	prices: Partial<Record<StoreKey, PriceSteps>>;
-} & {
-	[C in CategoryId]: {
-		category: C;
-		subcategory: (typeof SUBCATEGORIES_BY_CATEGORY)[C][number];
-	};
-}[CategoryId];
+};
 
 const TAX_RATE_PERCENT = { A: 6, B: 13, C: 23 } as const;
 
@@ -62,9 +55,7 @@ const START = 300;
 const PRODUCTS = {
 	milk: {
 		name: "WHOLE MILK 1L",
-		type: "Whole milk",
-		category: "DAIRY",
-		subcategory: "Milk & Cream",
+		product: "whole-milk",
 		prices: {
 			larkmoor: [
 				[START, 95],
@@ -80,9 +71,7 @@ const PRODUCTS = {
 	},
 	oatDrink: {
 		name: "OAT DRINK 1L",
-		type: "Oat drink",
-		category: "DAIRY",
-		subcategory: "Plant-Based Dairy",
+		product: "oat-drink",
 		prices: {
 			larkmoor: [
 				[START, 189],
@@ -92,9 +81,7 @@ const PRODUCTS = {
 	},
 	butter: {
 		name: "UNSALTED BUTTER 250G",
-		type: "Butter",
-		category: "DAIRY",
-		subcategory: "Butter & Margarine",
+		product: "butter",
 		prices: {
 			larkmoor: [
 				[START, 249],
@@ -109,9 +96,7 @@ const PRODUCTS = {
 	},
 	eggs: {
 		name: "FREE RANGE EGGS X12",
-		type: "Eggs",
-		category: "DAIRY",
-		subcategory: "Eggs",
+		product: "eggs",
 		prices: {
 			larkmoor: [
 				[START, 319],
@@ -126,24 +111,18 @@ const PRODUCTS = {
 	},
 	yogurt: {
 		name: "NATURAL YOGURT 500G",
-		type: "Natural yogurt",
-		category: "DAIRY",
-		subcategory: "Yogurt",
+		product: "natural-yogurt",
 		prices: { pennywren: [[START, 139]] },
 	},
 	/** Sold by the piece with no weight printed, so each one costs its own price. */
 	cheddar: {
 		name: "MATURE CHEDDAR WEDGE",
-		type: "Cheddar",
-		category: "DAIRY",
-		subcategory: "Cheese",
+		product: "cheddar",
 		prices: { larkmoor: [[START, 412]] },
 	},
 	sourdough: {
 		name: "SOURDOUGH LOAF",
-		type: "Sourdough bread",
-		category: "BAKERY",
-		subcategory: "Bread & Rolls",
+		product: "sourdough-bread",
 		prices: {
 			quillmere: [
 				[START, 380],
@@ -154,9 +133,7 @@ const PRODUCTS = {
 	},
 	rolls: {
 		name: "WHITE ROLLS X6",
-		type: "Bread rolls",
-		category: "BAKERY",
-		subcategory: "Bread & Rolls",
+		product: "bread-rolls",
 		prices: {
 			larkmoor: [
 				[START, 129],
@@ -166,9 +143,7 @@ const PRODUCTS = {
 	},
 	croissant: {
 		name: "BUTTER CROISSANT",
-		type: "Croissant",
-		category: "BAKERY",
-		subcategory: "Cakes & Pastries",
+		product: "croissants",
 		tax: "C",
 		prices: {
 			quillmere: [
@@ -179,17 +154,13 @@ const PRODUCTS = {
 	},
 	cinnamonBun: {
 		name: "CINNAMON BUN",
-		type: "Cinnamon bun",
-		category: "BAKERY",
-		subcategory: "Cakes & Pastries",
+		product: "pastries",
 		tax: "C",
 		prices: { quillmere: [[START, 220]] },
 	},
 	bananas: {
 		name: "BANANAS",
-		type: "Bananas",
-		category: "PRODUCE",
-		subcategory: "Fresh Fruit",
+		product: "bananas",
 		unit: "kg",
 		prices: {
 			larkmoor: [
@@ -205,9 +176,7 @@ const PRODUCTS = {
 	},
 	apples: {
 		name: "GALA APPLES",
-		type: "Apples",
-		category: "PRODUCE",
-		subcategory: "Fresh Fruit",
+		product: "apples",
 		unit: "kg",
 		prices: {
 			larkmoor: [
@@ -223,9 +192,7 @@ const PRODUCTS = {
 	},
 	strawberries: {
 		name: "STRAWBERRIES 400G",
-		type: "Strawberries",
-		category: "PRODUCE",
-		subcategory: "Fresh Fruit",
+		product: "strawberries",
 		prices: {
 			fennelbrook: [
 				[START, 390],
@@ -235,9 +202,7 @@ const PRODUCTS = {
 	},
 	tomatoes: {
 		name: "VINE TOMATOES",
-		type: "Tomatoes",
-		category: "PRODUCE",
-		subcategory: "Fresh Vegetables",
+		product: "tomatoes",
 		unit: "kg",
 		prices: {
 			larkmoor: [
@@ -254,9 +219,7 @@ const PRODUCTS = {
 	},
 	potatoes: {
 		name: "WHITE POTATOES",
-		type: "Potatoes",
-		category: "PRODUCE",
-		subcategory: "Fresh Vegetables",
+		product: "potatoes",
 		unit: "kg",
 		prices: {
 			pennywren: [
@@ -268,17 +231,13 @@ const PRODUCTS = {
 	},
 	onions: {
 		name: "BROWN ONIONS",
-		type: "Onions",
-		category: "PRODUCE",
-		subcategory: "Fresh Vegetables",
+		product: "onions",
 		unit: "kg",
 		prices: { pennywren: [[START, 95]] },
 	},
 	carrots: {
 		name: "BUNCHED CARROTS",
-		type: "Carrots",
-		category: "PRODUCE",
-		subcategory: "Fresh Vegetables",
+		product: "carrots",
 		unit: "kg",
 		prices: {
 			fennelbrook: [
@@ -289,9 +248,7 @@ const PRODUCTS = {
 	},
 	salad: {
 		name: "MIXED LEAVES 120G",
-		type: "Mixed salad leaves",
-		category: "PRODUCE",
-		subcategory: "Salad Leaves",
+		product: "mixed-salad-leaves",
 		prices: {
 			larkmoor: [
 				[START, 149],
@@ -301,9 +258,7 @@ const PRODUCTS = {
 	},
 	chicken: {
 		name: "CHICKEN BREAST",
-		type: "Chicken breast",
-		category: "MEAT_SEAFOOD",
-		subcategory: "Fresh Poultry",
+		product: "chicken-breast",
 		unit: "kg",
 		prices: {
 			larkmoor: [
@@ -315,9 +270,7 @@ const PRODUCTS = {
 	},
 	mince: {
 		name: "BEEF MINCE 500G",
-		type: "Beef mince",
-		category: "MEAT_SEAFOOD",
-		subcategory: "Fresh Beef, Pork & Lamb",
+		product: "beef-mince",
 		prices: {
 			larkmoor: [
 				[START, 499],
@@ -332,9 +285,7 @@ const PRODUCTS = {
 	},
 	salmon: {
 		name: "SALMON FILLETS 250G",
-		type: "Salmon fillets",
-		category: "MEAT_SEAFOOD",
-		subcategory: "Fresh Fish & Seafood",
+		product: "salmon",
 		prices: {
 			larkmoor: [
 				[START, 549],
@@ -344,9 +295,7 @@ const PRODUCTS = {
 	},
 	tuna: {
 		name: "TUNA IN OLIVE OIL 120G",
-		type: "Canned tuna",
-		category: "MEAT_SEAFOOD",
-		subcategory: "Canned Fish & Seafood",
+		product: "canned-tuna",
 		tax: "B",
 		prices: {
 			pennywren: [
@@ -357,16 +306,12 @@ const PRODUCTS = {
 	},
 	spaghetti: {
 		name: "SPAGHETTI 500G",
-		type: "Spaghetti",
-		category: "PANTRY",
-		subcategory: "Rice, Pasta & Noodles",
+		product: "spaghetti",
 		prices: { pennywren: [[START, 89]], larkmoor: [[START, 105]] },
 	},
 	rice: {
 		name: "BASMATI RICE 1KG",
-		type: "Basmati rice",
-		category: "PANTRY",
-		subcategory: "Rice, Pasta & Noodles",
+		product: "basmati-rice",
 		prices: {
 			pennywren: [
 				[START, 229],
@@ -376,9 +321,7 @@ const PRODUCTS = {
 	},
 	oliveOil: {
 		name: "EXTRA VIRGIN OLIVE OIL 750ML",
-		type: "Olive oil",
-		category: "PANTRY",
-		subcategory: "Sauces, Oils & Vinegar",
+		product: "olive-oil",
 		prices: {
 			larkmoor: [
 				[START, 899],
@@ -394,17 +337,13 @@ const PRODUCTS = {
 	},
 	choppedTomatoes: {
 		name: "CHOPPED TOMATOES 400G",
-		type: "Chopped tomatoes",
-		category: "PANTRY",
-		subcategory: "Cans & Jars",
+		product: "canned-tomatoes",
 		tax: "B",
 		prices: { pennywren: [[START, 69]] },
 	},
 	oats: {
 		name: "ROLLED OATS 1KG",
-		type: "Rolled oats",
-		category: "PANTRY",
-		subcategory: "Cereal & Oats",
+		product: "oats",
 		prices: {
 			pennywren: [
 				[START, 149],
@@ -414,16 +353,12 @@ const PRODUCTS = {
 	},
 	honey: {
 		name: "WILDFLOWER HONEY 340G",
-		type: "Honey",
-		category: "PANTRY",
-		subcategory: "Spreads & Jams",
+		product: "honey",
 		prices: { fennelbrook: [[START, 690]] },
 	},
 	coffee: {
 		name: "GROUND COFFEE 250G",
-		type: "Ground coffee",
-		category: "BEVERAGES",
-		subcategory: "Coffee & Tea",
+		product: "ground-coffee",
 		tax: "C",
 		prices: {
 			larkmoor: [
@@ -439,9 +374,7 @@ const PRODUCTS = {
 	},
 	orangeJuice: {
 		name: "ORANGE JUICE 1L",
-		type: "Orange juice",
-		category: "BEVERAGES",
-		subcategory: "Juice",
+		product: "orange-juice",
 		tax: "C",
 		prices: {
 			larkmoor: [
@@ -453,25 +386,19 @@ const PRODUCTS = {
 	},
 	water: {
 		name: "SPARKLING WATER 1.5L",
-		type: "Sparkling water",
-		category: "BEVERAGES",
-		subcategory: "Water",
+		product: "sparkling-water",
 		tax: "B",
 		prices: { pennywren: [[START, 45]] },
 	},
 	wine: {
 		name: "RED WINE 75CL",
-		type: "Red wine",
-		category: "BEVERAGES",
-		subcategory: "Alcohol",
+		product: "red-wine",
 		tax: "B",
 		prices: { larkmoor: [[START, 549]] },
 	},
 	chocolate: {
 		name: "DARK CHOCOLATE 100G",
-		type: "Dark chocolate",
-		category: "SNACKS",
-		subcategory: "Chocolate & Sweets",
+		product: "dark-chocolate",
 		tax: "C",
 		prices: {
 			larkmoor: [
@@ -487,9 +414,7 @@ const PRODUCTS = {
 	},
 	crisps: {
 		name: "SEA SALT CRISPS 150G",
-		type: "Crisps",
-		category: "SNACKS",
-		subcategory: "Crisps & Popcorn",
+		product: "crisps",
 		tax: "C",
 		prices: {
 			pennywren: [
@@ -500,9 +425,7 @@ const PRODUCTS = {
 	},
 	peas: {
 		name: "FROZEN PEAS 1KG",
-		type: "Frozen peas",
-		category: "FROZEN",
-		subcategory: "Frozen Fruit & Vegetables",
+		product: "frozen-peas",
 		prices: {
 			pennywren: [
 				[START, 179],
@@ -512,17 +435,13 @@ const PRODUCTS = {
 	},
 	iceCream: {
 		name: "VANILLA ICE CREAM 900ML",
-		type: "Vanilla ice cream",
-		category: "FROZEN",
-		subcategory: "Ice Cream & Frozen Desserts",
+		product: "ice-cream",
 		tax: "C",
 		prices: { larkmoor: [[START, 449]] },
 	},
 	dishSoap: {
 		name: "DISH SOAP 500ML",
-		type: "Dish soap",
-		category: "OTHER",
-		subcategory: "Not Food",
+		product: "cleaning-products",
 		tax: "C",
 		prices: { pennywren: [[START, 165]] },
 	},
@@ -1056,12 +975,18 @@ function shelfPrice(product: Product, store: StoreKey, daysAgo: number) {
 	return step[1];
 }
 
+function listed(product: Product) {
+	const found = listedProduct(product.product);
+	if (!found) throw new Error(`${product.product} isn't on the product list.`);
+	return found;
+}
+
 function buildLine(
 	[key, quantity = 1, options = {}]: Line,
 	{ store, daysAgo }: SampleReceipt,
 ): SampleItem {
 	const product: Product = PRODUCTS[key];
-	const { category, subcategory } = product;
+	const { category, subcategory, name: productType } = listed(product);
 	const taxClass = product.tax ?? "A";
 	const unitPriceCents = options.price ?? shelfPrice(product, store, daysAgo);
 	const grossPriceCents = Math.round(unitPriceCents * quantity);
@@ -1080,7 +1005,7 @@ function buildLine(
 		taxRatePercent: TAX_RATE_PERCENT[taxClass],
 		category,
 		subcategory,
-		productType: product.type,
+		productType,
 		pantryRelevant: !isNotFood({ category, subcategory }),
 	};
 }
@@ -1140,16 +1065,17 @@ export function scannedSamples(anchor: Date): ScannedSample[] {
 	return SAMPLE_REVIEWS.map((review, index) => {
 		const printed = buildReview(review, anchor);
 		const { misread } = review;
-		const items = printed.items.map((item, line) =>
-			misread?.kind === "price" && misread.line === line
-				? {
-						...item,
-						unitPriceCents: misread.cents,
-						grossPriceCents: misread.cents,
-						totalPriceCents: misread.cents,
-					}
-				: item,
-		);
+		const items = printed.items.map((item, line) => ({
+			...item,
+			// Right and sure, all of them: what `pickOf` makes of these names.
+			scanPick: { productId: PRODUCTS[review.lines[line][0]].product },
+			...(misread?.kind === "price" &&
+				misread.line === line && {
+					unitPriceCents: misread.cents,
+					grossPriceCents: misread.cents,
+					totalPriceCents: misread.cents,
+				}),
+		}));
 		const { totalPaidCents } = printed;
 		const printedDate = extractedDate(printed.date);
 		return {

@@ -3,6 +3,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import type {
 	ResponseInputContent,
 	ResponseInputImage,
+	ResponseUsage,
 } from "openai/resources/responses/responses";
 import type { Reasoning } from "openai/resources/shared";
 import { z } from "zod";
@@ -23,6 +24,13 @@ import {
 	type CanonicalReceipt,
 	toReconciliationReceipt,
 } from "./extraction-schema";
+import {
+	LISTED_PRODUCTS,
+	type ListedProduct,
+	listedNamesIn,
+	listedProductNamed,
+} from "./product-list";
+import { closeProductType, tidyProductType } from "./product-type-match";
 import { splitDepositLines } from "./receipt-deposits";
 import {
 	NonPurchaseError,
@@ -32,13 +40,13 @@ import { settleReceipt } from "./receipt-settlement";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
-	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
 	isNotFood,
-	NOT_FOOD_SUBCATEGORY,
 	SUBCATEGORY_NAMES,
+	subcategoryNamed,
 } from "./receipt-taxonomy";
 import { type ReconciliationResult, reconcileReceipt } from "./reconciliation";
+import { noPickOf, pickOf, type ScanPick } from "./scan-pick";
 
 /**
  * How long one model call may take before the SDK gives up, and how many times
@@ -78,7 +86,7 @@ const OPENAI_MAX_RETRIES = 1;
 const SECOND_READ_MAX_FIRST_MS = 50_000;
 const SECOND_READ_TIMEOUT_MS = 45_000;
 
-function getOpenAIClient(): OpenAI {
+export function getOpenAIClient(): OpenAI {
 	return new OpenAI({
 		apiKey: requireOpenAIEnv().OPENAI_API_KEY,
 		timeout: OPENAI_TIMEOUT_MS,
@@ -130,34 +138,32 @@ async function withReadableSchemaError<T>(
 
 /* ---------- Pass 2: classification (cheap, text-only, over stored strings) ---------- */
 
-const ClassifiedItemSchema = z
+/**
+ * What the model says one item is: a product on the list or, when it finds
+ * none, one to add. Everything is `""` when the name says nothing.
+ *
+ * `product` is checked against the list in code (`classifiedItem`) rather than
+ * by an enum of its 714 names. OpenAI prepares an answer format the first time
+ * it sees it, for up to a minute on a big one, and forgets it after a while.
+ * An app that scans now and then would wait for that often, out of the 25s this
+ * pass may have left (`SECOND_READ_TIMEOUT_MS`), and lose the upload.
+ */
+const ClassifiedAnswerSchema = z
 	.object({
-		category: z.enum(CATEGORY_IDS),
-		/**
-		 * One of the fixed names, or `""` when the product name carries no
-		 * usable signal. The list is closed, so the model cannot invent one;
-		 * the pairing with `category` is checked in `validateClassification`,
-		 * since an enum cannot express it.
-		 */
-		subcategory: z.enum(["", ...SUBCATEGORY_NAMES]),
-		productType: z.string().min(1),
-		/**
-		 * Whether this line is food or drink. This app tracks food only, so a
-		 * sweater or a bottle of detergent on a grocery receipt is marked
-		 * `false` here — the review screen then flags it for removal
-		 * (`non-food-cue.tsx`). A line the user keeps anyway stays in the
-		 * receipt total but out of every food insight; it is never dropped.
-		 */
-		pantryRelevant: z.boolean(),
+		product: z.string(),
+		suggestedName: z.string(),
+		suggestedSubcategory: z.enum(["", ...SUBCATEGORY_NAMES]),
 	})
 	.strict();
 
+type ClassifiedAnswer = z.infer<typeof ClassifiedAnswerSchema>;
+
 /**
- * Pass 2's whole answer: whether this is a purchase at all, plus one
- * classification row per line. It rides alongside the per-item work rather than
- * in a call of its own — Pass 2 is already reading every product name with the
- * store name, which is the whole evidence the `isPurchase` judgement has — so
- * it costs no extra call and no extra latency.
+ * Pass 2's whole answer: whether this is a purchase at all, plus one product
+ * per line. It rides alongside the per-item work rather than in a call of its
+ * own — Pass 2 is already reading every product name with the store name, which
+ * is the whole evidence the `isPurchase` judgement has — so it costs no extra
+ * call and no extra latency.
  */
 const ClassificationSchema = z
 	.object({
@@ -169,48 +175,54 @@ const ClassificationSchema = z
 		 * this is the field that catches it.
 		 */
 		isPurchase: z.boolean(),
-		items: z.array(ClassifiedItemSchema).min(1),
+		items: z.array(ClassifiedAnswerSchema).min(1),
 	})
 	.strict();
 
 /**
- * One classified item as the rest of the app sees it. `subcategory` is widened
- * back to `string`: a draft under review holds whatever the reviewer has
- * picked so far (`""` included), and it is re-resolved against the list at
- * the write boundary rather than trusted as typed.
+ * Where one item is filed, as the rest of the app sees it. Any of it can change
+ * on review, and it is resolved again at the write boundary rather than trusted.
  */
-type ClassifiedItem = Omit<
-	z.infer<typeof ClassifiedItemSchema>,
-	"subcategory"
-> & { subcategory: string };
+type ClassifiedItem = {
+	category: CategoryId;
+	/** A name on the category's list, or `""` until someone picks one. */
+	subcategory: string;
+	productType: string;
+	/**
+	 * Whether this line is food or drink. This app tracks food only, so a
+	 * sweater or a bottle of detergent on a grocery receipt is `false` — the
+	 * review screen then flags it for removal (`non-food-cue.tsx`). A line the
+	 * user keeps anyway stays in the receipt total but out of every food
+	 * insight; it is never dropped.
+	 */
+	pantryRelevant: boolean;
+};
 
 /** Pass 2's whole answer: the purchase verdict plus one row per line. */
 export type ReceiptClassification = {
 	isPurchase: boolean;
-	items: ClassifiedItem[];
+	items: (ClassifiedItem & { scanPick: ScanPick })[];
 };
 
 /**
- * The list is given in full. It is closed — the structured output only admits
- * these names — so showing all of them is what lets the model pick the right
- * one rather than the nearest one it was shown.
+ * The product list goes in whole, and first, with everything that differs per
+ * receipt last: OpenAI charges less for a beginning it has just read.
  *
- * Every rule cites its target as `CATEGORY / "Name"`, quoted exactly as the
- * vocabulary renders it — names contain commas and slashes, so an unquoted one
- * has no visible end. Exported for `openai.server.test.ts`, which reads each
- * citation back and fails if one names a pair the vocabulary no longer holds.
- * Nothing measures the rules themselves: Pass 2 has no bench.
+ * The rules name products and subcategories as the list spells them, in double
+ * quotes. Exported for `openai.server.test.ts`, which fails on a quoted name
+ * the list no longer has, and for `scripts/check-scan-picks.ts`, which measures
+ * how often the picks are right. None of that script's names are used as an
+ * example here, or it would measure how well the model copies.
  */
 export function buildClassificationPrompt(
 	storeName: string,
 	rawNames: string[],
 ): string {
-	const categoryList = CATEGORY_IDS.join(", ");
-	const vocabulary = CATEGORY_IDS.map(
-		(id) =>
-			`- ${id}: ${getSubcategoriesForCategory(id as CategoryId)
-				.map((name) => `"${name}"`)
-				.join(", ")}`,
+	const list = CATEGORY_IDS.flatMap((category) =>
+		getSubcategoriesForCategory(category).map(
+			(subcategory) =>
+				`- ${subcategory}: ${listedNamesIn(category, subcategory).join(", ")}`,
+		),
 	).join("\n");
 
 	const numberedItems = rawNames
@@ -218,113 +230,34 @@ export function buildClassificationPrompt(
 		.join("\n");
 
 	// copy-lexicon-ignore: model-facing prompt, not UI copy
-	return `You are a grocery receipt classification assistant. This app tracks food and drink only. Classify the receipt below, and each of its product names, into the store taxonomy. Return a single JSON object with this exact structure (no markdown, no code fence):
+	return `You file the items of a grocery receipt for an app that tracks what a household buys to eat and drink. For each item, find the product it is on the list below.
 
-{
-  "isPurchase": <true or false — is this a purchase receipt at all>,
-  "items": [
-    {
-      "category": "<one of: ${categoryList}>",
-      "subcategory": "<a subcategory name from the list for that category, or "" if the name gives no signal>",
-      "productType": "<short human-readable product type>",
-      "pantryRelevant": <true or false — is this line food or drink>
-    }
-  ]
-}
+The list, as "subcategory: products":
+${list}
 
-Subcategories, by category:
-${vocabulary}
+Return one object per item, in the order given:
+- product: the product on the list that the item is, spelled exactly as it is there. Empty when the list has none that fits.
+- suggestedName: only when product is empty, a product to add to the list for this item. Short, plain English, in the style of the list: what it is, with no brand, size or packaging.
+- suggestedSubcategory: only when product is empty, the subcategory that product belongs in.
 
 Rules:
-- Return exactly ${rawNames.length} objects in "items", one per product below, in the same order.
-- category must be exactly one of: ${categoryList}.
-- Classify what the product physically is, not what one word inside its name sounds like. Receipt names are abbreviated and often not in English; a single token is often a variety, brand, flavour, shape or scent rather than the product itself. Read the whole name together with the store before you choose.
-  - "T. CHERRY", "CHERRY NEGRO" and the like are a variety of tomato — PRODUCE / "Fresh Vegetables", not BEVERAGES / "Juice".
-  - Names such as "cream crackers" (SNACKS / "Crackers & Crispbreads"), "cream soda" (BEVERAGES / "Soft Drinks") and "peanut butter" (PANTRY / "Spreads & Jams") are named after a taste or texture; file them by what they are, not by the word.
-  - "Tortilla chips" are SNACKS / "Crisps & Popcorn", not BAKERY / "Wraps & Flatbreads".
-  - "Coconut milk" depends on the pack: a carton sold as a drink is DAIRY / "Plant-Based Dairy"; a tin for cooking is PANTRY / "Cans & Jars".
-  - A fruit or flavour word on a snack, yogurt, drink or dessert names the flavour, not the aisle: "strawberry yogurt" is DAIRY / "Yogurt", "lemon biscuits" are BAKERY / "Cookies & Biscuits".
-- Most receipt names are terse and abbreviated — that alone is not a reason to give up. Use the store and the whole name to make your best single guess even when you are not fully certain. Only when a name carries no usable signal at all (a bare code, a lone ambiguous token) leave subcategory as an empty string "" — a person will choose it.
-- subcategory must be exactly one of the names listed above for the category you chose. The list is closed: never write a name that is not on it, and never use a name listed under a different category.
-- Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not Food" — no other pair, and it overrides every rule that follows, which are all about food. OTHER / "Other Food" is for food or drink that has no home anywhere in the list (ice cubes, for example).
-- Disambiguation rules for the overlaps. Where a rule names a category and subcategory, use exactly that pair.
-  State of matter comes first: frozen beats chilled, chilled beats shelf-stable.
-  1. Anything frozen goes under FROZEN, whatever it is:
-     - peas, berries, frozen herbs → FROZEN / "Frozen Fruit & Vegetables"
-     - cod, prawns, chicken, frozen plant-based burgers → FROZEN / "Frozen Meat & Fish"
-     - lasagne, pizza, frozen bread, part-baked rolls sold frozen, puff pastry → FROZEN / "Frozen Meals & Pizza"
-     - pancakes, waffles, frozen croissants → FROZEN / "Frozen Breakfast"
-     - ice cream, sorbet, frozen cakes → FROZEN / "Ice Cream & Frozen Desserts"
-  2. A meal is filed by how it is stored:
-     - chilled ready meal, sandwich, wrap, chilled pizza, sushi → DELI / "Ready Meals"
-     - frozen → FROZEN / "Frozen Meals & Pizza"
-     - shelf-stable (instant noodle cup, boxed mac & cheese, meal kit, microwave pouch) → PANTRY / "Instant Meals"
-  3. Desserts and doughs:
-     - chilled pot desserts (mousse, custard, panna cotta, chilled cheesecake) and chilled dough (cookie dough, pastry sheets, pizza base) → DAIRY / "Chilled Desserts & Dough"
-     - baked cakes, pies and pastries → BAKERY / "Cakes & Pastries"
-     - frozen → rule 1
-  Meat, fish and deli:
-  4. Canned or jarred fish or seafood (tuna, sardines, anchovies, mussels in a tin) → MEAT_SEAFOOD / "Canned Fish & Seafood". Soup → PANTRY / "Soups & Stock". Every other canned or jarred item (tomatoes, fruit, sweetcorn, canned meat) → PANTRY / "Cans & Jars".
-  5. Raw versus processed:
-     - raw beef, pork, veal or lamb cuts, mince, raw burgers → MEAT_SEAFOOD / "Fresh Beef, Pork & Lamb"
-     - raw chicken, turkey, duck → MEAT_SEAFOOD / "Fresh Poultry"
-     - fresh or cooked-chilled fish and shellfish → MEAT_SEAFOOD / "Fresh Fish & Seafood"
-     - bacon, sausages, lardons, whole cured pieces (a whole chorizo, a jamón), smoked salmon, surimi, dried salted cod (bacalhau) — sliced or not, since rule 6 covers meat only → MEAT_SEAFOOD / "Cured & Smoked Meat"
-  6. Sliced cold cuts:
-     - ready-to-eat sliced meat (sliced ham, turkey breast, salami, mortadella, sliced chorizo) → DELI / "Sliced Meats & Cheeses"
-     - cheese of any kind, sliced or not → DAIRY / "Cheese"; only an assorted meat-and-cheese platter → DELI / "Sliced Meats & Cheeses"
-  7. Hot and cooked: rotisserie chicken, hot-counter and roast items → DELI / "Hot Food". Raw chicken is never DELI.
-  8. Plant protein: tofu, tempeh, seitan, vegan mince, sausages and burgers → MEAT_SEAFOOD / "Plant-Based Meat". Plant milk, yogurt and cheese → DAIRY / "Plant-Based Dairy".
-  Produce versus deli:
-  9. Cut versus composed: raw produce that is only washed, cut or mixed (fruit pots, stir-fry mix, spiralised courgette) → PRODUCE / "Cut Fruit & Vegetables". Once it is cooked, dressed or combined with non-produce ingredients it is DELI: a side or salad → DELI / "Salads & Sides", a meal → rule 2.
-  10. Salads:
-     - bagged leaves, spinach, rocket, salad kits of raw leaves → PRODUCE / "Salad Leaves"
-     - dressed or composed salads (potato, pasta, coleslaw, tabbouleh), hummus and chilled dips, olives from the counter → DELI / "Salads & Sides"
-     - jarred olives → PANTRY / "Cans & Jars"
-  11. Herbs: fresh → PRODUCE / "Fresh Herbs"; dried → PANTRY / "Spices & Herbs"; frozen → rule 1.
-  Beverages:
-  12. Alcohol: beer, wine, cider, spirits, pre-mixed alcoholic cans, cooking wine and cooking sherry → BEVERAGES / "Alcohol". Alcohol-free beer and wine → BEVERAGES / "Soft Drinks". Wine vinegar → PANTRY / "Sauces, Oils & Vinegar".
-  13. Mixers and waters:
-     - tonic, soda water, cola, lemonade, diluting squash and cordials, sweetened iced tea → BEVERAGES / "Soft Drinks". Squash sold as a vegetable (butternut, acorn) is PRODUCE / "Fresh Vegetables".
-     - still, sparkling or flavoured water, coconut water → BEVERAGES / "Water"
-     - isotonic and energy drinks → BEVERAGES / "Energy & Sports Drinks"
-  14. Juice: 100% juice, nectars, smoothies → BEVERAGES / "Juice". Diluting squash → rule 13. Pancake or maple syrup → PANTRY / "Spreads & Jams".
-  15. Hot drinks: coffee (beans, ground, capsules, ready-to-drink coffee), tea, herbal infusions, hot-chocolate powder → BEVERAGES / "Coffee & Tea". Baking cocoa → PANTRY / "Baking Supplies".
-  16. Milk-based drinks: flavoured milk → DAIRY / "Milk & Cream"; kefir and drinking yogurt → DAIRY / "Yogurt"; ready-to-drink protein shakes → NUTRITION / "Meal Replacements & Shakes".
-  Nutrition versus snacks versus baby:
-  17. Bars:
-     - bars sold on a protein or sports claim (protein bar, energy bar) and energy gels → NUTRITION / "Energy & Protein Bars"
-     - cereal, granola and muesli bars, flapjacks → SNACKS / "Snack & Granola Bars"
-     - confectionery bars (Mars, Snickers) → SNACKS / "Chocolate & Sweets"
-  18. Protein-branded everyday food stays in its own aisle: high-protein yogurt or skyr → DAIRY / "Yogurt"; protein bread → BAKERY / "Bread & Rolls". Protein powders → NUTRITION / "Protein Powders". Vitamins, fish oil, fibre and other supplements → NUTRITION / "Vitamins & Supplements". Energy drinks stay BEVERAGES / "Energy & Sports Drinks", not NUTRITION.
-  19. Baby, only when the name says baby, infant or toddler (an unlabelled adult equivalent files normally):
-     - baby or toddler cereals, rusks and puffs → BABY / "Baby Cereals & Snacks"
-     - formula at any stage, including growing-up milk → BABY / "Baby Formula", never DAIRY
-     - baby jars and pouches → BABY / "Baby Food"
-  Bakery versus snacks versus pantry:
-  20. Biscuits and crackers: sweet biscuits and cookies, packaged or not (digestives, Maria, Oreo, chocolate biscuits) → BAKERY / "Cookies & Biscuits". Savoury crackers, crispbreads, rice cakes, breadsticks, tostas → SNACKS / "Crackers & Crispbreads".
-  21. Bread: loaves, rolls, baguettes, part-baked rolls kept at room temperature → BAKERY / "Bread & Rolls"; tortillas, wraps, pitta, naan → BAKERY / "Wraps & Flatbreads"; breadcrumbs → PANTRY / "Baking Supplies".
-  22. Breakfast: cereal, oats, loose granola, muesli → PANTRY / "Cereal & Oats". Fresh croissants → BAKERY / "Cakes & Pastries". Pancake mix → PANTRY / "Baking Supplies".
-  23. Nuts, seeds and dried fruit, whether plain, for baking or for snacking, including chia and flax → SNACKS / "Nuts & Dried Fruit". Nut butters and chocolate spread → PANTRY / "Spreads & Jams".
-  24. Chocolate and popcorn: chocolate bars and sweets → SNACKS / "Chocolate & Sweets"; baking chocolate and cocoa → PANTRY / "Baking Supplies"; popcorn, including microwave kernels → SNACKS / "Crisps & Popcorn".
-  Inside PANTRY:
-  25. PANTRY / "World Foods" is a last resort. File by function first: soy sauce and curry paste → PANTRY / "Sauces, Oils & Vinegar"; rice noodles → PANTRY / "Rice, Pasta & Noodles"; coconut milk → the coconut-milk example above. Use it only for cuisine-specific items with no functional home, such as nori sheets or mochi.
-  26. Pantry pairs:
-     - dried beans, lentils, chickpeas → PANTRY / "Cans & Jars"
-     - rice, quinoa, couscous, dried and fresh pasta → PANTRY / "Rice, Pasta & Noodles"
-     - stock cubes, broth, soups → PANTRY / "Soups & Stock"
-     - salt, pepper, spices, dried herbs → PANTRY / "Spices & Herbs"
-     - oil, vinegar, passata, pasta sauce → PANTRY / "Sauces, Oils & Vinegar"
-     - sugar, sweeteners, yeast, gelatine → PANTRY / "Baking Supplies"
-  27. Inside DAIRY: cooking cream and whipped cream → DAIRY / "Milk & Cream"; sour cream, crème fraîche, quark, buttermilk → DAIRY / "Yogurt"; margarine and plant spreads → DAIRY / "Butter & Margarine".
-- productType is a short human-readable type (e.g. "Whole Milk", "White Bread").
-- "isPurchase" is true when the receipt records goods or services actually bought — line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the products below read like real items.
-- An item's "pantryRelevant" is true when the product itself is food or drink a household consumes. It is false for cleaning products, toiletries and personal care, homeware, clothing, electronics, toys, stationery, tobacco, pet food, lottery tickets, gift cards, bags, deposits, and any non-purchase line — this app tracks food only, so review uses this flag to offer those lines for removal. Alcohol is a drink, so it is true. Judge every line on its own: a grocery receipt routinely carries a non-food item.
-- Return only the JSON object, no other text.
+1. Decide what the item physically is, from its whole name and the store. One word in a name is often a brand, variety, flavour, shape or scent: a mango yogurt is "Flavoured yogurt" and a lemon floor cleaner is "Cleaning products".
+2. Names are cut short and often not in English, mostly in Portuguese or Spanish. Read them in their own language, where a word can mean something else than it looks like. A name you can only half read still gets your best single answer.
+3. Pick the most specific product the name supports, and nothing more specific than it says. A name that doesn't say which kind gets the general product: "Turkey" for turkey with no cut named, "Tea" for tea of no named kind.
+4. A kind the list doesn't have is the general product too, when there is one: comté is "Cheese", and salsify is "Vegetables".
+5. Leave product empty when the list has neither the kind nor a general product for it, and suggest one. Don't settle for a product that is only related: black garlic is not "Garlic".
+6. Fresh, dried, canned, frozen, smoked and ready-to-eat versions of a food are different products: "Mackerel", "Canned mackerel", "Smoked fish" and "Frozen fish". Frozen is often printed as "cong" or "ultracong". Fish in oil, brine or tomato sauce is canned.
+7. Plant-based versions of meat, milk, yogurt and cheese have products of their own, and so do alcohol-free drinks.
+8. Use a baby product only when the name says baby, infant or toddler, or is a formula milk.
+9. Bars, powders, puddings and drinks sold for their protein have products of their own.
+10. Anything that isn't food or drink is under "Not Food", pet food and tobacco included. When nothing there names it, it is "Other non-food". Alcohol is a drink.
+11. When a name says nothing at all about what the item is, such as a bare code, leave all three empty. A person will choose.
+
+Also return isPurchase. It is true when the receipt records goods or services actually bought, as line items with an amount paid. It is false for a coupon, discount voucher, loyalty or points statement, gift-card balance, address-update slip or marketing insert, even when it is printed on receipt paper with a store name and header and the items below read like real ones.
 
 Store: ${storeName}
 
-Products (${rawNames.length} total):
+Items (${rawNames.length}, so return exactly ${rawNames.length} objects):
 ${numberedItems}`;
 }
 
@@ -339,45 +272,78 @@ const CLASSIFICATION_PROMPT_HASH = hashPrompt(
 	buildClassificationPrompt("{store}", ["{product}"]),
 );
 
+/** Every name on the list, to find one that is spelled a little differently. */
+const LISTED_NAMES = LISTED_PRODUCTS.map(({ name }) => name);
+
+/** The listed product a name from the model means: the same name, or a plural or typo of it. */
+function listedProductMeant(name: string): ListedProduct | undefined {
+	return (
+		listedProductNamed(name) ??
+		listedProductNamed(closeProductType(name, LISTED_NAMES) ?? "")
+	);
+}
+
 /**
- * The things the structured-output schema cannot guarantee on its own: that
- * there is exactly one classification per product sent (it depends on the
- * input, not the shape), that the subcategory belongs to the category it came
- * with (the enum only knows the flat list of names), and that "not food" is
- * said the same way twice.
+ * One item, filed by the model's answer. A listed product brings its own
+ * category, subcategory and food flag, whatever else the model said.
  *
- * A subcategory from another category's list is dropped to `""` rather than
- * trusted or rejected: the item reaches review with no subcategory, and Save
- * waits for the reviewer to choose one. A non-food item is filed
- * `OTHER / Not Food` whatever pair came with it — the prompt asks for exactly
- * that, and `isNotFood` is what the rest of the app reads the flag from.
+ * Nothing has to be on the list for this to work: a product that isn't is taken
+ * as one to add, and a suggestion that is on the list is the listed product.
+ */
+function classifiedItem(
+	rawName: string,
+	answer: ClassifiedAnswer,
+): ReceiptClassification["items"][number] {
+	const listed =
+		listedProductMeant(answer.product) ??
+		listedProductMeant(answer.suggestedName);
+	if (listed) {
+		const { category, subcategory, name } = listed;
+		return {
+			category,
+			subcategory,
+			productType: name,
+			pantryRelevant: !isNotFood(listed),
+			scanPick: pickOf(rawName, listed),
+		};
+	}
+
+	const name = tidyProductType(answer.suggestedName || answer.product);
+	const home = subcategoryNamed(answer.suggestedSubcategory);
+	const category = home?.category ?? "OTHER";
+	const subcategory = home?.name ?? "";
+	return {
+		category,
+		subcategory,
+		productType: name,
+		pantryRelevant: !isNotFood({ category, subcategory }),
+		scanPick: noPickOf(
+			rawName,
+			name === ""
+				? undefined
+				: { name, ...(home && { subcategoryId: home.id }) },
+		),
+	};
+}
+
+/**
+ * Pass 2's answers as filed items. The schema can't promise one answer per
+ * product sent, as that depends on the receipt, and with one missing there is
+ * no telling which.
  *
  * Exported for `openai.server.test.ts`.
  */
-export function validateClassification(
-	items: ClassifiedItem[],
-	expectedCount: number,
-): ClassifiedItem[] {
-	if (items.length !== expectedCount) {
-		throw new Error(
-			`Receipt classification returned ${items.length} items, expected ${expectedCount}.`,
+export function classifiedItems(
+	rawNames: string[],
+	answers: ClassifiedAnswer[],
+): ReceiptClassification["items"] {
+	if (answers.length !== rawNames.length) {
+		console.error(
+			`Classification returned ${answers.length} items, expected ${rawNames.length}`,
 		);
+		throw new Error("Couldn't read this receipt. Try again.");
 	}
-	return items.map((item) => {
-		if (!item.pantryRelevant || isNotFood(item)) {
-			return {
-				...item,
-				category: "OTHER",
-				subcategory: NOT_FOOD_SUBCATEGORY,
-				pantryRelevant: false,
-			};
-		}
-		return {
-			...item,
-			subcategory:
-				canonicalizeSubcategory(item.category, item.subcategory) ?? "",
-		};
-	});
+	return answers.map((answer, i) => classifiedItem(rawNames[i], answer));
 }
 
 /* ---------- Combined public shape ---------- */
@@ -420,6 +386,12 @@ export type ExtractedReceiptItem = CanonicalLine &
 		packSize?: string;
 		/** The size already on record that the Size field starts out from. */
 		knownPackSize?: KnownPackSize;
+		/**
+		 * What the scan made of the name, for review to ask about. Absent once the
+		 * account's own learned answer has replaced it, on an item added by hand,
+		 * and on a receipt scanned before there was a product list.
+		 */
+		scanPick?: ScanPick;
 	};
 
 export type ExtractedReceipt = {
@@ -476,8 +448,8 @@ export type ExtractedReceipt = {
  *
  * The outputs are the models' answers as parsed from their structured output,
  * before this app does anything to them: Pass 1's in the wire schema (not yet
- * mapped to the canonical one), Pass 2's before `validateClassification`
- * re-files or blanks anything. A saved receipt can differ from it through the
+ * mapped to the canonical one), Pass 2's before `classifiedItems` looks
+ * anything up on the product list. A saved receipt can differ from it through the
  * app's own checks (`settleReceipt`) as well as through the user's edits.
  */
 export type ExtractionRecord = {
@@ -523,11 +495,26 @@ export type ExtractionResult = {
 const EXTRACTION_MODEL = "gpt-5.4-mini-2026-03-17";
 const EXTRACTION_REASONING_EFFORT = "medium";
 const EXTRACTION_VERBOSITY = "low";
-// Text-only: reasons about already-extracted strings, so a cheaper model
-// suffices. Kept separate so the two passes can be swapped/benchmarked
-// independently — and dated for the same reason as the extraction model, even
-// though nothing has measured this pass yet.
-const CLASSIFICATION_MODEL = "gpt-4o-mini-2024-07-18";
+
+/**
+ * The models Pass 2 can run on, each with the settings it takes: an older one
+ * refuses `reasoning` outright. `low`, because the answer may have to come
+ * quickly — see `SECOND_READ_TIMEOUT_MS`.
+ *
+ * `npm run scan:check-picks` measures them against each other. It hasn't been
+ * run yet, so nothing says how well or how fast any of them does this.
+ * `gpt-6-luna` is what OpenAI suggests moving to, and has no dated version.
+ */
+export const CLASSIFICATION_MODELS = {
+	"gpt-4o-mini-2024-07-18": {},
+	[EXTRACTION_MODEL]: { reasoning: { effort: "low" } },
+	"gpt-6-luna": { reasoning: { effort: "low" } },
+} as const satisfies Record<string, { reasoning?: Reasoning }>;
+
+export type ClassificationModel = keyof typeof CLASSIFICATION_MODELS;
+
+/** Text-only, so a cheaper model than the one that reads the file will do. */
+const CLASSIFICATION_MODEL: ClassificationModel = "gpt-4o-mini-2024-07-18";
 /**
  * Classifies when OpenAI answers `CLASSIFICATION_MODEL` with an error, which
  * from 14 January 2027 is every time: that is the day it shuts that model down
@@ -535,16 +522,9 @@ const CLASSIFICATION_MODEL = "gpt-4o-mini-2024-07-18";
  * scan would fail from then on, its upload deleted.
  *
  * The model that has just read the receipt, so there is no new one to depend
- * on. It costs more than the one it stands in for, and neither how well nor
- * how fast it classifies has been measured.
- *
- * `low` because the answer may have to come quickly — see
- * `SECOND_READ_TIMEOUT_MS`.
+ * on. It costs more than the one it stands in for.
  */
-const CLASSIFICATION_FALLBACK = {
-	model: EXTRACTION_MODEL,
-	reasoning: { effort: "low" },
-} as const;
+const CLASSIFICATION_FALLBACK: ClassificationModel = EXTRACTION_MODEL;
 
 /**
  * `detail: "original"` lifts the image past the 2048px / 2,500-patch ceiling
@@ -765,6 +745,49 @@ async function readReceipt(
 	return { receipt, reconciliation, output: parsed };
 }
 
+/** One classification by one model, and what it cost in tokens. */
+export async function classifyWith(
+	client: OpenAI,
+	model: ClassificationModel,
+	storeName: string,
+	rawNames: string[],
+): Promise<{
+	classification: ReceiptClassification;
+	output: unknown;
+	model: ClassificationModel;
+	usage: ResponseUsage | undefined;
+}> {
+	const response = await withReadableSchemaError("item classification", () =>
+		client.responses.parse({
+			model,
+			...CLASSIFICATION_MODELS[model],
+			input: [
+				{
+					role: "user",
+					content: buildClassificationPrompt(storeName, rawNames),
+				},
+			],
+			text: { format: zodTextFormat(ClassificationSchema, "classification") },
+		}),
+	);
+
+	const parsed = response.output_parsed;
+	if (parsed === null || parsed === undefined) {
+		console.error("Classification returned no content");
+		throw new Error("Couldn't read this receipt. Try again.");
+	}
+
+	return {
+		classification: {
+			isPurchase: parsed.isPurchase,
+			items: classifiedItems(rawNames, parsed.items),
+		},
+		output: parsed,
+		model,
+		usage: response.usage,
+	};
+}
+
 /**
  * Any error OpenAI answers with moves on to the fallback, not only "no such
  * model": there is no knowing ahead which one a retired model gives. An
@@ -778,49 +801,24 @@ async function classifyReceipt(
 	client: OpenAI,
 	storeName: string,
 	rawNames: string[],
-): Promise<{
-	classification: ReceiptClassification;
-	output: unknown;
-	model: string;
-}> {
-	const prompt = buildClassificationPrompt(storeName, rawNames);
-	const ask = async (using: { model: string; reasoning?: Reasoning }) => {
-		const response = await withReadableSchemaError("item classification", () =>
-			client.responses.parse({
-				...using,
-				input: [{ role: "user", content: prompt }],
-				text: { format: zodTextFormat(ClassificationSchema, "classification") },
-			}),
+) {
+	try {
+		return await classifyWith(
+			client,
+			CLASSIFICATION_MODEL,
+			storeName,
+			rawNames,
 		);
-		return { model: using.model, parsed: response.output_parsed };
-	};
-
-	const { model, parsed } = await ask({ model: CLASSIFICATION_MODEL }).catch(
-		(error: unknown) => {
-			// The SDK gives an error a status only when OpenAI sent one.
-			if (!(error instanceof OpenAI.APIError) || error.status === undefined) {
-				throw error;
-			}
-			console.warn(
-				`Classifying with ${CLASSIFICATION_FALLBACK.model} instead: ${describeError(error)}`,
-			);
-			return ask(CLASSIFICATION_FALLBACK);
-		},
-	);
-
-	if (parsed === null || parsed === undefined) {
-		console.error("Classification returned no content");
-		throw new Error("Couldn't read this receipt. Try again.");
+	} catch (error) {
+		// The SDK gives an error a status only when OpenAI sent one.
+		if (!(error instanceof OpenAI.APIError) || error.status === undefined) {
+			throw error;
+		}
+		console.warn(
+			`Classifying with ${CLASSIFICATION_FALLBACK} instead: ${describeError(error)}`,
+		);
+		return classifyWith(client, CLASSIFICATION_FALLBACK, storeName, rawNames);
 	}
-
-	return {
-		classification: {
-			isPurchase: parsed.isPurchase,
-			items: validateClassification(parsed.items, rawNames.length),
-		},
-		output: parsed,
-		model,
-	};
 }
 
 /**
@@ -842,10 +840,10 @@ export function separateDeposits(items: CanonicalLine[]): {
  * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
  * using OpenAI. Two passes per file: Pass 1 reads the file for what's
  * literally printed (store, items, prices, date, total), a second time if the
- * items don't come to the total; Pass 2 classifies
- * each item's raw name into the taxonomy over text only — flagging any line
- * that is not food — and judges whether the slip is a purchase at all, so all
- * of that can later be improved and re-run without re-reading any file.
+ * items don't come to the total; Pass 2 finds each item's raw name on the
+ * product list over text only — which also says whether it is food — and judges
+ * whether the slip is a purchase at all, so all of that can later be improved
+ * and re-run without re-reading any file.
  * Processes files sequentially.
  * @param files - Array of { filename, data, mimeType } for each file. HEIC
  *   is not accepted here — callers convert it to JPEG first, since OpenAI's

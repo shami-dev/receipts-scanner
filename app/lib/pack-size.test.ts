@@ -17,8 +17,8 @@ import {
 	draftMatchesExtraction,
 	updateItemField,
 	updateItemPackSizeInput,
-	validateDraft,
 } from "~/lib/receipt-draft";
+import { validateDraft } from "~/lib/receipt-draft-validation";
 
 function item(
 	rawName: string,

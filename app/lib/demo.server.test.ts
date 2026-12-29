@@ -457,21 +457,25 @@ describe("what the demo pages load", () => {
 		...appPages,
 	])("%s writes nothing, and shows nothing another account typed", async (file) => {
 		const before = await snapshot();
-		const typeId = "PRODUCE:fresh-fruit:private-fruit";
+		const { db, schema } = await import("../../db");
+		const added = await db.query.productTypes.findFirst({
+			where: eq(schema.productTypes.name, OTHER_NAME),
+		});
+		if (!added) throw new Error("The other account's product wasn't saved.");
 		const loaded = await open(
 			file,
-			`?token=${token}&edit&productType=${typeId}`,
+			`?token=${token}&edit&productType=${added.id}`,
 		);
 		expect(JSON.stringify(loaded)).not.toContain(OTHER_NAME);
 		expect(await snapshot()).toBe(before);
 	});
 
-	it("offers the sample account's own names while reviewing", async () => {
+	it("offers no other account's added products while reviewing", async () => {
 		expect(
 			await open("routes/to-review.receipt.tsx", `?token=${token}`),
 		).toMatchObject({
 			data: {
-				knownProductTypes: { "PRODUCE:fresh-fruit": ["Apple"] },
+				addedProducts: { "PRODUCE:fresh-fruit": ["Apple"] },
 				extracted: { receipt: { items: [{ productType: "Banana" }] } },
 			},
 		});

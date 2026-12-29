@@ -17,9 +17,12 @@ interface ProductTypeInputProps {
 	value: string;
 	/** The name on the receipt: what Save files a blank product type under. */
 	printedName: string;
-	/** Product types already saved for this item's subcategory. */
+	/** The products of this item's subcategory: the list's, then the account's own. */
 	saved: readonly string[];
+	/** Called on every keystroke. */
 	onChange: (value: string) => void;
+	/** Called once a name is picked, or typed and left. */
+	onSettled: (value: string) => void;
 }
 
 /** One line of the list: a saved name, or the typed one to add. */
@@ -39,7 +42,7 @@ function scrollToCurrent(option: HTMLElement | null) {
 /**
  * The Product type field: pick a saved name, or add a new one on purpose.
  *
- * Opened, it lists every saved name. Typing narrows that down, the closest name
+ * Opened, it lists every name in the subcategory. Typing narrows that down, the closest name
  * first, and a name that isn't saved gets its own "Add" line under a divider,
  * so a second spelling of a saved one is a choice and not an accident. Nothing
  * is enforced: text left without a choice stays, as a closed list can't keep up
@@ -56,6 +59,7 @@ export function ProductTypeInput({
 	printedName,
 	saved,
 	onChange,
+	onSettled,
 }: ProductTypeInputProps) {
 	const id = `item-${index}-productType`;
 	const input = useRef<HTMLInputElement>(null);
@@ -72,6 +76,10 @@ export function ProductTypeInput({
 	}, [justTyped]);
 	const open = useRef(false);
 	const highlighted = useRef(false);
+	// Typed since a name was last settled on. "Milk" on the way to "Milk
+	// chocolate" is a product too, so nothing follows from a name until it is
+	// finished.
+	const unsettled = useRef(false);
 
 	const search =
 		searching && value.trim() !== "" ? searchProductTypes(value, saved) : null;
@@ -105,6 +113,8 @@ export function ProductTypeInput({
 					setSearching(typed);
 					setJustTyped(typed);
 					onChange(next);
+					unsettled.current = typed;
+					if (!typed) onSettled(next);
 				}}
 				onOpenChange={(next, details) => {
 					open.current = next;
@@ -117,13 +127,18 @@ export function ProductTypeInput({
 				autoHighlight={justTyped && search?.sure === true}
 			>
 				{/* Left blank, Save files the item under its own name
-				    (`lineTaxonomy`), so the placeholder shows that name. */}
+				    (`fileItem`), so the placeholder shows that name. */}
 				<ComboboxInput
 					ref={input}
 					id={id}
 					autoComplete="off"
 					placeholder={printedName}
 					aria-describedby={close ? `${id}-note` : undefined}
+					onBlur={() => {
+						if (!unsettled.current) return;
+						unsettled.current = false;
+						onSettled(value);
+					}}
 					onKeyDown={(event) => {
 						// Enter with nothing highlighted keeps the text. It would
 						// otherwise submit the form, saving the receipt.
@@ -188,6 +203,7 @@ export function ProductTypeInput({
 						className="text-link focus-ring text-xs"
 						onClick={(event) => {
 							onChange(close);
+							onSettled(close);
 							// This button goes away. From the keyboard, focus moves to
 							// the field; a tap would bring up the phone's keyboard.
 							if (event.detail === 0) input.current?.focus();

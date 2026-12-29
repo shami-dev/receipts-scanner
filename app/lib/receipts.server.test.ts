@@ -67,7 +67,7 @@ function line(overrides: Partial<Line> & Pick<Line, "rawName">): Line {
 	return {
 		category: "PRODUCE",
 		subcategory: "Fresh Fruit",
-		productType: "Banana",
+		productType: "Bananas",
 		quantity: 1,
 		unit: "pieces",
 		unitPriceCents: 100,
@@ -183,10 +183,18 @@ describe("subcategory canonicalisation", () => {
 		// first row already held.
 		await confirm(
 			receipt("Loja A", [
-				line({ rawName: "Alface", subcategory: "Fresh Vegetables" }),
+				line({
+					rawName: "Alface",
+					subcategory: "Fresh Vegetables",
+					productType: "Romanesco",
+				}),
 			]),
 			receipt("Loja B", [
-				line({ rawName: "Cenoura", subcategory: "fresh vegetables" }),
+				line({
+					rawName: "Cenoura",
+					subcategory: "fresh vegetables",
+					productType: "Purple carrots",
+				}),
 			]),
 		);
 
@@ -205,6 +213,7 @@ describe("subcategory canonicalisation", () => {
 					rawName: "Lasanha Congelada",
 					category: "FROZEN",
 					subcategory: "frozen meals & pizza",
+					productType: "Frozen cannelloni",
 				}),
 			]),
 		);
@@ -283,8 +292,8 @@ describe("product type canonicalisation", () => {
 		const rows = await db.select().from(schema.productTypes);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
-			id: "DAIRY:milk-cream:whole-milk",
-			name: "Whole Milk",
+			id: "whole-milk",
+			name: "Whole milk",
 		});
 	});
 
@@ -303,14 +312,11 @@ describe("product type canonicalisation", () => {
 		const rows = await db
 			.select({ id: schema.productTypes.id, name: schema.productTypes.name })
 			.from(schema.productTypes);
-		expect(rows).toEqual([
-			{ id: "DAIRY:plant-based-dairy:oat-milk", name: "Oat Milk" },
-		]);
+		expect(rows).toEqual([{ id: expect.any(String), name: "Oat Milk" }]);
 	});
 
 	it("files a blank product type under the line's own name", async () => {
-		// Kept blank, both lines keyed to `BEVERAGES:water:` — one unnamed
-		// product type for every such line in the subcategory.
+		// Kept blank, the two would be one unnamed product.
 		await confirm(
 			receipt("Loja A", [
 				line({
@@ -333,109 +339,43 @@ describe("product type canonicalisation", () => {
 			.from(schema.productTypes);
 		expect(rows).toEqual(
 			expect.arrayContaining([
-				{ id: "BEVERAGES:water:still-water", name: "Still water" },
-				{ id: "BEVERAGES:water:sparkling-water", name: "Sparkling water" },
+				{ id: "still-water", name: "Still water" },
+				{ id: "sparkling-water", name: "Sparkling water" },
 			]),
 		);
 		expect(rows).toHaveLength(2);
 	});
 });
 
-describe("known product type names", () => {
-	it("groups names by their subcategory's own id", async () => {
+describe("listAddedProductNames", () => {
+	it("lists what the account added, by subcategory, and nothing else", async () => {
 		await confirm(
 			receipt("Loja A", [
+				line({ rawName: "LIMA CAVIAR", productType: "Finger limes" }),
+				line({ rawName: "KINO", productType: "Horned melon" }),
 				line({
-					rawName: "Leite Mimosa",
-					category: "DAIRY",
-					subcategory: "Milk & Cream",
-					productType: "Whole Milk",
+					rawName: "ALHO NEGRO",
+					subcategory: "Fresh Vegetables",
+					productType: "Black garlic",
 				}),
-				line({
-					rawName: "Iogurte Grego",
-					category: "DAIRY",
-					subcategory: "Yogurt",
-					productType: "Greek Yogurt",
-				}),
+				// On the list, so there is nothing to add.
+				line({ rawName: "BANANA", productType: "Bananas" }),
 			]),
-		);
-
-		const bySubcategory =
-			await receiptsServer.listProductTypeNamesBySubcategory();
-
-		expect(bySubcategory["DAIRY:milk-cream"]).toEqual(["Whole Milk"]);
-		expect(bySubcategory["DAIRY:yogurt"]).toEqual(["Greek Yogurt"]);
-	});
-
-	it("collapses two spellings of one product type into one entry", async () => {
-		// Same collapse `lineTaxonomy` performs at write time — the
-		// listing must reflect the one row that survives, not both spellings.
-		await confirm(
-			receipt("Loja A", [
-				line({
-					rawName: "Leite Mimosa",
-					category: "DAIRY",
-					subcategory: "Milk & Cream",
-					productType: "Whole Milk",
-				}),
-			]),
-			receipt("Loja B", [
-				line({
-					rawName: "Leite Agros",
-					category: "DAIRY",
-					subcategory: "Milk & Cream",
-					productType: "whole milk",
-				}),
-			]),
-		);
-
-		const bySubcategory =
-			await receiptsServer.listProductTypeNamesBySubcategory();
-
-		expect(bySubcategory["DAIRY:milk-cream"]).toEqual(["Whole Milk"]);
-	});
-
-	it("leaves out a blank name left by an older save", async () => {
-		// Saves no longer write one, so the unnamed row is seeded directly.
-		await confirm(
-			receipt("Loja A", [
-				line({
-					rawName: "Café Delta",
-					category: "BEVERAGES",
-					subcategory: "Coffee & Tea",
-					productType: "Coffee",
-				}),
-			]),
-		);
-		await db.insert(schema.productTypes).values({
-			id: "BEVERAGES:coffee-tea:",
-			name: "",
-			subcategoryId: "BEVERAGES:coffee-tea",
-		});
-
-		const bySubcategory =
-			await receiptsServer.listProductTypeNamesBySubcategory();
-
-		expect(bySubcategory["BEVERAGES:coffee-tea"]).toEqual(["Coffee"]);
-	});
-
-	it("offers only one account's own names when asked to, as the demo does", async () => {
-		await confirm(
-			receipt("Loja A", [line({ rawName: "Maçã", productType: "Apple" })]),
 		);
 		await confirmAs(
 			OTHER_USER_ID,
-			receipt("Loja A", [line({ rawName: "Pera", productType: "Pear" })]),
+			receipt("Loja A", [
+				line({ rawName: "SALAK", productType: "Snake fruit" }),
+			]),
 		);
 
-		const all = await receiptsServer.listProductTypeNamesBySubcategory();
-		expect(all["PRODUCE:fresh-fruit"].sort()).toEqual(["Apple", "Pear"]);
-		const own = await receiptsServer.listProductTypeNamesBySubcategory(USER_ID);
-		expect(own).toEqual({ "PRODUCE:fresh-fruit": ["Apple"] });
-
-		const pear = "PRODUCE:fresh-fruit:pear";
-		expect(await receiptsServer.getProductTypeName(pear)).toBe("Pear");
-		expect(await receiptsServer.getProductTypeName(pear, USER_ID)).toBeNull();
+		expect(await receiptsServer.listAddedProductNames(USER_ID)).toEqual({
+			"PRODUCE:fresh-fruit": ["Finger limes", "Horned melon"],
+			"PRODUCE:fresh-vegetables": ["Black garlic"],
+		});
+		expect(await receiptsServer.listAddedProductNames(OTHER_USER_ID)).toEqual({
+			"PRODUCE:fresh-fruit": ["Snake fruit"],
+		});
 	});
 });
 
@@ -565,38 +505,38 @@ describe("product resolution", () => {
 					rawName: "BANANA KG",
 					category: "PRODUCE",
 					subcategory: "Fresh Fruit",
-					productType: "Banana",
+					productType: "Bananas",
 				}),
 			]),
 			receipt("Loja A", [
 				line({
 					rawName: "Banana",
-					category: "OTHER",
-					subcategory: "Other Food",
-					productType: "Plantain",
+					category: "SNACKS",
+					subcategory: "Nuts, Seeds & Dried Fruit",
+					productType: "Dried banana",
 				}),
 			]),
 		);
 
 		expect(await savedSubcategories()).toEqual([
 			"PRODUCE:fresh-fruit",
-			"OTHER:other-food",
+			"SNACKS:nuts-dried-fruit",
 		]);
 
 		// The fix is this account's own alias; the global one is untouched.
 		const products = await db.select().from(schema.products);
-		const plantain = products.find((p) => p.rawName === "Banana");
+		const dried = products.find((p) => p.rawName === "Banana");
 		const aliases = await db
 			.select()
 			.from(schema.productAliases)
 			.orderBy(schema.productAliases.userId);
 		expect(aliases).toHaveLength(2);
 		expect(aliases[0]).toMatchObject({ userId: null, storeId: null });
-		expect(aliases[0].productId).not.toBe(plantain?.id);
+		expect(aliases[0].productId).not.toBe(dried?.id);
 		expect(aliases[1]).toMatchObject({
 			userId: USER_ID,
 			storeId: null,
-			productId: plantain?.id,
+			productId: dried?.id,
 		});
 	});
 
@@ -698,7 +638,7 @@ describe("product resolution", () => {
 		expect(prefilled.receipt.items[0]).toMatchObject({
 			category: "PRODUCE",
 			subcategory: "Fresh Fruit",
-			productType: "Banana",
+			productType: "Bananas",
 		});
 
 		// ...and saving it lands on the global product, writing no alias.
@@ -788,16 +728,16 @@ describe("product resolution", () => {
 				line({ rawName: "BANANA KG" }),
 				line({
 					rawName: "Banana",
-					category: "OTHER",
-					subcategory: "Other Food",
-					productType: "Plantain",
+					category: "SNACKS",
+					subcategory: "Nuts, Seeds & Dried Fruit",
+					productType: "Dried banana",
 				}),
 			]),
 		);
 
 		expect(await savedSubcategories()).toEqual([
 			"PRODUCE:fresh-fruit",
-			"OTHER:other-food",
+			"SNACKS:nuts-dried-fruit",
 		]);
 		expect(await db.select().from(schema.productAliases)).toHaveLength(2);
 	});
@@ -827,9 +767,9 @@ describe("product resolution", () => {
 				receipt("Loja A", [
 					line({
 						rawName: "Kiwi Gold",
-						category: "OTHER",
-						subcategory: "Other Food",
-						productType: "Kiwi Sweets",
+						category: "SNACKS",
+						subcategory: "Chocolate & Sweets",
+						productType: "Sweets",
 					}),
 				]),
 			);
@@ -839,7 +779,7 @@ describe("product resolution", () => {
 
 		expect(await savedSubcategories()).toEqual([
 			"PRODUCE:fresh-fruit",
-			"OTHER:other-food",
+			"SNACKS:chocolate-sweets",
 		]);
 		const aliases = await db.select().from(schema.productAliases);
 		expect(aliases).toEqual([
@@ -904,8 +844,8 @@ describe("withLearnedClassifications", () => {
 				line({
 					rawName: "MACA GALA",
 					category: "SNACKS",
-					subcategory: "Nuts & Dried Fruit",
-					productType: "Dried Apple",
+					subcategory: "Nuts, Seeds & Dried Fruit",
+					productType: "Dried fruit",
 				}),
 			]),
 		);
@@ -930,7 +870,7 @@ describe("withLearnedClassifications", () => {
 			receipt("Loja A", [line({ rawName: "Pera Rocha" })]),
 			USER_ID,
 		);
-		expect(atB.receipt.items[0].subcategory).toBe("Nuts & Dried Fruit");
+		expect(atB.receipt.items[0].subcategory).toBe("Nuts, Seeds & Dried Fruit");
 		expect(atA.receipt.items[0].subcategory).toBe("Fresh Fruit");
 	});
 });
@@ -1069,6 +1009,7 @@ describe("dashboard breakdowns", () => {
 				line({
 					rawName: "Alface",
 					subcategory: "Fresh Herbs",
+					productType: "Fresh herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -1149,6 +1090,7 @@ describe("dashboard breakdowns", () => {
 				line({
 					rawName: "Alface",
 					subcategory: "Fresh Herbs",
+					productType: "Fresh herbs",
 					totalPriceCents: 90,
 				}),
 			]),
@@ -1168,7 +1110,7 @@ describe("dashboard breakdowns", () => {
 			undefined,
 			{ subcategoryId: fruits.subcategoryId },
 		);
-		expect(products.map((p) => p.name)).toEqual(["Banana"]);
+		expect(products.map((p) => p.name)).toEqual(["Bananas"]);
 	});
 
 	it("merges a product printed differently across stores into its product type", async () => {
@@ -1230,9 +1172,9 @@ describe("dashboard breakdowns", () => {
 					totalPriceCents: 150,
 				}),
 				line({
-					rawName: "Alface",
+					rawName: "Coentros",
 					subcategory: "Fresh Herbs",
-					productType: "Lettuce",
+					productType: "Coriander",
 					totalPriceCents: 90,
 				}),
 				line({
@@ -1273,8 +1215,8 @@ describe("dashboard breakdowns", () => {
 				}))
 				.sort((a, b) => a.name.localeCompare(b.name)),
 		).toEqual([
-			{ name: "Banana", totalCents: 150, subcategoryId: fruits.subcategoryId },
-			{ name: "Lettuce", totalCents: 90, subcategoryId: herbs.subcategoryId },
+			{ name: "Bananas", totalCents: 150, subcategoryId: fruits.subcategoryId },
+			{ name: "Coriander", totalCents: 90, subcategoryId: herbs.subcategoryId },
 		]);
 	});
 });
@@ -1535,9 +1477,10 @@ describe("persisting an extracted receipt", () => {
 				}),
 			);
 
-		// One read for the store, one for the lines' aliases, then one batch —
-		// for a single line and for twenty-five, new names or known ones.
-		const expected = { reads: 2, batches: 1 };
+		// The store, the lines' aliases and the account's products, read at once,
+		// then one batch — for a single line and for twenty-five, new names or
+		// known ones.
+		const expected = { reads: 3, batches: 1 };
 		expect(
 			await countRequests(() => confirm(receipt("Loja A", lines("PERA", 1)))),
 		).toEqual(expected);
@@ -2346,19 +2289,32 @@ describe("getProductTypeName", () => {
 				line({ rawName: "Leite", productType: "Whole Milk" }),
 			]),
 		);
-		const [milk] = await db
-			.select()
-			.from(schema.productTypes)
-			.where(eq(schema.productTypes.name, "Whole Milk"));
 
-		await expect(receiptsServer.getProductTypeName(milk.id)).resolves.toBe(
-			"Whole Milk",
+		await expect(
+			receiptsServer.getProductTypeName(USER_ID, "whole-milk"),
+		).resolves.toBe("Whole milk");
+	});
+
+	it("knows nothing of a product another account added", async () => {
+		await confirmAs(
+			OTHER_USER_ID,
+			receipt("Continente", [
+				line({ rawName: "ALHO NEGRO", productType: "Black garlic" }),
+			]),
 		);
+		const [{ id }] = await db.select().from(schema.productTypes);
+
+		await expect(
+			receiptsServer.getProductTypeName(OTHER_USER_ID, id),
+		).resolves.toBe("Black garlic");
+		await expect(
+			receiptsServer.getProductTypeName(USER_ID, id),
+		).resolves.toBeNull();
 	});
 
 	it("returns null for an id that doesn't exist", async () => {
 		await expect(
-			receiptsServer.getProductTypeName("no-such-id"),
+			receiptsServer.getProductTypeName(USER_ID, "no-such-id"),
 		).resolves.toBeNull();
 	});
 });
@@ -2424,12 +2380,14 @@ describe("getReceiptForUser", () => {
 					rawName: "Leite",
 					category: "DAIRY",
 					subcategory: "Milk & Cream",
+					productType: "Milk",
 					totalPriceCents: 178,
 				}),
 				line({
 					rawName: "Pão",
 					category: "BAKERY",
 					subcategory: "Bread & Rolls",
+					productType: "Bread",
 					totalPriceCents: 149,
 				}),
 			]),
@@ -2846,7 +2804,7 @@ describe("updateReceiptForUser", () => {
 					rawName: "Frango",
 					category: "PRODUCE",
 					subcategory: "Fresh Fruit",
-					productType: "Chicken",
+					productType: "Figs",
 				}),
 			]),
 		);
@@ -2894,7 +2852,7 @@ describe("updateReceiptForUser", () => {
 					rawName: "Frango",
 					category: "PRODUCE",
 					subcategory: "Fresh Fruit",
-					productType: "Chicken",
+					productType: "Figs",
 				}),
 			]),
 		);
@@ -3011,7 +2969,7 @@ describe("updateReceiptForUser", () => {
 					userId: schema.receipts.userId,
 					rawName: schema.products.rawName,
 					productId: schema.receiptItems.productId,
-					productTypeId: schema.products.productTypeId,
+					productType: schema.productTypes.name,
 					totalPriceCents: schema.receiptItems.totalPriceCents,
 					pantryRelevant: schema.receiptItems.pantryRelevant,
 				})
@@ -3023,6 +2981,10 @@ describe("updateReceiptForUser", () => {
 				.innerJoin(
 					schema.products,
 					eq(schema.receiptItems.productId, schema.products.id),
+				)
+				.innerJoin(
+					schema.productTypes,
+					eq(schema.products.productTypeId, schema.productTypes.id),
 				)
 				.orderBy(schema.receipts.transactionDate, schema.products.rawName);
 		}
@@ -3065,14 +3027,14 @@ describe("updateReceiptForUser", () => {
 			const rows = await filed();
 			const small = rows.filter((row) => !row.rawName.includes("500"));
 			expect(small.map((row) => row.totalPriceCents)).toEqual([210, 220, 100]);
-			expect(new Set(small.map((row) => row.productTypeId))).toEqual(
-				new Set(["DAIRY:eggs:liquid-egg-whites"]),
+			expect(new Set(small.map((row) => row.productType))).toEqual(
+				new Set(["Liquid Egg Whites"]),
 			);
 			// One product, so one price history.
 			expect(new Set(small.map((row) => row.productId)).size).toBe(1);
 			const large = rows.filter((row) => row.rawName.includes("500"));
-			expect(large.map((row) => row.productTypeId)).toEqual([
-				"DAIRY:eggs:pasteurized-egg-whites",
+			expect(large.map((row) => row.productType)).toEqual([
+				"Pasteurized Egg Whites",
 			]);
 		});
 
@@ -3093,7 +3055,7 @@ describe("updateReceiptForUser", () => {
 
 			const [after, edited] = await filed();
 			expect(after).toEqual(other);
-			expect(edited.productTypeId).toBe("DAIRY:eggs:liquid-egg-whites");
+			expect(edited.productType).toBe("Liquid Egg Whites");
 		});
 
 		it("never touches another account's receipts", async () => {
@@ -3182,8 +3144,8 @@ describe("updateReceiptForUser", () => {
 					[0],
 				),
 			).resolves.toEqual({ otherReceipts: 1 });
-			expect(new Set((await filed()).map((row) => row.productTypeId))).toEqual(
-				new Set(["DAIRY:eggs:liquid-egg-whites"]),
+			expect(new Set((await filed()).map((row) => row.productType))).toEqual(
+				new Set(["Liquid Egg Whites"]),
 			);
 		});
 	});

@@ -58,10 +58,9 @@ const classified = (isPurchase = true) =>
 	answer({
 		isPurchase,
 		items: RIGHT.items.map(() => ({
-			category: "PANTRY",
-			subcategory: "Cans & Jars",
-			productType: "Food",
-			pantryRelevant: true,
+			product: "Olives",
+			suggestedName: "",
+			suggestedSubcategory: "",
 		})),
 	});
 

@@ -21,11 +21,9 @@ import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { describeCount } from "~/lib/format";
 import { savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
-import {
-	createReceiptDraft,
-	toExtractedReceipt,
-	validateDraft,
-} from "~/lib/receipt-draft";
+import type { AddedNames } from "~/lib/product-filing";
+import { createReceiptDraft, toExtractedReceipt } from "~/lib/receipt-draft";
+import { validateDraft } from "~/lib/receipt-draft-validation";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -42,7 +40,8 @@ interface ReceiptEditFormProps {
 	filename: string | null;
 	/** The items a search on `/receipts` found, by position as saved. */
 	matchedItems: number[];
-	knownProductTypes: Record<string, string[]>;
+	/** The products this account has added to the list. */
+	addedProducts: AddedNames;
 	/** The items the user's other receipts have too. */
 	sameItems: SameItems;
 	receiptId: string;
@@ -67,7 +66,7 @@ export function ReceiptEditForm({
 	previewUrl,
 	filename,
 	matchedItems,
-	knownProductTypes,
+	addedProducts,
 	sameItems,
 	receiptId,
 	viewHref,
@@ -81,8 +80,8 @@ export function ReceiptEditForm({
 	const matchedIds = matchedItems.map((index) => original.items[index]?.id);
 
 	const elsewhere = useMemo(
-		() => changesElsewhere(original, draft, sameItems),
-		[original, draft, sameItems],
+		() => changesElsewhere(original, draft, sameItems, addedProducts),
+		[original, draft, sameItems, addedProducts],
 	);
 	// The notes are there ticked or not, as the checkbox may be folded away or
 	// off the screen.
@@ -263,7 +262,7 @@ export function ReceiptEditForm({
 										entry={entry}
 										index={index}
 										canRemove={draft.items.length > 1}
-										knownProductTypes={knownProductTypes}
+										addedProducts={addedProducts}
 										onFieldChange={actions.setItemField}
 										onQuantityChange={actions.setItemQuantityInput}
 										onQuantityBlur={actions.commitItemQuantityInput}

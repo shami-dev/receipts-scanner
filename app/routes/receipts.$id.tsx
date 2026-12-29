@@ -20,8 +20,8 @@ import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	deleteReceiptForUser,
 	getReceiptForUser,
+	listAddedProductNames,
 	listItemsElsewhere,
-	listProductTypeNamesBySubcategory,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
 import { backToReceiptsHref, receiptHref } from "~/lib/receipts-link";
@@ -64,14 +64,14 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const { searchParams } = new URL(request.url);
 	const editing = !demo && searchParams.has("edit");
 
-	// Only the edit form needs the suggestion lists, which are global taxonomy
-	// tables with no user scoping, and the user's other receipts, for the same
-	// items on them — see the queries' own comments.
+	// Only the edit form needs the products the user has added, to offer beside
+	// the product list, and the user's other receipts, for the same items on
+	// them.
 	// The flash is "Changes saved", from an edit's own save redirecting back
 	// here.
-	const [receipt, knownProductTypes, elsewhere, flash] = await Promise.all([
+	const [receipt, addedProducts, elsewhere, flash] = await Promise.all([
 		getReceiptForUser(user.id, params.id),
-		editing ? listProductTypeNamesBySubcategory() : null,
+		editing ? listAddedProductNames(user.id) : null,
 		editing ? listItemsElsewhere(user.id, params.id) : [],
 		readFlash(request),
 	]);
@@ -106,7 +106,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 					: demoPictureUrl(receipt),
 			matchedItems,
 			editing,
-			knownProductTypes: knownProductTypes ?? {},
+			addedProducts: addedProducts ?? {},
 			sameItems: findSameItems(
 				receipt.items.map((item) => item.rawName),
 				elsewhere,
@@ -218,7 +218,7 @@ export default function ReceiptDetail({
 		previewUrl,
 		matchedItems,
 		editing,
-		knownProductTypes,
+		addedProducts,
 		sameItems,
 		toast,
 	} = loaderData;
@@ -268,7 +268,7 @@ export default function ReceiptDetail({
 						previewUrl={previewUrl}
 						filename={filename}
 						matchedItems={matchedItems}
-						knownProductTypes={knownProductTypes}
+						addedProducts={addedProducts}
 						sameItems={sameItems}
 						receiptId={id}
 						viewHref={viewHref}

@@ -25,7 +25,7 @@ flowchart LR
     B1 --> A1{"Daily cap left?<br/>Magic bytes match?"}
     A1 -- no --> A2
     A1 -- yes --> C["OpenAI: read the file,<br/>then sort its items"]
-    C --> D["Zod validation<br/>+ taxonomy check"]
+    C --> D["Zod validation<br/>+ product list check"]
     D --> E["Pending row,<br/>kept until reviewed"]
     E --> F["Human review<br/>edit every field"]
     F --> H[("Turso / libSQL<br/>via Drizzle")]
@@ -42,8 +42,11 @@ Saved receipts feed three pages:
   kg, litre or piece. Item sizes are read from the name or typed on review or edit; a "1 kg"
   that is really a pack nobody weighed is left out.
 
-Extraction is two passes: the first reads only what is printed on the file, the second sorts
-the item names (text only) into the taxonomy and flags lines that are not food.
+Extraction is two passes: the first reads only what is printed on the file, the second picks
+a product for each item name (text only) from one built-in list,
+[`product-list.ts`](app/lib/product-list.ts). The list, not the model, says which category and
+subcategory a product is in and whether it is food. For an item the list doesn't have, the
+model suggests a name and a subcategory instead.
 
 A few details worth calling out:
 
@@ -55,6 +58,9 @@ A few details worth calling out:
   whatever the caller says they are — and each user gets a per-day cap on extractions and
   duplicate checks, counted in a `daily_usage` row so it still holds when consecutive
   requests land on different lambdas.
+- **Code decides which picks are unsure, not the model.** Each printed name is also matched
+  against the list by its words. When that match is a good one and the model picked something
+  else, the pick is marked unsure and up to four choices are kept with the item.
 - **Money is integer cents, end to end.** The model is prompted to return cents, the Zod
   schema requires `z.number().int()`, the columns are `INTEGER`, and formatting to `€10.50`
   happens only at render time. No float ever touches a price.
@@ -74,12 +80,23 @@ erDiagram
     categories ||--o{ subcategories : groups
 ```
 
-The taxonomy tables (`categories` → `subcategories` → `product_types` → `products`) are
-shared and grow as receipts are scanned: a raw line like `PAO TRIGO DA AVO` becomes a
-`products` row pointing at a `product_types` row, which rolls up to Bakery. That is what
-makes the dashboard's category and subcategory breakdowns, and the products under them, a
-single query shape at different depths. `product_aliases` remembers which product a printed
-name turned out to be; a user's own correction applies to that user alone.
+A raw line like `PAO TRIGO DA AVO` becomes a `products` row (the printed name) pointing at a
+`product_types` row (what was bought), which rolls up through `subcategories` to `categories`.
+That is what makes the dashboard's category and subcategory breakdowns, and the products under
+them, a single query shape at different depths.
+
+A `product_types` row is one of three kinds:
+
+- **Listed**: shared by everyone. Its id is the one written in
+  [`product-list.ts`](app/lib/product-list.ts). An id never changes, so a product can be renamed
+  or moved there: `npm run db:migrate` updates its row, and saved receipts follow.
+- **Added**: a product someone added because the list doesn't have it. `user_id` says whose it
+  is. Nobody else is offered it, and it is deleted with the account.
+- **Old**: saved before there was a list, with an id made of its category, subcategory and name.
+  Those still open and count, but nothing new gets one.
+
+`product_aliases` remembers which product a printed name turned out to be. A name is shared
+only when it means a listed product; a user's own correction applies to that user alone.
 
 `receipts`, `receipt_items` and `receipt_extractions` hold each user's saved data, and
 **every query is scoped by `userId`** — see [`app/lib/receipts.server.ts`](app/lib/receipts.server.ts).
@@ -151,8 +168,8 @@ npm run demo:seed
 ```
 
 That replaces everything in the demo account and nothing in any other. The stores,
-categories and products it uses are shared tables: existing rows are reused unchanged and
-missing ones added. It is safe to run again, and needs to be after a change to the samples
+categories and products it uses are shared tables: stores are reused unchanged, listed
+products are brought in line with the list, and missing ones are added. It is safe to run again, and needs to be after a change to the samples
 in [`demo-receipts.server.ts`](app/lib/demo-receipts.server.ts).
 
 The dates keep themselves current. The first demo visit of a week moves them forward by
@@ -181,8 +198,8 @@ npm run account:delete -- someone@example.com --delete   # delete it for good
 ```
 
 It takes a user id too, which is what to use once the account itself is gone. Both ways
-delete the account's rows and its stored files. Shared products, product types and stores
-stay, and the demo account can't be deleted.
+delete the account's rows, the products it added and its stored files. Listed products, printed
+names and stores stay, and the demo account can't be deleted.
 
 For the remote database, add `USE_REMOTE_DB=1` and `--remote`, and fill in the
 `REMOTE_CLOUDINARY_*` keys in `.env.remote`: the files have to come out of the same
@@ -247,13 +264,14 @@ hand-computed Svix signature — see the fixture at
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` / `lint:fix` | Biome check, optionally writing fixes |
 | `npm run format` | Biome formatting only, writing changes |
-| `npm run db:migrate` | Apply migrations in `drizzle/` to the local database |
+| `npm run db:migrate` | Apply migrations in `drizzle/`, and the product list, to the local database |
 | `npm run db:generate` | Generate a migration from `db/schema.ts` |
 | `npm run db:push` | Push `db/schema.ts` to the local database without a migration |
 | `npm run db:studio` | Drizzle Studio against the local database |
 | `npm run db:purge` | Wipe the local database (destructive) |
 | `npm run db:merge-product-types` | List similar product types; merge the ones you mark, with an undo file |
 | `npm run demo:seed` | Load, or reload, the demo's sample receipts |
+| `npm run scan:check-picks` | Say what measuring the scan's product picks would cost; `-- --send` does it, with paid OpenAI calls |
 | `npm run account:delete` | Show, then delete, one account and everything tied to it |
 | `npm run bench:*` | The extraction benchmark — see [`bench/README.md`](bench/README.md) |
 

@@ -206,7 +206,7 @@ function describeLineChanges(
 
 /**
  * What an edit changes, as the save bar restates it — "Total €31.70 → €34.20",
- * "Frango inteiro kg: Fresh Beef, Pork & Lamb → Fresh Poultry". A diff rather than an "Are you sure?":
+ * "Frango inteiro kg: Fresh Meat → Fresh Poultry". A diff rather than an "Are you sure?":
  * reading back what is about to be written is the check.
  *
  * Lines are matched by their draft id, which `createReceiptDraft` assigns from

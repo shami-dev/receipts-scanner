@@ -257,9 +257,10 @@ const subcategoryIds = <C extends CategoryId>(
  */
 export const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
 	...subcategoryIds("MEAT_SEAFOOD", [
-		"Fresh Beef, Pork & Lamb",
+		"Fresh Meat",
 		"Fresh Poultry",
 		"Fresh Fish & Seafood",
+		"Smoked & Salted Fish",
 		"Cured & Smoked Meat",
 	]),
 	...subcategoryIds("PRODUCE", ["Fresh Fruit", "Fresh Vegetables"]),

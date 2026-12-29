@@ -41,7 +41,7 @@ const LEAVING = "user-1";
 /** Starts with the other's id, so a prefix match would catch it. */
 const STAYING = "user-10";
 
-/** Tables with no owner, parents first. */
+/** Tables with rows nobody owns, parents first. */
 const SHARED = [
 	"stores",
 	"categories",
@@ -113,6 +113,18 @@ async function insertRow(
 
 async function seedUser(userId: string): Promise<void> {
 	for (const table of await ownedTables()) await insertRow(table, userId);
+	// A product the account added to the list, bought and learned.
+	await insertRow("product_types", userId, { name_key: "black-garlic" });
+	await insertRow("products", userId, {
+		product_type_id: `product_types-${userId}`,
+	});
+	const own = `${userId}-added`;
+	const ofIt = { product_id: `products-${userId}` };
+	await insertRow("receipt_items", own, {
+		...ofIt,
+		receipt_id: `receipts-${userId}`,
+	});
+	await insertRow("product_aliases", own, { ...ofIt, user_id: userId });
 }
 
 /** Every row of every table. */
@@ -139,7 +151,13 @@ beforeEach(async () => {
 	await client.executeMultiple(
 		`pragma foreign_keys = off; ${deletes.join(" ")} pragma foreign_keys = on;`,
 	);
-	for (const table of SHARED) await insertRow(table, "shared");
+	for (const table of SHARED) {
+		await insertRow(
+			table,
+			"shared",
+			table === "product_types" ? { user_id: null } : undefined,
+		);
+	}
 	// A name everyone shares, owned by nobody.
 	await insertRow("product_aliases", "shared", { user_id: null });
 	await seedUser(STAYING);

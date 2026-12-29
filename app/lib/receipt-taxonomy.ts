@@ -63,16 +63,13 @@ export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {
  * and a misspelt name such as `NOT_FOOD_SUBCATEGORY`'s fails at compile time
  * instead of only when a line is saved.
  *
- * State of matter comes first: everything frozen files under `FROZEN`,
- * whatever it is, so there is no "Frozen Fish" here under `MEAT_SEAFOOD`.
- * Canned fish and seafood is `MEAT_SEAFOOD / Canned Fish & Seafood`; every
- * other canned or jarred item is `PANTRY / Cans & Jars`. The full set of
- * overlap rules lives in `openai.server.ts`'s `buildClassificationPrompt`.
+ * What lives where is the product list's to say (`product-list.ts`), which
+ * holds every product under one of these.
  *
  * There is no "Uncategorized". Food with no home is `OTHER / Other Food`, a
  * non-food item is `OTHER / Not Food`, and an item nobody could place reaches
  * review with no subcategory at all — Save waits for the reviewer to pick one
- * (`validateDraft` in `receipt-draft.ts`), so "unknown" never reaches the
+ * (`validateDraft` in `receipt-draft-validation.ts`), so "unknown" never reaches the
  * database.
  */
 export const SUBCATEGORIES_BY_CATEGORY = {
@@ -84,60 +81,61 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 		"Wraps & Flatbreads",
 	],
 	BEVERAGES: [
-		"Alcohol",
-		"Coffee & Tea",
-		"Energy & Sports Drinks",
+		"Water",
 		"Juice",
 		"Soft Drinks",
-		"Water",
+		"Energy & Sports Drinks",
+		"Coffee & Tea",
+		"Alcohol",
 	],
 	DAIRY: [
-		"Butter & Margarine",
-		"Cheese",
-		"Plant-Based Dairy",
-		"Eggs",
 		"Milk & Cream",
-		"Chilled Desserts & Dough",
 		"Yogurt",
+		"Cheese",
+		"Eggs",
+		"Butter & Margarine",
+		"Plant-Based Dairy",
+		"Chilled Desserts & Dough",
 	],
 	DELI: ["Ready Meals", "Salads & Sides", "Hot Food", "Sliced Meats & Cheeses"],
 	NUTRITION: [
 		"Energy & Protein Bars",
-		"Vitamins & Supplements",
-		"Meal Replacements & Shakes",
 		"Protein Powders",
+		"Meal Replacements & Shakes",
+		"Vitamins & Supplements",
 	],
 	FROZEN: [
-		"Frozen Breakfast",
-		"Ice Cream & Frozen Desserts",
 		"Frozen Fruit & Vegetables",
-		"Frozen Meals & Pizza",
 		"Frozen Meat & Fish",
+		"Frozen Meals & Pizza",
+		"Frozen Bread & Pastry",
+		"Ice Cream & Frozen Desserts",
 	],
 	MEAT_SEAFOOD: [
-		"Canned Fish & Seafood",
-		"Fresh Beef, Pork & Lamb",
+		"Fresh Meat",
 		"Fresh Poultry",
 		"Fresh Fish & Seafood",
-		"Plant-Based Meat",
+		"Smoked & Salted Fish",
+		"Canned Fish & Seafood",
 		"Cured & Smoked Meat",
+		"Plant-Based Meat",
 	],
 	PANTRY: [
-		"Baking Supplies",
+		"Rice, Pasta & Grains",
+		"Dried Beans & Vegetables",
 		"Cans & Jars",
-		"Cereal & Oats",
 		"Sauces, Oils & Vinegar",
-		"Rice, Pasta & Noodles",
-		"World Foods",
+		"Baking Supplies",
+		"Cereal & Oats",
+		"Spreads & Jams",
+		"Soups & Stock",
 		"Instant Meals",
 		"Spices & Herbs",
-		"Soups & Stock",
-		"Spreads & Jams",
 	],
 	PRODUCE: [
 		"Fresh Fruit",
-		"Fresh Herbs",
 		"Fresh Vegetables",
+		"Fresh Herbs",
 		"Salad Leaves",
 		"Cut Fruit & Vegetables",
 	],
@@ -145,7 +143,7 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 		"Chocolate & Sweets",
 		"Crackers & Crispbreads",
 		"Crisps & Popcorn",
-		"Nuts & Dried Fruit",
+		"Nuts, Seeds & Dried Fruit",
 		"Snack & Granola Bars",
 	],
 	OTHER: ["Other Food", "Not Food"],
@@ -154,6 +152,39 @@ export const SUBCATEGORIES_BY_CATEGORY = {
 /** Every name in the canonical vocabulary, as a literal union. */
 export type SubcategoryName =
 	(typeof SUBCATEGORIES_BY_CATEGORY)[CategoryId][number];
+
+/**
+ * Subcategories that were renamed, by the name they had. Each keeps the id it
+ * was first saved under (`subcategoryIdFor`), so what was filed there before
+ * and after the rename is one subcategory, and the old name still finds it: it
+ * is on saved rows, in receipts waiting on To review and in parked drafts.
+ */
+const RENAMED_SUBCATEGORIES: {
+	[C in CategoryId]?: Record<
+		string,
+		(typeof SUBCATEGORIES_BY_CATEGORY)[C][number]
+	>;
+} = {
+	MEAT_SEAFOOD: { "Fresh Beef, Pork & Lamb": "Fresh Meat" },
+	SNACKS: { "Nuts & Dried Fruit": "Nuts, Seeds & Dried Fruit" },
+	PANTRY: { "Rice, Pasta & Noodles": "Rice, Pasta & Grains" },
+	FROZEN: { "Frozen Breakfast": "Frozen Bread & Pastry" },
+};
+
+/**
+ * Subcategories nothing new goes in. They are never offered, but what was filed
+ * under one still opens, counts and saves as it is.
+ */
+type RetiredSubcategoryName = "World Foods";
+
+const RETIRED_SUBCATEGORIES: {
+	[C in CategoryId]?: readonly RetiredSubcategoryName[];
+} = {
+	PANTRY: ["World Foods"],
+};
+
+/** A name an item can hold: one on the list, or a retired one it already had. */
+export type HeldSubcategoryName = SubcategoryName | RetiredSubcategoryName;
 
 /** Every subcategory name, across all categories — Pass 2's output enum. */
 export const SUBCATEGORY_NAMES: readonly SubcategoryName[] =
@@ -216,34 +247,74 @@ export function subcategoryKey(value: string): string {
 		.replace(/^-+|-+$/g, "");
 }
 
+/** The key a renamed subcategory's id was made from, by category and new key. */
+const FIRST_KEYS: ReadonlyMap<string, string> = new Map(
+	CATEGORY_IDS.flatMap((categoryId) =>
+		Object.entries(RENAMED_SUBCATEGORIES[categoryId] ?? {}).map(
+			([was, name]): [string, string] => [
+				`${categoryId}:${subcategoryKey(name)}`,
+				subcategoryKey(was),
+			],
+		),
+	),
+);
+
 /**
  * The `subcategories` row id for a category and an already-resolved
- * subcategory name — the same derivation `lineTaxonomy` uses at
- * write time (`receipts.server.ts`), duplicated here so the review screen can
- * look up a subcategory's own product types before anything is saved.
+ * subcategory name. The id never changes: a renamed subcategory keeps the one
+ * its first name gave it.
  *
  * `name` must already be resolved (`canonicalizeSubcategory`), not raw typed
  * text — that's what the write path keys on.
  */
 export function subcategoryIdFor(categoryId: CategoryId, name: string): string {
-	return `${categoryId}:${subcategoryKey(name)}`;
+	const id = `${categoryId}:${subcategoryKey(name)}`;
+	const firstKey = FIRST_KEYS.get(id);
+	return firstKey === undefined ? id : `${categoryId}:${firstKey}`;
 }
 
-/** The `product_types` row id for a product type name under a subcategory. */
-export function productTypeIdFor(subcategoryId: string, name: string): string {
+/**
+ * The `product_types` row id a name had before the product list, when saving
+ * made one up out of the subcategory and the name. Nothing new gets one; rows
+ * saved then still have theirs, until they are moved to the list.
+ */
+export function oldProductTypeIdFor(
+	subcategoryId: string,
+	name: string,
+): string {
 	return `${subcategoryId}:${subcategoryKey(name)}`;
 }
 
-/** The list's own spelling for a category, indexed by key. Built once. */
-const NAME_BY_KEY: Map<CategoryId, Map<string, SubcategoryName>> = new Map(
-	CATEGORY_IDS.map((categoryId) => [
-		categoryId,
-		new Map(
-			SUBCATEGORIES_BY_CATEGORY[categoryId].map(
-				(name): [string, SubcategoryName] => [subcategoryKey(name), name],
+export interface Subcategory {
+	id: string;
+	category: CategoryId;
+	name: HeldSubcategoryName;
+}
+
+/** Every subcategory an item can be in, retired ones included, by category and key. */
+const BY_KEY: ReadonlyMap<string, Subcategory> = new Map(
+	CATEGORY_IDS.flatMap((category) => {
+		const entry = (
+			spelling: string,
+			name: HeldSubcategoryName,
+		): [string, Subcategory] => [
+			`${category}:${subcategoryKey(spelling)}`,
+			{ id: subcategoryIdFor(category, name), category, name },
+		];
+		return [
+			...Object.entries(RENAMED_SUBCATEGORIES[category] ?? {}).map(
+				([was, name]) => entry(was, name),
 			),
-		),
-	]),
+			...[
+				...SUBCATEGORIES_BY_CATEGORY[category],
+				...(RETIRED_SUBCATEGORIES[category] ?? []),
+			].map((name) => entry(name, name)),
+		];
+	}),
+);
+
+const BY_ID: ReadonlyMap<string, Subcategory> = new Map(
+	[...BY_KEY.values()].map((subcategory) => [subcategory.id, subcategory]),
 );
 
 /**
@@ -251,15 +322,34 @@ const NAME_BY_KEY: Map<CategoryId, Map<string, SubcategoryName>> = new Map(
  *
  * A match returns the list's own spelling, so `salad leaves` and
  * `SALAD-LEAVES` both come back as `Salad Leaves` and only one of them can
- * ever reach the database. Anything else — blank, a name from another
- * category, a name that is on no list — returns `null`: the list is closed, so
- * there is nothing to keep, and the caller treats it as "no subcategory yet".
+ * ever reach the database. A name from before a rename comes back as the one it
+ * has now, and a retired one as itself. Anything else — blank, a name from
+ * another category, a name that is on no list — returns `null`: the list is
+ * closed, so there is nothing to keep, and the caller treats it as "no
+ * subcategory yet".
  */
 export function canonicalizeSubcategory(
 	categoryId: CategoryId,
 	value: string,
-): SubcategoryName | null {
-	return NAME_BY_KEY.get(categoryId)?.get(subcategoryKey(value)) ?? null;
+): HeldSubcategoryName | null {
+	return BY_KEY.get(`${categoryId}:${subcategoryKey(value)}`)?.name ?? null;
+}
+
+/** Every subcategory something can be filed under, retired ones included. */
+export const ALL_SUBCATEGORIES: readonly Subcategory[] = [...BY_ID.values()];
+
+/** The subcategory with this name, as the scan writes it: no two categories share one. */
+export function subcategoryNamed(name: string): Subcategory | undefined {
+	return ALL_SUBCATEGORIES.find((subcategory) => subcategory.name === name);
+}
+
+/**
+ * The subcategory a stored id is, or undefined for one that was never on the
+ * list. What a page shows is the name here and not the one on the row, which is
+ * only ever the name it had when something was first filed under it.
+ */
+export function subcategoryById(id: string): Subcategory | undefined {
+	return BY_ID.get(id);
 }
 
 /**

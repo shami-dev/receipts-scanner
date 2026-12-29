@@ -62,17 +62,10 @@ const READ = answer({
 		},
 	],
 });
-const classified = (productType: string) =>
+const classified = (product: string) =>
 	answer({
 		isPurchase: true,
-		items: [
-			{
-				category: "PANTRY",
-				subcategory: "Soups & Stock",
-				productType,
-				pantryRelevant: true,
-			},
-		],
+		items: [{ product, suggestedName: "", suggestedSubcategory: "" }],
 	});
 
 /** An error OpenAI answered with, built the way the SDK builds it. */
@@ -124,11 +117,11 @@ describe("classifying when the main model can't", () => {
 	it("asks the fallback the same question once the main model is gone", async () => {
 		parse
 			.mockRejectedValueOnce(refused(404, "model_not_found"))
-			.mockResolvedValueOnce(classified("Vegetable Soup"));
+			.mockResolvedValueOnce(classified("Stock"));
 
 		// The record names the model that answered, not the one asked first.
 		expect(await scan()).toEqual({
-			productType: "Vegetable Soup",
+			productType: "Stock",
 			model: FALLBACK,
 		});
 		const [first, second] = asked();
