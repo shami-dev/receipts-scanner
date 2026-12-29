@@ -146,6 +146,14 @@ describe("a refused check", () => {
 		).resolves.toBe(sentence);
 	});
 
+	it.each([
+		"{}",
+		'{"error":""}',
+		'{"error":{"code":"x"}}',
+	])("is generic when %s has no sentence", async (body) => {
+		await expect(rowMessage(body, 500)).resolves.toBe(generic);
+	});
+
 	it("is generic when the reply isn't JSON", async () => {
 		await expect(rowMessage("<html>Bad gateway</html>", 502)).resolves.toBe(
 			generic,
