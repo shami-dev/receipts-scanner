@@ -20,16 +20,14 @@ import {
 } from "~/components/review/pinned-receipt-photo";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
-import { ReviewItemRow } from "~/components/review/review-item-row";
+import { ReviewItemsPanel } from "~/components/review/review-items-panel";
 import {
 	DemoSaveBar,
 	ReviewSaveBar,
 } from "~/components/review/review-save-bar";
-import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
-import { Panel } from "~/components/ui/panel";
 import { Toast, type ToastTone } from "~/components/ui/toast";
 import { useIsDemo } from "~/hooks/use-is-demo";
 import { useKeptDraft } from "~/hooks/use-kept-draft";
@@ -55,7 +53,10 @@ import {
 	toExtractedReceipt,
 } from "~/lib/receipt-draft";
 import { parseReceiptDraftJson } from "~/lib/receipt-draft-schema";
-import { validateDraft } from "~/lib/receipt-draft-validation";
+import {
+	describeUnfinished,
+	validateDraft,
+} from "~/lib/receipt-draft-validation";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
 	findPossibleDuplicateReceipt,
@@ -64,6 +65,7 @@ import {
 	type PossibleDuplicateReceipt,
 	persistExtractedReceipts,
 	withLearnedClassifications,
+	withParkedUpToDate,
 } from "~/lib/receipts.server";
 import { withRememberedPackSizes } from "~/lib/remembered-pack-sizes";
 import {
@@ -249,10 +251,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const { seed, swap: dateSwap } = seedWithDateSwap(pending.extracted);
 	// A review parked with "Review later" reopens as it was left. Its own
 	// choices stand: no date swap rewrites it and no learned alias overrides
-	// it. The swap is still worked out from the read date above, so its cue
+	// it, apart from what has moved on since (`withParkedUpToDate`). The swap is still worked out from the read date above, so its cue
 	// shows while the draft is on the swapped day — again even if "It's
 	// correct" was ticked before parking, since the draft doesn't carry that.
-	const { draft } = pending;
+	const { draft: parked } = pending;
 	const demo = isDemoUser(user);
 
 	// None of these depends on another, so they all run concurrently.
@@ -276,18 +278,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// here rather than at ingest so a fix made on another receipt since this
 	// one was scanned is already reflected. Sizes typed on earlier purchases
 	// are filled in with it, for the same reason.
-	const [queue, addedProducts, possibleDuplicate, flash, extracted] =
+	const [queue, addedProducts, possibleDuplicate, flash, extracted, draft] =
 		await Promise.all([
 			listPendingReceiptIds(user.id),
 			listAddedProductNames(user.id),
 			findPossibleDuplicateReceipt(
 				user.id,
-				duplicateCriteria(draft ? toExtractedReceipt(draft) : seed),
+				duplicateCriteria(parked ? toExtractedReceipt(parked) : seed),
 			),
 			readFlash(request),
 			// The demo keeps the sample as written, whatever other accounts have
 			// taught the shared aliases.
-			draft || demo ? seed : withWhatWasLearned(seed, user.id),
+			parked || demo ? seed : withWhatWasLearned(seed, user.id),
+			parked && !demo ? withParkedUpToDate(parked, user.id) : parked,
 		]);
 	const hasNext = nextInQueue(queue, token) !== null;
 
@@ -697,6 +700,8 @@ function ReviewReceiptForm({
 	const showNonPurchaseCue =
 		extracted.receipt.isPurchase === false && !dismissedNonPurchase;
 
+	const waiting = describeUnfinished(draft);
+
 	function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
 		e.preventDefault();
 		// No Save button there, but Enter in a field can still submit.
@@ -912,51 +917,25 @@ function ReviewReceiptForm({
 							onBasketDiscountBlur={actions.commitBasketDiscountInput}
 						/>
 
-						<Panel
-							title={`Items · ${draft.items.length}`}
-							divided
-							footer={
-								<ReviewTotalsFooter
-									linesTotalCents={reconciliation.linesTotalCents}
-									discountCents={reconciliation.discountCents}
-									depositCents={reconciliation.depositCents}
-									totalPaidCents={draft.totalPaidCents}
-									excludedCents={draft.excludedCents}
-									currency={draft.currency}
-									status={totals}
-									onReviewedChange={(reviewed) =>
-										setDismissedGapKey(reviewed ? gapKey : null)
-									}
-									onAddItem={actions.addItem}
-								/>
+						<ReviewItemsPanel
+							draft={draft}
+							actions={actions}
+							addedProducts={addedProducts}
+							reconciliation={reconciliation}
+							totals={totals}
+							onTotalsReviewed={(reviewed) =>
+								setDismissedGapKey(reviewed ? gapKey : null)
 							}
-						>
-							{draft.items.map((entry, index) => (
-								<ReviewItemRow
-									key={entry.id}
-									entry={entry}
-									index={index}
-									canRemove={draft.items.length > 1}
-									addedProducts={addedProducts}
-									onFieldChange={actions.setItemField}
-									onQuantityChange={actions.setItemQuantityInput}
-									onQuantityBlur={actions.commitItemQuantityInput}
-									onPackSizeChange={actions.setItemPackSizeInput}
-									onPackSizeBlur={actions.commitItemPackSizeInput}
-									onPriceChange={actions.setItemPriceInput}
-									onPriceBlur={actions.commitItemPriceInput}
-									onRemove={actions.removeItem}
-									onRemoveDiscount={actions.removeItemDiscount}
-									currency={draft.currency}
-								/>
-							))}
-						</Panel>
+							previewUrl={previewUrl}
+						/>
 
 						{demo ? (
 							<DemoSaveBar />
 						) : (
 							<ReviewSaveBar
+								headline={waiting}
 								saveLabel="Save"
+								saveDisabled={waiting !== null}
 								isSaving={isSaving}
 								onDiscard={handleDiscard}
 								// A plain link: with edits made, the unsaved-changes guard

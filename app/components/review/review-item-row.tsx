@@ -1,9 +1,5 @@
-import {
-	type ComponentProps,
-	useEffect,
-	useLayoutEffect,
-	useState,
-} from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import {
 	CaretDownIcon,
 	CheckIcon,
@@ -15,8 +11,13 @@ import {
 	SEARCH_MATCH,
 	SearchMatchLabel,
 } from "~/components/receipts/search-match";
+import { CategorySelect } from "~/components/review/category-select";
+import { ItemQuestion } from "~/components/review/item-question";
 import { ItemSummary } from "~/components/review/item-summary";
-import { ProductTypeInput } from "~/components/review/product-type-input";
+import {
+	ProductInput,
+	productFieldId,
+} from "~/components/review/product-input";
 import { SizeInput } from "~/components/review/size-input";
 import { Badge } from "~/components/ui/badge";
 import { describeCount } from "~/lib/format";
@@ -33,29 +34,24 @@ import {
 	pricePerMeasureText,
 	showsSize,
 } from "~/lib/pack-size";
-import { type AddedNames, homeOfProduct } from "~/lib/product-filing";
-import { listedNamesIn, listedProductNamed } from "~/lib/product-list";
+import { productOf } from "~/lib/product-filing";
+import {
+	isAddedName,
+	type ProductChoice,
+	questionChoices,
+} from "~/lib/product-search";
 import {
 	type EditableItemField,
+	type ItemPlace,
 	inputToCents,
 	isPricedPerMeasure,
 	type PriceField,
 	type ReceiptItemDraft,
 } from "~/lib/receipt-draft";
-import {
-	type ManualItemField,
-	missingItemFields,
-} from "~/lib/receipt-draft-validation";
-import {
-	CATEGORY_DISPLAY_NAMES,
-	CATEGORY_IDS,
-	type CategoryId,
-	canonicalizeSubcategory,
-	getSubcategoriesForCategory,
-	isValidCategoryId,
-	subcategoryIdFor,
-} from "~/lib/receipt-taxonomy";
+import { listMissing, missingItemFields } from "~/lib/receipt-draft-validation";
+import { placePath } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
+import { isUnanswered } from "~/lib/scan-pick";
 import { sizeSuggestions, unlikelySize } from "~/lib/size-help";
 
 interface ReviewItemRowProps {
@@ -65,13 +61,18 @@ interface ReviewItemRowProps {
 	index: number;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
-	/** The products this account has added to the list. */
-	addedProducts: AddedNames;
+	/** The products that aren't on the list but can be picked (`addedProductsOn`). */
+	added: readonly ProductChoice[];
+	/** Whether saving files this item's product somewhere else than it is on the
+	 * account's other receipts (`movesAddedProduct`). */
+	movesProduct?: boolean;
 	onFieldChange: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
 		value: ExtractedReceiptItem[Field],
 	) => void;
+	onProductPick: (id: number, product: ProductChoice) => void;
+	onPlaceChange: (id: number, place: ItemPlace) => void;
 	onQuantityChange: (id: number, value: string) => void;
 	onQuantityBlur: (id: number) => void;
 	onPackSizeChange: (id: number, value: string) => void;
@@ -90,22 +91,14 @@ interface ReviewItemRowProps {
 	};
 	/** For the collapsed summary's price and the discount hint. */
 	currency?: string;
-	/** Set on an item the user searched for: how far from the top it scrolls
-	 * to (`clearOfPinnedPhoto`). */
-	searchMatch?: string;
+	/** Whether it is one the user searched for. */
+	isSearchMatch?: boolean;
+	/** How far from the top it stops when scrolled to (`clearOfPinnedPhoto`). */
+	scrollMargin?: string;
 }
 
 const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
 const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
-
-const MISSING_LABEL: Record<ManualItemField, string> = {
-	name: "name",
-	quantity: "quantity",
-	price: "price",
-	category: "category",
-	subcategory: "subcategory",
-	productType: "product type",
-};
 
 /**
  * Money and quantity are typed as text, not `type="number"`: a number input
@@ -119,46 +112,13 @@ function toDecimalText(value: string): string {
 }
 
 /**
- * A native `<select>` wearing the same caret as `Combobox` — daisyUI draws its
- * own gradient chevron, which sat beside the combobox's glyph as a second,
- * different dropdown arrow in the same form. `placeholderShown` dims the text
- * to match an empty combobox's placeholder while nothing is chosen.
- */
-function Select({
-	placeholderShown = false,
-	children,
-	...props
-}: ComponentProps<"select"> & { placeholderShown?: boolean }) {
-	return (
-		<span className="relative block">
-			<select
-				{...props}
-				className={`select select-bordered select-sm w-full cursor-pointer bg-none pr-9 ${
-					placeholderShown ? "text-base-content/70" : ""
-				}`}
-			>
-				{children}
-			</select>
-			<span className="-translate-y-1/2 pointer-events-none absolute top-1/2 right-1 flex h-7 w-7 items-center justify-center text-base-content/50">
-				<CaretDownIcon aria-hidden className="h-3 w-3" />
-			</span>
-		</span>
-	);
-}
-
-/** "name, price and category" — the collapsed summary's to-do line. */
-function listMissing(missing: ManualItemField[]): string {
-	const labels = missing.map((field) => MISSING_LABEL[field]);
-	return labels.length > 1
-		? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
-		: (labels[0] ?? "");
-}
-
-/**
  * One item, as a row in a `divide-y` list rather than a card — the density that
- * makes a 40-line receipt scannable. Carries every field the old card did,
- * including `productType`; the category select renders `CATEGORY_DISPLAY_NAMES`
- * rather than the raw ids the old card showed.
+ * makes a 40-line receipt scannable.
+ *
+ * What the item is takes one field, Product. Its category follows, and is shown
+ * under the name. Only a product that isn't on the list has a Category to
+ * choose, as nothing else says where it goes. An item the scan wasn't sure of
+ * asks "Which one is it?" under its summary, folded or open (`ItemQuestion`).
  *
  * Every row folds to a one-glance summary, on a new scan and in the
  * saved-receipt editor alike: correcting a receipt starts with finding the
@@ -171,22 +131,21 @@ function listMissing(missing: ManualItemField[]): string {
  * DB has no column to hold item order.
  *
  * The row's status is a three-way tone, not a binary flag: `warning` is a
- * real defect (a blank name, an unparseable number) and is the only thing
- * that forces the row open on load — a missing subcategory is one, since the
- * list is closed and Save waits for a pick; `info` is the model's own call
- * that the item is not food — worth knowing but not blocking; `success` is a
- * clean or acknowledged line. Acknowledging writes nothing back on its own
- * (session-only — a reload starts every row unjudged again): a plain "I
- * reviewed" checkbox, never a radio, since keeping a line is never destructive
- * and there's nothing to confirm. Non-food gets a "Not food" badge beside the
+ * real defect (no product, an unparseable number) and is the only thing that
+ * forces the row open on load; `info` is worth a look but not blocking: the
+ * scan's unconfirmed guess, or the model's own call that the item is not food;
+ * `success` is a clean or acknowledged line. Acknowledging writes nothing back
+ * on its own (session-only — a reload starts every row unjudged again): a plain
+ * "I reviewed" checkbox, never a radio, since keeping a line is never
+ * destructive and there's nothing to confirm. Non-food gets a "Not food" badge beside the
  * item name in the collapsed summary, with its checkbox full width below both
  * field stacks (a call about the whole line, not one field). Ticking it turns
  * the badge green with a check rather than removing it, so the summary keeps
  * its height and the checkbox stays under the pointer. Removing a
- * line is a separate, always-available "Remove item" link — level with
- * Subcategory, or on a non-food line across from that checkbox — on every
- * line, food or not, with its own yes/no rather than a second option paired
- * with keeping it.
+ * line is a separate, always-available "Remove item" link — at the foot of the
+ * right stack, or on a non-food line across from that checkbox — on every line,
+ * food or not, with its own yes/no rather than a second option paired with
+ * keeping it.
  *
  * How much was bought takes two fields for any food: Qty is how many, Size how
  * much in each. Two 300 ml bottles are 2 and 300 ml, and bananas off the scales
@@ -195,14 +154,11 @@ function listMissing(missing: ManualItemField[]): string {
  * beside the total is then per kg, and its label says so.
  *
  * A row the user added by hand (`entry.manual`) is typed from the paper, not
- * checked against a reading, so it gets a shorter form — name, product type,
- * quantity, size, line total, category, subcategory — with every field
- * starting empty but quantity (1). Product type is the same field a scanned row has: with no model to
- * label the line, only the user can name what it is. Unit price is derived
- * from the total; asking for it would be busywork. It stays
- * `warning` until a name, a positive quantity, a price, a category and a
- * subcategory are all filled (`missingItemFields`), and Save refuses it
- * until then.
+ * checked against a reading, so it gets a shorter form — product, quantity,
+ * size, item total — with every field starting empty but quantity (1). Unit
+ * price is derived from the total; asking for it would be busywork. It stays
+ * `warning` until all but the size are filled (`missingItemFields`), and Save
+ * is held back until then.
  *
  * The summary button carries a persistent `bg-wash` while its own fields are
  * open — otherwise, toggling one row among many gives no lasting sign of
@@ -215,8 +171,11 @@ export function ReviewItemRow({
 	entry,
 	index,
 	canRemove,
-	addedProducts,
+	added,
+	movesProduct = false,
 	onFieldChange,
+	onProductPick,
+	onPlaceChange,
 	onQuantityChange,
 	onQuantityBlur,
 	onPackSizeChange,
@@ -227,52 +186,17 @@ export function ReviewItemRow({
 	onRemoveDiscount,
 	elsewhere,
 	currency = "EUR",
-	searchMatch,
+	isSearchMatch = false,
+	scrollMargin = "",
 }: ReviewItemRowProps) {
 	const { id, item } = entry;
 	// Only an explicit `false` flags a line as non-food: a draft written before
 	// this existed carries nothing here, and "nobody judged" is not "non-food".
 	const isFlagged = item.pantryRelevant === false;
 
-	// The list's own spelling of the current subcategory, or null when none is
-	// chosen yet (or the one held isn't on this category's list) — then the
-	// select shows its placeholder and the row stays open until one is picked.
-	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
-	const offered: readonly string[] = getSubcategoriesForCategory(item.category);
-	// A retired one is offered to the item that has it, and to no other.
-	const subcategoryNames =
-		subcategory === null || offered.includes(subcategory)
-			? offered
-			: [...offered, subcategory];
-
-	const productTypeOptions = subcategory
-		? [
-				...listedNamesIn(item.category, subcategory),
-				...(addedProducts[subcategoryIdFor(item.category, subcategory)] ?? []),
-			]
-		: [];
-	const listed = listedProductNamed(item.productType);
-
-	// A product has one home, and Save files it there. So naming one moves the
-	// item to it, and moving the item somewhere else says it isn't that product.
-	const goToHomeOf = (name: string) => {
-		const home = homeOfProduct(name, addedProducts);
-		if (!home) return;
-		onFieldChange(id, "category", home.category);
-		onFieldChange(id, "subcategory", home.subcategory);
-	};
-	const setCategory = (category: CategoryId) => {
-		onFieldChange(id, "category", category);
-		if (listed && listed.category !== category) {
-			onFieldChange(id, "productType", "");
-		}
-	};
-	const setSubcategory = (name: string) => {
-		onFieldChange(id, "subcategory", name);
-		if (listed && listed.subcategory !== name) {
-			onFieldChange(id, "productType", "");
-		}
-	};
+	const product = productOf(item);
+	const isAdded = product !== null && isAddedName(product);
+	const question = questionChoices(entry, added);
 
 	const manual = entry.manual != null;
 	const missing = missingItemFields(entry);
@@ -292,14 +216,6 @@ export function ReviewItemRow({
 			!VALID_PRICE.test(entry.unitInput.trim())) ||
 		(entry.totalInput.trim() !== "" &&
 			!VALID_PRICE.test(entry.totalInput.trim()));
-
-	// `createEmptyItem` (`receipt-draft.ts`) has to give a freshly added row
-	// some valid `CategoryId` — "OTHER" — since nothing downstream (Save's
-	// `isValidCategoryId` check, the taxonomy walk at the write boundary)
-	// accepts an unset one. But showing that default as already chosen would
-	// read as a pick nobody made, so the select shows a placeholder until the
-	// draft records a real choice.
-	const categoryChosen = entry.manual?.categoryChosen ?? true;
 
 	// A non-food line isn't a decision that blocks anything — it's the model's
 	// own call, shown for information.
@@ -330,11 +246,12 @@ export function ReviewItemRow({
 	const [confirmingRemove, setConfirmingRemove] = useState(false);
 	// Non-food is about the whole line, not one field, so its badge and
 	// checkbox live at the row level (col-span-full, below the two stacks).
-	const needsAttention = isFlagged && !acknowledged;
+	const needsAttention =
+		isUnanswered(item.scanPick) || (isFlagged && !acknowledged);
 
-	// Three-way status, not a binary flag: `warning` is a real defect (a blank
-	// name, an unparseable number), `info` is worth knowing but not yet
-	// acknowledged, `success` is a clean or acknowledged line.
+	// Three-way status, not a binary flag: `warning` is a real defect (no
+	// product, an unparseable number), `info` is worth a look and not yet
+	// answered, `success` is a clean or acknowledged line.
 	const tone: "success" | "info" | "warning" = invalid
 		? "warning"
 		: needsAttention
@@ -345,11 +262,9 @@ export function ReviewItemRow({
 		info: "border-info/60 bg-info/10 text-info",
 		warning: "border-warning/60 bg-warning/10 text-warning",
 	} as const;
-	// Only `warning` washes the whole row — a blank name or an unparseable
-	// number is a real error wherever it sits. `info` doesn't wash the row:
-	// non-food highlights its own full-width strip below both stacks — never
-	// the whole row, since it's a settle-or-remove nudge rather than a
-	// receipt-wide problem.
+	// Only `warning` washes the whole row — a missing product or an unparseable
+	// number is a real error wherever it sits. `info` doesn't: it is a nudge,
+	// and says so in its own place on the row.
 	const TONE_ROW_TINT = {
 		success: "",
 		info: "",
@@ -368,14 +283,26 @@ export function ReviewItemRow({
 		discountCents,
 		currency,
 	);
-	const productType = item.productType.trim();
 	const printedName = item.rawName.trim();
-	const categoryPath = [
-		categoryChosen ? CATEGORY_DISPLAY_NAMES[item.category] : "",
-		item.subcategory.trim(),
-	]
-		.filter(Boolean)
-		.join(" → ");
+	const suggestedName =
+		product === null ? item.scanPick?.suggested?.name : undefined;
+	const movesNote = `This moves ${product} on all your receipts`;
+	const note = suggestedName
+		? "Not on the list yet"
+		: missing.length > 0
+			? `Needs ${listMissing(missing)}`
+			: movesProduct && !open
+				? // Said under Category too, but Save doesn't wait for a look there.
+					movesNote
+				: undefined;
+
+	const goToProductField = () => {
+		// Focused in the same tap that opens the row: later, a phone wouldn't
+		// bring up its keyboard.
+		flushSync(() => setOpen(true));
+		document.getElementById(productFieldId(index))?.focus();
+	};
+
 	// The badges outlive the acknowledgement: ticking "I reviewed" turns them
 	// green with a check rather than removing them. Removing them shrank the
 	// summary above the open fields, so the checkbox just clicked jumped up out
@@ -539,7 +466,7 @@ export function ReviewItemRow({
 	// On every line — food or not — so removing one is never buried behind a
 	// reason-specific control. Confirms in place rather than acting on the
 	// first click: a receipt line is one click away from an unconfirmed
-	// delete. It sits level with Subcategory at the foot of the right stack,
+	// delete. It sits at the foot of the right stack,
 	// except on a non-food line, where it shares the full-width footer with
 	// that line's "I reviewed" checkbox — stacked, the two sat on separate
 	// lines at opposite edges and read as misaligned.
@@ -580,14 +507,10 @@ export function ReviewItemRow({
 	return (
 		<li
 			id={itemRowId(index)}
-			data-search-match={searchMatch !== undefined || undefined}
-			className={
-				searchMatch === undefined
-					? TONE_ROW_TINT[tone]
-					: `${SEARCH_MATCH} ${searchMatch}`
-			}
+			data-search-match={isSearchMatch || undefined}
+			className={`${isSearchMatch ? SEARCH_MATCH : TONE_ROW_TINT[tone]} ${scrollMargin}`}
 		>
-			{searchMatch !== undefined && <SearchMatchLabel />}
+			{isSearchMatch && <SearchMatchLabel />}
 			<button
 				type="button"
 				aria-expanded={open}
@@ -625,17 +548,14 @@ export function ReviewItemRow({
 				    sit in the summary rather than by the field (or, for
 				    non-food, the row-level control) they flag — a reader
 				    scanning collapsed rows shouldn't have to expand one to
-				    learn a generic "needs attention" means the subcategory,
-				    or that this line isn't food at all. */}
+				    learn that this line isn't food at all. */}
 				<ItemSummary
-					title={productType || printedName || "New item"}
+					title={product ?? (suggestedName || printedName || "New item")}
 					priceText={priceText}
 					discountText={discountText}
 					printedName={printedName}
-					categoryPath={categoryPath}
-					note={
-						missing.length > 0 ? `Needs ${listMissing(missing)}` : undefined
-					}
+					categoryPath={product === null ? "" : placePath(item)}
+					note={note}
 					badges={
 						showBadges ? (
 							<Badge tone={badgeTone} icon={badgeIcon}>
@@ -653,93 +573,70 @@ export function ReviewItemRow({
 					/>
 				</span>
 			</button>
+			{question.length > 0 && (
+				<ItemQuestion
+					index={index}
+					choices={question}
+					onPick={(choice) => onProductPick(id, choice)}
+					onSomethingElse={goToProductField}
+					isOpen={open}
+				/>
+			)}
 			<div
 				id={`item-${index}-fields`}
 				hidden={!open}
 				className="grid grid-cols-1 gap-x-4 gap-y-3 px-5 pt-3 pb-4 sm:grid-cols-2"
 			>
 				<div className="flex flex-col gap-3">
-					<label className="flex flex-col gap-2">
-						<span className="text-sm font-medium text-base-content/70">
-							{`Item ${index + 1}`}
-						</span>
-						<input
-							id={`item-${index}-rawName`}
-							type="text"
-							className="input input-bordered input-sm w-full"
-							value={item.rawName}
-							onChange={(e) => onFieldChange(id, "rawName", e.target.value)}
-						/>
-					</label>
+					{!manual && (
+						<label className="flex flex-col gap-2">
+							<span className="text-sm font-medium text-base-content/70">
+								{`Item ${index + 1}`}
+							</span>
+							<input
+								id={`item-${index}-rawName`}
+								type="text"
+								className="input input-bordered input-sm w-full"
+								value={item.rawName}
+								onChange={(e) => onFieldChange(id, "rawName", e.target.value)}
+							/>
+						</label>
+					)}
 
-					<ProductTypeInput
+					<ProductInput
+						entry={entry}
 						index={index}
-						value={item.productType}
-						// Shown as what the item is saved as without a product type.
-						printedName={missing.includes("productType") ? "" : printedName}
-						saved={productTypeOptions}
-						onChange={(value) => onFieldChange(id, "productType", value)}
-						onSettled={goToHomeOf}
+						product={product}
+						added={added}
+						onPick={(choice) => onProductPick(id, choice)}
 					/>
 
-					<label
-						className="flex flex-col gap-2"
-						htmlFor={`item-${index}-category`}
-					>
-						<span className="text-sm font-medium text-base-content/70">
-							Category
-						</span>
-						<Select
-							id={`item-${index}-category`}
-							placeholderShown={!categoryChosen}
-							value={categoryChosen ? item.category : ""}
-							onChange={(e) => {
-								if (isValidCategoryId(e.target.value)) {
-									setCategory(e.target.value);
+					{isAdded && (
+						<div className="flex flex-col gap-2">
+							<label
+								htmlFor={`item-${index}-category`}
+								className="text-sm font-medium text-base-content/70"
+							>
+								Category
+							</label>
+							<CategorySelect
+								id={`item-${index}-category`}
+								place={item}
+								onChange={(place) => onPlaceChange(id, place)}
+								describedBy={
+									movesProduct ? `item-${index}-category-note` : undefined
 								}
-							}}
-						>
-							{!categoryChosen && (
-								<option value="" disabled>
-									Choose a category
-								</option>
+							/>
+							{movesProduct && (
+								<span
+									id={`item-${index}-category-note`}
+									className="text-pretty text-base-content/70 text-xs"
+								>
+									{movesNote}
+								</span>
 							)}
-							{CATEGORY_IDS.map((categoryId) => (
-								<option key={categoryId} value={categoryId}>
-									{CATEGORY_DISPLAY_NAMES[categoryId]}
-								</option>
-							))}
-						</Select>
-					</label>
-
-					<label
-						className="flex flex-col gap-2"
-						htmlFor={`item-${index}-subcategory`}
-					>
-						<span className="text-sm font-medium text-base-content/70">
-							Subcategory
-						</span>
-						{/* A closed list, so a select rather than free text. Keyed
-						    on the category: a new category may clear the value
-						    (`updateItemField`), and the placeholder must show then. */}
-						<Select
-							id={`item-${index}-subcategory`}
-							placeholderShown={subcategory === null}
-							value={subcategory ?? ""}
-							onChange={(e) => setSubcategory(e.target.value)}
-						>
-							{subcategory === null && (
-								<option value="" disabled>
-									Choose a subcategory
-								</option>
-							)}
-							{subcategoryNames.map((name) => (
-								<option key={name} value={name}>
-									{name}
-								</option>
-							))}
-						</Select>
-					</label>
+						</div>
+					)}
 
 					{elsewhere && (
 						<label className="flex w-fit cursor-pointer items-start gap-2 text-sm">
@@ -778,10 +675,9 @@ export function ReviewItemRow({
 					{!isFlagged && removeControl}
 				</div>
 
-				{/* Non-food's acknowledgment now matches Subcategory's exactly
-				    — a plain "I reviewed" checkbox, not a radio pair, since
-				    keeping a line is never destructive and there's nothing to
-				    confirm. "Remove item" shares this footer row, on the far
+				{/* Non-food's acknowledgment is a plain "I reviewed" checkbox,
+				    not a radio pair, since keeping a line is never destructive
+				    and there's nothing to confirm. "Remove item" shares this footer row, on the far
 				    side, so the two line up at every width. */}
 				{isFlagged && (
 					<div className="col-span-full flex flex-wrap items-center gap-3">

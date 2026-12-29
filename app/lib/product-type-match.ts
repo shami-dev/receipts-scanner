@@ -1,8 +1,9 @@
 /**
  * Telling a new product type from one already saved under another spelling.
  *
- * Product types have no fixed list, so "Banana" and "Bananas" can both be
- * saved, and everything that groups by product type then sees two products.
+ * A name that isn't on the product list can be any text, so "Finger lime" and
+ * "Finger limes" can both be saved, and everything that groups by product type
+ * then sees two products.
  * Names that differ only in case, accents or punctuation already share a key
  * (`subcategoryKey`); this finds the ones that don't but look like the same
  * word: a plural, "Ice Cream" beside "Icecream", a small typo.
@@ -133,51 +134,6 @@ export function closeProductType(
 			closest = { name: other, distance };
 	}
 	return closest?.name;
-}
-
-export interface ProductTypeSearch {
-	/** Saved names to offer, the likeliest first. */
-	names: string[];
-	/** The typed name, tidied, when it could be added as a new one. */
-	add: string | null;
-	/**
-	 * Whether the first choice is likely enough for Enter to pick it: the same
-	 * name or a close one, or nothing saved to confuse it with. Not a name that
-	 * only starts the same, as "Grape" is no unfinished "Grapefruit".
-	 */
-	sure: boolean;
-}
-
-/** What the Product type list offers for the text typed so far. */
-export function searchProductTypes(
-	typed: string,
-	saved: readonly string[],
-): ProductTypeSearch {
-	const key = subcategoryKey(typed);
-	const rank = (name: string): number | null => {
-		const other = subcategoryKey(name);
-		if (other === key) return 0;
-		const distance = nameDistance(typed, name);
-		if (distance !== null) return 1 + distance;
-		const at = other.indexOf(key);
-		if (at === -1) return null;
-		// Names the text could be the start of, one more letter before one more
-		// word, then names that have it further in.
-		if (at === 0) return other[key.length] === "-" ? 5 : 4;
-		return other[at - 1] === "-" ? 6 : 7;
-	};
-	const found = saved
-		.flatMap((name) => {
-			const at = key === "" ? null : rank(name);
-			return at === null ? [] : [{ name, rank: at }];
-		})
-		.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
-	const first = found[0]?.rank;
-	return {
-		names: found.map((match) => match.name),
-		add: key === "" || first === 0 ? null : tidyProductType(typed),
-		sure: first === undefined || first <= 3,
-	};
 }
 
 /** A name without stray spaces. Its capitals stay as they were typed. */

@@ -8,14 +8,14 @@ import { NonFoodReceiptCue } from "~/components/review/non-food-cue";
 import { NonPurchaseCue } from "~/components/review/non-purchase-cue";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
 import { ReviewDuplicateNotice } from "~/components/review/review-duplicate-notice";
-import { ReviewItemRow } from "~/components/review/review-item-row";
+import { ReviewItemsPanel } from "~/components/review/review-items-panel";
 import { ReviewPreview } from "~/components/review/review-preview";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
-import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import type { AddedNames } from "~/lib/product-filing";
+import { describeUnfinished } from "~/lib/receipt-draft-validation";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
@@ -60,15 +60,16 @@ const STATES = [
 	{ id: "swapped-date", label: "11 · Day and year swapped" },
 	{ id: "deposits", label: "12 · Deposits" },
 	{ id: "card-balance", label: "13 · Paid with card balance" },
+	{ id: "products", label: "14 · Which product" },
 ] as const;
 
 type StateId = (typeof STATES)[number]["id"];
 
 const NOTES: Record<StateId, string> = {
 	review:
-		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable — every field the app ships stays on it, including product type. Subcategory is a select over the category's fixed list. An item the model couldn't place arrives with none chosen: its select shows 'Choose a subcategory', the row opens with a warning ring and 'Needs subcategory' in its summary, and Save waits until one is picked. Changing the category clears a subcategory that isn't on the new list. Product type lists the saved names; a typed one that isn't there gets its own Add line. The apples show the note a new name gets when it is close to a saved one.",
+		"Model output is presented as a proposal, not a fact: every field is an editable input, so correcting a misread price is a single click. Each line is a row in a divided list rather than a card, which is what makes 40 lines scannable. What an item is takes one field, Product: its category comes with it and is shown under the name. Focus opens the list on what the item could be, typing searches every product in English, Portuguese and Spanish, and only a pick changes the item. State 14 has the items the scan couldn't settle.",
 	"non-food":
-		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus an 'I reviewed' checkbox full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, level with Subcategory, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
+		"This app tracks food and drink only. Pass 2 marks a non-food line (cleaning products, toiletries, homeware…); each flagged line gets a 'Not food' badge beside the item name in the collapsed summary, plus an 'I reviewed' checkbox full width below the fields — advice, never a save gate, and never an editable Food/Non-food choice. Removing a line is a separate 'Remove item' link, at the foot of the fields, available on every line whether it's flagged or not — it swaps to a yes/no in place rather than deleting on the first click, and is a choice of its own rather than one paired with keeping it. A line kept anyway stays in the receipt total but is left out of every food insight.",
 	reconcile:
 		'The flow\'s one amber gap. The shared `total` oracle already runs on every extraction; here it is re-run live over the edited draft, so the check tracks corrections as they are made rather than showing a stale snapshot. It sits at the foot of the Items panel like the bottom of a receipt — Items, anything removed this sitting, then Total paid with the verdict badge — so the sums sit right under the lines they add up. Two moves resolve it: add the line that was missed, or tick "It\'s correct" — a checkbox like the item rows\' "I reviewed", and like theirs a toggle, so unticking brings the warning back. It never blocks the save. The Total paid field carries the warning ring; no single item row does, because the oracle compares a sum to a total and cannot know which line is wrong.',
 	saving:
@@ -89,6 +90,8 @@ const NOTES: Record<StateId, string> = {
 		"A bottle/can deposit is neither food nor spend on a product, and a refund voucher is a negative price no item row can hold. So deposit lines never become items: ingest folds them into one signed amount on the receipt, and the Items footer shows it as its own Deposits row between Discounts and Total paid — here +€0.20, for €0.30 charged and €0.10 returned, so the sums still add up. The amount is one editable field beside Total paid (blank for none; a minus sign for a refund). Category and product spend never see it; the dashboard's headline total is still what was paid.",
 	"card-balance":
 		"A Continente receipt paid with store-card balance: 'Desconto Cartao Utilizado 0,99' took the whole 0,99 subtotal, so TOTAL A PAGAR is 0,00. The scan read the card balance as a −€0.99 receipt discount, the 0,44 POUPANCA (a shelf-tag saving the till never took off: water 0,89 + deposit 0,10 = SUBTOTAL 0,99) as a discount on the water, and the total as €0.00. Receipt discount appears in Details only on receipts where the scan read one, so it can be cleared; Remove discount under the water's Item total puts the line back at €0.89. With Total paid set to 0.99, the footer adds up.",
+	products:
+		"What the scan can leave open, one item each. The hake is a guess it wasn't sure of: it asks 'Which one is it?' with one-tap picks, keeps its best guess and doesn't hold Save. The black garlic isn't on the list, so it needs a product: tap the suggestion to add it, or the closest listed one. The next item says nothing at all, so only its Product field can help. The finger limes are a product this account added itself, which is the one kind that has a Category to choose; moving it says it moves on every receipt. The header counts what is left to look at and goes through it, and the save bar says what Save is waiting for.",
 	unsaved:
 		"Guards a nav link and Back/Forward when the draft has diverged from what's stored — a `useBlocker` behind this same confirm shell, not a `window.confirm`. On review, Review later is a plain link to To review, so it lands here too. Save and Discard never trip it: both submit to the page's own URL, so the blocker sees no location change and never fires. On review the question is keep-or-not: Keep changes parks the receipt on its To review row and goes where the navigation was heading, Don't keep lets it through and the edits are gone (the receipt stays — so not Discard, which removes it), and the corner close button, Escape or the backdrop stay put. Editing a saved receipt has nowhere to park them, so there it asks only Leave or Keep editing. Tab close or reload gets only the browser's own prompt — there's no client-side navigation there to intercept.",
 };
@@ -117,8 +120,8 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "DAIRY",
-				subcategory: "Milk",
-				productType: "Milk",
+				subcategory: "Milk & Cream",
+				productType: "Semi-skimmed milk",
 				pantryRelevant: true,
 			},
 			{
@@ -133,7 +136,7 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 6,
 				category: "PRODUCE",
 				subcategory: "Fresh Fruit",
-				productType: "Apple",
+				productType: "Apples",
 				pantryRelevant: true,
 			},
 			{
@@ -147,7 +150,7 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "MEAT_SEAFOOD",
-				subcategory: "Cured Sausage",
+				subcategory: "Cured & Smoked Meat",
 				productType: "Chorizo",
 				pantryRelevant: true,
 			},
@@ -163,7 +166,7 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 6,
 				category: "DAIRY",
 				subcategory: "Yogurt",
-				productType: "Greek Yogurt",
+				productType: "Greek yogurt",
 				pantryRelevant: true,
 			},
 			{
@@ -178,7 +181,7 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 6,
 				category: "BAKERY",
 				subcategory: "Bread & Rolls",
-				productType: "Sliced Bread",
+				productType: "Sliced bread",
 				pantryRelevant: true,
 			},
 		],
@@ -187,8 +190,7 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 
 /**
  * The products an account has added, keyed by subcategory id, as
- * `listAddedProductNames` gives them to the real pages. `GROCERY_FIXTURE`'s
- * "Apple" is close to one on the product list, so its row shows the note.
+ * `listAddedProductNames` gives them to the real pages.
  */
 const ADDED_PRODUCTS: AddedNames = {
 	[subcategoryIdFor("PRODUCE", "Fresh Fruit")]: ["Finger limes"],
@@ -218,8 +220,8 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "DAIRY",
-				subcategory: "Milk",
-				productType: "Milk",
+				subcategory: "Milk & Cream",
+				productType: "Semi-skimmed milk",
 				pantryRelevant: true,
 			},
 			{
@@ -233,7 +235,7 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "PRODUCE",
-				subcategory: "Fruit",
+				subcategory: "Fresh Fruit",
 				productType: "Bananas",
 				pantryRelevant: true,
 			},
@@ -249,7 +251,7 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 23,
 				category: "OTHER",
 				subcategory: "Not Food",
-				productType: "Washing-up liquid",
+				productType: "Cleaning products",
 				pantryRelevant: false,
 			},
 			{
@@ -264,7 +266,7 @@ const NON_FOOD_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 23,
 				category: "OTHER",
 				subcategory: "Not Food",
-				productType: "Toothpaste",
+				productType: "Toiletries",
 				pantryRelevant: false,
 			},
 		],
@@ -377,7 +379,7 @@ const CARD_BALANCE_FIXTURE: ExtractedReceipt = {
 				taxRatePercent: 13,
 				category: "BEVERAGES",
 				subcategory: "Water",
-				productType: "Sparkling Water",
+				productType: "Sparkling water",
 				pantryRelevant: true,
 			},
 		],
@@ -418,8 +420,8 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "DAIRY",
-				subcategory: "Milk",
-				productType: "Milk",
+				subcategory: "Milk & Cream",
+				productType: "Semi-skimmed milk",
 				pantryRelevant: true,
 			},
 			{
@@ -433,7 +435,7 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "PRODUCE",
-				subcategory: "Fruit",
+				subcategory: "Fresh Fruit",
 				productType: "Apples",
 				pantryRelevant: true,
 			},
@@ -448,7 +450,7 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 				taxClass: "B",
 				taxRatePercent: 6,
 				category: "MEAT_SEAFOOD",
-				subcategory: "Cured Sausage",
+				subcategory: "Cured & Smoked Meat",
 				productType: "Chorizo",
 				pantryRelevant: true,
 			},
@@ -470,6 +472,91 @@ const RECONCILE_FIXTURE: ExtractedReceipt = {
 		],
 	},
 };
+
+/** What the scan can leave open about a product, one item each. */
+const PRODUCTS_FIXTURE: ExtractedReceipt = (() => {
+	const line = {
+		quantity: 1,
+		unit: "pieces",
+		unitPriceCents: null,
+		discountCents: 0,
+		taxClass: "B",
+		taxRatePercent: 6,
+		pantryRelevant: true,
+	} as const;
+	return {
+		store: {
+			name: "Continente Bom Dia",
+			address: "R. de Santa Catarina 108, Porto",
+		},
+		receipt: {
+			transactionDate: "2026-08-27T12:00:00",
+			totalPaidCents: 1492,
+			currency: "EUR",
+			items: [
+				{
+					...line,
+					rawName: "PAO MISTURA",
+					grossPriceCents: 135,
+					totalPriceCents: 135,
+					category: "BAKERY",
+					subcategory: "Bread & Rolls",
+					productType: "Bread",
+					scanPick: { productId: "bread" },
+				},
+				{
+					...line,
+					rawName: "FILETES PESCADA 400G",
+					grossPriceCents: 499,
+					totalPriceCents: 499,
+					category: "FROZEN",
+					subcategory: "Frozen Meat & Fish",
+					productType: "Frozen hake",
+					scanPick: {
+						productId: "frozen-hake",
+						choices: ["frozen-hake", "hake"],
+					},
+				},
+				{
+					...line,
+					rawName: "ALHO NEGRO 100G",
+					grossPriceCents: 399,
+					totalPriceCents: 399,
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+					productType: "Black garlic",
+					scanPick: {
+						productId: null,
+						choices: ["garlic"],
+						suggested: {
+							name: "Black garlic",
+							subcategoryId: subcategoryIdFor("PRODUCE", "Fresh Vegetables"),
+						},
+					},
+				},
+				{
+					...line,
+					rawName: "XPTO 0014",
+					grossPriceCents: 160,
+					totalPriceCents: 160,
+					category: "OTHER",
+					subcategory: "",
+					productType: "",
+					scanPick: { productId: null, choices: [] },
+				},
+				{
+					...line,
+					rawName: "LIMA CAVIAR 50G",
+					grossPriceCents: 299,
+					totalPriceCents: 299,
+					category: "PRODUCE",
+					subcategory: "Fresh Fruit",
+					productType: "Finger limes",
+				},
+			],
+		},
+	};
+})();
 
 function Frame({ children }: { children: ReactNode }) {
 	return (
@@ -514,6 +601,7 @@ export default function DevFlowB() {
 	const nonPurchaseDraft = useReceiptDraft(NON_PURCHASE_FIXTURE);
 	const depositsDraft = useReceiptDraft(DEPOSITS_FIXTURE);
 	const cardBalanceDraft = useReceiptDraft(CARD_BALANCE_FIXTURE);
+	const productsDraft = useReceiptDraft(PRODUCTS_FIXTURE);
 	const [dismissedGapKey, setDismissedGapKey] = useState<string | null>(null);
 	const [dismissedImplausibleDate, setDismissedImplausibleDate] = useState<
 		string | null
@@ -537,7 +625,9 @@ export default function DevFlowB() {
 								? depositsDraft
 								: active === "card-balance"
 									? cardBalanceDraft
-									: groceryDraft;
+									: active === "products"
+										? productsDraft
+										: groceryDraft;
 
 	const flaggedItemCount = draft.items.filter(
 		(entry) => entry.item.pantryRelevant === false,
@@ -583,6 +673,7 @@ export default function DevFlowB() {
 		dismissed: !showCue,
 	});
 
+	const waiting = describeUnfinished(draft);
 	const noop = () => undefined;
 
 	return (
@@ -701,52 +792,22 @@ export default function DevFlowB() {
 									onBasketDiscountBlur={actions.commitBasketDiscountInput}
 								/>
 
-								<section className="rounded-box border border-hairline">
-									<header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-hairline px-5 py-3.5">
-										<h3 className="text-sm font-medium">
-											Items · {draft.items.length}
-										</h3>
-									</header>
-									<ul className="divide-y divide-hairline-soft">
-										{draft.items.map((entry, index) => (
-											<ReviewItemRow
-												key={entry.id}
-												entry={entry}
-												index={index}
-												canRemove={draft.items.length > 1}
-												addedProducts={ADDED_PRODUCTS}
-												onFieldChange={actions.setItemField}
-												onQuantityChange={actions.setItemQuantityInput}
-												onQuantityBlur={actions.commitItemQuantityInput}
-												onPackSizeChange={actions.setItemPackSizeInput}
-												onPackSizeBlur={actions.commitItemPackSizeInput}
-												onPriceChange={actions.setItemPriceInput}
-												onPriceBlur={actions.commitItemPriceInput}
-												onRemove={actions.removeItem}
-												onRemoveDiscount={actions.removeItemDiscount}
-												currency={draft.currency}
-											/>
-										))}
-									</ul>
-									<div className="border-t border-hairline px-5 py-4">
-										<ReviewTotalsFooter
-											linesTotalCents={reconciliation.linesTotalCents}
-											discountCents={reconciliation.discountCents}
-											depositCents={reconciliation.depositCents}
-											totalPaidCents={draft.totalPaidCents}
-											excludedCents={draft.excludedCents}
-											currency={draft.currency}
-											status={totals}
-											onReviewedChange={(reviewed) =>
-												setDismissedGapKey(reviewed ? gapKey : null)
-											}
-											onAddItem={actions.addItem}
-										/>
-									</div>
-								</section>
+								<ReviewItemsPanel
+									draft={draft}
+									actions={actions}
+									addedProducts={ADDED_PRODUCTS}
+									reconciliation={reconciliation}
+									totals={totals}
+									onTotalsReviewed={(reviewed) =>
+										setDismissedGapKey(reviewed ? gapKey : null)
+									}
+									previewUrl={null}
+								/>
 
 								<ReviewSaveBar
+									headline={waiting}
 									saveLabel="Save"
+									saveDisabled={waiting !== null}
 									isSaving={isSaving}
 									onDiscard={noop}
 									onLater={noop}

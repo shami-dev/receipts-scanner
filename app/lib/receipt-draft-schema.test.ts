@@ -69,7 +69,7 @@ describe("parseReceiptDraft", () => {
 		const parsed = parseReceiptDraftJson(JSON.stringify(draft));
 		expect(parsed).toEqual(draft);
 		// What a `toExtractedReceipt` round trip would have lost.
-		expect(parsed?.items[1]?.manual).toEqual({ categoryChosen: false });
+		expect(parsed?.items[1]?.manual).toBe(true);
 		expect(parsed?.items[1]?.item.rawName).toBe("");
 		expect(parsed?.items[0]?.totalInput).toBe("1.");
 		expect(parsed?.excludedCents).toBe(399);
@@ -123,14 +123,25 @@ describe("parseReceiptDraft", () => {
 	});
 
 	it("refuses a category off the fixed list", () => {
-		const draft = updateItemField(
-			createReceiptDraft(EXTRACTED),
-			0,
-			"category",
-			// An off-list id is the point, so the type has to be talked past.
-			"TOYS" as never,
-		);
+		const draft = JSON.parse(JSON.stringify(createReceiptDraft(EXTRACTED)));
+		draft.items[0].item.category = "TOYS";
 		expect(parseReceiptDraft(draft)).toBeNull();
+	});
+
+	it("reopens a hand-added item parked while its category was picked by hand", () => {
+		const parked = JSON.parse(JSON.stringify(unfinishedDraft()));
+		parked.items[1].manual = { categoryChosen: true };
+		expect(parseReceiptDraft(parked)?.items[1]?.manual).toBe(true);
+	});
+
+	it("keeps an answer to what the scan wasn't sure of", () => {
+		const draft = createReceiptDraft(EXTRACTED);
+		draft.items[0].item.scanPick = {
+			productId: "pasta",
+			choices: ["pasta", "fresh-pasta"],
+			answered: true,
+		};
+		expect(parseReceiptDraftJson(JSON.stringify(draft))).toEqual(draft);
 	});
 
 	it("refuses row ids that would collide with the next Add item", () => {

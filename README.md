@@ -8,7 +8,7 @@ to the individual product.
 
 Most expense trackers stop at "Supermarket — €54.30". This one goes one level deeper:
 every line item on the receipt is classified into a three-level taxonomy
-(category → subcategory → product type), so "€54.30 at Lidl" becomes "€12.40 dairy,
+(category → subcategory → product), so "€54.30 at Lidl" becomes "€12.40 dairy,
 €9.10 produce, €4.20 of it milk."
 
 ## How it works
@@ -47,6 +47,11 @@ a product for each item name (text only) from one built-in list,
 [`product-list.ts`](app/lib/product-list.ts). The list, not the model, says which category and
 subcategory a product is in and whether it is food. For an item the list doesn't have, the
 model suggests a name and a subcategory instead.
+
+On review and edit, what an item is takes one field: a product, found by typing in English,
+Portuguese or Spanish. Its category, subcategory and food flag come with it. An item the model
+wasn't sure of asks "Which one is it?", and the answer is remembered for the account's next
+scan. A product that isn't on the list can be added to the account, in a category of choice.
 
 A few details worth calling out:
 

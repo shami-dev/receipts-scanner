@@ -4,6 +4,8 @@ import {
 	addItem,
 	createReceiptDraft,
 	removeItem,
+	setItemPlace,
+	setItemProduct,
 	updateDepositInput,
 	updateItemField,
 	updateItemPackSizeInput,
@@ -141,6 +143,11 @@ describe("savedReceiptToExtraction", () => {
 	});
 });
 
+const POULTRY = {
+	category: "MEAT_SEAFOOD",
+	subcategory: "Fresh Poultry",
+} as const;
+
 describe("describeDraftChanges", () => {
 	const original = createReceiptDraft(savedReceiptToExtraction(saved));
 
@@ -150,7 +157,7 @@ describe("describeDraftChanges", () => {
 
 	it("restates a total and a subcategory change", () => {
 		let draft = updateTotalPaidInput(original, "34.20");
-		draft = updateItemField(draft, 1, "subcategory", "Fresh Poultry");
+		draft = setItemPlace(draft, 1, POULTRY);
 		expect(describeDraftChanges(original, draft)).toEqual([
 			`Total ${eur(3170)} → ${eur(3420)}`,
 			"Frango: Fresh Beef, Pork & Lamb → Fresh Poultry",
@@ -165,18 +172,30 @@ describe("describeDraftChanges", () => {
 	});
 
 	it("names both levels when the item moves to another category", () => {
-		let draft = updateItemField(original, 1, "category", "PANTRY");
-		expect(describeDraftChanges(original, draft)).toEqual([
-			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Pantry",
-		]);
-		draft = updateItemField(draft, 1, "subcategory", "Cans & Jars");
+		const draft = setItemPlace(original, 1, {
+			category: "PANTRY",
+			subcategory: "Cans & Jars",
+		});
 		expect(describeDraftChanges(original, draft)).toEqual([
 			"Frango: Fresh Beef, Pork & Lamb (Meat & Fish) → Cans & Jars (Pantry)",
 		]);
 	});
 
+	it("restates another product as one change, whatever comes with it", () => {
+		const product = {
+			name: "Cleaning products",
+			category: "OTHER",
+			subcategory: "Not Food",
+		} as const;
+		const draft = setItemProduct(original, 1, product);
+		expect(draft.items[1].item.pantryRelevant).toBe(false);
+		const changes = describeDraftChanges(original, draft);
+		expect(changes).toHaveLength(1);
+		expect(changes[0]).toContain("→ Cleaning products");
+	});
+
 	it("says what becomes of other receipts beside the change they'd take", () => {
-		let draft = updateItemField(original, 1, "subcategory", "Fresh Poultry");
+		let draft = setItemPlace(original, 1, POULTRY);
 		draft = updateItemQuantityInput(draft, 1, "2");
 		const notes = new Map([[1, "also in 3 other receipts"]]);
 		const [filed, ...rest] = describeDraftChanges(original, draft, notes);

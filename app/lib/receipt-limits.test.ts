@@ -144,7 +144,9 @@ describe("typing an amount no receipt has", () => {
 	it("lets the form save everything it calls valid", () => {
 		expect(validateDraft(draft())).toBeNull();
 		expect(isWritableReceiptEdit(toExtractedReceipt(draft()))).toBe(true);
-		expect(validateDraft(addItem(draft()))).toBe("Finish item 2 or remove it");
+		expect(validateDraft(addItem(draft()))).toBe(
+			"Item 2 needs a product and a price",
+		);
 	});
 });
 

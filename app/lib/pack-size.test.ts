@@ -15,6 +15,7 @@ import {
 	commitItemPackSize,
 	createReceiptDraft,
 	draftMatchesExtraction,
+	setItemPlace,
 	updateItemField,
 	updateItemPackSizeInput,
 } from "~/lib/receipt-draft";
@@ -416,12 +417,10 @@ describe("editing a size", () => {
 		expect(validateDraft(draft)).toBe(
 			"Enter the size of item 2 as a weight, volume or count, like 500 g or 12 pieces",
 		);
-		const notFood = updateItemField(
-			updateItemField(draft, 1, "category", "OTHER"),
-			1,
-			"subcategory",
-			"Not Food",
-		);
+		const notFood = setItemPlace(draft, 1, {
+			category: "OTHER",
+			subcategory: "Not Food",
+		});
 		expect(validateDraft(notFood)).toBeNull();
 	});
 });

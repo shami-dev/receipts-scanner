@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReviewItemRow } from "~/components/review/review-item-row";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
-import type { AddedNames } from "~/lib/product-filing";
+import { isAddedName, type ProductChoice } from "~/lib/product-search";
 import { addItem, createReceiptDraft } from "~/lib/receipt-draft";
 
 const noop = () => undefined;
@@ -28,11 +28,13 @@ function rowOf(
 	item: ExtractedReceiptItem,
 	{
 		handAdded = false,
-		added = {},
+		added = [],
+		movesProduct,
 		elsewhere,
 	}: {
 		handAdded?: boolean;
-		added?: AddedNames;
+		added?: ProductChoice[];
+		movesProduct?: boolean;
 		elsewhere?: { receiptCount: number; change: boolean };
 	} = {},
 ): string {
@@ -51,8 +53,11 @@ function rowOf(
 			entry={draft.items[draft.items.length - 1]}
 			index={0}
 			canRemove
-			addedProducts={added}
+			added={added}
+			movesProduct={movesProduct}
 			onFieldChange={noop}
+			onProductPick={noop}
+			onPlaceChange={noop}
 			onQuantityChange={noop}
 			onQuantityBlur={noop}
 			onPackSizeChange={noop}
@@ -182,87 +187,119 @@ describe("ReviewItemRow", () => {
 		expect(html).toContain('aria-invalid="true"');
 	});
 
-	describe("Subcategory", () => {
-		const nori = {
+	describe("Product", () => {
+		const garlic: ExtractedReceiptItem = {
 			...line,
-			category: "PANTRY",
-			subcategory: "World Foods",
-		} as const;
+			rawName: "ALHO NEGRO 100G",
+			category: "PRODUCE",
+			subcategory: "Fresh Vegetables",
+			productType: "Black garlic",
+		};
+		const unlisted: ExtractedReceiptItem = {
+			...garlic,
+			scanPick: {
+				productId: null,
+				choices: ["garlic"],
+				suggested: { name: "Black garlic" },
+			},
+		};
+		const bananas: ExtractedReceiptItem = {
+			...garlic,
+			rawName: "BANANA IMPORTADA",
+			subcategory: "Fresh Fruit",
+			productType: "Bananas",
+		};
 
-		it("offers a retired one to the item that is in it, and to no other", () => {
+		it("is one field, with where it lives in the summary", () => {
+			const html = rowOf(bananas);
+			expect(inputValue(html, "item-0-product")).toBe("Bananas");
+			expect(html).toContain("Fruit &amp; Vegetables → Fresh Fruit");
+			expect(html).not.toContain("item-0-category");
+			expect(html).not.toContain("Which one is it?");
+		});
+
+		it("has a category to choose only when it isn't on the list", () => {
+			expect(isAddedName("Black garlic")).toBe(true);
+			const html = rowOf(garlic);
+			expect(html).toContain('selected="">Fresh Vegetables</option>');
+			expect(html).not.toContain("on all your receipts");
+			// Said while the row is folded as well, as Save doesn't wait for it.
+			const moves = "This moves Black garlic on all your receipts";
+			const moving = rowOf(garlic, { movesProduct: true });
+			expect(moving).toContain('aria-expanded="false"');
+			expect(moving.split(moves)).toHaveLength(3);
+		});
+
+		it("offers a retired category to the item that is in it, and to no other", () => {
+			const nori = {
+				...garlic,
+				category: "PANTRY",
+				subcategory: "World Foods",
+			} as const;
 			expect(rowOf(nori)).toContain('selected="">World Foods</option>');
 			expect(rowOf({ ...nori, subcategory: "Cans & Jars" })).not.toContain(
 				"World Foods",
 			);
 		});
-	});
 
-	describe("Product type", () => {
-		const banana: ExtractedReceiptItem = {
-			...line,
-			rawName: "BANANA IMPORTADA",
-			category: "PRODUCE",
-			subcategory: "Fresh Fruit",
-			productType: "Banana",
-		};
-
-		it("says when a new name is close to one on the list", () => {
-			const html = rowOf(banana);
-			expect(inputValue(html, "item-0-productType")).toBe("Banana");
-			expect(html).toContain("New product type, close to Bananas");
-			expect(html).toContain(
-				'aria-label="Use Bananas as the product type of item 1"',
-			);
-			expect(html).toContain('aria-describedby="item-0-productType-note"');
-			// Only a suggestion: the row stays ready to save.
-			expect(html).not.toContain("bg-warning/5");
+		it("asks which one it is, still folded, when the scan wasn't sure", () => {
+			const unsure = {
+				...bananas,
+				scanPick: { productId: "bananas", choices: ["bananas", "plantains"] },
+			};
+			const html = rowOf(unsure);
+			expect(html).toContain("Which one is it?");
+			expect(html).toContain('aria-expanded="false"');
+			expect(html).toMatch(/aria-pressed="true"[^>]*>.*?Bananas</);
+			expect(html).toMatch(/aria-pressed="false"[^>]*>Plantains</);
+			// An answer can still be changed.
+			const answered = {
+				...unsure,
+				scanPick: { ...unsure.scanPick, answered: true as const },
+			};
+			expect(rowOf(answered)).toContain("Which one is it?");
 		});
 
-		it("says when it is close to one the account added", () => {
-			const added = { "PRODUCE:fresh-fruit": ["Finger limes"] };
-			const lime = { ...banana, productType: "Finger lime" };
-			expect(rowOf(lime, { added })).toContain("close to Finger limes");
-			expect(rowOf(lime)).not.toContain("New product type");
+		it("opens an item that isn't on the list, with the name to add", () => {
+			const html = rowOf(unlisted);
+			expect(html).toContain('aria-expanded="true"');
+			expect(html).toContain("Not on the list yet");
+			expect(html).toContain("Add “Black garlic”");
+			expect(inputValue(html, "item-0-product")).toBe("");
+			expect(html).not.toContain("item-0-category");
 		});
 
-		it("says nothing for a name on the list, or a new one like no other", () => {
-			for (const productType of ["bananas", "Red Apples", "Dragon Fruit"]) {
-				const html = rowOf({ ...banana, productType });
-				expect(html).not.toContain("New product type");
-			}
-		});
-
-		it("compares with this item's subcategory only", () => {
-			const html = rowOf({ ...banana, subcategory: "Fresh Vegetables" });
-			expect(html).not.toContain("New product type");
-		});
-
-		it("checks the printed name when the field is blank, as Save uses it", () => {
-			const blank = { ...banana, rawName: "BANANA", productType: "" };
-			expect(rowOf(blank)).toContain("close to Bananas");
-			expect(rowOf(blank)).toContain('placeholder="BANANA"');
+		it("doesn't offer to add what the account has added", () => {
+			const added = [
+				{
+					name: "Black garlic",
+					category: "PRODUCE",
+					subcategory: "Fresh Vegetables",
+				} as const,
+			];
+			const html = rowOf(unlisted, { added });
+			expect(html).not.toContain("Add “Black garlic”");
+			expect(html).toMatch(/aria-pressed="false"[^>]*>Black garlic</);
 		});
 
 		it("is asked for when the printed name is a product from somewhere else", () => {
-			const moved = { ...banana, rawName: "BANANAS", productType: "" };
-			expect(rowOf(moved)).not.toContain("Needs product type");
-			const html = rowOf({ ...moved, subcategory: "Cut Fruit & Vegetables" });
-			expect(html).toContain("Needs product type");
-			expect(html).not.toContain('placeholder="BANANAS"');
-			// A name that isn't on the list is no product from anywhere.
-			expect(
-				rowOf({
-					...moved,
-					rawName: "TANGELO",
-					subcategory: "Cut Fruit & Vegetables",
-				}),
-			).not.toContain("Needs product type");
+			const moved = {
+				...bananas,
+				rawName: "BANANAS",
+				productType: "",
+				subcategory: "Cut Fruit & Vegetables",
+			};
+			expect(rowOf(moved)).toContain("Needs a product");
+			expect(rowOf({ ...moved, subcategory: "Fresh Fruit" })).not.toContain(
+				"Needs a product",
+			);
 		});
 
-		it("stays quiet on a fresh hand-added item", () => {
-			const html = rowOf(banana, { handAdded: true });
-			expect(inputValue(html, "item-0-productType")).toBe("");
-			expect(html).not.toContain("New product type");
+		it("is the first thing to fill in on a hand-added item", () => {
+			const html = rowOf(bananas, { handAdded: true });
+			expect(inputValue(html, "item-0-product")).toBe("");
+			expect(html).toContain("Needs a product and a price");
+			expect(html).not.toContain("item-0-rawName");
 		});
 	});
 });

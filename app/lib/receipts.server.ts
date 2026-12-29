@@ -27,16 +27,23 @@ import {
 	type AddedNames,
 	addedProductKey,
 	isOldProductId,
+	productKeyOf,
 	type StoredProduct,
 	storedProductKey,
 } from "~/lib/product-filing";
-import { listedProduct } from "~/lib/product-list";
+import { listedProduct, listedProductNamed } from "~/lib/product-list";
 import { normalizeProductName } from "~/lib/product-name";
 import {
 	type Filing,
 	fileItem,
 	taxonomyInserts,
 } from "~/lib/product-rows.server";
+import {
+	type ReceiptDraft,
+	type ReceiptItemDraft,
+	setItemProduct,
+	toExtractedReceipt,
+} from "~/lib/receipt-draft";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
 	type CategoryId,
@@ -53,7 +60,7 @@ import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { ItemElsewhere } from "~/lib/same-item";
-import { pickOf } from "~/lib/scan-pick";
+import { isUnanswered, pickOf } from "~/lib/scan-pick";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
 import {
@@ -1398,11 +1405,15 @@ function moveFoodFlags(filing: Filing, { added, after }: Save): void {
  *   (`withLearnedClassifications`), it is the usual case. An alias that still
  *   has the product under its old id is moved to the one it has now, which is
  *   not a fix: it stays whoever's it was.
- * - **Your fix.** The line is another product than the first alias says, or than
- *   the scan picked. It lands on a row of its own product — a lower-ranked
- *   alias's, when one agrees, or its own printed name's — and this account's own
- *   alias is pointed there, so its next scan of the spelling follows the fix.
- *   Nobody else's scans change.
+ * - **Your answer.** The line is another product than the first alias says, or
+ *   than the scan picked, or it was picked by hand (`scanPick.answered`) and all
+ *   there is to agree with is a shared alias. It lands on a row of its own
+ *   product — an alias's, when one agrees, or its own printed name's — and this
+ *   account's own alias is pointed there, so its next scan of the spelling
+ *   follows and doesn't ask. Nobody else's scans change.
+ * - **Untouched.** The line is still what the scan picked, or what this account
+ *   had answered when the page was opened. An alias that says something else was
+ *   learned since, so it stands.
  * - **First sighting.** No alias applies: the line lands on its own row and
  *   teaches the global alias. A product the account added is taught to that
  *   account alone, and an old one to nobody.
@@ -1437,7 +1448,15 @@ function lineWrites(item: ReceiptLine, save: Save): WriteStatement[] {
 	if (!agreeing || filing.isAdded) save.filings.push(filing);
 	moveFoodFlags(filing, save);
 	const saved = { ...item, pantryRelevant: filing.pantryRelevant };
-	if (first !== undefined && first === agreeing) {
+	const { scanPick } = item;
+	const isAnswer = scanPick?.answered === true;
+	const isUntouched = !isAnswer && scanPick?.productId === key;
+	const isFix =
+		!isUntouched &&
+		(first === undefined
+			? scanPick !== undefined
+			: first.key !== key || (isAnswer && !first.own));
+	if (first !== undefined && first === agreeing && !isFix) {
 		return [insertReceiptItem(receiptId, first.productId, saved)];
 	}
 
@@ -1448,7 +1467,8 @@ function lineWrites(item: ReceiptLine, save: Save): WriteStatement[] {
 	const productId =
 		agreeing?.productId ?? productIdFor(filing.productTypeId, item.rawName);
 
-	if (normalizedName !== "") {
+	const isOvertaken = isUntouched && first !== undefined && first.key !== key;
+	if (normalizedName !== "" && !isOvertaken) {
 		const teach = (own: boolean) => {
 			writes.push(
 				own
@@ -1462,10 +1482,6 @@ function lineWrites(item: ReceiptLine, save: Save): WriteStatement[] {
 				),
 			]);
 		};
-		const isFix =
-			first === undefined
-				? item.scanPick !== undefined && item.scanPick.productId !== key
-				: first.key !== key;
 		const firstSighting = first === undefined || (!isFix && !first.own);
 		if (firstSighting && !filing.isAdded && !isOldProductId(key)) teach(false);
 		if (isFix || filing.isAdded || first?.own) teach(true);
@@ -1870,7 +1886,7 @@ function classificationOf(
 
 /**
  * The food flag follows the subcategory the same way it does when the reviewer
- * picks one (`updateItemField` in `receipt-draft.ts`): `OTHER / Not Food` is
+ * picks one (`setItemProduct` in `receipt-draft.ts`): `OTHER / Not Food` is
  * non-food, anything else is food.
  */
 const classified = (
@@ -1893,8 +1909,9 @@ const classified = (
  * a product to add which the account has added already.
  *
  * What the scan made of the name (`scanPick`) goes with it. An answer that is
- * the account's own is never questioned, so nothing is left to ask. A shared
- * one is checked against the printed name like a pick of the scan's.
+ * the account's own is never questioned: it stands in for the scan's pick, with
+ * nothing left to ask. A shared one is checked against the printed name like a
+ * pick of the scan's.
  *
  * Read-only: a store the receipt names but nothing was saved at yet is not
  * created, it just has no store-scoped aliases.
@@ -1903,18 +1920,77 @@ export async function withLearnedClassifications(
 	extracted: ExtractedReceipt,
 	userId: string,
 ): Promise<ExtractedReceipt> {
-	const { items } = extracted.receipt;
+	const learned = await readLearned(extracted, userId);
+	return {
+		...extracted,
+		receipt: {
+			...extracted.receipt,
+			items: extracted.receipt.items.map((item) => learned(item).item),
+		},
+	};
+}
+
+/**
+ * A parked review as it was left, apart from two things that have moved on:
+ *
+ * - a question the account has answered on another receipt since is answered;
+ * - a listed product in a review from before the list is shown under the name
+ *   and in the home it has there, as Save puts it there. Not when Save leaves
+ *   it, which is when it was learned as the old product (`fileItem`).
+ */
+export async function withParkedUpToDate(
+	draft: ReceiptDraft,
+	userId: string,
+): Promise<ReceiptDraft> {
+	const isOutdated = ({ item }: ReceiptItemDraft) =>
+		isUnanswered(item.scanPick) ||
+		(!item.scanPick && listedProductNamed(item.productType) !== undefined);
+	if (!draft.items.some(isOutdated)) return draft;
+
+	const learned = await readLearned(toExtractedReceipt(draft), userId);
+	const upToDate = (entry: ReceiptItemDraft): ReceiptItemDraft => {
+		if (!isOutdated(entry)) return entry;
+		const { item, isOwn, keys } = learned(entry.item);
+		if (isUnanswered(entry.item.scanPick)) {
+			return isOwn ? { ...entry, item } : entry;
+		}
+		const listed = listedProductNamed(entry.item.productType);
+		const key = productKeyOf(entry.item, () => false);
+		const stays = key !== listed?.id && key !== null && keys.has(key);
+		if (!listed || stays) return entry;
+		const alone = { ...draft, items: [entry] };
+		return setItemProduct(alone, entry.id, listed).items[0];
+	};
+	return { ...draft, items: draft.items.map(upToDate) };
+}
+
+/**
+ * How to read an item of a receipt with what was learned about its name,
+ * whether that came from the account itself, and every product (`keys`) the
+ * name was learned as.
+ */
+async function readLearned(
+	{ store: printedStore, receipt }: ExtractedReceipt,
+	userId: string,
+): Promise<
+	(item: ReceiptLine) => {
+		item: ReceiptLine;
+		isOwn: boolean;
+		keys: ReadonlySet<string>;
+	}
+> {
 	const [store, aliasRows, added] = await Promise.all([
-		findStore(extracted.store),
-		readLearnedAliases(userId, lineNames(items)),
+		findStore(printedStore),
+		readLearnedAliases(userId, lineNames(receipt.items)),
 		readAddedProducts(userId),
 	]);
-	if (aliasRows.length === 0 && added.size === 0) return extracted;
 	const learned = learnedAliasesFor(aliasRows, store?.id);
 	const isAdded = (nameKey: string) => added.has(nameKey);
 
-	const withLearned = (item: ReceiptLine): ReceiptLine => {
-		const alias = learned.get(normalizeProductName(item.rawName))?.find((row) =>
+	return (item) => {
+		const known = (
+			learned.get(normalizeProductName(item.rawName)) ?? []
+		).filter((row) =>
 			appliesTo(
 				{
 					own: row.userId !== null,
@@ -1923,14 +1999,19 @@ export async function withLearnedClassifications(
 				item,
 			),
 		);
+		const keys = new Set(
+			known.map((row) => storedProductKey(row.productType, isAdded)),
+		);
+		const asScanned = { item, isOwn: false, keys };
+		const [alias] = known;
 		const suggested = item.scanPick?.suggested;
 		const key = alias
 			? storedProductKey(alias.productType, isAdded)
 			: suggested && isAdded(subcategoryKey(suggested.name))
 				? addedProductKey(subcategoryKey(suggested.name))
 				: null;
-		if (key === null) return item;
-		const known = classificationOf(
+		if (key === null) return asScanned;
+		const classification = classificationOf(
 			key,
 			{
 				categoryId: alias?.categoryId ?? "",
@@ -1939,20 +2020,17 @@ export async function withLearnedClassifications(
 			},
 			added,
 		);
-		if (known === null) return item;
+		if (classification === null) return asScanned;
 		const { scanPick, ...rest } = item;
+		const isOwn = alias?.userId !== null;
 		const listed = listedProduct(key);
-		const ask = scanPick && listed && alias?.userId === null;
+		const pick =
+			listed && !isOwn ? pickOf(item.rawName, listed) : { productId: key };
 		return {
-			...rest,
-			...known,
-			...(ask && { scanPick: pickOf(item.rawName, listed) }),
+			item: { ...rest, ...classification, ...(scanPick && { scanPick: pick }) },
+			isOwn,
+			keys,
 		};
-	};
-
-	return {
-		...extracted,
-		receipt: { ...extracted.receipt, items: items.map(withLearned) },
 	};
 }
 

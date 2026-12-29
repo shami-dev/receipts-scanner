@@ -1,6 +1,6 @@
 /**
  * The same item on a user's other receipts: what the receipt editor offers to
- * change along when an item's category, subcategory or product type is fixed.
+ * change along when an item's product is fixed.
  *
  * "The same" is `normalizeProductName`'s answer, the one a scan is matched by:
  * capitals, accents, spacing and how a size is written don't count, another

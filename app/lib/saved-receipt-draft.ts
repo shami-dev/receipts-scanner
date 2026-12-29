@@ -9,6 +9,7 @@ import {
 	packSizeInput,
 	storedPackSize,
 } from "~/lib/pack-size";
+import { productTypeToSave } from "~/lib/product-type-match";
 import { formatDeposit } from "~/lib/receipt-deposits";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
 import {
@@ -153,7 +154,7 @@ function describeSizeChange(
 /**
  * Every way one line differs from how it was saved, each as one short phrase.
  * `elsewhere` says what the edit does to the same item on other receipts, and
- * goes with the category or product type, the only thing it is about.
+ * goes with the product, the only thing it is about.
  */
 function describeLineChanges(
 	before: ReceiptItemDraft,
@@ -169,16 +170,23 @@ function describeLineChanges(
 	if (was.rawName.trim() !== now.rawName.trim()) {
 		changes.push(`${lineLabel(before)} → ${name}`);
 	}
-	// A subcategory name reads better than a category, so it leads. A move to
-	// another category names both levels on each side — a subcategory is only
+	// Where it goes and whether it is food follow from the product, so they are
+	// only said when the product itself is the same: one of the account's own,
+	// moved. A subcategory name reads better than a category, so it leads. A move
+	// to another category names both levels on each side — a subcategory is only
 	// meaningful under its own category, and every category has its own list.
-	if (was.category !== now.category) {
+	const isOtherProduct = was.productType.trim() !== now.productType.trim();
+	const isMoved =
+		was.category !== now.category ||
+		was.subcategory.trim() !== now.subcategory.trim();
+	if (isOtherProduct) {
+		changes.push(
+			`${name}: ${productTypeToSave(was)} → ${productTypeToSave(now)}`,
+		);
+	} else if (was.category !== now.category) {
 		changes.push(`${name}: ${placeLabel(was)} → ${placeLabel(now)}`);
-	} else if (was.subcategory.trim() !== now.subcategory.trim()) {
+	} else if (isMoved) {
 		changes.push(`${name}: ${was.subcategory} → ${now.subcategory}`);
-	}
-	if (was.productType.trim() !== now.productType.trim()) {
-		changes.push(`${name}: ${was.productType} → ${now.productType}`);
 	}
 	if (elsewhere && changes.length > 0) {
 		changes.push(`${changes.pop()} (${elsewhere})`);
@@ -196,7 +204,11 @@ function describeLineChanges(
 			)}`,
 		);
 	}
-	if ((was.pantryRelevant !== false) !== (now.pantryRelevant !== false)) {
+	if (
+		!isOtherProduct &&
+		!isMoved &&
+		(was.pantryRelevant !== false) !== (now.pantryRelevant !== false)
+	) {
 		changes.push(
 			`${name}: marked ${now.pantryRelevant === false ? "non-food" : "food"}`,
 		);
