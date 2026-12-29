@@ -502,7 +502,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 					)}
 					{productTypeName && (
 						<FilterChip
-							label={`Product type: ${productTypeName}`}
+							label={`Product: ${productTypeName}`}
 							param="productType"
 						/>
 					)}

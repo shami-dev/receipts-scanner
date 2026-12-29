@@ -15,6 +15,7 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { createReceiptDraft, updateItemField } from "~/lib/receipt-draft";
 import { savedReceiptToExtraction } from "~/lib/saved-receipt-draft";
 
 /**
@@ -66,6 +67,11 @@ const BLACK_GARLIC = {
 	subcategory: "Fresh Vegetables",
 	productType: "Black garlic",
 } as const;
+
+const UNSURE_HAKE = {
+	productId: "frozen-hake",
+	choices: ["frozen-hake", "hake"],
+};
 
 function receipt(...items: Line[]): ExtractedReceipt {
 	return {
@@ -295,7 +301,7 @@ describe("a listed product", () => {
 
 describe("an item left without a product name", () => {
 	it("is the listed product its printed name is, wherever it was put", async () => {
-		// The page asks for a name first (`needsProductName`).
+		// The page asks for a product first (`productOf`).
 		const moved = { subcategory: "Cut Fruit & Vegetables", productType: "" };
 		await save(ME, line("BANANAS", moved));
 		expect(await saved()).toMatchObject([
@@ -385,8 +391,29 @@ describe("a product an account adds", () => {
 
 		const [item] = await open(ME, scanned);
 		expect(item).toMatchObject(BLACK_GARLIC);
-		expect(item).not.toHaveProperty("scanPick");
+		// Its own by now, so there is nothing left to ask.
+		expect(item.scanPick?.choices).toBeUndefined();
+		expect(item.scanPick?.productId).toEqual(expect.any(String));
 		expect(await open(OTHER, scanned)).toEqual([scanned]);
+	});
+
+	it("is asked about again once no receipt has it", async () => {
+		await save(ME, line("ALHO NEGRO", BLACK_GARLIC));
+		const [{ id }] = await db.select().from(schema.receipts);
+		await server.deleteReceiptForUser(ME, id);
+
+		const scanPick = {
+			productId: null,
+			choices: ["garlic"],
+			suggested: { name: "Black garlic" },
+		};
+		const other = line("DENTES ALHO NEGRO 80G", { ...BLACK_GARLIC, scanPick });
+		const same = line("ALHO NEGRO", { ...BLACK_GARLIC, scanPick });
+		const [asked, known] = await open(ME, other, same);
+		expect(asked).toEqual(other);
+		// The same printed name is still what the account said it was.
+		expect(known).toMatchObject(BLACK_GARLIC);
+		expect(known.scanPick?.choices).toBeUndefined();
 	});
 });
 
@@ -408,6 +435,29 @@ describe("what a save learns from a new scan", () => {
 		]);
 	});
 
+	it("remembers an unsure pick the account confirmed, and asks no more", async () => {
+		const asked = line("PESCADA", {
+			category: "FROZEN",
+			subcategory: "Frozen Meat & Fish",
+			productType: "Frozen hake",
+			scanPick: UNSURE_HAKE,
+		});
+		await save(ME, asked);
+		expect((await learned()).filter(({ userId }) => userId)).toEqual([]);
+
+		await save(ME, {
+			...asked,
+			scanPick: { ...UNSURE_HAKE, answered: true },
+		});
+		expect(await learned()).toContainEqual({
+			name: "PESCADA",
+			userId: ME,
+			typeId: "frozen-hake",
+		});
+		const [item] = await open(ME, asked);
+		expect(item.scanPick).toEqual({ productId: "frozen-hake" });
+	});
+
 	it("takes over a shared name that still means an old product", async () => {
 		const old = await oldProduct("BANANA", "Banana");
 		await learn("BANANA", old.productId);
@@ -426,7 +476,13 @@ describe("what a save learns from a new scan", () => {
 
 	it("leaves a shared name that means a listed product alone", async () => {
 		await save(ME, line("BANANA PAO", { productType: "Plantains" }));
+		// Left as the scan had it, an item says nothing about the name.
 		await save(OTHER, line("BANANA PAO", sure));
+		expect(await learned()).toEqual([
+			{ name: "BANANA PAO", userId: null, typeId: "plantains" },
+		]);
+		const picked = { scanPick: { ...sure.scanPick, answered: true as const } };
+		await save(OTHER, line("BANANA PAO", picked));
 		expect(await learned()).toEqual([
 			{ name: "BANANA PAO", userId: null, typeId: "plantains" },
 			{ name: "BANANA PAO", userId: OTHER, typeId: "bananas" },
@@ -456,8 +512,68 @@ describe("an account's own earlier answer", () => {
 				scanPick: { productId: "crisps", choices: ["crisps", "potatoes"] },
 			}),
 		);
-		expect(item).toMatchObject({ productType: "Potatoes" });
-		expect(item).not.toHaveProperty("scanPick");
+		expect(item).toMatchObject({
+			productType: "Potatoes",
+			scanPick: { productId: "potatoes" },
+		});
+		expect(item.scanPick).not.toHaveProperty("choices");
+	});
+
+	it("reaches a review that was parked with the question open", async () => {
+		const hake = {
+			category: "FROZEN",
+			subcategory: "Frozen Meat & Fish",
+			productType: "Frozen hake",
+			scanPick: UNSURE_HAKE,
+		} as const;
+		const asked = line("PESCADA", hake);
+		const parked = updateItemField(
+			createReceiptDraft(receipt(asked, line("BANANA"))),
+			1,
+			"rawName",
+			"BANANA DA MADEIRA",
+		);
+		expect(await server.withParkedUpToDate(parked, ME)).toEqual(parked);
+
+		const fresh = { category: "MEAT_SEAFOOD", productType: "Hake" } as const;
+		await save(
+			ME,
+			line("PESCADA", {
+				...fresh,
+				subcategory: "Fresh Fish & Seafood",
+				scanPick: { ...UNSURE_HAKE, answered: true },
+			}),
+		);
+		const since = await server.withParkedUpToDate(parked, ME);
+		expect(since.items[0].item).toMatchObject({
+			...fresh,
+			scanPick: { productId: "hake" },
+		});
+		expect(since.items[1]).toEqual(parked.items[1]);
+		// Someone else's answer isn't the account's.
+		expect(await server.withParkedUpToDate(parked, OTHER)).toEqual(parked);
+	});
+
+	it("isn't undone by a review that was opened before it", async () => {
+		const stale = line("BATATA", {
+			productType: "Crisps",
+			category: "SNACKS",
+			subcategory: "Crisps & Popcorn",
+			scanPick: { productId: "crisps" },
+		});
+		await save(
+			ME,
+			line("BATATA", {
+				productType: "Potatoes",
+				subcategory: "Fresh Vegetables",
+				scanPick: { productId: "crisps", answered: true },
+			}),
+		);
+		const own = async () =>
+			(await learned()).filter(({ userId }) => userId === ME);
+		expect(await own()).toMatchObject([{ typeId: "potatoes" }]);
+		await save(ME, stale);
+		expect(await own()).toMatchObject([{ typeId: "potatoes" }]);
 	});
 
 	it("still does when it names an old product, and is saved there", async () => {
@@ -493,6 +609,45 @@ describe("an account's own earlier answer", () => {
 		await save(ME, item);
 		expect(await learned()).toEqual([
 			{ name: "BANANA", userId: ME, typeId: "bananas" },
+		]);
+	});
+});
+
+describe("a review parked before the list", () => {
+	const inCans = {
+		category: "PANTRY",
+		subcategory: "Cans & Jars",
+		productType: "bananas",
+	} as const;
+	const parked = () =>
+		createReceiptDraft(
+			receipt(line("BANANA", inCans), line("ALHO NEGRO", BLACK_GARLIC)),
+		);
+
+	it("shows a listed product where Save puts it, and leaves the rest", async () => {
+		const { items } = await server.withParkedUpToDate(parked(), ME);
+		expect(items[0].item).toMatchObject({
+			rawName: "BANANA",
+			productType: "Bananas",
+			category: "PRODUCE",
+			subcategory: "Fresh Fruit",
+		});
+		expect(items[1]).toEqual(parked().items[1]);
+	});
+
+	it("leaves one that was learned as an old product, and so does Save", async () => {
+		const old = await oldProduct("BANANA", "Bananas", {
+			id: "PANTRY:cans-jars",
+			name: "Cans & Jars",
+		});
+		await learn("BANANA", old.productId, ME);
+
+		const draft = await server.withParkedUpToDate(parked(), ME);
+		expect(draft).toEqual(parked());
+		await save(ME, draft.items[0].item);
+		expect(await saved()).toMatchObject([{ typeId: old.typeId }]);
+		expect(await learned()).toEqual([
+			{ name: "BANANA", userId: ME, typeId: old.typeId },
 		]);
 	});
 });

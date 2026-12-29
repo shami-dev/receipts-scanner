@@ -335,6 +335,17 @@ export function canonicalizeSubcategory(
 	return BY_KEY.get(`${categoryId}:${subcategoryKey(value)}`)?.name ?? null;
 }
 
+/** "Dairy & Eggs → Cheese", or nothing while there is no such place. */
+export function placePath(place: {
+	category: CategoryId;
+	subcategory: string;
+}): string {
+	const name = canonicalizeSubcategory(place.category, place.subcategory);
+	return name === null
+		? ""
+		: `${CATEGORY_DISPLAY_NAMES[place.category]} → ${name}`;
+}
+
 /** Every subcategory something can be filed under, retired ones included. */
 export const ALL_SUBCATEGORIES: readonly Subcategory[] = [...BY_ID.values()];
 

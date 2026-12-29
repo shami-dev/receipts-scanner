@@ -32,8 +32,9 @@ import {
 	subcategoryIdFor,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
+import type { ScanPick } from "~/lib/scan-pick";
 
-/** The names an account has added, by the id of the subcategory each is in. */
+/** The names an account has added and uses, by the id of the subcategory each is in. */
 export type AddedNames = Record<string, string[]>;
 
 /** The part of an item that says what it is. */
@@ -113,19 +114,28 @@ export function storedProductKey(
 }
 
 /**
- * Whether an item has to be given a product name before it is saved. Without
- * one it goes by its printed name, and when that is a listed product's, such as
- * "BANANAS", it would go back to that product's home from wherever it was put.
+ * The name of the product an item is, or null while it still needs one: the
+ * scan found nothing on the list for it, or nothing names it.
+ *
+ * One saved without a product goes by its printed name. Not when that is a
+ * listed product's and the item is filed somewhere else, or nowhere: saving it
+ * would then move it to that product's home without a word.
  */
-export function needsProductName(item: FiledItem): boolean {
-	if (item.productType.trim() !== "") return false;
-	const listed = listedProductNamed(item.rawName);
+export function productOf(
+	item: FiledItem & { scanPick?: ScanPick },
+): string | null {
+	if (item.scanPick?.productId === null && !item.scanPick.answered) return null;
+	const name = productTypeToSave(item);
+	if (name === "") return null;
+	const listed = listedProductNamed(name);
+	if (!listed) return name;
 	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
-	return (
-		listed !== undefined &&
-		subcategory !== null &&
-		homeIdOf(listed) !== subcategoryIdFor(item.category, subcategory)
-	);
+	if (subcategory === null) return null;
+	const isNamed = item.productType.trim() !== "";
+	return isNamed ||
+		homeIdOf(listed) === subcategoryIdFor(item.category, subcategory)
+		? name
+		: null;
 }
 
 /** The id of the subcategory a listed product lives in. */

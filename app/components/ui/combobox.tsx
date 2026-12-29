@@ -17,20 +17,25 @@ interface ComboboxProps {
 	required?: boolean;
 }
 
+/** The list and one line of it. How tall each gets is the caller's to say. */
 export const COMBOBOX_POPUP =
-	"max-h-64 overflow-y-auto rounded-box border border-hairline bg-base-100 py-1 shadow-lg";
+	"overflow-y-auto rounded-box border border-hairline bg-base-100 py-1 shadow-lg";
 export const COMBOBOX_OPTION =
-	"cursor-pointer px-3 py-2 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary";
+	"cursor-pointer px-3 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary";
 
 /**
  * The text field with its Clear and caret buttons, inside an
- * `Autocomplete.Root`. Shared with `ProductTypeInput`, whose list is its own.
+ * `Autocomplete.Root`. Shared with `ProductInput`, whose list is its own.
  */
 export function ComboboxInput({
 	toneClass = "input-bordered",
+	clearLabel = "Clear",
+	triggerLabel = "Show suggestions",
 	...props
 }: Omit<ComponentProps<typeof Autocomplete.Input>, "className"> & {
 	toneClass?: string;
+	clearLabel?: string;
+	triggerLabel?: string;
 }) {
 	return (
 		<Autocomplete.InputGroup className="relative">
@@ -44,13 +49,13 @@ export function ComboboxInput({
 			    `Clear` is mounted beside it. */}
 			<div className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-1">
 				<Autocomplete.Clear
-					aria-label="Clear"
+					aria-label={clearLabel}
 					className="flex h-7 w-7 cursor-pointer items-center justify-center text-base-content/50 hover:text-base-content"
 				>
 					<XIcon aria-hidden className="h-3 w-3" />
 				</Autocomplete.Clear>
 				<Autocomplete.Trigger
-					aria-label="Show suggestions"
+					aria-label={triggerLabel}
 					className="flex h-7 w-7 cursor-pointer items-center justify-center text-base-content/50"
 				>
 					<CaretDownIcon aria-hidden className="h-3 w-3" />
@@ -106,7 +111,7 @@ export function Combobox({
 			/>
 			<Autocomplete.Portal>
 				<Autocomplete.Positioner sideOffset={2} className="w-(--anchor-width)">
-					<Autocomplete.Popup className={COMBOBOX_POPUP}>
+					<Autocomplete.Popup className={`max-h-64 ${COMBOBOX_POPUP}`}>
 						<Autocomplete.Empty className="px-3 py-2 text-xs text-base-content/50">
 							{emptyMessage ?? "No matches"}
 						</Autocomplete.Empty>
@@ -115,7 +120,7 @@ export function Combobox({
 								<Autocomplete.Item
 									key={option}
 									value={option}
-									className={COMBOBOX_OPTION}
+									className={`py-2 ${COMBOBOX_OPTION}`}
 								>
 									{option}
 								</Autocomplete.Item>

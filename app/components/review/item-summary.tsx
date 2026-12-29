@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 interface ItemSummaryProps {
-	/** The product type, else the printed name, else a placeholder. */
+	/** The product, else the printed name, else a placeholder. */
 	title: string;
 	/** The line total as it should read, e.g. "€1.56", "Free" or "—". */
 	priceText: string;
@@ -13,7 +13,7 @@ interface ItemSummaryProps {
 	printedName?: string;
 	/** "Category → Subcategory", or "" when neither is known yet. */
 	categoryPath: string;
-	/** A to-do line, e.g. "Needs name and price". */
+	/** A to-do line, e.g. "Needs a product and a price". */
 	note?: string;
 	badges?: ReactNode;
 }
@@ -47,17 +47,17 @@ export function ItemSummary({
 					{title}
 				</span>
 				{printedName && printedName !== title && (
-					<span className="break-words text-xs text-base-content/70">
+					<span className="text-pretty break-words text-xs text-base-content/70">
 						{printedName}
 					</span>
 				)}
 				{categoryPath && (
-					<span className="break-words text-xs text-base-content/70">
+					<span className="text-pretty break-words text-xs text-base-content/70">
 						{categoryPath}
 					</span>
 				)}
 				{note && (
-					<span className="break-words text-xs text-base-content/70">
+					<span className="text-pretty break-words text-xs text-base-content/70">
 						{note}
 					</span>
 				)}

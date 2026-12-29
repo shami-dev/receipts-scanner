@@ -7,7 +7,11 @@ import { guessProducts, type ProductGuess } from "~/lib/product-guess";
 import type { ListedProduct, ListedProductId } from "~/lib/product-list";
 
 export interface ScanPick {
-	/** The product picked from the list, or null when nothing on it fits. */
+	/**
+	 * The product picked from the list, or null when nothing on it fits. For an
+	 * item the account has answered before it is that answer, which can be any
+	 * product's key (`product-filing.ts`).
+	 */
 	productId: string | null;
 	/**
 	 * Listed products to ask about, the best first. Beside a pick, up to four
@@ -21,6 +25,17 @@ export interface ScanPick {
 		/** Where it would go, if the scan could say. An id, as a subcategory's name can change. */
 		subcategoryId?: string;
 	};
+	/** Set once someone has picked a product on review, the scan's own included. */
+	answered?: true;
+}
+
+/** Whether the scan left something to ask that nobody has answered yet. */
+export function isUnanswered(pick: ScanPick | undefined): boolean {
+	return (
+		pick !== undefined &&
+		!pick.answered &&
+		(pick.productId === null || pick.choices !== undefined)
+	);
 }
 
 /** How sure a printed-name match has to be before it questions a pick. */
@@ -34,7 +49,7 @@ const MAX_CLOSEST = 3;
  * The matches worth offering: the strong ones, and weaker ones from the same
  * subcategory as the best.
  */
-function worthOffering(guesses: ProductGuess[]): ListedProductId[] {
+export function worthOffering(guesses: ProductGuess[]): ListedProductId[] {
 	const [best] = guesses;
 	return guesses
 		.filter(

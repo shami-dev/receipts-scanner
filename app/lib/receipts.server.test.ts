@@ -377,6 +377,38 @@ describe("listAddedProductNames", () => {
 			"PRODUCE:fresh-fruit": ["Snake fruit"],
 		});
 	});
+
+	it("leaves out one no receipt of the account has any more", async () => {
+		const withProduct = (productType: string) =>
+			receipt("Loja A", [line({ rawName: "LIMA CAVIAR", productType })]);
+		const offeredTo = (userId: string) =>
+			receiptsServer.listAddedProductNames(userId);
+		const offered = { "PRODUCE:fresh-fruit": ["Finger limes"] };
+		await confirm(withProduct("Finger limes"));
+		const [{ id }] = await db.select().from(schema.receipts);
+		// Another account with one by the same name keeps its own.
+		await confirmAs(OTHER_USER_ID, withProduct("Finger limes"));
+		expect(await offeredTo(USER_ID)).toEqual(offered);
+
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			id,
+			withProduct("Bananas"),
+		);
+		expect(await offeredTo(USER_ID)).toEqual({});
+		expect(await offeredTo(OTHER_USER_ID)).toEqual(offered);
+
+		// Named so again, it is back, and still one product.
+		await receiptsServer.updateReceiptForUser(
+			USER_ID,
+			id,
+			withProduct("Finger limes"),
+		);
+		expect(await offeredTo(USER_ID)).toEqual(offered);
+
+		await receiptsServer.deleteReceiptForUser(USER_ID, id);
+		expect(await offeredTo(USER_ID)).toEqual({});
+	});
 });
 
 describe("product resolution", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	closeProductType,
+	hasSameWords,
 	savedProductType,
-	searchProductTypes,
 	tidyProductType,
 } from "~/lib/product-type-match";
 
@@ -78,70 +78,38 @@ describe("closeProductType", () => {
 	});
 });
 
+describe("hasSameWords", () => {
+	it.each([
+		["Shiitake dried", "Dried shiitake"],
+		["Tomato cherry", "Cherry tomatoes"],
+		["Shitake dried", "Dried shiitake"],
+		["Milk Chocolate", "Chocolate Milk"],
+		["Banana", "Bananas"],
+		["Icecream", "Ice Cream"],
+	])("finds the words of %j in %j, either way round", (a, b) => {
+		expect(hasSameWords(a, b)).toBe(true);
+		expect(hasSameWords(b, a)).toBe(true);
+	});
+
+	it.each([
+		["Shiitake", "Dried shiitake"],
+		["Green apples", "Apples red"],
+		["Milk milk", "Oat milk"],
+		["B12 vitamin", "Vitamin B6"],
+		// Two slips are two too many.
+		["Yogurt brocoli", "Broccoli yoghurt"],
+		["", ""],
+	])("tells %j from %j", (a, b) => {
+		expect(hasSameWords(a, b)).toBe(false);
+		expect(hasSameWords(b, a)).toBe(false);
+	});
+});
+
 describe("savedProductType", () => {
 	it("finds the saved spelling Save would file the name under", () => {
 		expect(savedProductType("ice-cream", ["Ice Cream"])).toBe("Ice Cream");
 		expect(savedProductType("Banana", ["Bananas"])).toBeUndefined();
 		expect(savedProductType("", ["…"])).toBeUndefined();
-	});
-});
-
-describe("searchProductTypes", () => {
-	const fruit = ["Lemons", "Bananas", "Apples", "Figs", "Baby Bananas"];
-
-	it("puts the closest saved name first and offers to add the typed one", () => {
-		expect(searchProductTypes(" Banana ", fruit)).toEqual({
-			names: ["Bananas", "Baby Bananas"],
-			add: "Banana",
-			sure: true,
-		});
-		expect(searchProductTypes("Bannana", fruit)).toEqual({
-			names: ["Bananas"],
-			add: "Bannana",
-			sure: true,
-		});
-	});
-
-	it("offers nothing to add for a name on the list, however it is typed", () => {
-		expect(searchProductTypes("BANANAS", fruit)).toEqual({
-			names: ["Bananas", "Baby Bananas"],
-			add: null,
-			sure: true,
-		});
-	});
-
-	it("finishes the word being typed, before names that only contain it", () => {
-		expect(searchProductTypes("Le", fruit)).toMatchObject({
-			names: ["Lemons", "Apples"],
-			sure: false,
-		});
-	});
-
-	it("doesn't let Enter swap a whole name for a longer one", () => {
-		const search = searchProductTypes("Cream", ["Sour Cream", "Cream Cheese"]);
-		expect(search.names).toEqual(["Cream Cheese", "Sour Cream"]);
-		expect(search.add).toBe("Cream");
-		expect(search.sure).toBe(false);
-		expect(searchProductTypes("Grape", ["Grapefruit"])).toEqual({
-			names: ["Grapefruit"],
-			add: "Grape",
-			sure: false,
-		});
-	});
-
-	it("offers only the new name when nothing matches", () => {
-		expect(searchProductTypes("Dragon  Fruit", fruit)).toEqual({
-			names: [],
-			add: "Dragon Fruit",
-			sure: true,
-		});
-	});
-
-	it("offers nothing for text with no letters in it", () => {
-		expect(searchProductTypes(" & ", fruit)).toMatchObject({
-			names: [],
-			add: null,
-		});
 	});
 });
 

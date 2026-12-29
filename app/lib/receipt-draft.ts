@@ -8,6 +8,7 @@ import {
 	tidyPackSize,
 } from "~/lib/pack-size";
 import { readTypedPackSize } from "~/lib/product-name";
+import { productTypeToSave } from "~/lib/product-type-match";
 import { splitDepositLines } from "~/lib/receipt-deposits";
 import {
 	isStorableCents,
@@ -15,7 +16,11 @@ import {
 	TOO_MUCH_CENTS,
 } from "~/lib/receipt-limits";
 import { printedUnitPriceCents } from "~/lib/receipt-net-price";
-import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
+import {
+	type CategoryId,
+	isNotFood,
+	subcategoryKey,
+} from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 import { chainKeyOf } from "~/lib/store-chain";
 import { canonicalStoreName } from "~/lib/store-name";
@@ -46,16 +51,14 @@ export type ReceiptItemDraft = {
 	 * scan produced. Such a row is typed from the paper rather than checked
 	 * against a reading, so it gets a shorter form, starts blank, must be
 	 * finished before Save (`missingItemFields`), and leaves the totals
-	 * alone when removed (`removeItem`). `categoryChosen` records whether the
-	 * category was actually picked — `item.category` has to hold *some* valid
-	 * id from the start, and "OTHER" sitting there untouched is not a choice.
+	 * alone when removed (`removeItem`).
 	 */
-	manual?: { categoryChosen: boolean };
+	manual?: true;
 	/**
 	 * The editor of a saved receipt only: the user asked for this item's
-	 * category, subcategory and product type on their other receipts with the
-	 * same item too. Kept while there is nothing to change (`same-item.ts`), so
-	 * that a product type still being typed doesn't untick it.
+	 * product on their other receipts with the same item too. Kept while there
+	 * is nothing to change (`same-item.ts`), so that trying another product and
+	 * coming back doesn't untick it.
 	 */
 	changeElsewhere?: boolean;
 	/**
@@ -266,9 +269,10 @@ function quantityInputFor(
 /**
  * A blank row, built fresh each time so no two rows share an object. A row a
  * user typed has no printed tax class to report, and `"?"` says so — an empty
- * string would claim the receipt showed one. Subcategory starts empty: the
- * reviewer picks one from the category's list before Save
- * (`missingItemFields`).
+ * string would claim the receipt showed one. Subcategory starts empty: it
+ * comes with the product, which has to be picked before Save
+ * (`missingItemFields`). "OTHER" is only there because a category can't be
+ * blank, so nothing is shown for it until then.
  */
 function createEmptyItem(): ExtractedReceiptItem {
 	return {
@@ -445,12 +449,13 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
 /**
  * A draft parked with "Review later", ready to edit again. One parked before
  * unprinted unit prices were worked out still holds "0.00" as their text, and
- * one parked before weights moved to Size holds them in Qty.
+ * one parked before weights moved to Size holds them in Qty. A hand-added item
+ * parked with a product but no name takes the product's, as one does now.
  */
 export function resumeReceiptDraft(draft: ReceiptDraft): ReceiptDraft {
 	return {
 		...draft,
-		items: draft.items.map((entry) =>
+		items: draft.items.map(withHandAddedName).map((entry) =>
 			withWorkedOutUnitPrice(
 				isMeasuredUnit(entry.item.unit)
 					? {
@@ -462,6 +467,13 @@ export function resumeReceiptDraft(draft: ReceiptDraft): ReceiptDraft {
 			),
 		),
 	};
+}
+
+function withHandAddedName(entry: ReceiptItemDraft): ReceiptItemDraft {
+	const { rawName, productType } = entry.item;
+	return entry.manual && rawName.trim() === ""
+		? { ...entry, item: { ...entry.item, rawName: productType } }
+		: entry;
 }
 
 export function toExtractedReceipt(draft: ReceiptDraft): ExtractedReceipt {
@@ -672,7 +684,8 @@ function mapItem(
  * `commitItemPrice` are the way in. `quantity`, `unit` and `packSize` are what
  * the Qty and Size fields say between them, so they only change together —
  * `updateItemQuantityInput` / `commitItemQuantity` and `updateItemPackSizeInput`
- * / `commitItemPackSize` are the way in.
+ * / `commitItemPackSize` are the way in. What the item is and where it is filed
+ * change together too, with `setItemProduct` and `setItemPlace`.
  */
 export type EditableItemField = Exclude<
 	keyof ExtractedReceiptItem,
@@ -683,6 +696,9 @@ export type EditableItemField = Exclude<
 	| "quantity"
 	| "unit"
 	| "packSize"
+	| "category"
+	| "subcategory"
+	| "productType"
 >;
 
 export function updateItemField<Field extends EditableItemField>(
@@ -691,29 +707,84 @@ export function updateItemField<Field extends EditableItemField>(
 	field: Field,
 	value: ExtractedReceiptItem[Field],
 ): ReceiptDraft {
+	return mapItem(draft, id, (entry) => ({
+		...entry,
+		item: { ...entry.item, [field]: value },
+	}));
+}
+
+/** Where a product lives, which is where its items are filed. */
+export interface ItemPlace {
+	category: CategoryId;
+	/** Blank for a new product nobody has found a place for yet. */
+	subcategory: string;
+}
+
+/**
+ * Someone picked a product for the item. Its place comes with it, and so does
+ * whether it is food, so the four can't disagree. Picking the one that was
+ * there already is an answer too (`ScanPick.answered`).
+ *
+ * A hand-added item has no field for the name on the receipt, so it goes by its
+ * product's, unless it was given one before.
+ */
+export function setItemProduct(
+	draft: ReceiptDraft,
+	id: number,
+	product: ItemPlace & { name: string },
+): ReceiptDraft {
 	return mapItem(draft, id, (entry) => {
-		const item = { ...entry.item, [field]: value };
-		const taxonomy = field === "category" || field === "subcategory";
-		if (taxonomy) {
-			// A subcategory only means something under its own category, so a
-			// new category clears one that isn't on its list — the select then
-			// asks for a fresh pick instead of showing a pair Save would refuse.
-			if (canonicalizeSubcategory(item.category, item.subcategory) === null) {
-				item.subcategory = "";
-			}
-			// "Not food" is a place in the taxonomy (`OTHER / Not Food`), and
-			// the flag follows it both ways: filing an item there takes it out of
-			// the food insights, and filing it anywhere else puts it back.
-			item.pantryRelevant = !isNotFood(item);
-		}
+		const { rawName, productType, scanPick } = entry.item;
+		const { name, category, subcategory } = product;
+		const followsProduct =
+			entry.manual && (rawName.trim() === "" || rawName === productType);
 		return {
 			...entry,
-			item,
-			...(entry.manual && field === "category"
-				? { manual: { categoryChosen: true } }
-				: {}),
+			item: {
+				...entry.item,
+				rawName: followsProduct ? name : rawName,
+				productType: name,
+				category,
+				subcategory,
+				pantryRelevant: !isNotFood(product),
+				...(scanPick && { scanPick: { ...scanPick, answered: true } }),
+			},
 		};
 	});
+}
+
+/**
+ * Moves the product of an item, one that isn't on the list, somewhere else. It
+ * has one home, so every item of it on the receipt goes along.
+ */
+export function setItemPlace(
+	draft: ReceiptDraft,
+	id: number,
+	{ category, subcategory }: ItemPlace,
+): ReceiptDraft {
+	const moved = draft.items.find((entry) => entry.id === id)?.item;
+	if (!moved) return draft;
+	const nameKey = subcategoryKey(productTypeToSave(moved));
+	const isMoved = ({ item }: ReceiptItemDraft) =>
+		subcategoryKey(productTypeToSave(item)) === nameKey &&
+		item.category === moved.category &&
+		item.subcategory === moved.subcategory;
+	return {
+		...draft,
+		items: draft.items.map((entry) =>
+			entry.id === id || isMoved(entry)
+				? {
+						...entry,
+						item: {
+							...entry.item,
+							category,
+							subcategory,
+							pantryRelevant: !isNotFood({ category, subcategory }),
+						},
+					}
+				: entry,
+		),
+	};
 }
 
 export function setChangeElsewhere(
@@ -1055,7 +1126,7 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 				quantityInput: "1",
 				unitInput: "",
 				totalInput: "",
-				manual: { categoryChosen: false },
+				manual: true,
 			},
 		],
 		nextItemId: draft.nextItemId + 1,
