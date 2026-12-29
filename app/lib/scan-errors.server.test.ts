@@ -209,12 +209,7 @@ describe("a sentence the app wrote itself", () => {
 					answer({
 						isPurchase: false,
 						items: [
-							{
-								category: "PANTRY",
-								subcategory: "Soups & Stock",
-								productType: "Soup",
-								pantryRelevant: true,
-							},
+							{ product: "Soup", suggestedName: "", suggestedSubcategory: "" },
 						],
 					}),
 				),
