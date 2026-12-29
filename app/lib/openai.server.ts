@@ -5,6 +5,7 @@ import type {
 	ResponseInputImage,
 } from "openai/resources/responses/responses";
 import { z } from "zod";
+import { describeError } from "./describe-error";
 import { requireOpenAIEnv } from "./env.server";
 import {
 	mapOpenAiReceipt,
@@ -52,10 +53,27 @@ import { type ReconciliationResult, reconcileReceipt } from "./reconciliation";
  * The ceiling above this one is the serverless function's own limit, which is a
  * Vercel project setting rather than anything in this repo. Worst case here is
  * `timeout x (retries + 1)` per call, twice per receipt; that has to stay under
- * it, so raising either number means raising the platform limit first.
+ * it, so raising either number means raising the platform limit first. The
+ * second read (`readAgain`) is not in that sum: it only follows a quick first
+ * one, and has a limit of its own.
  */
 const OPENAI_TIMEOUT_MS = 90_000;
 const OPENAI_MAX_RETRIES = 1;
+
+/**
+ * When a receipt that doesn't add up is read a second time, and for how long.
+ *
+ * Both reads and the classification share the 120s `ingestReceiptFile` gives
+ * a file, and running out of it fails the file and deletes the upload — so a
+ * second read that ran long would lose a receipt the first had already read.
+ * These two leave the classification at least 25s. That should be plenty, but
+ * it is not a guarantee: its own limit is `OPENAI_TIMEOUT_MS`.
+ *
+ * Of 48 stored bench reads of this model and effort, about 40 took under 50s
+ * and the slowest 77s.
+ */
+const SECOND_READ_MAX_FIRST_MS = 50_000;
+const SECOND_READ_TIMEOUT_MS = 45_000;
 
 function getOpenAIClient(): OpenAI {
 	return new OpenAI({
@@ -523,16 +541,26 @@ function imageContent(base64: string, mimeType: string): ResponseInputImage {
 	};
 }
 
+/** One read of a receipt: settled, checked, and the model's own answer. */
+type ReceiptRead = {
+	receipt: CanonicalReceipt;
+	reconciliation: ReconciliationResult;
+	output: unknown;
+};
+
+/** Whether the items come to the total paid, whatever the other checks say. */
+function addsUp(read: ReceiptRead): boolean {
+	return !read.reconciliation.failures.some(
+		(failure) => failure.oracle === "total",
+	);
+}
+
 async function extractOneReceipt(
 	client: OpenAI,
 	filename: string,
 	data: Buffer,
 	mimeType: string,
-): Promise<{
-	receipt: CanonicalReceipt;
-	reconciliation: ReconciliationResult;
-	output: unknown;
-}> {
+): Promise<ReceiptRead> {
 	const base64 = data.toString("base64");
 
 	// Images take the measured path. PDFs do not: the bench's `openai-vision`
@@ -550,27 +578,119 @@ async function extractOneReceipt(
 				}
 			: imageContent(base64, mimeType);
 
+	const startedAt = Date.now();
+	const first = await readReceipt(client, filename, fileContent);
+	const read =
+		(await readAgain(
+			client,
+			filename,
+			fileContent,
+			first,
+			Date.now() - startedAt,
+		)) ?? first;
+
+	if (!read.reconciliation.ok) {
+		console.warn(
+			`"${filename}" does not reconcile:`,
+			read.reconciliation.failures
+				.map((f) => `${f.oracle}: ${f.message}`)
+				.join("; "),
+		);
+	}
+	return read;
+}
+
+/**
+ * Reads the receipt once more when the first read doesn't add up, and returns
+ * that read only if it does. `undefined` means keep the first.
+ *
+ * What the model misses, it misses at random. Scanned five times, one Lidl
+ * receipt lost the same two discount lines once and came back right four
+ * times. In the bench's stored runs of this model family, 10 of 12 second
+ * reads of a receipt that hadn't added up did, and all 10 had every amount
+ * right.
+ *
+ * It is the same request over again, with no mention of the first answer:
+ * shown its own JSON, `gpt-4o` handed it back unchanged every time
+ * (`bench/results/repair-strategies.md`; not measured on this model). The
+ * total may differ between the two reads, since a misread total is one of the
+ * things this puts right.
+ *
+ * An error or a timeout here keeps the first read. What it does use up is time
+ * the classification shares — see `SECOND_READ_TIMEOUT_MS`.
+ */
+async function readAgain(
+	client: OpenAI,
+	filename: string,
+	fileContent: ResponseInputContent,
+	first: ReceiptRead,
+	firstMs: number,
+): Promise<ReceiptRead | undefined> {
+	if (addsUp(first)) return undefined;
+	// Nothing paid is what a coupon looks like, and is what gets it refused
+	// (`receipt-purchase-check.ts`). A second try at one could only make up a
+	// total that fits its made-up items, and get it past that check.
+	if (first.receipt.totalPaidCents <= 0) return undefined;
+
+	const seconds = (ms: number) => `${Math.round(ms / 1000)}s`;
+	if (firstMs > SECOND_READ_MAX_FIRST_MS) {
+		console.warn(
+			`Second read of "${filename}" skipped: the first took ${seconds(firstMs)}`,
+		);
+		return undefined;
+	}
+
+	const startedAt = Date.now();
+	try {
+		const second = await readReceipt(client, filename, fileContent, {
+			// A signal, not the SDK's `timeout`: that one stops counting when the
+			// response starts, and an answer can still stall after it.
+			signal: AbortSignal.timeout(SECOND_READ_TIMEOUT_MS),
+			maxRetries: 0,
+		});
+		const kept = addsUp(second);
+		console.warn(
+			`Second read of "${filename}" ${kept ? "adds up, kept" : "doesn't add up either, first kept"} (${seconds(Date.now() - startedAt)})`,
+		);
+		return kept ? second : undefined;
+	} catch (error) {
+		console.warn(
+			`Second read of "${filename}" failed after ${seconds(Date.now() - startedAt)}, first kept: ${describeError(error)}`,
+		);
+		return undefined;
+	}
+}
+
+async function readReceipt(
+	client: OpenAI,
+	filename: string,
+	fileContent: ResponseInputContent,
+	options?: { signal: AbortSignal; maxRetries: number },
+): Promise<ReceiptRead> {
 	const response = await withReadableSchemaError(filename, () =>
-		client.responses.parse({
-			model: EXTRACTION_MODEL,
-			instructions: EXTRACTION_PROMPT,
-			input: [
-				{
-					role: "user",
-					content: [
-						{ type: "input_text", text: extractionRequest() },
-						fileContent,
-					],
+		client.responses.parse(
+			{
+				model: EXTRACTION_MODEL,
+				instructions: EXTRACTION_PROMPT,
+				input: [
+					{
+						role: "user",
+						content: [
+							{ type: "input_text", text: extractionRequest() },
+							fileContent,
+						],
+					},
+				],
+				// No `temperature`: the reasoning-era models reject any value but the
+				// default with a 400 rather than ignoring it.
+				reasoning: { effort: EXTRACTION_REASONING_EFFORT },
+				text: {
+					format: zodTextFormat(openaiReceiptSchema, "receipt"),
+					verbosity: EXTRACTION_VERBOSITY,
 				},
-			],
-			// No `temperature`: the reasoning-era models reject any value but the
-			// default with a 400 rather than ignoring it.
-			reasoning: { effort: EXTRACTION_REASONING_EFFORT },
-			text: {
-				format: zodTextFormat(openaiReceiptSchema, "receipt"),
-				verbosity: EXTRACTION_VERBOSITY,
 			},
-		}),
+			options,
+		),
 	);
 
 	const message = response.output.find((item) => item.type === "message");
@@ -620,15 +740,9 @@ async function extractOneReceipt(
 	// Restores — and widens — the items-versus-total check the previous
 	// extractor did by hand. These are the same four oracles the bench scores
 	// with, over the receipt's own printed numbers.
-	const check = reconcileReceipt(toReconciliationReceipt(receipt));
-	if (!check.ok) {
-		console.warn(
-			`"${filename}" does not reconcile:`,
-			check.failures.map((f) => `${f.oracle}: ${f.message}`).join("; "),
-		);
-	}
+	const reconciliation = reconcileReceipt(toReconciliationReceipt(receipt));
 
-	return { receipt, reconciliation: check, output: parsed };
+	return { receipt, reconciliation, output: parsed };
 }
 
 async function classifyReceipt(
@@ -682,7 +796,8 @@ export function separateDeposits(items: CanonicalLine[]): {
 /**
  * Extracts structured receipt data from one or more PDF/JPEG/PNG buffers
  * using OpenAI. Two passes per file: Pass 1 reads the file for what's
- * literally printed (store, items, prices, date, total); Pass 2 classifies
+ * literally printed (store, items, prices, date, total), a second time if the
+ * items don't come to the total; Pass 2 classifies
  * each item's raw name into the taxonomy over text only — flagging any line
  * that is not food — and judges whether the slip is a purchase at all, so all
  * of that can later be improved and re-run without re-reading any file.
