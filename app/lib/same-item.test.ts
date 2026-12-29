@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import {
 	createReceiptDraft,
-	type EditableItemField,
 	removeItem,
 	setChangeElsewhere,
+	setItemProduct,
 	updateItemField,
 } from "~/lib/receipt-draft";
 import {
@@ -55,12 +55,19 @@ const draft = createReceiptDraft({
 });
 const [saved] = draft.items;
 
-function edit(...changes: [EditableItemField, string][]) {
-	return changes.reduce(
-		(current, [field, value]) =>
-			updateItemField(current, saved.id, field, value),
-		draft,
-	).items[0];
+function edit(changes: Partial<ExtractedReceiptItem>) {
+	const {
+		rawName,
+		productType: name,
+		category,
+		subcategory,
+	} = {
+		...eggWhites,
+		...changes,
+	};
+	const renamed = updateItemField(draft, saved.id, "rawName", rawName);
+	return setItemProduct(renamed, saved.id, { name, category, subcategory })
+		.items[0];
 }
 
 describe("findSameItems", () => {
@@ -99,38 +106,35 @@ describe("otherReceiptsToChange", () => {
 		expect(
 			otherReceiptsToChange(
 				saved,
-				edit(["productType", "Liquid Egg Whites"]),
+				edit({ productType: "Liquid Egg Whites" }),
 				sameItems,
 			),
 		).toBe(2);
 		expect(
 			otherReceiptsToChange(
 				saved,
-				edit(["category", "OTHER"], ["subcategory", "Other Food"]),
+				edit({ category: "OTHER", subcategory: "Other Food" }),
 				sameItems,
 			),
 		).toBe(3);
 	});
 
-	it.each<[string, [EditableItemField, string][]]>([
-		["nothing changed", []],
-		["only its capitals changed", [["productType", "pasteurized egg whites"]]],
-		["no subcategory is picked yet", [["category", "PRODUCE"]]],
+	it.each<[string, Partial<ExtractedReceiptItem>]>([
+		["nothing changed", {}],
+		["only its capitals changed", { productType: "pasteurized egg whites" }],
+		["it has no place yet", { category: "PRODUCE", subcategory: "" }],
 		[
 			"it was given another name",
-			[
-				["productType", "Liquid Egg Whites"],
-				["rawName", "Gema de ovo"],
-			],
+			{ productType: "Liquid Egg Whites", rawName: "Gema de ovo" },
 		],
 	])("offers nothing when %s", (_, changes) => {
-		expect(otherReceiptsToChange(saved, edit(...changes), sameItems)).toBe(0);
+		expect(otherReceiptsToChange(saved, edit(changes), sameItems)).toBe(0);
 	});
 
 	it("offers nothing when a product the account added is only moved", () => {
 		// It has one home, so the other receipts follow by themselves.
 		const added = { "DAIRY:eggs": ["Pasteurized Egg Whites"] };
-		const moved = edit(["category", "OTHER"], ["subcategory", "Other Food"]);
+		const moved = edit({ category: "OTHER", subcategory: "Other Food" });
 		expect(otherReceiptsToChange(saved, moved, sameItems, added)).toBe(0);
 		expect(otherReceiptsToChange(saved, moved, sameItems)).toBe(3);
 	});
@@ -139,7 +143,7 @@ describe("otherReceiptsToChange", () => {
 		expect(
 			otherReceiptsToChange(
 				undefined,
-				edit(["productType", "Liquid Egg Whites"]),
+				edit({ productType: "Liquid Egg Whites" }),
 				sameItems,
 			),
 		).toBe(0);
@@ -162,8 +166,12 @@ describe("changesElsewhere", () => {
 		[eggWhites.rawName],
 		[elsewhere("a", eggWhites.rawName), elsewhere("b", eggWhites.rawName)],
 	);
-	const retype = (current: typeof twice, id: number, productType: string) =>
-		updateItemField(current, id, "productType", productType);
+	const retype = (current: typeof twice, id: number, name: string) =>
+		setItemProduct(current, id, {
+			name,
+			category: "DAIRY",
+			subcategory: "Eggs",
+		});
 
 	it("offers, but changes nothing until it is ticked", () => {
 		const edited = retype(twice, firstId, "Liquid Egg Whites");

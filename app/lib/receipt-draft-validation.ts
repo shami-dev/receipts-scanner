@@ -5,7 +5,7 @@
 
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import { isPackSizeReadable } from "~/lib/pack-size";
-import { needsProductName } from "~/lib/product-filing";
+import { productOf } from "~/lib/product-filing";
 import {
 	type ReceiptDraft,
 	type ReceiptItemDraft,
@@ -15,44 +15,61 @@ import {
 import { isStorableCents, isStorableQuantity } from "~/lib/receipt-limits";
 import { canonicalizeSubcategory } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
+import { isUnanswered } from "~/lib/scan-pick";
 
-export type ManualItemField =
-	| "name"
-	| "quantity"
-	| "price"
-	| "category"
-	| "subcategory"
-	| "productType";
+export type MissingItemField = "product" | "category" | "quantity" | "price";
 
 /**
  * What an item still needs before it can be saved — empty for a finished one.
  *
- * Every item needs a subcategory from its category's list: the list is
- * closed, and an item Pass 2 could not place arrives with none, so this is
- * where the reviewer is asked to choose. One whose printed name is a product
- * that lives somewhere else needs a product type (`needsProductName`). A
- * hand-added item (`entry.manual`)
- * also needs a name, a positive quantity, a price and a chosen category —
- * without them it would save as a nameless, free "Other". A scanned item's
- * other blanks are the scan's, and are flagged by the row itself instead.
+ * Every item needs a product (`productOf`), and that product a place. One on
+ * the list has its own; one that isn't may have none yet, and then its category
+ * is asked for. A hand-added item (`entry.manual`) also needs a positive
+ * quantity and a price — without them it would save as a free one. A scanned
+ * item's other blanks are the scan's, and are flagged by the row itself instead.
  */
-export function missingItemFields(entry: ReceiptItemDraft): ManualItemField[] {
-	const missing: ManualItemField[] = [];
+export function missingItemFields(entry: ReceiptItemDraft): MissingItemField[] {
+	const { item } = entry;
+	const missing: MissingItemField[] = [];
+	if (productOf(item) === null) missing.push("product");
+	else if (canonicalizeSubcategory(item.category, item.subcategory) === null) {
+		missing.push("category");
+	}
 	if (entry.manual) {
-		if (entry.item.rawName.trim() === "") missing.push("name");
-		if (entry.item.quantity === null || entry.item.quantity <= 0)
-			missing.push("quantity");
-		if (entry.item.totalPriceCents <= 0) missing.push("price");
-		if (!entry.manual.categoryChosen) missing.push("category");
+		if (item.quantity === null || item.quantity <= 0) missing.push("quantity");
+		if (item.totalPriceCents <= 0) missing.push("price");
 	}
-	if (
-		canonicalizeSubcategory(entry.item.category, entry.item.subcategory) ===
-		null
-	) {
-		missing.push("subcategory");
-	}
-	if (needsProductName(entry.item)) missing.push("productType");
 	return missing;
+}
+
+/** "a product and a price" */
+export function listMissing(missing: MissingItemField[]): string {
+	const each = missing.map((field) => `a ${field}`);
+	const last = each.pop() ?? "";
+	return each.length > 0 ? `${each.join(", ")} and ${last}` : last;
+}
+
+/** What unfinished items hold Save back for, or null when none does. */
+export function describeUnfinished(draft: ReceiptDraft): string | null {
+	const unfinished = draft.items.flatMap((entry, index) => {
+		const missing = missingItemFields(entry);
+		return missing.length > 0 ? [{ number: index + 1, missing }] : [];
+	});
+	const [first] = unfinished;
+	if (!first) return null;
+	return unfinished.length === 1
+		? `Item ${first.number} needs ${listMissing(first.missing)}`
+		: `${unfinished.length} items need a look before you can save`;
+}
+
+/**
+ * Whether an item is one to look at before saving: unfinished, or a guess of
+ * the scan's that nobody has confirmed. Only the first holds Save back.
+ */
+export function isToCheck(entry: ReceiptItemDraft): boolean {
+	return (
+		isUnanswered(entry.item.scanPick) || missingItemFields(entry).length > 0
+	);
 }
 
 /** Whether a line's numbers are ones `isWritableReceiptEdit` accepts. */
@@ -70,12 +87,8 @@ function isStorableLine(item: ExtractedReceiptItem): boolean {
 export function validateDraft(draft: ReceiptDraft): string | null {
 	if (!draft.store.name.trim()) return "Enter a store name";
 	if (draft.items.length === 0) return "Add at least 1 item";
-	const unfinished = draft.items.findIndex(
-		(entry) => missingItemFields(entry).length > 0,
-	);
-	if (unfinished !== -1) {
-		return `Finish item ${unfinished + 1} or remove it`;
-	}
+	const unfinished = describeUnfinished(draft);
+	if (unfinished) return unfinished;
 	const unreadableSize = draft.items.findIndex(
 		(entry) => !isPackSizeReadable(entry.item),
 	);

@@ -13,12 +13,15 @@ import {
 	commitTotalPaid,
 	createReceiptDraft,
 	type EditableItemField,
+	type ItemPlace,
 	type PriceField,
 	type ReceiptDraft,
 	removeItem,
 	removeItemDiscount,
 	resumeReceiptDraft,
 	setChangeElsewhere,
+	setItemPlace,
+	setItemProduct,
 	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemField,
@@ -46,6 +49,8 @@ export type ReceiptDraftActions = {
 		field: Field,
 		value: ExtractedReceiptItem[Field],
 	) => void;
+	setItemProduct: (id: number, product: ItemPlace & { name: string }) => void;
+	setItemPlace: (id: number, place: ItemPlace) => void;
 	setItemQuantityInput: (id: number, value: string) => void;
 	commitItemQuantityInput: (id: number) => void;
 	setItemPackSizeInput: (id: number, value: string) => void;
@@ -125,6 +130,18 @@ export function useReceiptDraft(
 		[],
 	);
 
+	const pickItemProduct = useCallback(
+		(id: number, product: ItemPlace & { name: string }) =>
+			setDraft((prev) => setItemProduct(prev, id, product)),
+		[],
+	);
+
+	const moveItemProduct = useCallback(
+		(id: number, place: ItemPlace) =>
+			setDraft((prev) => setItemPlace(prev, id, place)),
+		[],
+	);
+
 	const setItemQuantityInput = useCallback(
 		(id: number, value: string) =>
 			setDraft((prev) => updateItemQuantityInput(prev, id, value)),
@@ -190,6 +207,8 @@ export function useReceiptDraft(
 			setBasketDiscountInput,
 			commitBasketDiscountInput,
 			setItemField,
+			setItemProduct: pickItemProduct,
+			setItemPlace: moveItemProduct,
 			setItemQuantityInput,
 			commitItemQuantityInput,
 			setItemPackSizeInput,

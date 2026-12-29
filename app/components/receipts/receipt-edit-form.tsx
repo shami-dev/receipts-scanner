@@ -5,13 +5,11 @@ import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
 import { NonFoodReceiptRollup } from "~/components/review/non-food-cue";
 import {
 	belowPinnedPhoto,
-	clearOfPinnedPhoto,
 	PinnedReceiptPhoto,
 } from "~/components/review/pinned-receipt-photo";
 import { ReviewDetailsPanel } from "~/components/review/review-details-panel";
-import { ReviewItemRow } from "~/components/review/review-item-row";
+import { ReviewItemsPanel } from "~/components/review/review-items-panel";
 import { ReviewSaveBar } from "~/components/review/review-save-bar";
-import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { Panel } from "~/components/ui/panel";
 import { Toast } from "~/components/ui/toast";
@@ -23,7 +21,10 @@ import { savedDraftId } from "~/lib/kept-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import type { AddedNames } from "~/lib/product-filing";
 import { createReceiptDraft, toExtractedReceipt } from "~/lib/receipt-draft";
-import { validateDraft } from "~/lib/receipt-draft-validation";
+import {
+	describeUnfinished,
+	validateDraft,
+} from "~/lib/receipt-draft-validation";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -160,11 +161,13 @@ export function ReceiptEditForm({
 	}
 
 	const changeCount = changes.length;
+	const waiting = describeUnfinished(draft);
 	const headline = isSaving
 		? "Saving…"
-		: changeCount === 0
-			? "No changes yet"
-			: describeCount(changeCount, "change");
+		: (waiting ??
+			(changeCount === 0
+				? "No changes yet"
+				: describeCount(changeCount, "change")));
 
 	return (
 		<>
@@ -235,62 +238,20 @@ export function ReceiptEditForm({
 							onBasketDiscountBlur={actions.commitBasketDiscountInput}
 						/>
 
-						<Panel
-							title={`Items · ${draft.items.length}`}
-							divided
-							footer={
-								<ReviewTotalsFooter
-									linesTotalCents={reconciliation.linesTotalCents}
-									discountCents={reconciliation.discountCents}
-									depositCents={reconciliation.depositCents}
-									totalPaidCents={draft.totalPaidCents}
-									excludedCents={draft.excludedCents}
-									currency={draft.currency}
-									status={totals}
-									onReviewedChange={(reviewed) =>
-										setDismissedGapKey(reviewed ? gapKey : null)
-									}
-									onAddItem={actions.addItem}
-								/>
+						<ReviewItemsPanel
+							draft={draft}
+							actions={actions}
+							addedProducts={addedProducts}
+							reconciliation={reconciliation}
+							totals={totals}
+							onTotalsReviewed={(reviewed) =>
+								setDismissedGapKey(reviewed ? gapKey : null)
 							}
-						>
-							{draft.items.map((entry, index) => {
-								const receiptCount = elsewhere.offers.get(entry.id);
-								return (
-									<ReviewItemRow
-										key={entry.id}
-										entry={entry}
-										index={index}
-										canRemove={draft.items.length > 1}
-										addedProducts={addedProducts}
-										onFieldChange={actions.setItemField}
-										onQuantityChange={actions.setItemQuantityInput}
-										onQuantityBlur={actions.commitItemQuantityInput}
-										onPackSizeChange={actions.setItemPackSizeInput}
-										onPackSizeBlur={actions.commitItemPackSizeInput}
-										onPriceChange={actions.setItemPriceInput}
-										onPriceBlur={actions.commitItemPriceInput}
-										onRemove={actions.removeItem}
-										onRemoveDiscount={actions.removeItemDiscount}
-										elsewhere={
-											receiptCount === undefined
-												? undefined
-												: {
-														receiptCount,
-														change: entry.changeElsewhere ?? false,
-														onChange: actions.setItemChangeElsewhere,
-													}
-										}
-										currency={draft.currency}
-										searchMatch={
-											matchedIds.includes(entry.id)
-												? clearOfPinnedPhoto(previewUrl)
-												: undefined
-										}
-									/>
-								);
-							})}
-						</Panel>
+							previewUrl={previewUrl}
+							original={original}
+							elsewhere={elsewhere.offers}
+							matchedIds={matchedIds}
+						/>
 
 						<ReviewSaveBar
 							headline={headline}
@@ -303,7 +264,7 @@ export function ReceiptEditForm({
 							}
 							saveLabel="Save changes"
 							discardLabel="Cancel"
-							saveDisabled={changeCount === 0}
+							saveDisabled={changeCount === 0 || waiting !== null}
 							isSaving={isSaving}
 							discardHref={viewHref}
 						/>

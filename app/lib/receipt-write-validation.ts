@@ -58,8 +58,10 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 							packSize: item.knownPackSize.size,
 						}))) &&
 				(item.scanPick === undefined ||
-					item.scanPick?.productId === null ||
-					typeof item.scanPick?.productId === "string") &&
+					((item.scanPick?.productId === null ||
+						typeof item.scanPick?.productId === "string") &&
+						(item.scanPick.answered === undefined ||
+							item.scanPick.answered === true))) &&
 				UNITS.includes(item.unit) &&
 				(item.quantity === null || isStorableQuantity(item.quantity)) &&
 				(item.unitPriceCents === null ||

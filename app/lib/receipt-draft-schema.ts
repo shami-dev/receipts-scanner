@@ -9,8 +9,8 @@ const centsSchema = z.number().int();
 /**
  * One item as the review form holds it. Looser than the extraction's own line
  * schema on purpose: a parked review is unfinished by definition, so a
- * hand-added row may still have no name, and a subcategory or product type
- * may still be blank. Save checks all of that (`validateDraft`,
+ * hand-added row may still have no name, and a subcategory or product may
+ * still be blank. Save checks all of that (`validateDraft`,
  * `isWritableReceiptEdit`) when it is finally pressed.
  */
 const draftItemSchema = canonicalLineSchema
@@ -42,6 +42,7 @@ const draftItemSchema = canonicalLineSchema
 				suggested: z
 					.object({ name: z.string(), subcategoryId: z.string().optional() })
 					.optional(),
+				answered: z.literal(true).optional(),
 			})
 			.optional(),
 	})
@@ -72,7 +73,12 @@ const receiptDraftSchema = z
 					quantityInput: z.string(),
 					unitInput: z.string(),
 					totalInput: z.string(),
-					manual: z.object({ categoryChosen: z.boolean() }).optional(),
+					// An object with a flag nothing reads any more, on a draft
+					// parked before an item's product and category were one field.
+					manual: z
+						.union([z.literal(true), z.object({})])
+						.transform(() => true as const)
+						.optional(),
 					changeElsewhere: z.boolean().optional(),
 					soldBefore: z
 						.object({
