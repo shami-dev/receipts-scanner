@@ -42,7 +42,7 @@ export interface ProductChoice extends ItemPlace {
 }
 
 export interface FoundProduct extends ProductChoice {
-	/** The other word for it that the text matched, when it wasn't its name. */
+	/** The other word for it that the text matched, when its name doesn't. */
 	via?: string;
 }
 
@@ -158,7 +158,11 @@ function productsThatFit(
 					if (score > best.score) best = { score, term };
 				}
 				if (best.score === 0) return [];
-				const via = best.term.isName ? undefined : best.term.text;
+				// Only to explain a product whose own name doesn't: "shi" is in
+				// "Dried shiitake", though "shiitake seco" answers it better.
+				const [name] = terms;
+				const via =
+					termScore(name, typed, fits) > 0 ? undefined : best.term.text;
 				return [{ product: { ...product, via }, score: best.score }];
 			})
 			// Stable, so equal scores stay in the list's own order.

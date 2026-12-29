@@ -78,6 +78,15 @@ describe("searchProducts", () => {
 		expect(searchProducts("apples", [])[0].via).toBeUndefined();
 	});
 
+	it("doesn't say it when the name has the typed text too", () => {
+		// "shiitake seco" starts with it, which only decides the order.
+		const dried = searchProducts("shi", []).find(
+			({ name }) => name === "Dried shiitake",
+		);
+		expect(dried).toBeDefined();
+		expect(dried?.via).toBeUndefined();
+	});
+
 	it("shows 6 at most, and none for text that says nothing", () => {
 		expect(namesFor("a")).toHaveLength(6);
 		expect(namesFor(" & ")).toEqual([]);
