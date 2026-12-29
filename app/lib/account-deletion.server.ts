@@ -1,4 +1,4 @@
-import { count, eq, inArray } from "drizzle-orm";
+import { count, eq, inArray, or } from "drizzle-orm";
 import { deleteUserFiles, listUserFiles } from "~/lib/cloudinary.server";
 import { isDemoUser } from "~/lib/demo.server";
 import { describeError } from "~/lib/describe-error";
@@ -12,6 +12,8 @@ const {
 	lastUploadBatch,
 	pendingReceipts,
 	productAliases,
+	products,
+	productTypes,
 	receiptExtractions,
 	receiptItems,
 	receipts,
@@ -86,8 +88,8 @@ export async function summarizeAccount(userId: string) {
 }
 
 /**
- * Deletes one account: its stored files, then its rows. Shared rows (products,
- * product types, stores) stay.
+ * Deletes one account: its stored files, then its rows, the products it added
+ * included. Shared rows (listed products, printed names, stores) stay.
  *
  * Files first, because they are the part that can fail halfway. The account is
  * still there afterwards, so its owner can simply try again; the other way
@@ -134,12 +136,34 @@ async function deleteAccountRows(userId: string): Promise<void> {
 		.select({ id: receipts.id })
 		.from(receipts)
 		.where(eq(receipts.userId, userId));
+	const addedTypes = db
+		.select({ id: productTypes.id })
+		.from(productTypes)
+		.where(eq(productTypes.userId, userId));
+	const addedProducts = db
+		.select({ id: products.id })
+		.from(products)
+		.where(inArray(products.productTypeId, addedTypes));
 
 	await db.batch([
 		db.delete(receiptItems).where(inArray(receiptItems.receiptId, ownReceipts)),
 		db.delete(receiptExtractions).where(eq(receiptExtractions.userId, userId)),
 		db.delete(receipts).where(eq(receipts.userId, userId)),
-		db.delete(productAliases).where(eq(productAliases.userId, userId)),
+		db
+			.delete(productAliases)
+			.where(
+				or(
+					eq(productAliases.userId, userId),
+					inArray(productAliases.productId, addedProducts),
+				),
+			),
+		// The products the account added to the list, and the printed names filed
+		// under them. The other names it bought stay, as every account shares
+		// those.
+		db
+			.delete(products)
+			.where(inArray(products.productTypeId, addedTypes)),
+		db.delete(productTypes).where(eq(productTypes.userId, userId)),
 		db.delete(pendingReceipts).where(eq(pendingReceipts.userId, userId)),
 		db.delete(lastUploadBatch).where(eq(lastUploadBatch.userId, userId)),
 		db.delete(inboundEmails).where(eq(inboundEmails.userId, userId)),

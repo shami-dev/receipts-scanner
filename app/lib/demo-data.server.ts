@@ -8,16 +8,17 @@ import {
 	savedSamples,
 	scannedSamples,
 } from "~/lib/demo-receipts.server";
+import { fileItem, taxonomyInserts } from "~/lib/product-rows.server";
 import {
 	insertProductIfMissing,
 	insertReceiptItem,
-	lineTaxonomy,
 	productIdFor,
 	resolveStore,
-	taxonomyInserts,
+} from "~/lib/receipts.server";
+import {
 	type WriteStatement,
 	writeAtomically,
-} from "~/lib/receipts.server";
+} from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts, receiptExtractions, receiptItems, receipts, stores } =
@@ -61,7 +62,9 @@ export async function seedDemo(
 		if (insert) storeInserts.push(db.insert(stores).values(insert));
 	}
 
-	const taxonomies = samples.flatMap(({ items }) => items.map(lineTaxonomy));
+	const filings = samples.flatMap(({ items }) =>
+		items.map((item) => fileItem(item, userId)),
+	);
 	const productInserts = new Map<string, WriteStatement>();
 	const receiptWrites: WriteStatement[] = [];
 	for (const sample of samples) {
@@ -81,9 +84,9 @@ export async function seedDemo(
 			}),
 		);
 		for (const item of sample.items) {
-			const productTypeId = lineTaxonomy(item).productType.id;
+			const { key, productTypeId } = fileItem(item, userId);
 			productInserts.set(
-				`${productTypeId}|${item.rawName}`,
+				`${key}|${item.rawName}`,
 				insertProductIfMissing(productTypeId, item.rawName),
 			);
 			receiptWrites.push(
@@ -113,7 +116,7 @@ export async function seedDemo(
 		db.delete(receipts).where(eq(receipts.userId, userId)),
 		db.delete(pendingReceipts).where(eq(pendingReceipts.userId, userId)),
 		...storeInserts,
-		...taxonomyInserts(taxonomies),
+		...taxonomyInserts(filings),
 		...productInserts.values(),
 		...receiptWrites,
 		db.insert(pendingReceipts).values(

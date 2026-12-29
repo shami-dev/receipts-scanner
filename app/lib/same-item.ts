@@ -9,26 +9,23 @@
 
 import { describeCount } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
+import { type AddedNames, productKeyOf } from "~/lib/product-filing";
 import { normalizeProductName } from "~/lib/product-name";
-import { productTypeToSave } from "~/lib/product-type-match";
 import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
-import {
-	canonicalizeSubcategory,
-	productTypeIdFor,
-	subcategoryIdFor,
-} from "~/lib/receipt-taxonomy";
+import { subcategoryKey } from "~/lib/receipt-taxonomy";
 
 /** A product on one of the user's other receipts, and what it is filed as. */
 export interface ItemElsewhere {
 	receiptId: string;
 	productId: string;
 	rawName: string;
-	productTypeId: string;
+	/** What it is filed as, see `product-filing.ts`. */
+	productKey: string;
 }
 
 /**
  * The other receipts that have each item: by the item's name key, then by the
- * product type it is filed under there. Sent to the browser, which has to
+ * key of the product it is filed as there. Sent to the browser, which has to
  * count again as the fields change.
  */
 export type SameItems = Record<string, Record<string, string[]>>;
@@ -42,50 +39,49 @@ export function findSameItems(
 	// A name with no letters or digits identifies nothing.
 	keys.delete("");
 	const found: SameItems = {};
-	for (const { rawName, productTypeId, receiptId } of elsewhere) {
+	for (const { rawName, productKey, receiptId } of elsewhere) {
 		const key = normalizeProductName(rawName);
 		if (!keys.has(key)) continue;
 		found[key] ??= {};
-		const byType = found[key];
-		byType[productTypeId] ??= [];
-		// Two spellings of one name on one receipt are two products.
-		if (!byType[productTypeId].includes(receiptId)) {
-			byType[productTypeId].push(receiptId);
+		const byProduct = found[key];
+		byProduct[productKey] ??= [];
+		// Two spellings of one name on one receipt are two rows.
+		if (!byProduct[productKey].includes(receiptId)) {
+			byProduct[productKey].push(receiptId);
 		}
 	}
 	return found;
-}
-
-/** The product type a save files the item under, or null while no subcategory is picked. */
-function filedUnder(item: ExtractedReceiptItem): string | null {
-	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
-	return subcategory === null
-		? null
-		: productTypeIdFor(
-				subcategoryIdFor(item.category, subcategory),
-				productTypeToSave(item),
-			);
 }
 
 /**
  * How many other receipts have this item filed differently from how the edit
  * now files it. 0 unless the edit changed that: an item left as it was isn't a
  * fix to pass on, and neither is one that was added by hand or given another
- * name, which is no longer the item the other receipts have.
+ * name, which is no longer the item the other receipts have. Nor is moving a
+ * product the account added: it has one home, so every receipt follows anyway.
+ *
+ * `added` is what the account has added, to tell one of those.
  */
 export function otherReceiptsToChange(
 	saved: ReceiptItemDraft | undefined,
 	edited: ReceiptItemDraft,
 	sameItems: SameItems,
+	added: AddedNames = {},
 ): number {
 	if (!saved) return 0;
 	const key = normalizeProductName(edited.item.rawName);
 	if (key !== normalizeProductName(saved.item.rawName)) return 0;
-	const now = filedUnder(edited.item);
-	if (now === null || now === filedUnder(saved.item)) return 0;
+	const filedAs = (item: ExtractedReceiptItem) =>
+		productKeyOf(item, (nameKey) =>
+			Object.values(added).some((names) =>
+				names.some((name) => subcategoryKey(name) === nameKey),
+			),
+		);
+	const now = filedAs(edited.item);
+	if (now === null || now === filedAs(saved.item)) return 0;
 
 	const receiptIds = Object.entries(sameItems[key] ?? {}).flatMap(
-		([productTypeId, ids]) => (productTypeId === now ? [] : ids),
+		([productKey, ids]) => (productKey === now ? [] : ids),
 	);
 	return new Set(receiptIds).size;
 }
@@ -111,6 +107,7 @@ export function changesElsewhere(
 	saved: ReceiptDraft,
 	edited: ReceiptDraft,
 	sameItems: SameItems,
+	added: AddedNames = {},
 ): ChangesElsewhere {
 	const savedById = new Map(saved.items.map((entry) => [entry.id, entry]));
 	const nameKey = (entry: ReceiptItemDraft) =>
@@ -122,6 +119,7 @@ export function changesElsewhere(
 			savedById.get(entry.id),
 			entry,
 			sameItems,
+			added,
 		);
 		if (receiptCount === 0) continue;
 		offers.set(entry.id, receiptCount);

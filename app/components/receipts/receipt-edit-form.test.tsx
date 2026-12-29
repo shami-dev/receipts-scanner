@@ -42,7 +42,7 @@ function itemRows(
 					previewUrl={null}
 					filename={null}
 					matchedItems={matchedItems}
-					knownProductTypes={{}}
+					addedProducts={{}}
 					sameItems={{}}
 					receiptId="r1"
 					viewHref="/receipts/1"

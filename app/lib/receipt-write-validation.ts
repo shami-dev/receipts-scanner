@@ -21,7 +21,7 @@ import { UNITS } from "~/lib/reconciliation";
  * `toNetLine`'s arithmetic. Deposits arrive as the receipt's one signed
  * amount, never as a line (`receipt-deposits.ts`). Each line's category and
  * subcategory must be a pair from the fixed taxonomy: the list is closed, and
- * `lineTaxonomy` (`receipts.server.ts`) refuses anything else.
+ * `fileItem` (`product-rows.server.ts`) refuses anything else.
  */
 export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 	return (
@@ -57,6 +57,9 @@ export function isWritableReceiptEdit(edited: ExtractedReceipt): boolean {
 							...item,
 							packSize: item.knownPackSize.size,
 						}))) &&
+				(item.scanPick === undefined ||
+					item.scanPick?.productId === null ||
+					typeof item.scanPick?.productId === "string") &&
 				UNITS.includes(item.unit) &&
 				(item.quantity === null || isStorableQuantity(item.quantity)) &&
 				(item.unitPriceCents === null ||

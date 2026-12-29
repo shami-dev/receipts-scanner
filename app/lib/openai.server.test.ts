@@ -1,127 +1,186 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LABELLED_NAMES } from "../../scripts/labelled-names";
 import type { CanonicalLine } from "./extraction-schema";
 import {
 	buildClassificationPrompt,
+	classifiedItems,
 	separateDeposits,
-	validateClassification,
 } from "./openai.server";
+import { LISTED_PRODUCTS, listedProductNamed } from "./product-list";
 import { NonPurchaseError } from "./receipt-purchase-check";
 import {
 	CATEGORY_IDS,
-	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
-	isValidCategoryId,
+	SUBCATEGORY_NAMES,
 } from "./receipt-taxonomy";
 
 const prompt = buildClassificationPrompt("Test Store", ["LEITE", "VINHO"]);
-
-/**
- * Every `CATEGORY / "Name"` pair the prompt's rules point at. This guards
- * validity only — a rule that names a bare category is invisible to it, and two
- * rules sending one product to two canonical pairs would both pass.
- */
-function citations(text: string): { id: string; name: string }[] {
-	return [...text.matchAll(/([A-Z_]+) \/ "([^"]+)"/g)].map((match) => ({
-		id: match[1],
-		name: match[2],
-	}));
-}
+const rules = prompt.slice(prompt.indexOf("Rules:"), prompt.indexOf("Store:"));
 
 describe("buildClassificationPrompt", () => {
-	it("cites only category/subcategory pairs the vocabulary holds", () => {
-		const cited = citations(prompt);
-		// A regex that silently matched nothing would pass the loop below.
-		expect(cited.length).toBeGreaterThan(50);
-
-		const broken = cited.filter(
-			({ id, name }) =>
-				!isValidCategoryId(id) || canonicalizeSubcategory(id, name) !== name,
-		);
-		expect(broken).toEqual([]);
-	});
-
-	it("renders every canonical name quoted on its category's vocabulary line", () => {
-		for (const id of CATEGORY_IDS) {
-			const line = prompt
-				.split("\n")
-				.find((candidate) => candidate.startsWith(`- ${id}: `));
-			expect(line, id).toBeDefined();
-			for (const name of getSubcategoriesForCategory(id)) {
-				expect(line).toContain(`"${name}"`);
+	it("gives the whole list, each product under its subcategory", () => {
+		const lines = prompt.split("\n");
+		for (const category of CATEGORY_IDS) {
+			for (const subcategory of getSubcategoriesForCategory(category)) {
+				const line = lines.find((each) =>
+					each.startsWith(`- ${subcategory}: `),
+				);
+				expect(line?.split(": ")[1].split(", "), subcategory).toEqual(
+					LISTED_PRODUCTS.filter(
+						(product) => product.subcategory === subcategory,
+					).map(({ name }) => name),
+				);
 			}
 		}
 	});
 
-	it("files non-food lines under OTHER / Not Food", () => {
-		expect(prompt).toContain(
-			'Every line with "pantryRelevant": false (not food or drink, defined below) is OTHER / "Not Food"',
+	it("names nothing in its rules that the list doesn't have", () => {
+		const cited = [...rules.matchAll(/"([^"]+)"/g)].map(([, name]) => name);
+		// A pattern that silently matched nothing would pass the check below.
+		expect(cited.length).toBeGreaterThan(10);
+		const missing = cited.filter(
+			(name) =>
+				listedProductNamed(name)?.name !== name &&
+				!(SUBCATEGORY_NAMES as readonly string[]).includes(name) &&
+				// How "frozen" is printed.
+				!["cong", "ultracong"].includes(name),
 		);
+		expect(missing).toEqual([]);
 	});
 
-	it("numbers one product per line and states the count", () => {
-		expect(prompt).toContain("Products (2 total):\n1. LEITE\n2. VINHO");
+	it("gives away none of the names the scan is measured on", () => {
+		const words = rules.toLowerCase();
+		const told = LABELLED_NAMES.filter(([printed]) =>
+			words.includes(printed.toLowerCase()),
+		);
+		// Whole words of the rules' own English, which measure nothing.
+		expect(told.map(([printed]) => printed)).toEqual([]);
+	});
+
+	it("ends with all that differs per receipt, for the rest to be cached", () => {
+		const other = buildClassificationPrompt("Another Store", ["SOPA"]);
+		const shared = prompt.slice(0, prompt.indexOf("Store: Test Store"));
+		expect(shared.length).toBeGreaterThan(10_000);
+		expect(other.startsWith(shared)).toBe(true);
+		expect(prompt).toContain(
+			"Items (2, so return exactly 2 objects):\n1. LEITE\n2. VINHO",
+		);
 	});
 });
 
-describe("validateClassification", () => {
-	const item = (
-		overrides: Partial<Parameters<typeof validateClassification>[0][number]>,
-	) => ({
-		category: "DAIRY" as const,
-		subcategory: "Cheese",
-		productType: "Cheddar",
-		pantryRelevant: true,
-		...overrides,
+describe("classifiedItems", () => {
+	const answer = {
+		product: "",
+		suggestedName: "",
+		suggestedSubcategory: "",
+	} as const;
+	const classify = (
+		printed: string,
+		given: Partial<Parameters<typeof classifiedItems>[1][number]>,
+	) => classifiedItems([printed], [{ ...answer, ...given }])[0];
+
+	afterEach(() => {
+		vi.restoreAllMocks();
 	});
 
-	it("keeps a pair that is on the list, in the list's own spelling", () => {
+	it("files a listed product where the list has it", () => {
+		expect(classify("ESPONJA", { product: "Cleaning products" })).toEqual({
+			category: "OTHER",
+			subcategory: "Not Food",
+			productType: "Cleaning products",
+			pantryRelevant: false,
+			scanPick: { productId: "cleaning-products" },
+		});
+	});
+
+	it.each([
+		["other capitals", { product: "cherry TOMATOES" }],
+		["a singular", { product: "Cherry tomato" }],
+		["a suggestion", { suggestedName: "Cherry tomatoes" }],
+		[
+			"a suggestion for somewhere else",
+			{
+				suggestedName: "Cherry tomatoes",
+				suggestedSubcategory: "Cans & Jars" as const,
+			},
+		],
+	])("takes a listed product written as %s", (_, given) => {
+		expect(classify("T. CHERRY", given)).toMatchObject({
+			category: "PRODUCE",
+			subcategory: "Fresh Vegetables",
+			productType: "Cherry tomatoes",
+			scanPick: { productId: "cherry-tomatoes" },
+		});
+	});
+
+	it("offers to add a product the list doesn't have", () => {
 		expect(
-			validateClassification([item({ subcategory: "cheese" })], 1),
-		).toEqual([item({ subcategory: "Cheese" })]);
-	});
-
-	it("drops a subcategory from another category's list to empty, for review to pick", () => {
-		expect(
-			validateClassification([item({ subcategory: "Fresh Fruit" })], 1),
-		).toEqual([item({ subcategory: "" })]);
-	});
-
-	it("keeps an empty subcategory empty", () => {
-		expect(validateClassification([item({ subcategory: "" })], 1)).toEqual([
-			item({ subcategory: "" }),
-		]);
-	});
-
-	it("files a non-food item under OTHER / Not Food whatever pair came with it", () => {
-		expect(
-			validateClassification([item({ pantryRelevant: false })], 1),
-		).toEqual([
-			item({
-				category: "OTHER",
-				subcategory: "Not Food",
-				pantryRelevant: false,
+			classify("ALHO NEGRO 80G", {
+				suggestedName: "Black garlic",
+				suggestedSubcategory: "Fresh Vegetables",
 			}),
-		]);
+		).toEqual({
+			category: "PRODUCE",
+			subcategory: "Fresh Vegetables",
+			productType: "Black garlic",
+			pantryRelevant: true,
+			scanPick: {
+				productId: null,
+				choices: expect.arrayContaining(["garlic"]),
+				suggested: {
+					name: "Black garlic",
+					subcategoryId: "PRODUCE:fresh-vegetables",
+				},
+			},
+		});
 	});
 
-	it("marks an item filed under OTHER / Not Food as not food", () => {
+	it("does the same with a made-up pick, and leaves the place to a person", () => {
+		expect(classify("ALHO NEGRO", { product: "Black  garlic" })).toMatchObject({
+			category: "OTHER",
+			subcategory: "",
+			productType: "Black garlic",
+			scanPick: { productId: null, suggested: { name: "Black garlic" } },
+		});
+	});
+
+	it("marks a suggestion under Not Food as not food", () => {
 		expect(
-			validateClassification(
-				[item({ category: "OTHER", subcategory: "Not Food" })],
-				1,
-			),
-		).toEqual([
-			item({
-				category: "OTHER",
-				subcategory: "Not Food",
-				pantryRelevant: false,
+			classify("GUARDA CHUVA", {
+				suggestedName: "Umbrella",
+				suggestedSubcategory: "Not Food",
 			}),
-		]);
+		).toMatchObject({ category: "OTHER", pantryRelevant: false });
 	});
 
-	it("throws when the count doesn't match the items sent", () => {
-		expect(() => validateClassification([item({})], 2)).toThrow(
-			/returned 1 items, expected 2/,
+	it("leaves everything open for a name that says nothing", () => {
+		expect(classify("0014 X", {})).toEqual({
+			category: "OTHER",
+			subcategory: "",
+			productType: "",
+			pantryRelevant: true,
+			scanPick: { productId: null, choices: [] },
+		});
+	});
+
+	it("asks about a pick the printed name disagrees with", () => {
+		expect(
+			classify("QUEIJO COTTAGE", { product: "Greek yogurt" }).scanPick,
+		).toEqual({
+			productId: "greek-yogurt",
+			choices: expect.arrayContaining(["greek-yogurt", "cottage-cheese"]),
+		});
+	});
+
+	it("says it couldn't read the receipt when an answer is missing", () => {
+		const logged = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		expect(() => classifiedItems(["LEITE", "VINHO"], [answer])).toThrow(
+			"Couldn't read this receipt. Try again.",
+		);
+		expect(logged).toHaveBeenCalledExactlyOnceWith(
+			"Classification returned 1 items, expected 2",
 		);
 	});
 });

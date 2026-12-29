@@ -193,13 +193,47 @@ export const subcategoriesRelations = relations(
    Product Type
 ========================= */
 
-export const productTypes = sqliteTable("product_types", {
-	id: text("id").primaryKey(),
-	name: text("name").notNull(),
-	subcategoryId: text("subcategory_id")
-		.notNull()
-		.references(() => subcategories.id),
-});
+/**
+ * What an item is, whatever the receipt called it: "Bananas". There are three
+ * kinds of row, told apart by `user_id` and the id.
+ *
+ * - **Listed**: a product on the list in `app/lib/product-list.ts`, under the id
+ *   it has there. Created when it is first saved. Its name and place are the
+ *   list's: a save brings the row in line with them, and so does
+ *   `npm run db:migrate` (`product-list-sync.server.ts`).
+ * - **Added**: a product one account added because it wasn't on the list.
+ *   `user_id` is that account. Nobody else is ever offered it, nor learns it
+ *   from a shared alias, and it goes when the account does.
+ * - **Old**: a name the scan or a person came up with before there was a list,
+ *   shared by every account. Its id is made of its subcategory's id and its
+ *   name, so it has colons in it, which no other id does. Nothing creates one
+ *   any more.
+ *
+ * `app/lib/product-filing.ts` decides which of them an item is.
+ */
+export const productTypes = sqliteTable(
+	"product_types",
+	{
+		id: text("id").primaryKey(),
+		name: text("name").notNull(),
+		subcategoryId: text("subcategory_id")
+			.notNull()
+			.references(() => subcategories.id),
+		/** The account that added it, or NULL for a listed or an old one. */
+		userId: text("user_id").references(() => user.id),
+		/**
+		 * `subcategoryKey` of an added product's name, NULL on the others: what
+		 * makes "Black garlic" and "black  Garlic" one product of an account,
+		 * wherever it files them.
+		 */
+		nameKey: text("name_key"),
+	},
+	(table) => [
+		uniqueIndex("product_types_user_name_idx")
+			.on(table.userId, table.nameKey)
+			.where(sql`user_id is not null`),
+	],
+);
 
 export const productTypesRelations = relations(
 	productTypes,

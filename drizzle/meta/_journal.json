@@ -183,6 +183,13 @@
 			"when": 1798203260879,
 			"tag": "0025_receipt_item_pack_size",
 			"breakpoints": true
+		},
+		{
+			"idx": 26,
+			"version": "6",
+			"when": 1798535575149,
+			"tag": "0026_product_type_user",
+			"breakpoints": true
 		}
 	]
 }

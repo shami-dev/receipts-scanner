@@ -23,23 +23,43 @@ import {
 	type PriceHistoryPurchase,
 	withoutUnweighedPacks,
 } from "~/lib/price-history";
+import {
+	type AddedNames,
+	addedProductKey,
+	isOldProductId,
+	type StoredProduct,
+	storedProductKey,
+} from "~/lib/product-filing";
+import { listedProduct } from "~/lib/product-list";
 import { normalizeProductName } from "~/lib/product-name";
-import { productTypeToSave } from "~/lib/product-type-match";
+import {
+	type Filing,
+	fileItem,
+	taxonomyInserts,
+} from "~/lib/product-rows.server";
 import { toNetLine } from "~/lib/receipt-net-price";
 import {
+	type CategoryId,
 	canonicalizeSubcategory,
 	isNotFood,
 	isValidCategoryId,
-	productTypeIdFor,
+	NOT_FOOD_SUBCATEGORY,
+	subcategoryById,
 	subcategoryIdFor,
+	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import type { SearchRow } from "~/lib/receipts-search";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { ItemElsewhere } from "~/lib/same-item";
+import { pickOf } from "~/lib/scan-pick";
 import type { StoreSpendInput } from "~/lib/store-chain";
 import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
+import {
+	type WriteStatement,
+	writeAtomically,
+} from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
 
 const {
@@ -53,6 +73,15 @@ const {
 	receiptItems,
 	receiptExtractions,
 } = schema;
+
+/** The columns `product-filing.ts` tells a stored product by. */
+const STORED_PRODUCT = {
+	id: productTypes.id,
+	name: productTypes.name,
+	subcategoryId: productTypes.subcategoryId,
+	userId: productTypes.userId,
+	nameKey: productTypes.nameKey,
+};
 
 export async function getTotalsForUserInRange(
 	userId: string,
@@ -264,43 +293,23 @@ export async function getSearchRowsForUser(
 }
 
 /**
- * Limits a product type query to the types on one account's saved receipts,
- * or doesn't when `userId` is undefined.
- *
- * Signed-in users share product type names on purpose. The demo passes its
- * own id because it needs no account: names people typed for their receipts
- * shouldn't be readable by anyone with the link.
- */
-function boughtBy(userId: string | undefined): SQL | undefined {
-	if (userId === undefined) return undefined;
-	return inArray(
-		productTypes.id,
-		db
-			.select({ id: products.productTypeId })
-			.from(products)
-			.innerJoin(receiptItems, eq(receiptItems.productId, products.id))
-			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-			.where(eq(receipts.userId, userId)),
-	);
-}
-
-/**
- * The display name of a product type, for the `/receipts` filter chip — or
- * `null` for an id that doesn't exist (a stale or hand-edited `?productType=`),
- * which the route reads as "ignore this filter" rather than a 404: product
- * types are global and carry no personal data, so there's nothing to protect
- * by refusing the lookup, only a broken link to fail softly on.
- *
- * `onlyBoughtBy` narrows it for the public demo; see `boughtBy`.
+ * The display name of a product, for the `/receipts` filter chip — or `null`
+ * for an id this account has never bought (a stale or hand-edited
+ * `?productType=`), which the route reads as "ignore this filter" rather than a
+ * 404. Only what the account has bought, as a product another account added is
+ * nobody else's to read.
  */
 export async function getProductTypeName(
+	userId: string,
 	id: string,
-	onlyBoughtBy?: string,
 ): Promise<string | null> {
 	const [row] = await db
 		.select({ name: productTypes.name })
 		.from(productTypes)
-		.where(and(eq(productTypes.id, id), boughtBy(onlyBoughtBy)))
+		.innerJoin(products, eq(products.productTypeId, productTypes.id))
+		.innerJoin(receiptItems, eq(receiptItems.productId, products.id))
+		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.where(and(eq(productTypes.id, id), eq(receipts.userId, userId)))
 		.limit(1);
 	return row?.name ?? null;
 }
@@ -413,13 +422,17 @@ type ItemWithNames = typeof receiptItems.$inferSelect & {
 	};
 };
 
+/** A subcategory's name as it is today; the row has the one it was first saved with. */
+const subcategoryNameOf = (row: { id: string; name: string }): string =>
+	subcategoryById(row.id)?.name ?? row.name;
+
 function toDetailItem(item: ItemWithNames): ReceiptDetailItem {
 	return {
 		id: item.id,
 		rawName: item.product.rawName,
 		categoryId: item.product.productType.subcategory.categoryId,
 		subcategoryId: item.product.productType.subcategoryId,
-		subcategoryName: item.product.productType.subcategory.name,
+		subcategoryName: subcategoryNameOf(item.product.productType.subcategory),
 		productTypeId: item.product.productTypeId,
 		productTypeName: item.product.productType.name,
 		quantity: item.quantity,
@@ -763,7 +776,10 @@ export async function getSpendingsBySubcategoryForUserInRange(
 		categoryId: row.categoryId,
 		categoryName: row.categoryName,
 		subcategoryId: row.subcategoryId,
-		subcategoryName: row.subcategoryName,
+		subcategoryName: subcategoryNameOf({
+			id: row.subcategoryId,
+			name: row.subcategoryName,
+		}),
 		totalCents: Number(row.totalCents ?? 0),
 		productCount: Number(row.productCount ?? 0),
 	}));
@@ -1025,42 +1041,6 @@ export async function getTypedPackSizesForUser(
 
 type ReceiptLine = ExtractedReceipt["receipt"]["items"][number];
 
-/**
- * One statement of a save's write batch — see `writeAtomically`.
- */
-export type WriteStatement = Parameters<typeof db.batch>[0][number];
-
-/**
- * Runs a save's statements as one libSQL batch: a single round trip, applied
- * atomically — all of it lands or none of it does.
- *
- * `db` is a remote Turso connection in production, where every awaited query
- * is its own network round trip. A save used to walk each line's taxonomy one
- * `await` at a time inside an interactive transaction — two round trips for a
- * line whose alias was already known, seven to nine for a new one — so a
- * 30-line receipt made tens to hundreds of sequential trips while holding the
- * database's write lock. Every id a save writes is known before it writes
- * (derived from names, or generated here), and whatever does depend on the
- * database's current state is resolved by a subquery inside the batch itself,
- * so nothing needs a result back mid-write.
- *
- * Every caller's batch opens with a write statement. Drizzle sends batches in
- * libSQL's default "deferred" mode, where that first write is what starts the
- * write transaction — waiting on a concurrent writer, as an immediate one
- * would, with no earlier read snapshot that could go stale and fail an
- * upgrade. From there the lock is held to the end, so the batch's subqueries
- * read a state no concurrent save can change under them — the race the old
- * per-line `onConflictDoNothing` + re-lookup handled cannot happen inside one.
- * Keep a write first when adding a caller.
- */
-export async function writeAtomically(
-	statements: WriteStatement[],
-): Promise<void> {
-	const [first, ...rest] = statements;
-	if (first === undefined) return;
-	await db.batch([first, ...rest]);
-}
-
 /** A column list for a raw `insert … select`, named from the schema. */
 function columnList(...columns: { name: string }[]): SQL {
 	return sql.join(
@@ -1134,106 +1114,54 @@ async function findStore(
 		: undefined;
 }
 
-/** The category, subcategory and product-type rows a line's own classification names. */
-type LineTaxonomy = {
-	category: typeof categories.$inferInsert;
-	subcategory: typeof subcategories.$inferInsert;
-	productType: typeof productTypes.$inferInsert;
-};
+/** An account's added product, as saving needs it. */
+type AddedProduct = Pick<
+	typeof productTypes.$inferSelect,
+	"name" | "subcategoryId"
+> & { nameKey: string };
 
-/**
- * The taxonomy rows a line's classification names — every id derived from the
- * names alone, so a save knows them without reading anything.
- *
- * Subcategories and product types are keyed **by id**, which `subcategoryKey`
- * derives from the name, never looked up by the name itself. The two are not
- * interchangeable: a lookup by display name missed a stored `Produce` when the
- * model returned `produce`, and then tried to insert the id that stored row
- * already held — a primary-key violation surfacing as a 500 at save time
- * (`"Milk"` against a stored `"milk"` was the same 500 one level down). Keyed
- * the same way the write is, the collision is a hit instead — which is the
- * whole of "`produce` and `Produce` can no longer coexist".
- *
- * The subcategory list is closed, so `canonicalizeSubcategory` rewrites the
- * name to the list's own spelling and a name that is not on the category's
- * list throws — `isWritableReceiptEdit` refuses such a payload before this
- * runs, so reaching the throw is a bug, not a user error. Product types have
- * no fixed list: they are the level the model is meant to invent at ("Whole
- * Milk", "White Bread"). The first spelling to arrive supplies the stored
- * display name and later ones resolve onto it (`taxonomyInserts` never
- * overwrites a row); keying still collapses the spellings that carry no
- * identity.
- *
- * A blank product type — a hand-added line left without one, or a scanned
- * line the user cleared — is filed under the line's own name. Kept blank, it
- * keyed to `${subcategoryId}:` and every such line in the subcategory became
- * one unnamed product type on the dashboard.
- */
-export function lineTaxonomy(item: ReceiptLine): LineTaxonomy {
-	const categoryId = item.category;
-
-	// Re-resolved here rather than trusted: a draft is stored as JSON and
-	// replayed later, so the last thing before the row is written checks the
-	// name against the list once more.
-	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
-	if (subcategory === null) {
-		throw new Error(
-			`"${item.subcategory}" is not a ${categoryId} subcategory.`,
-		);
-	}
-	const subcategoryId = subcategoryIdFor(categoryId, subcategory);
-	const productType = productTypeToSave(item);
-
-	return {
-		category: { id: categoryId, name: categoryId },
-		subcategory: { id: subcategoryId, name: subcategory, categoryId },
-		productType: {
-			id: productTypeIdFor(subcategoryId, productType),
-			name: productType,
-			subcategoryId,
-		},
-	};
+/** Every product an account has added (`product_types`), by its name key. */
+async function readAddedProducts(
+	userId: string,
+): Promise<Map<string, AddedProduct>> {
+	const rows = await db
+		.select({
+			name: productTypes.name,
+			nameKey: productTypes.nameKey,
+			subcategoryId: productTypes.subcategoryId,
+		})
+		.from(productTypes)
+		.where(eq(productTypes.userId, userId))
+		.orderBy(asc(productTypes.name));
+	return new Map(
+		rows.map((row): [string, AddedProduct] => {
+			const nameKey = row.nameKey ?? subcategoryKey(row.name);
+			return [nameKey, { ...row, nameKey }];
+		}),
+	);
 }
 
-/** `rows` with each id kept once, at its first occurrence. */
-function firstById<T extends { id: string }>(rows: T[]): T[] {
-	const byId = new Map<string, T>();
-	for (const row of rows) {
-		if (!byId.has(row.id)) byId.set(row.id, row);
+/** What the review and edit pages offer beside the product list: the account's own. */
+export async function listAddedProductNames(
+	userId: string,
+): Promise<AddedNames> {
+	const names: AddedNames = {};
+	for (const { name, subcategoryId } of (
+		await readAddedProducts(userId)
+	).values()) {
+		names[subcategoryId] = [...(names[subcategoryId] ?? []), name];
 	}
-	return [...byId.values()];
+	return names;
 }
 
-/**
- * Creates whichever of the lines' taxonomy rows are missing, parents first.
- * Find-or-create only: an existing row at any level is left exactly as it is,
- * display name included.
- */
-export function taxonomyInserts(lines: LineTaxonomy[]): WriteStatement[] {
-	const statements: WriteStatement[] = [];
-	const categoryRows = firstById(lines.map((line) => line.category));
-	if (categoryRows.length > 0) {
-		statements.push(
-			db.insert(categories).values(categoryRows).onConflictDoNothing(),
-		);
-	}
-	const subcategoryRows = firstById(lines.map((line) => line.subcategory));
-	if (subcategoryRows.length > 0) {
-		statements.push(
-			db.insert(subcategories).values(subcategoryRows).onConflictDoNothing(),
-		);
-	}
-	const productTypeRows = firstById(lines.map((line) => line.productType));
-	if (productTypeRows.length > 0) {
-		statements.push(
-			db.insert(productTypes).values(productTypeRows).onConflictDoNothing(),
-		);
-	}
-	return statements;
-}
+/** The one subcategory whose items aren't food (`isNotFood`), by its id. */
+const NOT_FOOD_ID = subcategoryIdFor("OTHER", NOT_FOOD_SUBCATEGORY);
 
 /** The product row for a printed name under a product type, as a subquery — null until one exists. */
-export function productIdFor(productTypeId: string, rawName: string): SQL {
+export function productIdFor(
+	productTypeId: string | SQL,
+	rawName: string,
+): SQL {
 	return sql`(select ${products.id} from ${products} where ${products.rawName} = ${rawName} and ${products.productTypeId} = ${productTypeId} limit 1)`;
 }
 
@@ -1242,7 +1170,7 @@ export function productIdFor(productTypeId: string, rawName: string): SQL {
  * already exists.
  */
 export function insertProductIfMissing(
-	productTypeId: string,
+	productTypeId: string | SQL,
 	rawName: string,
 ): WriteStatement {
 	return db.run(sql`insert into ${products} (${columnList(
@@ -1256,18 +1184,27 @@ export function insertProductIfMissing(
 
 /**
  * Teaches the global alias a first sighting, so the next sighting of the
- * spelling, by anyone at any store, resolves to the same product. A no-op when
- * a global row already exists — one a concurrent save wrote since this save
- * read the aliases — which keeps the first answer rather than overwriting it.
+ * spelling, by anyone at any store, resolves to the same product. Only for a
+ * listed product: one an account added is nobody else's to learn.
+ *
+ * A global row that already names a listed product is kept, such as one a
+ * concurrent save wrote since this save read the aliases. One that still names
+ * an old product is pointed at this one instead: new scans no longer follow it.
  */
-function insertGlobalAliasIfMissing(
+function teachGlobalAlias(
 	normalizedName: string,
-	productId: SQL,
+	productId: string | SQL,
 ): WriteStatement {
 	return db
 		.insert(productAliases)
 		.values({ id: randomUUID(), normalizedName, productId })
-		.onConflictDoNothing();
+		.onConflictDoUpdate({
+			target: productAliases.normalizedName,
+			targetWhere: sql`store_id is null and user_id is null`,
+			set: { productId: sql`excluded.product_id` },
+			// An old id is the only kind with a colon in it (`isOldProductId`).
+			setWhere: sql`${productAliases.productId} in (select ${products.id} from ${products} where ${products.productTypeId} like '%:%')`,
+		});
 }
 
 /**
@@ -1290,24 +1227,23 @@ function upsertOwnAlias(
 		});
 }
 
-/** One alias that applies to a save, and the classification of the product it names. */
+/** One alias that could apply to a save, and the product it names. */
 type LearnedAlias = {
 	normalizedName: string;
 	/** Whose own fix this is, or null for a store-scoped or global row. */
 	userId: string | null;
 	storeId: string | null;
 	productId: string;
-	productTypeId: string;
+	productType: StoredProduct;
 	categoryId: string;
 	subcategoryName: string;
-	productTypeName: string;
 };
 
 /**
  * Every alias for these names that could apply to this account — its own rows
- * and the shared ones, at any store — with the classification of the product
- * each names. Which of them applies to a line is `learnedAliasesFor`'s call,
- * once the store is known.
+ * and the shared ones, at any store — with the product each names. Which of
+ * them applies to a line is `learnedAliasesFor`'s call, once the store is
+ * known.
  */
 async function readLearnedAliases(
 	userId: string,
@@ -1320,10 +1256,9 @@ async function readLearnedAliases(
 			userId: productAliases.userId,
 			storeId: productAliases.storeId,
 			productId: productAliases.productId,
-			productTypeId: products.productTypeId,
+			productType: STORED_PRODUCT,
 			categoryId: subcategories.categoryId,
 			subcategoryName: subcategories.name,
-			productTypeName: productTypes.name,
 		})
 		.from(productAliases)
 		.innerJoin(products, eq(productAliases.productId, products.id))
@@ -1333,6 +1268,9 @@ async function readLearnedAliases(
 			and(
 				inArray(productAliases.normalizedName, names),
 				or(isNull(productAliases.userId), eq(productAliases.userId, userId)),
+				// No shared row names an added product. This is what would keep one
+				// that did from showing another account's.
+				or(isNull(productTypes.userId), eq(productTypes.userId, userId)),
 			),
 		);
 }
@@ -1363,18 +1301,35 @@ function learnedAliasesFor(
 }
 
 /**
+ * Whether an alias has a say about an item. The account's own always does. A
+ * shared one that names an old product doesn't, for an item scanned since there
+ * is a list (`scanPick`): the scan then made that product's name up, and its
+ * pick now is the better answer.
+ */
+function appliesTo(
+	alias: { own: boolean; isOld: boolean },
+	item: ReceiptLine,
+): boolean {
+	return alias.own || !alias.isOld || item.scanPick === undefined;
+}
+
+/**
  * An alias a save can land a line on: the product, as an id already stored or
- * as a subquery for one this same batch creates, and that product's type.
+ * as a subquery for one this same batch creates, and what that product is.
  */
 type AliasTarget = {
 	productId: string | SQL;
-	productTypeId: string;
+	/** Its key, see `product-filing.ts`. */
+	key: string;
 	own: boolean;
+	/** Whether it is filed under an old product, whatever its key. */
+	isOld: boolean;
 };
 
 /** A save's applicable aliases, as the targets it resolves lines against. */
 function aliasTargets(
 	learned: Map<string, LearnedAlias[]>,
+	isAdded: (nameKey: string) => boolean,
 ): Map<string, AliasTarget[]> {
 	const targets = new Map<string, AliasTarget[]>();
 	for (const [name, rows] of learned) {
@@ -1382,12 +1337,53 @@ function aliasTargets(
 			name,
 			rows.map((row) => ({
 				productId: row.productId,
-				productTypeId: row.productTypeId,
+				key: storedProductKey(row.productType, isAdded),
 				own: row.userId !== null,
+				isOld: isOldProductId(row.productType.id),
 			})),
 		);
 	}
 	return targets;
+}
+
+/** What a save carries from line to line. */
+type Save = {
+	receiptId: string | SQL;
+	userId: string;
+	/** What the account has added, by name key. Kept up to date as lines move or add one. */
+	added: Map<string, Pick<AddedProduct, "subcategoryId">>;
+	/** The products the edited receipt's items are filed under. None on a first save. */
+	currentKeys: ReadonlySet<string>;
+	/** Updated in place, so a spelling repeated further down the receipt follows what this line taught. */
+	targets: Map<string, AliasTarget[]>;
+	/** Collects what `taxonomyInserts` has to write. */
+	filings: Filing[];
+	/** Collects what has to run once every line is written. */
+	after: WriteStatement[];
+};
+
+/**
+ * An added product has one home, so filing an item somewhere else moves every
+ * item of it. Whether an item is food is kept on the item, so when that move is
+ * into or out of "Not Food", all of them have to be told.
+ */
+function moveFoodFlags(filing: Filing, { added, after }: Save): void {
+	if (!filing.isAdded || !filing.rows) return;
+	const { nameKey, subcategoryId } = filing.rows.productType;
+	if (!nameKey) return;
+	const before = added.get(nameKey);
+	added.set(nameKey, { subcategoryId });
+	if (!before) return;
+	const isFood = subcategoryId !== NOT_FOOD_ID;
+	if ((before.subcategoryId !== NOT_FOOD_ID) === isFood) return;
+	after.push(
+		db
+			.update(receiptItems)
+			.set({ pantryRelevant: isFood })
+			.where(
+				sql`${receiptItems.productId} in (select ${products.id} from ${products} where ${products.productTypeId} = ${filing.productTypeId})`,
+			),
+	);
 }
 
 /**
@@ -1395,109 +1391,88 @@ function aliasTargets(
  * which, from review or edit, is the one the user left it with. The alias
  * table decides *which product row* the line lands on, never *what it is*:
  *
- * - **Agrees.** The first alias that applies names a product of the same
- *   type: the line lands on that product, and nothing else is written. This
- *   is what collapses `BANANA KG` and `Banana` onto one product, and since the
- *   review screen opens with the alias's classification already filled in
- *   (`withLearnedClassifications`), it is the usual case.
- * - **Your fix.** The line's classification differs from what the first alias
- *   says. It lands on a product of its own type — a lower-ranked alias's, when
- *   one agrees, or its own printed name's — and this account's own alias is
- *   pointed there, so its next scan of the spelling follows the fix. Nobody
- *   else's scans change.
- * - **First sighting.** No alias applies: the line lands on its own product and
- *   teaches the global alias.
+ * - **Agrees.** The first alias that applies names the same product: the line
+ *   lands on its row, and nothing else is written. This is what collapses
+ *   `BANANA KG` and `Banana` onto one row, and since the review screen opens
+ *   with the alias's classification already filled in
+ *   (`withLearnedClassifications`), it is the usual case. An alias that still
+ *   has the product under its old id is moved to the one it has now, which is
+ *   not a fix: it stays whoever's it was.
+ * - **Your fix.** The line is another product than the first alias says, or than
+ *   the scan picked. It lands on a row of its own product — a lower-ranked
+ *   alias's, when one agrees, or its own printed name's — and this account's own
+ *   alias is pointed there, so its next scan of the spelling follows the fix.
+ *   Nobody else's scans change.
+ * - **First sighting.** No alias applies: the line lands on its own row and
+ *   teaches the global alias. A product the account added is taught to that
+ *   account alone, and an old one to nobody.
  *
- * `targets` is updated in place, so a spelling repeated further down the same
- * receipt resolves against what this line just taught. An empty key would
- * collapse every unnameable line onto one product, so those lines skip the
- * alias table and resolve by their printed name and classification alone.
+ * An empty key would collapse every unnameable line onto one product, so those
+ * lines skip the alias table and resolve by their printed name and
+ * classification alone.
  */
-function lineWrites(
-	item: ReceiptLine,
-	receiptId: string | SQL,
-	userId: string,
-	targets: Map<string, AliasTarget[]>,
-	taxonomies: LineTaxonomy[],
-): WriteStatement[] {
-	const taxonomy = lineTaxonomy(item);
-	const productTypeId = taxonomy.productType.id;
-	const ownProduct = productIdFor(productTypeId, item.rawName);
+function lineWrites(item: ReceiptLine, save: Save): WriteStatement[] {
+	const { receiptId, userId, targets } = save;
 	const normalizedName = normalizeProductName(item.rawName);
-	const known =
+	const learned =
 		normalizedName === "" ? [] : (targets.get(normalizedName) ?? []);
+	const known = learned.filter((target) => appliesTo(target, item));
 	const [first] = known;
 
-	if (first?.productTypeId === productTypeId) {
-		return [insertReceiptItem(receiptId, first.productId, item)];
-	}
+	const filing = fileItem(
+		item,
+		userId,
+		new Set([...save.currentKeys, ...known.map((target) => target.key)]),
+	);
+	const { key } = filing;
+	// Still under the product's old id, though it has another now.
+	const outdated = (target: AliasTarget) =>
+		target.isOld && !isOldProductId(target.key);
 
 	const agreeing = known.find(
-		(target) => target.productTypeId === productTypeId,
+		(target) => target.key === key && !outdated(target),
 	);
+	// An added product is written even when it is there already, as the item may
+	// have moved it to another subcategory.
+	if (!agreeing || filing.isAdded) save.filings.push(filing);
+	moveFoodFlags(filing, save);
+	const saved = { ...item, pantryRelevant: filing.pantryRelevant };
+	if (first !== undefined && first === agreeing) {
+		return [insertReceiptItem(receiptId, first.productId, saved)];
+	}
+
 	const writes: WriteStatement[] = [];
 	if (!agreeing) {
-		taxonomies.push(taxonomy);
-		writes.push(insertProductIfMissing(productTypeId, item.rawName));
+		writes.push(insertProductIfMissing(filing.productTypeId, item.rawName));
 	}
-	const productId = agreeing?.productId ?? ownProduct;
+	const productId =
+		agreeing?.productId ?? productIdFor(filing.productTypeId, item.rawName);
 
 	if (normalizedName !== "") {
-		if (first === undefined) {
-			writes.push(insertGlobalAliasIfMissing(normalizedName, ownProduct));
-			targets.set(normalizedName, [{ productId, productTypeId, own: false }]);
-		} else {
-			writes.push(upsertOwnAlias(userId, normalizedName, productId));
+		const teach = (own: boolean) => {
+			writes.push(
+				own
+					? upsertOwnAlias(userId, normalizedName, productId)
+					: teachGlobalAlias(normalizedName, productId),
+			);
 			targets.set(normalizedName, [
-				{ productId, productTypeId, own: true },
-				...known.filter((target) => !target.own),
+				{ productId, key, own, isOld: isOldProductId(key) },
+				...(targets.get(normalizedName) ?? []).filter((target) =>
+					own ? !target.own : target.own || !target.isOld,
+				),
 			]);
-		}
+		};
+		const isFix =
+			first === undefined
+				? item.scanPick !== undefined && item.scanPick.productId !== key
+				: first.key !== key;
+		const firstSighting = first === undefined || (!isFix && !first.own);
+		if (firstSighting && !filing.isAdded && !isOldProductId(key)) teach(false);
+		if (isFix || filing.isAdded || first?.own) teach(true);
 	}
 
-	writes.push(insertReceiptItem(receiptId, productId, item));
+	writes.push(insertReceiptItem(receiptId, productId, saved));
 	return writes;
-}
-
-/**
- * Every product type name already stored, grouped by its subcategory's own
- * id (`${categoryId}:${subcategoryKey}` — see `subcategoryIdFor` in
- * `receipt-taxonomy.ts`).
- *
- * Feeds the review screen's product-type suggestions. Product types have no
- * canonical vocabulary (see `lineTaxonomy`'s doc comment) — this
- * only offers reuse of spellings already invented for a subcategory, so
- * "Whole Milk" typed once doesn't drift into "whole milk" next time.
- *
- * A blank name is left out: lines saved before a blank product type fell back
- * to the line's name (`lineTaxonomy`) left unnamed rows behind, and offered
- * here one shows as an empty pick in the list.
- *
- * Not scoped by `userId`, and deliberately so: `product_types` is a global
- * taxonomy table alongside `subcategories`, `categories`, `stores` and
- * `products` — a property of the retail world, not of a household, carrying
- * no personal data. The public demo is the exception, and passes
- * `onlyBoughtBy`; see `boughtBy`.
- */
-export async function listProductTypeNamesBySubcategory(
-	onlyBoughtBy?: string,
-): Promise<Record<string, string[]>> {
-	const rows = await db
-		.select({
-			subcategoryId: productTypes.subcategoryId,
-			name: productTypes.name,
-		})
-		.from(productTypes)
-		.where(boughtBy(onlyBoughtBy));
-
-	const bySubcategory: Record<string, string[]> = {};
-	for (const row of rows) {
-		if (row.name.trim() === "") continue;
-		const names = bySubcategory[row.subcategoryId] ?? [];
-		names.push(row.name);
-		bySubcategory[row.subcategoryId] = names;
-	}
-	return bySubcategory;
 }
 
 /**
@@ -1750,9 +1725,9 @@ export function insertReceiptItem(
 
 /**
  * Saves each extracted receipt with its lines, one atomic batch per receipt.
- * Two round trips a receipt however many lines it has: the store candidates
- * and the lines' learned aliases, read together, then the batch
- * (`writeAtomically`).
+ * Two round trips a receipt however many lines it has: the store candidates,
+ * the lines' learned aliases and the account's added products, read together,
+ * then the batch (`writeAtomically`).
  *
  * Every line is saved under the classification it arrives with — from review,
  * the one the user left it with. The alias table only picks which product row
@@ -1783,21 +1758,28 @@ export async function persistExtractedReceipts(
 		);
 		const { items } = receiptData.receipt;
 
-		const [store, aliasRows] = await Promise.all([
+		const [store, aliasRows, added] = await Promise.all([
 			resolveStore(receiptData.store),
 			readLearnedAliases(userId, lineNames(items)),
+			readAddedProducts(userId),
 		]);
-		const targets = aliasTargets(learnedAliasesFor(aliasRows, store.id));
+		const isAdded = (nameKey: string) => added.has(nameKey);
 
 		const receiptId = randomUUID();
-		const taxonomies: LineTaxonomy[] = [];
-		const writes = items.flatMap((item) =>
-			lineWrites(item, receiptId, userId, targets, taxonomies),
-		);
+		const save: Save = {
+			receiptId,
+			userId,
+			added,
+			currentKeys: new Set(),
+			targets: aliasTargets(learnedAliasesFor(aliasRows, store.id), isAdded),
+			filings: [],
+			after: [],
+		};
+		const writes = items.flatMap((item) => lineWrites(item, save));
 
 		await writeAtomically([
 			...(store.insert ? [db.insert(stores).values(store.insert)] : []),
-			...taxonomyInserts(taxonomies),
+			...taxonomyInserts(save.filings),
 			db.insert(receipts).values({
 				id: receiptId,
 				userId,
@@ -1814,6 +1796,7 @@ export async function persistExtractedReceipts(
 				? [insertReceiptExtraction(receiptId, userId, extraction)]
 				: []),
 			...writes,
+			...save.after,
 		]);
 	}
 }
@@ -1851,16 +1834,67 @@ function lineNames(items: ReceiptLine[]): string[] {
 	];
 }
 
+/** The fields of an item that say which product it is. */
+type Classification = Pick<
+	ReceiptLine,
+	"category" | "subcategory" | "productType" | "pantryRelevant"
+>;
+
+/** What an item shows for the product a key stands for, or null when it can't be shown. */
+function classificationOf(
+	key: string,
+	stored: { categoryId: string; subcategoryName: string; name: string },
+	added: ReadonlyMap<string, AddedProduct>,
+): Classification | null {
+	const listed = listedProduct(key);
+	if (listed) {
+		const { category, subcategory, name } = listed;
+		return classified(category, subcategory, name);
+	}
+	const own = [...added.values()].find(
+		({ nameKey }) => addedProductKey(nameKey) === key,
+	);
+	const home = own && subcategoryById(own.subcategoryId);
+	if (home) return classified(home.category, home.name, own.name);
+	if (!isValidCategoryId(stored.categoryId)) return null;
+	// A stored name off today's list (a row written before the list was frozen)
+	// can't be shown: it would be a pair Save refuses.
+	const subcategory = canonicalizeSubcategory(
+		stored.categoryId,
+		stored.subcategoryName,
+	);
+	return subcategory === null
+		? null
+		: classified(stored.categoryId, subcategory, stored.name);
+}
+
+/**
+ * The food flag follows the subcategory the same way it does when the reviewer
+ * picks one (`updateItemField` in `receipt-draft.ts`): `OTHER / Not Food` is
+ * non-food, anything else is food.
+ */
+const classified = (
+	category: CategoryId,
+	subcategory: string,
+	productType: string,
+): Classification => ({
+	category,
+	subcategory,
+	productType,
+	pantryRelevant: !isNotFood({ category, subcategory }),
+});
+
 /**
  * An extraction with each line's classification replaced by the one its
  * learned alias would save it under — this account's own fix first, then the
  * store's, then the global one — so the review screen opens on exactly what
  * Save will write, and a category changed there is a deliberate fix
- * (`lineWrites`). A line with no alias keeps the model's answer.
+ * (`lineWrites`). A line with no alias keeps the scan's answer, unless that is
+ * a product to add which the account has added already.
  *
- * The food flag follows the classification the same way it does when the
- * reviewer picks one (`updateItemField` in `receipt-draft.ts`): `OTHER / Not
- * Food` is non-food, anything else is food.
+ * What the scan made of the name (`scanPick`) goes with it. An answer that is
+ * the account's own is never questioned, so nothing is left to ask. A shared
+ * one is checked against the printed name like a pick of the scan's.
  *
  * Read-only: a store the receipt names but nothing was saved at yet is not
  * created, it just has no store-scoped aliases.
@@ -1870,40 +1904,55 @@ export async function withLearnedClassifications(
 	userId: string,
 ): Promise<ExtractedReceipt> {
 	const { items } = extracted.receipt;
-	const [store, aliasRows] = await Promise.all([
+	const [store, aliasRows, added] = await Promise.all([
 		findStore(extracted.store),
 		readLearnedAliases(userId, lineNames(items)),
+		readAddedProducts(userId),
 	]);
-	if (aliasRows.length === 0) return extracted;
+	if (aliasRows.length === 0 && added.size === 0) return extracted;
 	const learned = learnedAliasesFor(aliasRows, store?.id);
+	const isAdded = (nameKey: string) => added.has(nameKey);
+
+	const withLearned = (item: ReceiptLine): ReceiptLine => {
+		const alias = learned.get(normalizeProductName(item.rawName))?.find((row) =>
+			appliesTo(
+				{
+					own: row.userId !== null,
+					isOld: isOldProductId(row.productType.id),
+				},
+				item,
+			),
+		);
+		const suggested = item.scanPick?.suggested;
+		const key = alias
+			? storedProductKey(alias.productType, isAdded)
+			: suggested && isAdded(subcategoryKey(suggested.name))
+				? addedProductKey(subcategoryKey(suggested.name))
+				: null;
+		if (key === null) return item;
+		const known = classificationOf(
+			key,
+			{
+				categoryId: alias?.categoryId ?? "",
+				subcategoryName: alias?.subcategoryName ?? "",
+				name: alias?.productType.name ?? "",
+			},
+			added,
+		);
+		if (known === null) return item;
+		const { scanPick, ...rest } = item;
+		const listed = listedProduct(key);
+		const ask = scanPick && listed && alias?.userId === null;
+		return {
+			...rest,
+			...known,
+			...(ask && { scanPick: pickOf(item.rawName, listed) }),
+		};
+	};
 
 	return {
 		...extracted,
-		receipt: {
-			...extracted.receipt,
-			items: items.map((item) => {
-				const [alias] = learned.get(normalizeProductName(item.rawName)) ?? [];
-				if (!alias || !isValidCategoryId(alias.categoryId)) return item;
-				// A stored name off today's list (a row written before the list
-				// was frozen) is left to the model's answer rather than prefilled
-				// into a pair Save would refuse.
-				const subcategory = canonicalizeSubcategory(
-					alias.categoryId,
-					alias.subcategoryName,
-				);
-				if (subcategory === null) return item;
-				const classification = {
-					category: alias.categoryId,
-					subcategory,
-					productType: alias.productTypeName,
-				};
-				return {
-					...item,
-					...classification,
-					pantryRelevant: !isNotFood(classification),
-				};
-			}),
-		},
+		receipt: { ...extracted.receipt, items: items.map(withLearned) },
 	};
 }
 
@@ -1918,17 +1967,25 @@ export async function listItemsElsewhere(
 	userId: string,
 	receiptId: string,
 ): Promise<ItemElsewhere[]> {
-	return db
-		.selectDistinct({
-			receiptId: receiptItems.receiptId,
-			productId: products.id,
-			rawName: products.rawName,
-			productTypeId: products.productTypeId,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.where(and(eq(receipts.userId, userId), ne(receipts.id, receiptId)));
+	const [rows, added] = await Promise.all([
+		db
+			.selectDistinct({
+				receiptId: receiptItems.receiptId,
+				productId: products.id,
+				rawName: products.rawName,
+				productType: STORED_PRODUCT,
+			})
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.innerJoin(products, eq(receiptItems.productId, products.id))
+			.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+			.where(and(eq(receipts.userId, userId), ne(receipts.id, receiptId))),
+		readAddedProducts(userId),
+	]);
+	return rows.map(({ productType, ...row }) => ({
+		...row,
+		productKey: storedProductKey(productType, (nameKey) => added.has(nameKey)),
+	}));
 }
 
 /**
@@ -1958,7 +2015,8 @@ export async function listItemsElsewhere(
  * which lines it changed. Without that, re-saving an old receipt would replay
  * its stale classifications as fresh fixes over newer ones.
  *
- * All four taxonomy tables are global, so nothing here updates a row.
+ * Of the four taxonomy tables, only `product_types` rows are ever updated: a
+ * listed one to match the list, and one this account added to its latest home.
  *
  * `changeElsewhere` names lines, by position, whose classification the user
  * wants on their other receipts with the same item too. Those receipts' items
@@ -1977,25 +2035,29 @@ export async function updateReceiptForUser(
 	edited: ExtractedReceipt,
 	changeElsewhere: number[] = [],
 ): Promise<{ otherReceipts: number } | null> {
-	const [[row], store, currentLines, aliasRows, elsewhere] = await Promise.all([
-		db
-			.select({ id: receipts.id })
-			.from(receipts)
-			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
-			.limit(1),
-		resolveStore(edited.store),
-		db
-			.select({
-				rawName: products.rawName,
-				productTypeId: products.productTypeId,
-			})
-			.from(receiptItems)
-			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-			.innerJoin(products, eq(receiptItems.productId, products.id))
-			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
-		readLearnedAliases(userId, lineNames(edited.receipt.items)),
-		changeElsewhere.length > 0 ? listItemsElsewhere(userId, id) : [],
-	]);
+	const [[row], store, currentLines, aliasRows, elsewhere, added] =
+		await Promise.all([
+			db
+				.select({ id: receipts.id })
+				.from(receipts)
+				.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
+				.limit(1),
+			resolveStore(edited.store),
+			db
+				.select({
+					productId: products.id,
+					rawName: products.rawName,
+					productType: STORED_PRODUCT,
+				})
+				.from(receiptItems)
+				.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+				.innerJoin(products, eq(receiptItems.productId, products.id))
+				.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+				.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
+			readLearnedAliases(userId, lineNames(edited.receipt.items)),
+			changeElsewhere.length > 0 ? listItemsElsewhere(userId, id) : [],
+			readAddedProducts(userId),
+		]);
 	if (!row) return null;
 
 	const transactionDate = persistableTransactionDate(
@@ -2011,55 +2073,80 @@ export async function updateReceiptForUser(
 	// every edit before it gets here.
 	const ownedReceiptId = sql`(select ${receipts.id} from ${receipts} where ${receipts.id} = ${id} and ${receipts.userId} = ${userId})`;
 
-	const lineKey = (rawName: string, productTypeId: string) =>
-		JSON.stringify([rawName, productTypeId]);
-	const unchanged = new Set(
-		currentLines.map((line) => lineKey(line.rawName, line.productTypeId)),
-	);
-	const targets = aliasTargets(learnedAliasesFor(aliasRows, store.id));
+	const isAdded = (nameKey: string) => added.has(nameKey);
+	// An item under an old product is compared as that, even if the account has
+	// since added one with its name somewhere else. Else correcting a printed name
+	// would file it under the added one, and take that one's other items along to
+	// its place. In the same place the two are one product.
+	const current = currentLines.map((line) => ({
+		...line,
+		key: storedProductKey(
+			line.productType,
+			(nameKey) =>
+				added.get(nameKey)?.subcategoryId === line.productType.subcategoryId,
+		),
+	}));
+	const save: Save = {
+		receiptId: ownedReceiptId,
+		userId,
+		added,
+		currentKeys: new Set(current.map((line) => line.key)),
+		targets: aliasTargets(learnedAliasesFor(aliasRows, store.id), isAdded),
+		filings: [],
+		after: [],
+	};
 
-	const taxonomies: LineTaxonomy[] = [];
 	const writes: WriteStatement[] = [];
 	// By name: other receipts can take one answer per item, so the last of two
 	// lines asked for decides.
 	const moved = new Map<string, AliasTarget & { pantryRelevant: boolean }>();
 	for (const [index, item] of edited.receipt.items.entries()) {
-		const taxonomy = lineTaxonomy(item);
-		const productTypeId = taxonomy.productType.id;
+		const filing = fileItem(item, userId, save.currentKeys);
+		const { key } = filing;
+		const subcategoryId = subcategoryIdFor(item.category, item.subcategory);
+		const unchanged = current.find(
+			(line) =>
+				line.rawName === item.rawName &&
+				line.key === key &&
+				line.productType.subcategoryId === subcategoryId,
+		);
 		// A line saved before a blank product type fell back to the name sits
 		// under the unnamed `${subcategoryId}:` type, and reloads blank. Left as
-		// it was, it is still unchanged — it moves to its named type here, but
+		// it was, it is still unchanged — it moves to its named product here, but
 		// is not replayed through `lineWrites` as a fix the user never made.
 		const savedBlank =
 			item.productType.trim() === "" &&
-			unchanged.has(lineKey(item.rawName, `${taxonomy.subcategory.id}:`));
-		const isUnchanged =
-			savedBlank || unchanged.has(lineKey(item.rawName, productTypeId));
+			current.some(
+				(line) =>
+					line.rawName === item.rawName && line.key === `${subcategoryId}:`,
+			);
 		const normalizedName = normalizeProductName(item.rawName);
 		// Asked for by name, so it is a fix even where a second line of the same
 		// item makes this one look unchanged.
 		const movesOthers =
 			changeElsewhere.includes(index) && normalizedName !== "";
-		if (!isUnchanged || movesOthers) {
-			writes.push(
-				...lineWrites(item, ownedReceiptId, userId, targets, taxonomies),
-			);
+		if (movesOthers || !(unchanged || savedBlank)) {
+			writes.push(...lineWrites(item, save));
 			// Where `lineWrites` just put the line.
-			const [target] = targets.get(normalizedName) ?? [];
+			const [target] = save.targets.get(normalizedName) ?? [];
 			if (movesOthers && target) {
 				moved.set(normalizedName, {
 					...target,
-					pantryRelevant: !isNotFood(item),
+					pantryRelevant: filing.pantryRelevant,
 				});
 			}
 			continue;
 		}
-		taxonomies.push(taxonomy);
+		if (unchanged) {
+			writes.push(insertReceiptItem(ownedReceiptId, unchanged.productId, item));
+			continue;
+		}
+		save.filings.push(filing);
 		writes.push(
-			insertProductIfMissing(productTypeId, item.rawName),
+			insertProductIfMissing(filing.productTypeId, item.rawName),
 			insertReceiptItem(
 				ownedReceiptId,
-				productIdFor(productTypeId, item.rawName),
+				productIdFor(filing.productTypeId, item.rawName),
 				item,
 			),
 		);
@@ -2070,7 +2157,7 @@ export async function updateReceiptForUser(
 	for (const [name, target] of moved) {
 		const others = elsewhere.filter(
 			(other) =>
-				other.productTypeId !== target.productTypeId &&
+				other.productKey !== target.key &&
 				normalizeProductName(other.rawName) === name,
 		);
 		if (others.length === 0) continue;
@@ -2087,7 +2174,7 @@ export async function updateReceiptForUser(
 
 	await writeAtomically([
 		...(store.insert ? [db.insert(stores).values(store.insert)] : []),
-		...taxonomyInserts(taxonomies),
+		...taxonomyInserts(save.filings),
 		db
 			.update(receipts)
 			.set({
@@ -2100,6 +2187,7 @@ export async function updateReceiptForUser(
 		db.delete(receiptItems).where(eq(receiptItems.receiptId, ownedReceiptId)),
 		...writes,
 		...moves,
+		...save.after,
 	]);
 
 	return { otherReceipts: otherReceiptIds.size };

@@ -33,18 +33,23 @@ import {
 	pricePerMeasureText,
 	showsSize,
 } from "~/lib/pack-size";
+import { type AddedNames, homeOfProduct } from "~/lib/product-filing";
+import { listedNamesIn, listedProductNamed } from "~/lib/product-list";
 import {
 	type EditableItemField,
 	inputToCents,
 	isPricedPerMeasure,
-	type ManualItemField,
-	missingItemFields,
 	type PriceField,
 	type ReceiptItemDraft,
 } from "~/lib/receipt-draft";
 import {
+	type ManualItemField,
+	missingItemFields,
+} from "~/lib/receipt-draft-validation";
+import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
+	type CategoryId,
 	canonicalizeSubcategory,
 	getSubcategoriesForCategory,
 	isValidCategoryId,
@@ -60,9 +65,8 @@ interface ReviewItemRowProps {
 	index: number;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
-	/** Product type names already stored, keyed by the subcategory's own id
-	 * (`subcategoryIdFor`). */
-	knownProductTypes: Record<string, string[]>;
+	/** The products this account has added to the list. */
+	addedProducts: AddedNames;
 	onFieldChange: <Field extends EditableItemField>(
 		id: number,
 		field: Field,
@@ -100,6 +104,7 @@ const MISSING_LABEL: Record<ManualItemField, string> = {
 	price: "price",
 	category: "category",
 	subcategory: "subcategory",
+	productType: "product type",
 };
 
 /**
@@ -210,7 +215,7 @@ export function ReviewItemRow({
 	entry,
 	index,
 	canRemove,
-	knownProductTypes,
+	addedProducts,
 	onFieldChange,
 	onQuantityChange,
 	onQuantityBlur,
@@ -233,14 +238,41 @@ export function ReviewItemRow({
 	// chosen yet (or the one held isn't on this category's list) — then the
 	// select shows its placeholder and the row stays open until one is picked.
 	const subcategory = canonicalizeSubcategory(item.category, item.subcategory);
-	const subcategoryNames = getSubcategoriesForCategory(item.category);
+	const offered: readonly string[] = getSubcategoriesForCategory(item.category);
+	// A retired one is offered to the item that has it, and to no other.
+	const subcategoryNames =
+		subcategory === null || offered.includes(subcategory)
+			? offered
+			: [...offered, subcategory];
 
-	// The product-type bucket to suggest from is keyed by the *subcategory's*
-	// own id, derived the same way `lineTaxonomy` derives it at save time —
-	// so what's offered here always matches what Save will actually write to.
 	const productTypeOptions = subcategory
-		? (knownProductTypes[subcategoryIdFor(item.category, subcategory)] ?? [])
+		? [
+				...listedNamesIn(item.category, subcategory),
+				...(addedProducts[subcategoryIdFor(item.category, subcategory)] ?? []),
+			]
 		: [];
+	const listed = listedProductNamed(item.productType);
+
+	// A product has one home, and Save files it there. So naming one moves the
+	// item to it, and moving the item somewhere else says it isn't that product.
+	const goToHomeOf = (name: string) => {
+		const home = homeOfProduct(name, addedProducts);
+		if (!home) return;
+		onFieldChange(id, "category", home.category);
+		onFieldChange(id, "subcategory", home.subcategory);
+	};
+	const setCategory = (category: CategoryId) => {
+		onFieldChange(id, "category", category);
+		if (listed && listed.category !== category) {
+			onFieldChange(id, "productType", "");
+		}
+	};
+	const setSubcategory = (name: string) => {
+		onFieldChange(id, "subcategory", name);
+		if (listed && listed.subcategory !== name) {
+			onFieldChange(id, "productType", "");
+		}
+	};
 
 	const manual = entry.manual != null;
 	const missing = missingItemFields(entry);
@@ -643,9 +675,11 @@ export function ReviewItemRow({
 					<ProductTypeInput
 						index={index}
 						value={item.productType}
-						printedName={printedName}
+						// Shown as what the item is saved as without a product type.
+						printedName={missing.includes("productType") ? "" : printedName}
 						saved={productTypeOptions}
 						onChange={(value) => onFieldChange(id, "productType", value)}
+						onSettled={goToHomeOf}
 					/>
 
 					<label
@@ -661,7 +695,7 @@ export function ReviewItemRow({
 							value={categoryChosen ? item.category : ""}
 							onChange={(e) => {
 								if (isValidCategoryId(e.target.value)) {
-									onFieldChange(id, "category", e.target.value);
+									setCategory(e.target.value);
 								}
 							}}
 						>
@@ -692,7 +726,7 @@ export function ReviewItemRow({
 							id={`item-${index}-subcategory`}
 							placeholderShown={subcategory === null}
 							value={subcategory ?? ""}
-							onChange={(e) => onFieldChange(id, "subcategory", e.target.value)}
+							onChange={(e) => setSubcategory(e.target.value)}
 						>
 							{subcategory === null && (
 								<option value="" disabled>

@@ -1,6 +1,10 @@
 /**
  * Cleaning up product types already saved twice, as "Banana" and "Bananas".
  *
+ * That is about the ones from before there was a product list (`db/schema.ts`
+ * tells the kinds apart). A listed product can be kept in a merge but never
+ * merged away, and what an account added is its own and left alone.
+ *
  * Product types are shared, so a merge changes the name for every account. It
  * is therefore a command someone runs (`scripts/merge-product-types.ts`) and
  * not a button in the app, it merges only pairs a person marked, and it is
@@ -10,9 +14,14 @@
  * ids, product names and counts, nothing that says who bought what.
  */
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { closeProductType, tidyProductType } from "~/lib/product-type-match";
+import { isOldProductId } from "~/lib/product-filing";
+import {
+	closeProductType,
+	savedProductType,
+	tidyProductType,
+} from "~/lib/product-type-match";
 import type {
 	ProductTypeMerge,
 	ProductTypeUse,
@@ -42,9 +51,10 @@ async function runAtomically(statements: Statement[]): Promise<void> {
 }
 
 /**
- * Pairs of saved names that look like one, within each subcategory. The name
- * with more items is the one to keep, and every other name is paired with a
- * kept one, so no name is both kept and merged away.
+ * Pairs of saved names that look like one, within each subcategory. The name on
+ * the product list is the one to keep, or else the one with more items, and
+ * every other name is paired with a kept one, so no name is both kept and
+ * merged away. A product an account added is left out: it is that account's.
  */
 export async function findSimilarProductTypes(): Promise<
 	SimilarProductTypes[]
@@ -65,9 +75,12 @@ export async function findSimilarProductTypes(): Promise<
 		.leftJoin(products, eq(products.productTypeId, productTypes.id))
 		.leftJoin(receiptItems, eq(receiptItems.productId, products.id))
 		.leftJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+		.where(isNull(productTypes.userId))
 		.groupBy(productTypes.id)
 		.orderBy(
 			asc(productTypes.subcategoryId),
+			// Only an old id has a colon in it (`isOldProductId`).
+			sql`instr(${productTypes.id}, ':') > 0`,
 			sql`${itemCount} desc`,
 			asc(productTypes.name),
 		);
@@ -87,8 +100,12 @@ export async function findSimilarProductTypes(): Promise<
 		};
 		const kept = keptBySubcategory.get(row.subcategoryId) ?? new Map();
 		keptBySubcategory.set(row.subcategoryId, kept);
-		const close = closeProductType(row.name, [...kept.keys()]);
-		const to = close === undefined ? undefined : kept.get(close);
+		const names = [...kept.keys()];
+		// The same name comes first: a listed product and an old one can share it.
+		const match = isOldProductId(row.id)
+			? (savedProductType(row.name, names) ?? closeProductType(row.name, names))
+			: undefined;
+		const to = match === undefined ? undefined : kept.get(match);
 		if (to) pairs.push({ from: use, to });
 		else kept.set(row.name, use);
 	}
@@ -151,6 +168,14 @@ function checkMerges(
 		if (fromId === toId) throw new Error(`${fromId} is paired with itself.`);
 		if (from.subcategoryId !== to.subcategoryId)
 			throw new Error(`${fromId} and ${toId} are in different subcategories.`);
+		if (from.userId !== null || to.userId !== null)
+			throw new Error(
+				`${from.userId !== null ? fromName : toName} was added by one account, so it can't be merged.`,
+			);
+		if (!isOldProductId(fromId))
+			throw new Error(
+				`${fromName} is on the product list, so it can only be kept.`,
+			);
 		if (merged.has(fromId))
 			throw new Error(`${fromId} is marked to merge twice.`);
 		merged.add(fromId);

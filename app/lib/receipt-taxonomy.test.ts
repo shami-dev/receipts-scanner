@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	ALL_SUBCATEGORIES,
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
 	canonicalizeSubcategory,
@@ -8,6 +9,7 @@ import {
 	isValidCategoryId,
 	SUBCATEGORIES_BY_CATEGORY,
 	SUBCATEGORY_NAMES,
+	subcategoryById,
 	subcategoryIdFor,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
@@ -68,6 +70,10 @@ describe("the taxonomy shape", () => {
 		expect(SUBCATEGORY_NAMES).toEqual(
 			CATEGORY_IDS.flatMap((id) => [...SUBCATEGORIES_BY_CATEGORY[id]]),
 		);
+	});
+
+	it("has 62 subcategories", () => {
+		expect(SUBCATEGORY_NAMES).toHaveLength(62);
 	});
 
 	it("has no subcategoryKey collision within or across categories", () => {
@@ -197,6 +203,77 @@ describe("canonicalizeSubcategory", () => {
 		expect(canonicalizeSubcategory("OTHER", "")).toBeNull();
 		expect(canonicalizeSubcategory("OTHER", "   ")).toBeNull();
 		expect(canonicalizeSubcategory("OTHER", "***")).toBeNull();
+	});
+});
+
+describe("a renamed subcategory", () => {
+	const RENAMED = [
+		[
+			"MEAT_SEAFOOD",
+			"Fresh Beef, Pork & Lamb",
+			"Fresh Meat",
+			"MEAT_SEAFOOD:fresh-beef-pork-lamb",
+		],
+		[
+			"SNACKS",
+			"Nuts & Dried Fruit",
+			"Nuts, Seeds & Dried Fruit",
+			"SNACKS:nuts-dried-fruit",
+		],
+		[
+			"PANTRY",
+			"Rice, Pasta & Noodles",
+			"Rice, Pasta & Grains",
+			"PANTRY:rice-pasta-noodles",
+		],
+		[
+			"FROZEN",
+			"Frozen Breakfast",
+			"Frozen Bread & Pastry",
+			"FROZEN:frozen-breakfast",
+		],
+	] as const;
+
+	it.each(
+		RENAMED,
+	)("in %s, from %s, is one subcategory under both names", (category, was, name, id) => {
+		expect(canonicalizeSubcategory(category, was)).toBe(name);
+		expect(canonicalizeSubcategory(category, name)).toBe(name);
+		// The id saved receipts already have.
+		expect(subcategoryIdFor(category, name)).toBe(id);
+		expect(subcategoryById(id)).toEqual({ id, category, name });
+		expect(SUBCATEGORY_NAMES).toContain(name);
+		expect(SUBCATEGORY_NAMES).not.toContain(was);
+	});
+});
+
+describe("World Foods", () => {
+	it("is still a place an item can be in, but is never offered", () => {
+		expect(canonicalizeSubcategory("PANTRY", "World Foods")).toBe(
+			"World Foods",
+		);
+		expect(subcategoryById("PANTRY:world-foods")?.name).toBe("World Foods");
+		expect(SUBCATEGORY_NAMES).not.toContain("World Foods");
+		expect(getSubcategoriesForCategory("PANTRY")).not.toContain("World Foods");
+	});
+});
+
+describe("subcategoryById", () => {
+	it("knows every subcategory by the id it is stored under", () => {
+		for (const category of CATEGORY_IDS) {
+			for (const name of SUBCATEGORIES_BY_CATEGORY[category]) {
+				expect(subcategoryById(subcategoryIdFor(category, name))?.name).toBe(
+					name,
+				);
+			}
+		}
+		expect(ALL_SUBCATEGORIES).toHaveLength(SUBCATEGORY_NAMES.length + 1);
+	});
+
+	it("knows nothing of an id that was never on the list", () => {
+		expect(subcategoryById("PANTRY:sweets")).toBeUndefined();
+		// Its new name makes no id of its own.
+		expect(subcategoryById("MEAT_SEAFOOD:fresh-meat")).toBeUndefined();
 	});
 });
 

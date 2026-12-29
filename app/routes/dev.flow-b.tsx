@@ -15,6 +15,7 @@ import { ReviewTotalsFooter } from "~/components/review/review-totals-footer";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import type { AddedNames } from "~/lib/product-filing";
 import { subcategoryIdFor } from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
@@ -185,18 +186,12 @@ const GROCERY_FIXTURE: ExtractedReceipt = {
 };
 
 /**
- * Saved product types for the Product type field, keyed by subcategory id
- * (`subcategoryIdFor`), the shape `listProductTypeNamesBySubcategory` returns
- * from the real loader. `GROCERY_FIXTURE`'s "Apple" is new and close to a
- * saved name, so its row shows the note; the other rows have no saved names.
+ * The products an account has added, keyed by subcategory id, as
+ * `listAddedProductNames` gives them to the real pages. `GROCERY_FIXTURE`'s
+ * "Apple" is close to one on the product list, so its row shows the note.
  */
-const KNOWN_PRODUCT_TYPES: Record<string, string[]> = {
-	[subcategoryIdFor("PRODUCE", "Fresh Fruit")]: [
-		"Lemons",
-		"Bananas",
-		"Apples",
-		"Figs",
-	],
+const ADDED_PRODUCTS: AddedNames = {
+	[subcategoryIdFor("PRODUCE", "Fresh Fruit")]: ["Finger limes"],
 };
 
 /** A grocery run that also picked up a couple of non-food items. Pass 2 marks
@@ -719,7 +714,7 @@ export default function DevFlowB() {
 												entry={entry}
 												index={index}
 												canRemove={draft.items.length > 1}
-												knownProductTypes={KNOWN_PRODUCT_TYPES}
+												addedProducts={ADDED_PRODUCTS}
 												onFieldChange={actions.setItemField}
 												onQuantityChange={actions.setItemQuantityInput}
 												onQuantityBlur={actions.commitItemQuantityInput}

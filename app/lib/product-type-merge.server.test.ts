@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
@@ -15,11 +15,13 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { normalizeProductName } from "~/lib/product-name";
+import { oldProductTypeIdFor, subcategoryIdFor } from "~/lib/receipt-taxonomy";
 
 /**
  * Against a real, temporary database, as in `receipts.server.test.ts`: a merge
  * is all about which rows point where, and foreign keys have to hold. The
- * receipts are made up and saved the way the app saves them.
+ * receipts are made up.
  */
 vi.mock("~/lib/cloudinary.server", () => ({
 	deleteReceiptFile: async () => undefined,
@@ -69,24 +71,78 @@ function line(
 	};
 }
 
+/**
+ * Saves a receipt the way the app did before there was a product list, which is
+ * where the names to merge come from: a product type per name and subcategory,
+ * and an alias shared by everyone, or the account's own when it disagreed.
+ */
 async function save(userId: string, ...items: Line[]): Promise<void> {
-	await receiptsServer.persistExtractedReceipts(
-		[
-			{
-				data: {
-					store: { name: "MERCADO TESTE", address: null },
-					receipt: {
-						transactionDate: "2026-12-01",
-						totalPaidCents: items.length * 100,
-						currency: "EUR",
-						items,
-					},
-				},
-				source: { publicId: "x", filename: "x.jpg", contentType: "image/jpeg" },
-			},
-		],
+	const newId = () => crypto.randomUUID();
+	await db
+		.insert(schema.stores)
+		.values({ id: "store", name: "MERCADO TESTE" })
+		.onConflictDoNothing();
+	const receiptId = newId();
+	await db.insert(schema.receipts).values({
+		id: receiptId,
 		userId,
-	);
+		storeId: "store",
+		transactionDate: new Date("2026-12-01T12:00:00Z"),
+		totalPaidCents: items.length * 100,
+		currency: "EUR",
+	});
+	for (const { rawName, productType, category, subcategory } of items) {
+		const subcategoryId = subcategoryIdFor(category, subcategory);
+		await db
+			.insert(schema.categories)
+			.values({ id: category, name: category })
+			.onConflictDoNothing();
+		await db
+			.insert(schema.subcategories)
+			.values({ id: subcategoryId, name: subcategory, categoryId: category })
+			.onConflictDoNothing();
+		const productTypeId = oldProductTypeIdFor(subcategoryId, productType);
+		await db
+			.insert(schema.productTypes)
+			.values({ id: productTypeId, name: productType, subcategoryId })
+			.onConflictDoNothing();
+		const ofIt = and(
+			eq(schema.products.rawName, rawName),
+			eq(schema.products.productTypeId, productTypeId),
+		);
+		if (!(await db.query.products.findFirst({ where: ofIt }))) {
+			await db
+				.insert(schema.products)
+				.values({ id: newId(), rawName, productTypeId });
+		}
+		const product = await db.query.products.findFirst({ where: ofIt });
+		if (!product) throw new Error("The product wasn't saved.");
+		await db.insert(schema.receiptItems).values({
+			id: newId(),
+			receiptId,
+			productId: product.id,
+			quantity: 1,
+			unitPriceCents: 100,
+			totalPriceCents: 100,
+		});
+		const normalizedName = normalizeProductName(rawName);
+		const shared = await db.query.productAliases.findFirst({
+			where: and(
+				eq(schema.productAliases.normalizedName, normalizedName),
+				isNull(schema.productAliases.userId),
+			),
+		});
+		if (shared?.productId === product.id) continue;
+		await db
+			.insert(schema.productAliases)
+			.values({
+				id: newId(),
+				normalizedName,
+				productId: product.id,
+				userId: shared ? userId : null,
+			})
+			.onConflictDoNothing();
+	}
 }
 
 /** Every row a merge could touch, for comparing before and after. */
@@ -215,6 +271,83 @@ describe("findSimilarProductTypes", () => {
 			[BANANA, BANANAS],
 			[BANANNA, BANANAS],
 		]);
+	});
+
+	it("keeps the one on the product list, however little it is used", async () => {
+		await save(ANA, line("A", "Banana"), line("B", "Banana"));
+		await db.insert(schema.productTypes).values({
+			id: "bananas",
+			name: "Bananas",
+			subcategoryId: "PRODUCE:fresh-fruit",
+		});
+		const pairs = await merge.findSimilarProductTypes();
+		expect(pairs.map(({ from, to }) => [from.id, to.id])).toEqual([
+			[BANANA, "bananas"],
+		]);
+		await expect(
+			merge.planProductTypeMerge(
+				[
+					{
+						fromId: "bananas",
+						fromName: "Bananas",
+						toId: BANANA,
+						toName: "Banana",
+					},
+				],
+				databaseUrl,
+			),
+		).rejects.toThrow("only be kept");
+	});
+
+	it("pairs the same name with the one on the list, and others with it too", async () => {
+		await save(ANA, line("A", "Bananas"), line("B", "Banana"));
+		await db.insert(schema.productTypes).values({
+			id: "bananas",
+			name: "Bananas",
+			subcategoryId: "PRODUCE:fresh-fruit",
+		});
+		const pairs = await merge.findSimilarProductTypes();
+		expect(pairs.map(({ from, to }) => [from.id, to.id]).sort()).toEqual([
+			[BANANA, "bananas"],
+			[BANANAS, "bananas"],
+		]);
+		await merge.applyProductTypeMerge(
+			await merge.planProductTypeMerge(
+				pairs.map(({ from, to }) => ({
+					fromId: from.id,
+					fromName: from.name,
+					toId: to.id,
+					toName: to.name,
+				})),
+				databaseUrl,
+			),
+		);
+		expect(await itemTypes()).toEqual(["A: Bananas", "B: Bananas"]);
+	});
+
+	it("leaves out what an account added", async () => {
+		await save(ANA, line("A", "Finger limes"));
+		await db.insert(schema.productTypes).values({
+			id: "added-by-rui",
+			name: "Finger lime",
+			nameKey: "finger-lime",
+			userId: RUI,
+			subcategoryId: "PRODUCE:fresh-fruit",
+		});
+		expect(await merge.findSimilarProductTypes()).toEqual([]);
+		await expect(
+			merge.planProductTypeMerge(
+				[
+					{
+						fromId: "PRODUCE:fresh-fruit:finger-limes",
+						fromName: "Finger limes",
+						toId: "added-by-rui",
+						toName: "Finger lime",
+					},
+				],
+				databaseUrl,
+			),
+		).rejects.toThrow("Finger lime was added by one account");
 	});
 
 	it("leaves unnamed product types out", async () => {
