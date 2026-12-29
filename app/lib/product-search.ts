@@ -20,6 +20,7 @@ import {
 } from "~/lib/product-list";
 import {
 	closeProductType,
+	isMisspelling,
 	productTypeToSave,
 	tidyProductType,
 } from "~/lib/product-type-match";
@@ -95,13 +96,41 @@ function searchableList(): Searchable[] {
 const singular = (word: string): string =>
 	word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word;
 
+/** Whether a word on the list answers a typed one. */
+type Fits = (word: string, typed: string) => boolean;
+
+const startsWith: Fits = (word, typed) => word.startsWith(singular(typed));
+
+/**
+ * Reads past a slip too, but only in a word nothing here starts with: "cereja"
+ * (cherry) is one letter from "cerveja" (beer), and a slip for neither.
+ */
+function pastTypos(index: Searchable[], typed: string[]): Fits {
+	const unknown = new Set(
+		typed.filter(
+			(part) =>
+				!index.some(({ terms }) =>
+					terms.some(({ words }) =>
+						words.some((word) => startsWith(word, part)),
+					),
+				),
+		),
+	);
+	return (word, part) =>
+		unknown.has(part) ? isMisspelling(word, part) : startsWith(word, part);
+}
+
 /**
  * How well a term answers the typed words, 0 for not at all: the whole term,
  * then one that starts with the text, then one that has every word somewhere.
  * A product's own name comes before its other words, and a short term before a
  * long one.
  */
-function termScore({ words, isName }: Term, typed: string[]): number {
+function termScore(
+	{ words, isName }: Term,
+	typed: string[],
+	fits: Fits,
+): number {
 	const term = words.join(" ");
 	const text = typed.join(" ");
 	if (term === text) return isName ? 100 : 96;
@@ -110,9 +139,33 @@ function termScore({ words, isName }: Term, typed: string[]): number {
 		return (isName ? 84 : 78) - Math.min(12, words.length * 2);
 	}
 	const hasEvery = typed.every((part) =>
-		words.some((word) => word.startsWith(singular(part))),
+		words.some((word) => fits(word, part)),
 	);
 	return hasEvery ? (isName ? 62 : 54) - Math.min(16, words.length * 2) : 0;
+}
+
+function productsThatFit(
+	index: Searchable[],
+	typed: string[],
+	fits: Fits,
+): FoundProduct[] {
+	return (
+		index
+			.flatMap(({ product, terms }) => {
+				let best = { score: 0, term: terms[0] };
+				for (const term of terms) {
+					const score = termScore(term, typed, fits);
+					if (score > best.score) best = { score, term };
+				}
+				if (best.score === 0) return [];
+				const via = best.term.isName ? undefined : best.term.text;
+				return [{ product: { ...product, via }, score: best.score }];
+			})
+			// Stable, so equal scores stay in the list's own order.
+			.sort((a, b) => b.score - a.score)
+			.slice(0, MAX_FOUND)
+			.map(({ product }) => product)
+	);
 }
 
 /** The products the typed text finds, the likeliest first. */
@@ -126,23 +179,12 @@ export function searchProducts(
 		...searchableList(),
 		...added.map((product) => searchable(product)),
 	];
-	const found = index
-		.flatMap(({ product, terms }) => {
-			let best = { score: 0, term: terms[0] };
-			for (const term of terms) {
-				const score = termScore(term, typed);
-				if (score > best.score) best = { score, term };
-			}
-			if (best.score === 0) return [];
-			const via = best.term.isName ? undefined : best.term.text;
-			return [{ product: { ...product, via }, score: best.score }];
-		})
-		// Stable, so equal scores stay in the list's own order.
-		.sort((a, b) => b.score - a.score)
-		.slice(0, MAX_FOUND)
-		.map(({ product }) => product);
+	const found = productsThatFit(index, typed, startsWith);
 	if (found.length > 0) return found;
-	// Nothing at all is often a typo: "Bannana".
+	// Nothing at all is often a typo: "Shitake".
+	const meant = productsThatFit(index, typed, pastTypos(index, typed));
+	if (meant.length > 0) return meant;
+	// Or a name with its words run together: "Icecream".
 	const close = closeProductType(
 		text,
 		index.map(({ product }) => product.name),
@@ -281,9 +323,13 @@ export function questionChoices(
 }
 
 /**
- * The product with this name, with the place it has or, for a new one, the
- * likeliest: what the scan suggested, where the item is already under that
- * name, or where the closest listed product lives.
+ * The product with this name, with the place it has. A new one goes where the
+ * item is already under that name or where the scan suggested, and otherwise
+ * nowhere yet, so its category is asked for before Save.
+ *
+ * It isn't guessed from the closest listed product. Tried on the list itself,
+ * each product placed by the others, that was right for 1 in 4, and a wrong
+ * place is easy to miss.
  */
 export function productCalled(
 	name: string,
@@ -298,30 +344,18 @@ export function productCalled(
 	if (now !== null && subcategoryKey(now) === subcategoryKey(name)) {
 		return { name, category: item.category, subcategory: item.subcategory };
 	}
-	return { name, ...placeForNew(name, item.rawName, item.scanPick) };
+	return { name, ...placeForNew(name, item.scanPick) };
 }
 
-function placeForNew(
-	name: string,
-	printedName: string,
-	scanPick: ScanPick | undefined,
-): ItemPlace {
+function placeForNew(name: string, scanPick: ScanPick | undefined): ItemPlace {
 	const suggested = scanPick?.suggested;
 	const place =
 		suggested?.subcategoryId !== undefined &&
 		subcategoryKey(suggested.name) === subcategoryKey(name)
 			? subcategoryById(suggested.subcategoryId)
 			: undefined;
-	if (place) return { category: place.category, subcategory: place.name };
-	const [closest] = [
-		...guessProducts(name, 1),
-		...guessProducts(printedName, 1),
-	];
-	return closest
-		? {
-				category: closest.product.category,
-				subcategory: closest.product.subcategory,
-			}
+	return place
+		? { category: place.category, subcategory: place.name }
 		: { category: "OTHER", subcategory: "" };
 }
 

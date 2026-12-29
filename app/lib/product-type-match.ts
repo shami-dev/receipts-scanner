@@ -82,6 +82,11 @@ function matchWords(a: string, b: string): WordMatch {
 		: null;
 }
 
+/** Whether two words are the same one with a small slip, in the singular or the plural. */
+export function isMisspelling(a: string, b: string): boolean {
+	return matchWords(a, b) === "typo";
+}
+
 /**
  * How far apart two names are, or `null` when they are different products: 0
  * for the same words, 1 for a singular and its plural, 2 for a typo.

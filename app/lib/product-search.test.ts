@@ -10,7 +10,12 @@ import {
 	questionChoices,
 	searchProducts,
 } from "~/lib/product-search";
-import { createReceiptDraft, setItemProduct } from "~/lib/receipt-draft";
+import {
+	createReceiptDraft,
+	setItemPlace,
+	setItemProduct,
+} from "~/lib/receipt-draft";
+import { missingItemFields } from "~/lib/receipt-draft-validation";
 
 const FINGER_LIMES: ProductChoice = {
 	name: "Finger limes",
@@ -84,8 +89,33 @@ describe("searchProducts", () => {
 		expect(namesFor("finger")).not.toContain("Finger limes");
 	});
 
-	it("reads past a typo when nothing else is found", () => {
-		expect(namesFor("Bannana")).toEqual(["Bananas"]);
+	it.each([
+		["Bannana", "Bananas"],
+		["shitake", "Shiitake mushrooms"],
+		["dreid shitake", "Dried shiitake"],
+		["cervesa", "Beer"],
+		["Icecream", "Ice cream"],
+	])("reads past the slip in %s", (text, name) => {
+		expect(namesFor(text)[0]).toBe(name);
+	});
+
+	it("offers every product the misspelt word is in", () => {
+		expect(namesFor("shitake")).toEqual([
+			"Shiitake mushrooms",
+			"Dried shiitake",
+		]);
+		expect(namesFor("figner limes", [FINGER_LIMES])).toEqual(["Finger limes"]);
+	});
+
+	it("takes a word it knows as it is typed", () => {
+		expect(namesFor("cereja")).not.toContain("Beer");
+		expect(namesFor("cerveja")).not.toContain("Cherries");
+		// Also beside one it doesn't know.
+		expect(namesFor("cereja xptoxpto")).toEqual([]);
+	});
+
+	it("finds nothing for a product that isn't there", () => {
+		expect(namesFor("coconut butter")).toEqual([]);
 	});
 });
 
@@ -152,16 +182,55 @@ describe("productCalled", () => {
 		});
 	});
 
-	it("puts any other new one with the closest listed product", () => {
-		expect(
-			productCalled("Smoked garlic", entryOf({ rawName: "XPTO" }), []),
-		).toMatchObject({ category: "PRODUCE", subcategory: "Fresh Vegetables" });
+	it("leaves the place of any other new one open, and asks for it", () => {
+		const draft = draftOf({
+			rawName: "CREME DE COCO",
+			scanPick: {
+				productId: "plant-based-cream",
+				choices: ["plant-based-cream", "coconut-milk"],
+			},
+		});
+		// Not with Coconuts or Butter, though its name is close to both.
+		const added = productCalled("Coconut butter", draft.items[0], []);
+		expect(added).toEqual({
+			name: "Coconut butter",
+			category: "OTHER",
+			subcategory: "",
+		});
+		const [entry] = setItemProduct(draft, 0, added).items;
+		expect(missingItemFields(entry)).toEqual(["category"]);
 	});
 
-	it("leaves the place open when nothing is close", () => {
-		expect(
-			productCalled("Zzyzx", entryOf({ rawName: "XPTO 0014" }), []),
-		).toMatchObject({ subcategory: "" });
+	it("asks once for a new one that is on the receipt twice", () => {
+		let draft = draftOf({ rawName: "CREME DE COCO" }, { rawName: "COCO CR" });
+		for (const id of [0, 1]) {
+			const added = productCalled("Coconut butter", draft.items[id], []);
+			draft = setItemProduct(draft, id, added);
+		}
+		expect(draft.items.flatMap(missingItemFields)).toEqual([
+			"category",
+			"category",
+		]);
+		const place = {
+			category: "PANTRY",
+			subcategory: "Spreads & Jams",
+		} as const;
+		draft = setItemPlace(draft, 0, place);
+		expect(draft.items.map(({ item }) => item.subcategory)).toEqual([
+			"Spreads & Jams",
+			"Spreads & Jams",
+		]);
+		expect(draft.items.flatMap(missingItemFields)).toEqual([]);
+	});
+
+	it("leaves it open too when the scan suggested another name", () => {
+		const entry = entryOf({
+			scanPick: {
+				productId: null,
+				suggested: { name: "Black garlic", subcategoryId: "PANTRY:cans-jars" },
+			},
+		});
+		expect(productCalled("Smoked garlic", entry, []).subcategory).toBe("");
 	});
 });
 
