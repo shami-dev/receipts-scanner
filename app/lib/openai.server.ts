@@ -501,9 +501,18 @@ const EXTRACTION_VERBOSITY = "low";
  * refuses `reasoning` outright. `low`, because the answer may have to come
  * quickly — see `SECOND_READ_TIMEOUT_MS`.
  *
- * `npm run scan:check-picks` measures them against each other. It hasn't been
- * run yet, so nothing says how well or how fast any of them does this.
- * `gpt-6-luna` is what OpenAI suggests moving to, and has no dated version.
+ * `npm run scan:check-picks` measures them against each other. On 2026-12-29,
+ * one full run each over its 123 names, 18 to a call:
+ *
+ * - `gpt-6-luna`: 117 right, 3.8s a call on average
+ * - `gpt-5.4-mini`: 107 right, 7.5s
+ * - `gpt-4o-mini`: 67 right, 5.1s. An earlier run stopped partway, on an
+ *   answer that was one item short.
+ *
+ * OpenAI shuts `gpt-4o-mini-2024-07-18` down on 14 January 2027
+ * (https://developers.openai.com/api/docs/deprecations). `gpt-6-luna` has no
+ * dated version to pin, so it can change under this name: measure it again if
+ * its picks get worse.
  */
 export const CLASSIFICATION_MODELS = {
 	"gpt-4o-mini-2024-07-18": {},
@@ -514,12 +523,11 @@ export const CLASSIFICATION_MODELS = {
 export type ClassificationModel = keyof typeof CLASSIFICATION_MODELS;
 
 /** Text-only, so a cheaper model than the one that reads the file will do. */
-const CLASSIFICATION_MODEL: ClassificationModel = "gpt-4o-mini-2024-07-18";
+const CLASSIFICATION_MODEL: ClassificationModel = "gpt-6-luna";
 /**
  * Classifies when OpenAI answers `CLASSIFICATION_MODEL` with an error, which
- * from 14 January 2027 is every time: that is the day it shuts that model down
- * (https://developers.openai.com/api/docs/deprecations). Without this, every
- * scan would fail from then on, its upload deleted.
+ * is every time once OpenAI has shut that model down. Without this, every scan
+ * would fail from that day on, its upload deleted.
  *
  * The model that has just read the receipt, so there is no new one to depend
  * on. It costs more than the one it stands in for.
