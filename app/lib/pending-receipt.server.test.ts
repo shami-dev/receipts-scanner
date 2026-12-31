@@ -333,10 +333,14 @@ describe("pending receipts", () => {
 		});
 
 		/** What saving and Undo write beside the receipt itself. */
-		const endSaved = (token: string, draft: ReceiptDraft | null = null) =>
+		const endSaved = (
+			token: string,
+			draft: ReceiptDraft | null = null,
+			receiptId = "receipt-1",
+		) =>
 			writes.writeAtomically(
 				pendingReceipts.pendingReceiptSaving(token, USER_ID, {
-					receiptId: "receipt-1",
+					receiptId,
 					draft,
 				}),
 			);
@@ -355,7 +359,9 @@ describe("pending receipts", () => {
 				await pendingReceipts.endPendingReceipts([saved, discarded], USER_ID),
 			).toEqual([discarded]);
 			for (const token of [saved, discarded, "already-gone"]) {
-				const error = await endSaved(token).catch((reason) => reason);
+				const error = await endSaved(token, null, "receipt-2").catch(
+					(reason) => reason,
+				);
 				expect(writes.wasStopped(error), token).toBe(true);
 			}
 		});

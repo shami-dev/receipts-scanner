@@ -405,7 +405,10 @@ export function pendingReceiptSaving(
 					isOpenReview,
 				),
 			),
-		stopIf(sql`changes() = 0`),
+		// The id is new, so only the update above can have put it there.
+		stopIf(
+			sql`not exists (select 1 from ${pendingReceipts} where ${pendingReceipts.id} = ${token} and ${savedAs} = ${saved.receiptId})`,
+		),
 	];
 }
 
@@ -439,18 +442,18 @@ export function pendingReceiptReopening(
 	tokens: readonly string[],
 	userId: string,
 ): WriteStatement[] {
+	const own = and(
+		inArray(pendingReceipts.id, [...tokens]),
+		eq(pendingReceipts.userId, userId),
+	);
 	return [
 		db
 			.update(pendingReceipts)
 			.set({ draft: sql`json_extract(${pendingReceipts.draft}, '$.draft')` })
-			.where(
-				and(
-					inArray(pendingReceipts.id, [...tokens]),
-					eq(pendingReceipts.userId, userId),
-					not(isOpenReview),
-				),
-			),
-		stopIf(sql`changes() <> ${tokens.length}`),
+			.where(and(own, not(isOpenReview))),
+		stopIf(
+			sql`(select count(*) from ${pendingReceipts} where ${and(own, isOpenReview)}) <> ${tokens.length}`,
+		),
 	];
 }
 
