@@ -223,7 +223,7 @@ receipts. Each only works on the database it was made from.
 
 ### Deleting an account
 
-People can delete their own account from the user menu. For a request that comes by email,
+People can delete their own account from the account menu, under Your account. For a request that comes by email,
 or to finish a deletion that left files behind, there is a script:
 
 ```bash

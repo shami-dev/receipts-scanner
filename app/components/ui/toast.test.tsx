@@ -1,95 +1,80 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { Toast } from "./toast";
 
 /**
- * Server-rendered markup only, as in `components/icons.test.tsx` — this repo
- * has no DOM environment, so the dismissal timer and the hover/focus hold are
- * out of reach here and were checked in a browser instead.
- *
- * What is worth pinning without one: the tone → daisyUI class mapping, which
- * is what decides whether a confirmation reads as affirmative or merely
- * factual and is a silent thing to get wrong, and the live region plus the
- * close button's accessible name, which are the whole of the toast's
- * accessibility story.
+ * Server-rendered markup only, as in `components/icons.test.tsx`: this repo has
+ * no DOM environment, so the timer, its pause and the queue on screen were
+ * checked in a browser instead. What is worth pinning without one is how a
+ * screen reader hears each tone, what stays, and what the buttons are.
  */
+const noop = () => undefined;
 function markup(node: React.ReactElement): string {
-	return renderToStaticMarkup(node);
+	return renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 }
 
 describe("Toast", () => {
-	it("tints every tone soft — a status is never a solid fill", () => {
-		const success = markup(
-			<Toast tone="success" onDismiss={() => undefined}>
-				Receipt saved.
-			</Toast>,
-		);
-		const neutral = markup(
-			<Toast tone="neutral" onDismiss={() => undefined}>
-				Receipt discarded.
-			</Toast>,
-		);
-
-		expect(success).toContain("alert alert-soft alert-success");
-		expect(neutral).toContain("alert alert-soft");
-		expect(neutral).not.toContain("alert-success");
+	it("announces good and neutral news politely, and closes by itself", () => {
+		for (const tone of ["success", "neutral"] as const) {
+			const html = markup(
+				<Toast
+					tone={tone}
+					picture="saved"
+					title="Receipt saved"
+					onDismiss={noop}
+				/>,
+			);
+			expect(html).toContain("<output");
+			expect(html).toContain(`data-tone="${tone}"`);
+			expect(html).toContain("toast-fuse");
+			expect(html).not.toContain('aria-label="Close"');
+		}
 	});
 
-	it("is quiet by default — a toast says nothing about being a win", () => {
-		const html = markup(<Toast onDismiss={() => undefined}>Done.</Toast>);
-		expect(html).toContain("alert-soft");
-		expect(html).not.toMatch(/alert-(success|warning|error)/);
+	it("keeps a warning or an error until it is closed, and interrupts", () => {
+		for (const tone of ["warning", "error"] as const) {
+			const html = markup(
+				<Toast
+					tone={tone}
+					picture="torn"
+					title="Couldn't save the receipt"
+					onDismiss={noop}
+				/>,
+			);
+			expect(html).toContain('role="alert"');
+			expect(html).toContain('aria-label="Close"');
+			expect(html).not.toContain("toast-fuse");
+		}
 	});
 
-	it("maps warning and error to daisyUI's own alert tones", () => {
-		const warning = markup(
-			<Toast tone="warning" onDismiss={() => undefined}>
-				We couldn&apos;t find that review.
-			</Toast>,
+	it("offers a page as a link and anything else as a button", () => {
+		const link = markup(
+			<Toast
+				picture="scanned"
+				title="3 receipts scanned"
+				action={{ label: "Review", to: "/to-review" }}
+				onDismiss={noop}
+			/>,
 		);
-		const error = markup(
-			<Toast tone="error" onDismiss={() => undefined}>
-				Could not convert your photo.
-			</Toast>,
+		expect(link).toMatch(/<a [^>]*href="\/to-review"[^>]*>Review<\/a>/);
+		const button = markup(
+			<Toast
+				tone="error"
+				picture="torn"
+				title="Couldn't save"
+				action={{ label: "Try again", onClick: noop }}
+				onDismiss={noop}
+			/>,
 		);
-
-		expect(warning).toContain("alert alert-soft alert-warning");
-		expect(error).toContain("alert alert-soft alert-error");
+		expect(button).toMatch(/<button[^>]*>Try again<\/button>/);
 	});
 
-	it("paints the close button in the alert's own ink, not the page's", () => {
-		// Without `text-current`, daisyUI's `.btn-ghost` re-declares `color` as
-		// `base-content` — the page's ink rather than the tone's, so the close
-		// glyph would drift from the message beside it (and on a solid fill,
-		// were one ever reintroduced, could vanish outright).
-		const html = markup(
-			<Toast tone="success" onDismiss={() => undefined}>
-				Receipt saved.
-			</Toast>,
-		);
-
-		expect(html).toMatch(/<button[^>]*class="[^"]*\btext-current\b/);
-	});
-
-	it("announces the message from a live region and names its close button", () => {
-		const html = markup(
-			<Toast onDismiss={() => undefined}>
-				Receipt discarded. Its items and photo are gone.
-			</Toast>,
-		);
-
-		// `<output>` is the implicit `role="status"` / `aria-live="polite"`.
-		expect(html).toContain("<output");
-		expect(html).toContain("Receipt discarded. Its items and photo are gone.");
-		expect(html).toContain('aria-label="Dismiss"');
-	});
-
-	it("pins itself to the corner above the nav", () => {
-		// `toast`/`toast-end` are daisyUI's fixed bottom-right positioner and
-		// `z-50` is what clears the `z-40` app nav; losing any of the three puts
-		// the confirmation back in the page flow, which is what this replaced.
-		expect(markup(<Toast onDismiss={() => undefined}>Done.</Toast>)).toContain(
-			'class="toast toast-end z-50"',
-		);
+	it("leaves the email notice out of the server's page, where it could cover the page's own message", () => {
+		expect(
+			markup(
+				<Toast patient picture="emailed" title="1 receipt" onDismiss={noop} />,
+			),
+		).toBe("");
 	});
 });

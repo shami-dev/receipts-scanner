@@ -5,7 +5,7 @@ import { withDemoEnded } from "~/lib/demo.server";
 import type { Route } from "./+types/logout";
 
 /**
- * Sign-out. Action only: the user menu's Sign out button posts here. Signing
+ * Sign-out. Action only: the account menu's Sign out button posts here. Signing
  * out on a GET would let any link or prefetch end the session.
  */
 export async function action({ request }: Route.ActionArgs) {

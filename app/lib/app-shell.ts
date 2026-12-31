@@ -1,15 +1,23 @@
 /**
- * Whether the user is mid-task here: the upload page, and the two receipt
- * editors (a review, and a saved receipt's `?edit` form). The app shell keeps
- * out of their way on these screens — no floating Upload button over the
- * editors' sticky save bar (or on the page it links to), and no background
- * refresh while a form is being filled in.
+ * Whether the screen has a bar of its own at the bottom, in place of the
+ * phone's menu bar: the two receipt editors (a review, and a saved receipt's
+ * `?edit` form), with Save.
  */
-export function isTaskScreen(pathname: string, search: string): boolean {
-	if (pathname === "/upload" || pathname === "/to-review/receipt") return true;
+export function hasOwnBar(pathname: string, search: string): boolean {
+	if (pathname === "/to-review/receipt") return true;
 	return (
 		pathname.startsWith("/receipts/") && new URLSearchParams(search).has("edit")
 	);
+}
+
+/**
+ * Whether the user is mid-task here: the upload page, and the two receipt
+ * editors. The app keeps out of their way on these screens: no email notice,
+ * no background refresh while a form is being filled in, and Add receipts in
+ * outline, since the screen has its own button to press.
+ */
+export function isTaskScreen(pathname: string, search: string): boolean {
+	return pathname === "/upload" || hasOwnBar(pathname, search);
 }
 
 /**
@@ -64,10 +72,10 @@ type NavigationLike =
 
 /**
  * Where a navigation is going, when it is going to a different page — the
- * app's one loading rule (see the bar in `app/routes/app/layout.tsx`):
+ * app's one loading rule (see `components/page-loading-bar.tsx`):
  *
- * - A move to another page shows the nav's loading bar and a faint underline
- *   on the tab it's going to.
+ * - A move to another page shows the loading bar and a faint mark on the
+ *   link it's going to.
  * - A reload of the same page (a new period, a search, Load more) keeps that
  *   page's own in-place state instead, like the dashboard dimming its panels.
  * - A form submission keeps its button busy, including through the redirect

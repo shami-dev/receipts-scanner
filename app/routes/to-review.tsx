@@ -599,6 +599,7 @@ function NeedsAttentionPanel({
 	const [errorDismissed, setErrorDismissed] = useState(false);
 	const error = errorDismissed ? null : settledError(dismissAll);
 	const dismissingAll = dismissAll.state !== "idle";
+	const dismissAllRef = useRef<HTMLFormElement>(null);
 	const formId = useId();
 
 	return (
@@ -609,6 +610,7 @@ function NeedsAttentionPanel({
 			    for a `<form>`. Sends the ids this page listed, not "every failed
 			    email", so one that fails after the page loads isn't hidden unseen. */}
 					<dismissAll.Form
+						ref={dismissAllRef}
 						id={formId}
 						hidden
 						method="post"
@@ -622,9 +624,16 @@ function NeedsAttentionPanel({
 				</>
 			)}
 			{error && (
-				<Toast tone="error" onDismiss={() => setErrorDismissed(true)}>
-					Couldn&apos;t dismiss those emails. Try again.
-				</Toast>
+				<Toast
+					tone="error"
+					picture="torn"
+					title="Couldn't dismiss those emails"
+					action={{
+						label: "Try again",
+						onClick: () => dismissAllRef.current?.requestSubmit(),
+					}}
+					onDismiss={() => setErrorDismissed(true)}
+				/>
 			)}
 			<Panel
 				// Neutral, like the receipts list below it: each row's badge
@@ -972,7 +981,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 				{hasRail && address && (
 					<aside
 						aria-label="Forward receipts by email"
-						className="lg:sticky lg:top-4"
+						className="lg:sticky lg:top-20"
 					>
 						<AddressCard email={address} onReplace={openReplace} />
 					</aside>

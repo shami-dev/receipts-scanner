@@ -221,7 +221,7 @@ function AnswerCards({ className }: { className: (n: 1 | 2 | 3) => string }) {
 					>
 						<span className="flex items-center gap-2">
 							{store === cheapest ? (
-								<CheckIcon aria-hidden className="h-3 w-3 text-primary" />
+								<CheckIcon aria-hidden className="h-3 w-3 text-primary-ink" />
 							) : (
 								<span className="w-3" />
 							)}

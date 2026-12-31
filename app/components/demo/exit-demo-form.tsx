@@ -8,7 +8,7 @@ interface ExitDemoFormProps {
 }
 
 /**
- * The Exit demo button, in the demo bar and the user menu. A POST rather than
+ * The Exit demo button, in the demo bar and the account menu. A POST rather than
  * a link, because leaving also has to empty the client loader cache (see the
  * root `clientMiddleware`).
  */

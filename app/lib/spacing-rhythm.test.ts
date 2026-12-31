@@ -28,8 +28,8 @@ const SCOPE = [
 	"routes/dashboard.tsx",
 	"routes/app/layout.tsx",
 	"routes/upload.tsx",
-	"components/theme-menu.tsx",
-	"components/user-menu.tsx",
+	"components/theme-picker.tsx",
+	"components/shell/",
 	"components/dashboard/",
 	"components/upload/",
 	"components/review/",
@@ -41,8 +41,6 @@ const SCOPE = [
  * documented exception, not layout.
  */
 const NUDGES: Record<string, readonly string[]> = {
-	// The 2px between a nav link and its underline.
-	"routes/app/layout.tsx": ["pb-0.5"],
 	// The checkbox's top edge against the first line of its multi-line label.
 	"components/review/discard-dialog.tsx": ["mt-0.5"],
 	// The "Proposed" badge's top edge against the first line of its paragraph.

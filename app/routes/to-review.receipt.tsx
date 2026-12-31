@@ -1,12 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-	data,
-	Form,
-	Link,
-	redirect,
-	useNavigation,
-	useSubmit,
-} from "react-router";
+import { data, Form, redirect, useNavigation, useSubmit } from "react-router";
 import {
 	DatePlausibilityCue,
 	SwappedDateCue,
@@ -28,14 +21,18 @@ import {
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
-import { Toast, type ToastTone } from "~/components/ui/toast";
+import { Toast } from "~/components/ui/toast";
 import { useIsDemo } from "~/hooks/use-is-demo";
 import { useKeptDraft } from "~/hooks/use-kept-draft";
 import { useReceiptDraft } from "~/hooks/use-receipt-draft";
 import { useUnsavedChangesGuard } from "~/hooks/use-unsaved-changes-guard";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
-import { readFlash, redirectWithToast } from "~/lib/flash.server";
+import {
+	type FlashToast as FlashToastData,
+	readFlash,
+	redirectWithToast,
+} from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
 import { LATER_FALLBACK, laterDestination } from "~/lib/later-destination";
 import type { ExtractedReceipt } from "~/lib/openai.server";
@@ -78,6 +75,8 @@ import {
 } from "~/lib/review-date-plausibility";
 import { nextInQueue } from "~/lib/review-queue";
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
+
+import { toastWords } from "~/lib/toast-words";
 
 import type { Route } from "./+types/to-review.receipt";
 
@@ -146,8 +145,10 @@ const DISCARD_UNCONFIRMED_MESSAGE =
  */
 const LATER_TOAST = {
 	tone: "neutral",
-	message: "Changes kept. This receipt is waiting in To review.",
-} as const satisfies { tone: ToastTone; message: string };
+	picture: "later",
+	title: "Changes kept",
+	text: "This receipt waits in To review.",
+} as const;
 
 /**
  * What the page a finished review lands on says about it. Landing on the next
@@ -156,24 +157,35 @@ const LATER_TOAST = {
  */
 const OUTCOME_TOAST: Record<
 	ReviewOutcome,
-	Record<"next" | "elsewhere", { tone: ToastTone; message: string }>
+	Record<"next" | "elsewhere", Omit<FlashToastData, "id">>
 > = {
 	saved: {
-		next: { tone: "success", message: "Receipt saved. Here's the next one." },
+		next: {
+			tone: "success",
+			picture: "saved",
+			title: "Receipt saved",
+			text: "Here's the next one.",
+		},
 		elsewhere: {
 			tone: "success",
-			message: "Receipt saved. It counts towards your spending from now on.",
+			picture: "saved",
+			title: "Receipt saved",
+			text: "It counts towards your spending.",
 		},
 	},
 	// Not a win, just a thing that happened — hence the quiet tone.
 	discarded: {
 		next: {
 			tone: "neutral",
-			message: "Receipt discarded. Here's the next one.",
+			picture: "binned",
+			title: "Receipt discarded",
+			text: "Here's the next one.",
 		},
 		elsewhere: {
 			tone: "neutral",
-			message: "Receipt discarded. Its items and photo are gone.",
+			picture: "binned",
+			title: "Receipt discarded",
+			text: "Its items and photo are gone.",
 		},
 	},
 };
@@ -182,8 +194,9 @@ const OUTCOME_TOAST: Record<
 function missingReview() {
 	return redirectWithToast("/to-review", {
 		tone: "warning",
-		message:
-			"Couldn't find that receipt — it may already be saved or discarded.",
+		picture: "missing",
+		title: "Couldn't find that receipt",
+		text: "You may have saved or discarded it already.",
 	});
 }
 
@@ -555,6 +568,10 @@ function ReviewReceiptForm({
 	// Set by "Save and next" just before it submits the form, read (and reset)
 	// by `handleSubmit` — so Enter in a field, and plain Save, stay plain Save.
 	const saveAndNext = useRef(false);
+	// What was last sent, for the toast that says it failed and tries it again.
+	const [lastSent, setLastSent] = useState<
+		{ kind: "save"; next: boolean } | { kind: "later"; to: string | null }
+	>({ kind: "save", next: false });
 
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	// Measured from where the form started: a reopened parked review is
@@ -729,6 +746,7 @@ function ReviewReceiptForm({
 			fd.set("acknowledgedDuplicateId", duplicateMatch.id);
 		}
 		if (advance) fd.set("next", "1");
+		setLastSent({ kind: "save", next: advance });
 		submit(fd, { method: "post" });
 	}
 
@@ -743,7 +761,18 @@ function ReviewReceiptForm({
 		fd.set("token", token);
 		fd.set("draft", JSON.stringify(draft));
 		if (to != null) fd.set("to", to);
+		setLastSent({ kind: "later", to });
 		submit(fd, { method: "post" });
+	}
+
+	/** "Try again" on a toast: the same as last time, with the form as it is now. */
+	function sendAgain() {
+		if (lastSent.kind === "later") {
+			keepForLater(lastSent.to);
+			return;
+		}
+		saveAndNext.current = lastSent.next;
+		formRef.current?.requestSubmit();
 	}
 
 	/** "Save and next": the same save, then on to the next receipt waiting. */
@@ -797,34 +826,49 @@ function ReviewReceiptForm({
 					<FlashToast toast={toast} />
 				)}
 
+				{/* A check that failed names what to fix. A request that failed can
+				 * only be sent again. */}
 				{errorMessage && (
 					<Toast
 						tone="error"
+						picture="torn"
+						{...(errorMessage === ERROR_MESSAGE
+							? {
+									title:
+										lastSent.kind === "later"
+											? "Couldn't keep your changes"
+											: "Couldn't save the receipt",
+									text: "Nothing was saved.",
+									action: { label: "Try again", onClick: sendAgain },
+								}
+							: toastWords(errorMessage))}
 						onDismiss={() => {
 							setClientError(null);
 							setServerErrorDismissed(true);
 						}}
-					>
-						{errorMessage}
-					</Toast>
+					/>
 				)}
 
 				{showSaveUnconfirmed && (
-					<Toast tone="warning" onDismiss={() => setUnconfirmedDismissed(true)}>
-						Couldn&apos;t confirm the save — this receipt may already be saved.
-						Check{" "}
-						<Link to="/receipts" className="link">
-							your receipts
-						</Link>{" "}
-						before saving it again.
-					</Toast>
+					<Toast
+						tone="warning"
+						picture="unsure"
+						title="Was the receipt saved?"
+						text="We couldn't confirm it. Check before you save it again."
+						action={{ label: "Check receipts", to: "/receipts" }}
+						onDismiss={() => setUnconfirmedDismissed(true)}
+					/>
 				)}
 
 				{showLaterUnconfirmed && (
-					<Toast tone="warning" onDismiss={() => setUnconfirmedDismissed(true)}>
-						Couldn&apos;t confirm your changes were kept. Keeping them again is
-						safe.
-					</Toast>
+					<Toast
+						tone="warning"
+						picture="unsure"
+						title="Were your changes kept?"
+						text="We couldn't confirm it. Keeping them again is safe."
+						action={{ label: "Keep again", onClick: sendAgain }}
+						onDismiss={() => setUnconfirmedDismissed(true)}
+					/>
 				)}
 
 				{showDuplicateNotice && (

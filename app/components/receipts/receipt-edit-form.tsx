@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigation, useSubmit } from "react-router";
 import { useScrollToSearchMatch } from "~/components/receipts/search-match";
 import { DatePlausibilityCue } from "~/components/review/date-plausibility-cue";
@@ -34,6 +34,7 @@ import {
 import { reconcileDraft, totalsStatus } from "~/lib/review-reconciliation";
 import { changesElsewhere, type SameItems } from "~/lib/same-item";
 import { describeDraftChanges } from "~/lib/saved-receipt-draft";
+import { toastWords } from "~/lib/toast-words";
 
 interface ReceiptEditFormProps {
 	extracted: ExtractedReceipt;
@@ -95,6 +96,7 @@ export function ReceiptEditForm({
 	const [serverErrorDismissed, setServerErrorDismissed] = useState(false);
 	const navigation = useNavigation();
 	const submit = useSubmit();
+	const formRef = useRef<HTMLFormElement>(null);
 	const isSaving = navigation.state !== "idle" && navigation.formMethod != null;
 	const isDirty = changes.length > 0;
 	const unsavedChangesGuard = useUnsavedChangesGuard(isDirty);
@@ -171,7 +173,11 @@ export function ReceiptEditForm({
 
 	return (
 		<>
-			<form onSubmit={handleSubmit} className="mt-2 flex flex-col gap-6">
+			<form
+				ref={formRef}
+				onSubmit={handleSubmit}
+				className="mt-2 flex flex-col gap-6"
+			>
 				<Panel tone="warning">
 					<p className="px-5 py-3 text-sm">
 						Editing a saved receipt: your changes update the dashboard when you
@@ -182,13 +188,22 @@ export function ReceiptEditForm({
 				{errorMessage && (
 					<Toast
 						tone="error"
+						picture="torn"
+						{...toastWords(errorMessage)}
+						// A check that failed names what to fix instead.
+						action={
+							clientError
+								? undefined
+								: {
+										label: "Try again",
+										onClick: () => formRef.current?.requestSubmit(),
+									}
+						}
 						onDismiss={() => {
 							setClientError(null);
 							setServerErrorDismissed(true);
 						}}
-					>
-						{errorMessage}
-					</Toast>
+					/>
 				)}
 
 				<NonFoodReceiptRollup

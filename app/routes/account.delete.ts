@@ -11,6 +11,7 @@ import { describeError } from "~/lib/describe-error";
 import { flashHeaders } from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
 import { dropAllKeptDrafts } from "~/lib/kept-draft";
+import { takePickedFiles } from "~/lib/picked-files";
 import { requireUser } from "~/lib/require-user.server";
 import { forgetAllUploadFiles } from "~/lib/saved-upload-files";
 
@@ -20,8 +21,8 @@ import type { Route } from "./+types/account.delete";
 const ACCOUNT_GONE_PATH = "/";
 
 /**
- * Deletes the signed-in account. Action only: the user menu's Delete account
- * dialog posts here. `requireUser` turns the demo away, as for every write.
+ * Deletes the signed-in account. Action only: the account menu's Delete my
+ * account posts here. `requireUser` turns the demo away, as for every write.
  *
  * Asks for the password again, so a phone left unlocked isn't enough to wipe
  * an account, and counts attempts the way sign in does.
@@ -77,7 +78,9 @@ export async function action({ request }: Route.ActionArgs) {
 	const headers = await expiredSession(request);
 	const toast = await flashHeaders({
 		tone: "neutral",
-		message: "Account deleted",
+		picture: "accountClosed",
+		title: "Account deleted",
+		text: "Your receipts and photos are gone.",
 	});
 	for (const cookie of toast.getSetCookie()) {
 		headers.append("Set-Cookie", cookie);
@@ -111,6 +114,7 @@ export async function clientAction({ serverAction }: Route.ClientActionArgs) {
 		) {
 			dropAllKeptDrafts();
 			void forgetAllUploadFiles();
+			takePickedFiles();
 		}
 		throw answer;
 	}

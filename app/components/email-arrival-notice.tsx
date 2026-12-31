@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router";
 import { Toast } from "~/components/ui/toast";
 import {
 	describeEmailArrivals,
@@ -9,18 +8,17 @@ import {
 
 /**
  * Tells the user once that receipts sent by email have arrived — the reviews
- * they made, and emails that produced none. On a phone the To review count is
- * inside the ☰ menu, so without this an emailed receipt waits unnoticed.
+ * they made, and emails that produced none. The count on To review
+ * goes up too, but nobody watches it.
  *
- * Persistent, unlike a flash toast: the arrival happened while the user was
+ * Patient, unlike a flash toast: the arrival happened while the user was
  * elsewhere, so it waits until they close it or follow Review (which lands on
  * /to-review, where the layout marks everything seen once the page renders).
  * Closing posts the newest arrival's time to `resources/email-seen`, so a
  * receipt landing while this is up gets a notice of its own. Hidden at once;
  * shown again if the post fails, so closing can be retried.
  *
- * It stands aside while a flash toast is up, rather than stacking under it
- * (`app.css`, `[data-email-notice]`).
+ * It lets any other toast go first (`ui/toast-queue.ts`).
  */
 export function EmailArrivalNotice({ arrivals }: { arrivals: EmailArrivals }) {
 	const [closedUpTo, setClosedUpTo] = useState<number | null>(null);
@@ -33,17 +31,12 @@ export function EmailArrivalNotice({ arrivals }: { arrivals: EmailArrivals }) {
 	};
 
 	return (
-		<div data-email-notice>
-			<Toast persistent onDismiss={close}>
-				{describeEmailArrivals(arrivals)}{" "}
-				<Link
-					to="/to-review"
-					prefetch="intent"
-					className="focus-ring text-link font-medium"
-				>
-					Review
-				</Link>
-			</Toast>
-		</div>
+		<Toast
+			patient
+			picture="emailed"
+			{...describeEmailArrivals(arrivals)}
+			action={{ label: "Review them", to: "/to-review" }}
+			onDismiss={close}
+		/>
 	);
 }

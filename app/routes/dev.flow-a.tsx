@@ -5,11 +5,7 @@ import { BatchFooter } from "~/components/upload/batch-footer";
 import { Dropzone } from "~/components/upload/dropzone";
 import { FileRow } from "~/components/upload/file-row";
 import { FileThumb } from "~/components/upload/file-thumb";
-import {
-	QuotaChip,
-	QuotaFacts,
-	scansLeftLabel,
-} from "~/components/upload/quota";
+import { QuotaFacts, scansLeftLabel } from "~/components/upload/quota";
 
 // The only tabs in the app are the galleries' own, so app.css leaves them out.
 import "daisyui/components/tab.css";
@@ -93,7 +89,9 @@ function Frame({
 					</nav>
 				</div>
 				<div className="flex items-center gap-4">
-					<QuotaChip remaining={remaining} limit={LIMIT} />
+					<span className="font-mono text-xs">
+						{scansLeftLabel(remaining, LIMIT)}
+					</span>
 					<div className="h-8 w-8 rounded-full bg-track" />
 				</div>
 			</div>

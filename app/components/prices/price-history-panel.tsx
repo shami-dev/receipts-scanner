@@ -229,7 +229,7 @@ export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
 			meta={
 				<Link
 					to="/prices"
-					className="focus-ring inline-flex min-h-11 items-center whitespace-nowrap rounded-field text-primary text-sm hover:underline"
+					className="focus-ring inline-flex min-h-11 items-center whitespace-nowrap rounded-field text-primary-ink text-sm hover:underline"
 				>
 					View all prices
 				</Link>

@@ -5,28 +5,6 @@ export function scansLeftLabel(remaining: number, limit: number): string {
 	return `${remaining} of ${limit} scans left today`;
 }
 
-/**
- * The quota chip, shown inside the user menu's dropdown. `consumeDailyQuota`
- * already returns `remaining`; today nothing reads it, so an exhausted limit
- * renders as a generic error. This is where it becomes visible.
- *
- * It is the only place the allowance appears while uploading — the batch
- * footer dropped its copy precisely because this exists.
- */
-export function QuotaChip({
-	remaining,
-	limit,
-}: {
-	remaining: number;
-	limit: number;
-}) {
-	return (
-		<span className="whitespace-nowrap font-mono text-xs text-base-content/70">
-			{scansLeftLabel(remaining, limit)}
-		</span>
-	);
-}
-
 function Fact({
 	label,
 	value,

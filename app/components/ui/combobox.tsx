@@ -21,7 +21,7 @@ interface ComboboxProps {
 export const COMBOBOX_POPUP =
 	"overflow-y-auto rounded-box border border-hairline bg-base-100 py-1 shadow-lg";
 export const COMBOBOX_OPTION =
-	"cursor-pointer px-3 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary";
+	"cursor-pointer px-3 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary-ink";
 
 /**
  * The text field with its Clear and caret buttons, inside an

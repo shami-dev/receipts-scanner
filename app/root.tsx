@@ -13,11 +13,20 @@ import type { Route } from "./+types/root";
 import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
+import { takePickedFiles } from "./lib/picked-files";
 import { forgetAllUploadFiles } from "./lib/saved-upload-files";
 
 export function meta(_: Route.MetaArgs) {
 	return [{ title: "Receipts Scanner" }];
 }
+
+/** The receipt with the barcode. Drawn by hand; the files are in `public/`. */
+export const links: Route.LinksFunction = () => [
+	{ rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+	{ rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+	{ rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+	{ rel: "manifest", href: "/site.webmanifest" },
+];
 
 // Self-hosted IBM Plex — latin + latin-ext, only the weights the tokens use.
 import "@fontsource/ibm-plex-sans/latin-400.css";
@@ -50,6 +59,7 @@ export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
 		if (new URL(request.url).pathname === "/logout") {
 			dropAllKeptDrafts();
 			void forgetAllUploadFiles();
+			takePickedFiles();
 		}
 	},
 ];
@@ -99,7 +109,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 		>
 			<head>
 				<meta charSet="utf-8" />
-				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<meta
+					name="viewport"
+					content="width=device-width, initial-scale=1, viewport-fit=cover"
+				/>
 				<Meta />
 				<Links />
 			</head>

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * Scan button on the right. Content only — the `Panel` footer it sits in draws
  * the edge and the padding, so the rows and the button read as one card.
  *
- * The scan allowance is not repeated here — the user menu shows the same "N
+ * The scan allowance is not repeated here — the account menu shows the same "N
  * of M scans left today" from every page, and a second copy a few pixels
  * away read as a bug.
  *

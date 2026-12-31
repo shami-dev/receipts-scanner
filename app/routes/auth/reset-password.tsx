@@ -54,7 +54,9 @@ export async function action({ request }: Route.ActionArgs) {
 
 	return redirectWithToast("/login", {
 		tone: "success",
-		message: "Password reset. Sign in with your new password.",
+		picture: "saved",
+		title: "Password reset",
+		text: "Sign in with your new password.",
 	});
 }
 
