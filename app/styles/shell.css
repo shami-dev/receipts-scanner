@@ -1,0 +1,337 @@
+/* -------------------------------------------------------------------------- */
+/* The app's frame: two breakpoints, and how much room its bars take.          */
+/*                                                                            */
+/* Under `wide` the menu is a bar at the bottom and the header scrolls away;   */
+/* from `wide` the header stays and holds the links. The variables sit on the  */
+/* root, so anything fixed or sticky can read them, inside the frame or not:   */
+/*   --head   what covers the top of the window (0 on a phone)                 */
+/*   --foot   what covers the bottom, with the iPhone's own strip              */
+/*   --room   what the page leaves free for it: the same, keyboard or not      */
+/*   --bars   the header and `--room`, for a page as tall as the window        */
+/* -------------------------------------------------------------------------- */
+@theme {
+	--breakpoint-wide: 43.75rem; /* 700px */
+	--breakpoint-desk: 62.5rem; /* 1000px */
+	/* The corners of anything meant for a thumb: rows, menu buttons. */
+	--radius-key: 0.625rem;
+}
+
+:root {
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--head: 0px;
+	--foot: 0px;
+	--room: 0px;
+	--bars: 0px;
+	scroll-padding-top: var(--head);
+}
+:root:has([data-app-shell]) {
+	--room: calc(66px + var(--safe-bottom));
+	--foot: var(--room);
+	--bars: calc(56px + var(--room));
+}
+/* No bottom bar where the page has its own. */
+:root:has([data-app-shell="own-bar"]) {
+	--room: 0px;
+}
+@media (width >= 43.75rem) {
+	:root:has([data-app-shell]) {
+		--head: 64px;
+		--room: 0px;
+		--bars: 64px;
+	}
+}
+/* Nor while typing on a touch screen: Safari can leave a fixed bar floating
+ * above the keys. */
+@media (width < 43.75rem) and (hover: none) {
+	:root:has(
+			[data-app-shell]
+				:is(
+					input:not([type="checkbox"], [type="radio"], [type="file"]),
+					textarea
+				):focus
+		) {
+		--foot: 0px;
+		& [data-tab-bar] {
+			display: none;
+		}
+	}
+}
+/* `viewport-fit=cover` lets the page run under the notch of a phone on its
+ * side, so everything keeps clear of it here. */
+body {
+	padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+/* A menu is open: the page behind it stays where it is. Only on phones: a
+ * computer's scrollbar would vanish and nudge the page. */
+@media (width < 43.75rem) {
+	:root:has([data-menu-open]) {
+		overflow: hidden;
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/* Paper — what menus and toasts are printed on.                               */
+/*                                                                            */
+/* `paper-teeth-top` / `paper-teeth-bottom` tear one edge of any box, 10px a   */
+/* tooth. `paper-slot` is the metal bar the paper comes out of. The box around */
+/* the paper clips it, so `paper-feed-up` / `-down` slide it out of the bar.   */
+/* -------------------------------------------------------------------------- */
+@utility paper-teeth-top {
+	mask:
+		conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) 50% 0 / 10px
+		5px repeat-x,
+		linear-gradient(#000 0 0) 0 100% / 100% calc(100% - 4.8px) no-repeat;
+}
+@utility paper-teeth-bottom {
+	mask:
+		linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 4.8px) no-repeat,
+		conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 50% 100%
+		/ 10px 5px repeat-x;
+}
+@utility paper-slot {
+	border-radius: 3px;
+	background: linear-gradient(
+		var(--metal-light) 0 2px,
+		var(--metal) 2px calc(100% - 2px),
+		var(--metal-dark) calc(100% - 2px)
+	);
+}
+@utility paper-rule {
+	height: 1.5px;
+	background: repeating-linear-gradient(
+		90deg,
+		var(--role-rule) 0 7px,
+		transparent 7px 13px
+	);
+}
+@keyframes paper-up {
+	from {
+		translate: 0 100%;
+	}
+}
+@keyframes paper-down {
+	from {
+		translate: 0 -100%;
+	}
+}
+@utility paper-feed-up {
+	animation: paper-up 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+@utility paper-feed-down {
+	animation: paper-down 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toast — a coloured slip printed by the bar (`ui/toast.tsx`): up out of the  */
+/* bottom bar on a phone, down out of the header from `wide`. On a page with   */
+/* its own bar at the bottom it comes out of that one (`--save-bar`).          */
+/*                                                                            */
+/* The colours are the same by day and by night. White on them, ink on amber:  */
+/* green 5.4:1, slate 6.5:1, amber 12.7:1, red 6.5:1.                          */
+/* -------------------------------------------------------------------------- */
+@utility toast-tray {
+	position: fixed;
+	z-index: 45;
+	inset-inline: 0;
+	bottom: max(var(--foot), var(--save-bar, 0px));
+	overflow: hidden;
+	padding: 1.5rem 0.375rem 0;
+	pointer-events: none;
+	&[data-more] {
+		padding-top: 2.125rem;
+	}
+	@media (width >= 43.75rem) {
+		inset: var(--head) 0.625rem auto auto;
+		width: 26.25rem;
+		padding: 0 0.375rem 1.625rem;
+		&[data-more] {
+			padding: 0 0.375rem 2.125rem;
+		}
+	}
+}
+@utility toast-slip {
+	position: relative;
+	filter: drop-shadow(0 0 9px rgb(2 10 30 / 0.38));
+	pointer-events: auto;
+	@apply paper-feed-up;
+	@media (width >= 43.75rem) {
+		animation-name: paper-down;
+	}
+}
+@utility toast-paper {
+	@apply paper-teeth-top;
+	@media (width >= 43.75rem) {
+		@apply paper-teeth-bottom;
+	}
+	&[data-tone="success"] {
+		background: #1b7a3d;
+		color: #ffffff;
+	}
+	&[data-tone="neutral"] {
+		background: #4a5f82;
+		color: #ffffff;
+	}
+	&[data-tone="warning"] {
+		background: #ffd166;
+		color: #021431;
+	}
+	&[data-tone="error"] {
+		background: #b3261e;
+		color: #ffffff;
+	}
+}
+/* What can be pressed on a slip: a wash of its own ink, and for `deed` a solid
+ * button in the opposite colour. */
+@utility toast-press {
+	@media (hover: hover) {
+		&:hover {
+			background-color: color-mix(in srgb, currentColor 16%, transparent);
+		}
+	}
+	&:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -3px;
+	}
+}
+@utility toast-deed {
+	background: #ffffff;
+	color: #021431;
+	[data-tone="warning"] & {
+		background: #021431;
+		color: #ffffff;
+	}
+	[data-tone="error"] & {
+		color: #8f1d17;
+	}
+	@media (hover: hover) {
+		&:hover {
+			background: #ffffff;
+			box-shadow: 0 0 0 2px currentColor;
+		}
+		[data-tone="warning"] &:hover {
+			background: #021431;
+		}
+	}
+}
+/* The time that is left, as a barcode that runs out. It is the timer itself:
+ * the toast closes when this animation ends, so the two can't disagree. It
+ * waits while a finger, the mouse or the keyboard is on the slip. */
+@keyframes toast-burn {
+	from {
+		clip-path: inset(0);
+	}
+	to {
+		clip-path: inset(0 100% 0 0);
+	}
+}
+@keyframes toast-wait {
+	from,
+	to {
+		clip-path: inset(0);
+	}
+}
+@utility toast-fuse {
+	background: repeating-linear-gradient(
+		90deg,
+		#ffffff 0 3px,
+		transparent 3px 5px,
+		#ffffff 5px 6px,
+		transparent 6px 8px,
+		#ffffff 8px 10px,
+		transparent 10px 11px,
+		#ffffff 11px 12px,
+		transparent 12px 14px
+	);
+	animation: toast-burn 6s linear forwards;
+	.toast-slip:is(:active, :focus-within) & {
+		animation-play-state: paused;
+	}
+	/* A phone keeps `:hover` on what was last tapped, so only a real mouse. */
+	@media (hover: hover) {
+		.toast-slip:hover & {
+			animation-play-state: paused;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		animation-name: toast-wait;
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/* The bar at the top while another page loads: a barcode in the food groups'  */
+/* colours, rolling by (`page-loading-bar.tsx`).                               */
+/* -------------------------------------------------------------------------- */
+@keyframes load-roll {
+	from {
+		translate: -168px 0;
+	}
+}
+@utility load-line {
+	overflow: hidden;
+	background: var(--role-card);
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0 -168px 0 0;
+		--a: var(--role-food-meat);
+		--b: var(--role-food-dairy);
+		--c: var(--role-food-drinks);
+		--d: var(--role-food-fruit);
+		--e: var(--role-food-snacks);
+		--f: var(--color-primary);
+		background: repeating-linear-gradient(
+			90deg,
+			var(--a) 0 18px,
+			transparent 18px 22px,
+			var(--a) 22px 26px,
+			transparent 26px 28px,
+			var(--b) 28px 46px,
+			transparent 46px 50px,
+			var(--b) 50px 54px,
+			transparent 54px 56px,
+			var(--c) 56px 74px,
+			transparent 74px 78px,
+			var(--c) 78px 82px,
+			transparent 82px 84px,
+			var(--d) 84px 102px,
+			transparent 102px 106px,
+			var(--d) 106px 110px,
+			transparent 110px 112px,
+			var(--e) 112px 130px,
+			transparent 130px 134px,
+			var(--e) 134px 138px,
+			transparent 138px 140px,
+			var(--f) 140px 158px,
+			transparent 158px 162px,
+			var(--f) 162px 166px,
+			transparent 166px 168px
+		);
+		animation: load-roll 1.6s linear infinite;
+		@media (prefers-reduced-motion: reduce) {
+			animation: none;
+		}
+	}
+}
+
+/* A press on a menu row or a bar's button: a wash of ink, with a strong ring
+ * for the keyboard. */
+@utility press-ink {
+	@media (hover: hover) {
+		&:hover {
+			background-color: color-mix(in srgb, var(--role-ink) 7%, transparent);
+		}
+	}
+	&:active {
+		background-color: color-mix(in srgb, var(--role-ink) 11%, transparent);
+	}
+	&:focus-visible {
+		outline: 3px solid var(--role-ink);
+		outline-offset: -3px;
+	}
+}

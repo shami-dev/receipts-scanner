@@ -71,7 +71,7 @@ function SectionIntro({ title, lead }: { title: string; lead: string }) {
 
 function IconTile({ icon: Glyph }: { icon: Icon }) {
 	return (
-		<span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-wash text-primary">
+		<span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-wash text-primary-ink">
 			<Glyph aria-hidden className="h-5 w-5" />
 		</span>
 	);
@@ -298,12 +298,12 @@ function UnderTheHood() {
 					))}
 				</ul>
 				<p className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-base">
-					<a href={REPO_URL} className="focus-ring text-link text-primary">
+					<a href={REPO_URL} className="focus-ring text-link text-primary-ink">
 						Read the code on GitHub
 					</a>
 					<a
 						href={`${REPO_URL}/tree/main/bench`}
-						className="focus-ring text-link text-primary"
+						className="focus-ring text-link text-primary-ink"
 					>
 						Read how it’s tested
 					</a>

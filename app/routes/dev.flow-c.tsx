@@ -18,10 +18,9 @@ import {
 	PriceHistoryPanel,
 	PricePanelSkeleton,
 } from "~/components/prices/price-history-panel";
-import { ThemeMenu } from "~/components/theme-menu";
+import { ThemePicker } from "~/components/theme-picker";
 import { Badge } from "~/components/ui/badge";
 import { ListEmpty, ListSection } from "~/components/ui/list-section";
-import { UserMenu } from "~/components/user-menu";
 import {
 	buildCategoryBreakdown,
 	type CategoryBreakdown,
@@ -1095,17 +1094,11 @@ export default function DevFlowC() {
 				</Block>
 
 				<Block
-					title="ThemeMenu / UserMenu"
-					note="The nav's two menus, both a daisyUI dropdown in its Popover API variant — no custom open/close logic. Click the trigger to open; outside-click, Escape and one-menu-at-a-time all come from the browser. ThemeMenu posts to /resources/theme, so its selection here writes the real cookie."
+					title="ThemePicker"
+					note="In the account menu. It posts to /resources/theme, so a choice here writes the real cookie."
 				>
-					<div className="flex items-center gap-3 rounded-box border border-hairline bg-base-100 px-4 py-3">
-						<ThemeMenu />
-						<span className="h-4 w-px bg-hairline" aria-hidden="true" />
-						<UserMenu
-							name="Jane Doe"
-							email="jane@example.com"
-							quota={{ remaining: 47, limit: 50 }}
-						/>
+					<div className="max-w-95 rounded-box bg-paper px-3 py-4">
+						<ThemePicker />
 					</div>
 				</Block>
 			</div>

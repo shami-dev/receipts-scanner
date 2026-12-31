@@ -86,7 +86,7 @@ export function ReceiptView({
 			</div>
 
 			<div className="grid items-start gap-7 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-				<div className="lg:sticky lg:top-4">
+				<div className="lg:sticky lg:top-20">
 					<ReviewPreview
 						previewUrl={previewUrl}
 						filename={filename ?? "receipt"}

@@ -2,6 +2,8 @@
  * Tailwind also takes words out of docs, tests and the bench for class names,
  * and every visitor downloads the rules. */
 @import "tailwindcss" source(".");
+@import "./styles/roles.css";
+@import "./styles/shell.css";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./**/*.server.ts";
@@ -20,8 +22,8 @@
 	themes: false;
 	include:
 		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg,
-		join, radius, alert, badge, button, card, checkbox, dropdown, fab, input,
-		link, loading, modal, progress, select, skeleton, toast;
+		join, radius, alert, badge, button, card, checkbox, input, link, loading,
+		modal, progress, select, skeleton;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -31,8 +33,8 @@
 /*                                                                            */
 /* Base values are stock winter (daisyUI v5.7), with three sets of deviations, */
 /* each noted inline:                                                          */
-/*   1. `primary` / `primary-content` and `base-content` — hand-darkened for   */
-/*      WCAG AA (stock winter fails the button-label and muted-text floors).   */
+/*   1. `primary-content` is white and `base-content` hand-darkened, for WCAG  */
+/*      AA (stock winter fails the button-label and muted-text floors).        */
 /*   2. The four status roles (`info` / `success` / `warning` / `error`, with  */
 /*      their `-content`) — a dedicated semantic scale, see the next block.    */
 /*   3. Geometry (`--radius-*`, `--border`, `--depth`, `--noise`) — held from  */
@@ -69,13 +71,11 @@
 	 * is 4.7:1 on base-100 — stock winter's L would drop it to 3.9:1, below AA
 	 * for the ~130 sites that use that tint. See docs/design-tokens.md. */
 	--color-base-content: oklch(34% 0.053 255.824);
-	/* primary is darkened from stock winter (L 56.9% → 50%, chroma 0.255 → 0.18
-	 * to sit inside the sRGB gamut at that L) so it works as an action colour:
-	 * the near-white button label clears 5.6:1 and `text-primary` as a link on
-	 * base-100 clears 6.2:1 — stock winter's 4.7:1 link / 3.6:1 label failed AA
-	 * for the label. primary-content is near-white to match. */
-	--color-primary: oklch(50% 0.18 257.57);
-	--color-primary-content: oklch(96.5% 0.013 257.57);
+	/* primary is stock winter's blue (#0069ff) with a white label, 4.7:1 —
+	 * stock's pale blue label is 3.6:1. As text on a tint it falls short, so a
+	 * link is `text-primary-ink` (6.5:1, `styles/roles.css`), not `text-primary`. */
+	--color-primary: oklch(56.86% 0.255 257.57);
+	--color-primary-content: oklch(100% 0 0);
 	--color-secondary: oklch(42.551% 0.161 282.339);
 	--color-secondary-content: oklch(88.51% 0.032 282.339);
 	--color-accent: oklch(59.939% 0.191 335.171);
@@ -408,27 +408,6 @@
 	:where(.input, .select, .textarea):is(:focus, :focus-within) {
 		outline-width: 1px;
 	}
-}
-
-/* Below `md` the app layout's floating Upload button (`[data-upload-fab]`)
- * sits in the toast's corner, and a phone-wide toast would cover it for the
- * toast's whole life — right after a save, when the next upload is likeliest.
- * The toast lifts clear instead: the button's own offset, its 48px, and a
- * 16px gap. Same outer-layer precedence as above. */
-@layer utilities {
-	@media (width < 48rem) {
-		:where(body:has([data-upload-fab])) :where(.toast) {
-			bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4rem);
-		}
-	}
-}
-
-/* The email-arrival notice and a page's flash toast are separate `.toast`
- * positioners in the same corner, so both at once would overlap. The flash
- * is about what the user just did and clears itself within seconds; the
- * notice waits until it has, then shows. */
-:where(body:has(.toast:not([data-email-notice] .toast))) [data-email-notice] {
-	display: none;
 }
 
 /* -------------------------------------------------------------------------- */

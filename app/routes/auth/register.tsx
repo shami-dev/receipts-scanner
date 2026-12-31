@@ -150,7 +150,7 @@ export default function Register({ actionData }: Route.ComponentProps) {
 							<Link
 								to="/privacy"
 								target="_blank"
-								className="focus-ring text-link text-primary"
+								className="focus-ring text-link text-primary-ink"
 							>
 								Privacy
 								<span className="sr-only"> (opens in a new tab)</span>

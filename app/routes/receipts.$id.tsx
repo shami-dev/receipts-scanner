@@ -44,8 +44,7 @@ const ReceiptEditForm = lazy(async () => ({
 	default: (await loadChunk(importEditor)).ReceiptEditForm,
 }));
 
-const ERROR_MESSAGE =
-	"Couldn't save your changes. The receipt is as it was. Try again.";
+const ERROR_MESSAGE = "Couldn't save your changes. The receipt is as it was.";
 
 export function meta({ loaderData }: Route.MetaArgs) {
 	return [
@@ -149,7 +148,8 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		// A consequence, not a win — the quiet tone, like a discard.
 		return redirectWithToast(backToReceiptsHref(searchParams), {
 			tone: "neutral",
-			message: "Receipt deleted",
+			picture: "binned",
+			title: "Receipt deleted",
 		});
 	}
 
@@ -196,10 +196,12 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
 	return redirectWithToast(receiptHref(params.id, searchParams), {
 		tone: "success",
-		message:
+		picture: "edited",
+		title: "Changes saved",
+		text:
 			updated.otherReceipts > 0
-				? `Changes saved here and in ${describeCount(updated.otherReceipts, "other receipt")}`
-				: "Changes saved",
+				? `Also in ${describeCount(updated.otherReceipts, "other receipt")}.`
+				: undefined,
 	});
 }
 

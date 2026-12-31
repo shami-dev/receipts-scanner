@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 
 /** The left button — either a confirmation (review's Discard) or a plain navigation (edit's Cancel), never both. */
@@ -39,15 +40,38 @@ type ReviewSaveBarProps = ReviewSaveBarBaseProps & DiscardSlot & LaterSlot;
  * opaque, and as wide as the column it sits in.
  */
 const BAR =
-	"sticky bottom-0 z-20 items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 py-3 sm:flex sm:flex-wrap sm:gap-x-4 sm:px-4";
+	"sticky bottom-0 z-20 items-center gap-x-2 gap-y-2 rounded-box border border-hairline bg-base-100 px-3 pt-3 pb-[max(0.75rem,var(--safe-bottom))] sm:flex sm:flex-wrap sm:gap-x-4 sm:px-4";
+
+/**
+ * Says how tall the bar is, for a toast on a phone to come out above it
+ * (`--save-bar`, read by `toast-tray` in `styles/shell.css`).
+ */
+function useBarHeight() {
+	const ref = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const bar = ref.current;
+		if (!bar) return;
+		const root = document.documentElement;
+		const observer = new ResizeObserver(() =>
+			root.style.setProperty("--save-bar", `${bar.offsetHeight}px`),
+		);
+		observer.observe(bar);
+		return () => {
+			observer.disconnect();
+			root.style.removeProperty("--save-bar");
+		};
+	}, []);
+	return ref;
+}
 
 /**
  * Stands where the save bar does while reviewing in the demo: the fields can
  * be tried, but there is no account to save the receipt to.
  */
 export function DemoSaveBar() {
+	const ref = useBarHeight();
 	return (
-		<div data-save-bar className={`flex justify-between ${BAR}`}>
+		<div ref={ref} data-save-bar className={`flex justify-between ${BAR}`}>
 			<p className="min-w-0 flex-1 text-pretty text-sm">
 				Try out any field. Saving a receipt needs an account.
 			</p>
@@ -135,10 +159,12 @@ export function ReviewSaveBar({
 	// saves on the bottom row nearest the thumb, Save in the corner.
 	const grid = (onLater != null || laterHref != null) && onSaveAndNext != null;
 	const cell = grid ? "max-sm:w-full" : "";
+	const ref = useBarHeight();
 	return (
 		// One row of buttons (the phone grid above aside); the status line, when
 		// there is one, takes the row above.
 		<div
+			ref={ref}
 			// Read by `belowPinnedPhoto`, which leaves these buttons out.
 			data-save-bar
 			className={`${BAR} ${grid ? "grid grid-cols-2" : "flex flex-wrap"}`}

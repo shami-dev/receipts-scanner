@@ -17,9 +17,12 @@ export default [
 	route("resources/theme", "routes/resources.theme.tsx"),
 	// Action-only (no page): the email-arrival notice's close button posts here.
 	route("resources/email-seen", "routes/resources.email-seen.tsx"),
-	// Action-only (no page): the user menu's Sign out button posts here.
+	// Data-only endpoint (no page): the menu's "Forward by email" reads and
+	// replaces the receipts address here.
+	route("resources/receipts-address", "routes/resources.receipts-address.ts"),
+	// Action-only (no page): the account menu's Sign out button posts here.
 	route("logout", "routes/logout.ts"),
-	// Action-only (no page): the user menu's Delete account dialog posts here.
+	// Action-only (no page): the account menu's Delete my account posts here.
 	route("account/delete", "routes/account.delete.ts"),
 	// No page: a GET opens the read-only demo, a POST leaves it.
 	route("demo", "routes/demo.ts"),

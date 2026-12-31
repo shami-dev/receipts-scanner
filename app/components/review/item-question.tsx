@@ -50,7 +50,7 @@ export function ItemQuestion({
 						onClick={() => onPick(product)}
 						className={`focus-ring inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-field border px-3 text-left font-medium text-sm transition-colors ${
 							isPicked
-								? "border-primary/60 bg-primary/10 text-primary"
+								? "border-primary/60 bg-primary/10 text-primary-ink"
 								: "border-base-content/20 bg-base-100 hover:bg-wash"
 						}`}
 					>

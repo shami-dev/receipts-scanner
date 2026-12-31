@@ -4,6 +4,7 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import {
 	data,
@@ -39,6 +40,11 @@ import {
 import { readFormData } from "~/lib/form-data.server";
 import { describeCount, formatCurrency, formatDate } from "~/lib/format";
 import {
+	countPickedFiles,
+	onPickedFiles,
+	takePickedFiles,
+} from "~/lib/picked-files";
+import {
 	consumeDailyQuota,
 	dailyLimitMessage,
 	peekDailyQuota,
@@ -70,6 +76,7 @@ import {
 	settleSentUploadFiles,
 } from "~/lib/saved-upload-files";
 import type { ScanProgressFile } from "~/lib/scan-progress";
+import { toastWords } from "~/lib/toast-words";
 import {
 	type BatchFailedEntry,
 	type BatchOkEntry,
@@ -795,12 +802,14 @@ function UploadForm({
 	// Bring back what was picked before a reload. After mount, since only the
 	// browser has it; each file is checked again, as its earlier answer (and
 	// the upload ticket that came with it) may be out of date.
+	const [restored, setRestored] = useState(false);
 	const checkRowRef = useRef(checkRow);
 	checkRowRef.current = checkRow;
 	useEffect(() => {
 		let cancelled = false;
 		void loadUploadFiles(userId).then(({ files, scanRunning }) => {
 			if (cancelled) return;
+			setRestored(true);
 			if (scanRunning) setLeftMidScan(true);
 			const room = MAX_BATCH_FILES - selectedRef.current.length;
 			const restored = files
@@ -821,6 +830,10 @@ function UploadForm({
 		// truth, and leaving a value there would stop the same file being
 		// picked again after it was removed from the list.
 		e.currentTarget.value = "";
+		addFiles(picked);
+	}
+
+	function addFiles(picked: readonly File[]) {
 		if (picked.length === 0) return;
 
 		setClientError(null);
@@ -1041,6 +1054,22 @@ function UploadForm({
 
 	const readyCount = submittableRows(selected).length;
 	const isBusy = phase !== "idle" || scanning;
+
+	// Files picked in the menu, here or on the page before this one. Taken once
+	// what was kept from last time is back in the list, so both count towards
+	// the limit, and not while a batch is on its way.
+	const pickedCount = useSyncExternalStore(
+		onPickedFiles,
+		countPickedFiles,
+		() => 0,
+	);
+	const addFilesRef = useRef(addFiles);
+	addFilesRef.current = addFiles;
+	useEffect(() => {
+		if (pickedCount > 0 && restored && !isBusy) {
+			addFilesRef.current(takePickedFiles());
+		}
+	}, [pickedCount, restored, isBusy]);
 	const isFull = selected.length >= MAX_BATCH_FILES;
 	const isChecking = selected.some((row) => row.status === "checking");
 
@@ -1093,44 +1122,46 @@ function UploadForm({
 			</header>
 
 			{showScannedToast && (
-				<Toast onDismiss={() => setScannedToastDismissed(true)}>
-					{scannedCount} scanned —{" "}
-					<Link to="/to-review" className="link">
-						review in To review
-					</Link>
-				</Toast>
+				<Toast
+					picture="scanned"
+					title={`${describeCount(scannedCount, "receipt")} scanned`}
+					action={{ label: "Review", to: "/to-review" }}
+					onDismiss={() => setScannedToastDismissed(true)}
+				/>
 			)}
 
 			{leftMidScan && (
-				<Toast tone="warning" onDismiss={() => setLeftMidScan(false)}>
-					You left this page during a scan. Any receipts we read will be in{" "}
-					<Link to="/to-review" className="link">
-						To review
-					</Link>{" "}
-					in about a minute.
-				</Toast>
+				<Toast
+					tone="warning"
+					picture="unsure"
+					title="You left during a scan"
+					text="Any receipts we read will be in To review in about a minute."
+					action={{ label: "Open To review", to: "/to-review" }}
+					onDismiss={() => setLeftMidScan(false)}
+				/>
 			)}
 
 			{showResultUnknown && (
-				<Toast tone="warning" onDismiss={() => setResultUnknownDismissed(true)}>
-					Couldn't confirm which receipts we read. Any we did are in{" "}
-					<Link to="/to-review" className="link">
-						To review
-					</Link>{" "}
-					— check there before scanning them again.
-				</Toast>
+				<Toast
+					tone="warning"
+					picture="unsure"
+					title="Couldn't confirm the scan"
+					text="Check To review before you scan them again."
+					action={{ label: "Open To review", to: "/to-review" }}
+					onDismiss={() => setResultUnknownDismissed(true)}
+				/>
 			)}
 
 			{activeError && (
 				<Toast
 					tone="error"
+					picture="torn"
+					{...toastWords(activeError)}
 					onDismiss={() => {
 						setClientError(null);
 						setServerErrorDismissed(true);
 					}}
-				>
-					{activeError}
-				</Toast>
+				/>
 			)}
 
 			{/* Needs JS to render at all, so this one stays a plain in-flow alert —

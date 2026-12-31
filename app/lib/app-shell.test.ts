@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	hasOwnBar,
 	isTaskScreen,
 	pageChangeTarget,
 	pagePathname,
@@ -30,6 +31,16 @@ describe("isTaskScreen", () => {
 		}
 		// `?edit` means nothing on the receipts list itself.
 		expect(isTaskScreen("/receipts", "?edit")).toBe(false);
+	});
+});
+
+describe("hasOwnBar", () => {
+	it("is the two receipt editors, not the upload page", () => {
+		expect(hasOwnBar("/to-review/receipt", "?token=abc")).toBe(true);
+		expect(hasOwnBar("/receipts/r1", "?edit")).toBe(true);
+		expect(hasOwnBar("/receipts/r1", "")).toBe(false);
+		expect(hasOwnBar("/upload", "")).toBe(false);
+		expect(hasOwnBar("/to-review", "")).toBe(false);
 	});
 });
 

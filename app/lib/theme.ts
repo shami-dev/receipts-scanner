@@ -1,6 +1,6 @@
 /**
  * Theme vocabulary shared by the client menu, the resource route and the
- * server cookie helper. Pure — no server imports — so `theme-menu.tsx` can
+ * server cookie helper. Pure — no server imports — so `theme-picker.tsx` can
  * pull it into the browser bundle.
  *
  * `Theme` is a pinned choice that gets written to a cookie. `Setting` adds

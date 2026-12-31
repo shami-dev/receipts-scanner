@@ -1,0 +1,93 @@
+/* -------------------------------------------------------------------------- */
+/* Colour roles of the 2027 design — see docs/design-tokens.md § "Roles".      */
+/*                                                                            */
+/* Every colour has a job, and each theme gives the job its own value. New     */
+/* pages use these; pages from before keep the daisyUI roles and the hairline  */
+/* tokens until their turn. `ink` is headings and figures, `base-content` the  */
+/* text around them. Measured on `card` / `paper`, winter then night:          */
+/*   ink          17.9 / 17.9    12.9 / 11.0                                   */
+/*   primary-ink   6.5 / 6.5      6.8 / 5.8   (a link; `primary` is 4.7)       */
+/*   danger-ink    6.5 / 6.5      7.2 / 6.1                                    */
+/* The food groups are fills beside a printed name, never text.                */
+/* -------------------------------------------------------------------------- */
+@theme inline {
+	--color-page: var(--role-page);
+	--color-card: var(--role-card);
+	--color-quiet: var(--role-quiet);
+	--color-band: var(--role-band);
+	--color-ink: var(--role-ink);
+	--color-rule: var(--role-rule);
+	--color-paper: var(--role-paper);
+	--color-primary-ink: var(--role-primary-ink);
+	--color-danger: var(--role-danger);
+	--color-danger-ink: var(--role-danger-ink);
+	--color-food-meat: var(--role-food-meat);
+	--color-food-fruit: var(--role-food-fruit);
+	--color-food-dairy: var(--role-food-dairy);
+	--color-food-bread: var(--role-food-bread);
+	--color-food-ready: var(--role-food-ready);
+	--color-food-snacks: var(--role-food-snacks);
+	--color-food-drinks: var(--role-food-drinks);
+	--color-food-household: var(--role-food-household);
+}
+
+:root {
+	--role-page: var(--color-base-200);
+	--role-card: var(--color-base-100);
+	--role-quiet: var(--color-base-300);
+	--role-band: #e2e8f4;
+	--role-ink: #021431;
+	--role-rule: #93a1b8;
+	--role-paper: #ffffff;
+	--role-primary-ink: #0056d1;
+	--role-danger: #b3261e;
+	--role-danger-ink: #b3261e;
+	--role-food-meat: #ef7d83;
+	--role-food-fruit: #469e1b;
+	--role-food-dairy: #f4c423;
+	--role-food-bread: #8a5033;
+	--role-food-ready: #6b21a8;
+	--role-food-snacks: #c148ac;
+	--role-food-drinks: #4bc1e4;
+	--role-food-household: #33445c;
+	/* The metal bar that paper comes out of, and the shadow paper casts. */
+	--metal: #7d8fac;
+	--metal-light: #a9b7cd;
+	--metal-dark: #5d6f8d;
+	--paper-shadow: rgb(2 20 49 / 0.13);
+	--dim: rgb(4 10 22 / 0.5);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		@apply night-roles;
+	}
+}
+[data-theme="night"] {
+	@apply night-roles;
+}
+/* Written once, applied for both ways into the dark theme. */
+@utility night-roles {
+	--role-page: var(--color-base-100);
+	--role-card: oklch(27.949% 0.036 260.03);
+	--role-quiet: oklch(41% 0.036 260);
+	--role-band: #0a1120;
+	--role-ink: oklch(97% 0.007 260);
+	--role-rule: #64748b;
+	--role-paper: #26354b;
+	--role-primary-ink: var(--color-primary);
+	--role-danger: #b3261e;
+	--role-danger-ink: #ff9d96;
+	--role-food-meat: #ef7d83;
+	--role-food-fruit: #4fae22;
+	--role-food-dairy: #f4c423;
+	--role-food-bread: #a8683f;
+	--role-food-ready: #7a5cff;
+	--role-food-snacks: #d14fb9;
+	--role-food-drinks: #4bc1e4;
+	--role-food-household: #dfe6f2;
+	--metal: #5b6b88;
+	--metal-light: #7d8dab;
+	--metal-dark: #3f4d68;
+	--paper-shadow: rgb(0 0 0 / 0.45);
+	--dim: rgb(0 0 0 / 0.62);
+}

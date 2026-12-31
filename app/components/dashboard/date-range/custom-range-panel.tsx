@@ -78,7 +78,7 @@ export function CustomRangePanel({
 			<button
 				type="button"
 				data-autofocus
-				className="focus-ring flex cursor-pointer items-center gap-1 self-start rounded-field text-primary text-sm"
+				className="focus-ring flex cursor-pointer items-center gap-1 self-start rounded-field text-primary-ink text-sm"
 				onClick={onBack}
 			>
 				<CaretLeftIcon aria-hidden className="h-3 w-3" />

@@ -22,9 +22,8 @@ interface CategoryFilterMenuProps {
  * goes medium, so a narrowed list says so at a glance.
  *
  * Built on Base UI's `Menu` (the library `Combobox` already uses here) rather
- * than the CSS-anchor-positioned popover pattern in `theme-menu.tsx` — that
- * pattern shares one static `anchor-name` per component, fine for a nav
- * singleton, but this list renders more than once on one page in the `/dev/flow-c`
+ * than a popover placed with CSS anchors: that shares one static `anchor-name`
+ * per component, but this list renders more than once on one page in the `/dev/flow-c`
  * gallery, and two instances of the same static anchor name can't both
  * position correctly. `Menu` positions through Floating UI instead, so
  * instance count doesn't matter.

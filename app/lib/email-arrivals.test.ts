@@ -31,29 +31,28 @@ describe("emailArrivalsFrom", () => {
 });
 
 describe("describeEmailArrivals", () => {
-	const latestAt = 0;
-
-	it("says how many receipts are ready", () => {
-		expect(describeEmailArrivals({ ready: 1, attention: 0, latestAt })).toBe(
-			"1 receipt from your email is ready to review.",
-		);
-		expect(describeEmailArrivals({ ready: 3, attention: 0, latestAt })).toBe(
-			"3 receipts from your email are ready to review.",
-		);
+	it("says how many receipts came", () => {
+		expect(describeEmailArrivals({ ready: 1, attention: 0 })).toEqual({
+			title: "1 receipt came by email",
+		});
+		expect(describeEmailArrivals({ ready: 3, attention: 0 })).toEqual({
+			title: "3 receipts came by email",
+		});
 	});
 
-	it("says how many emails need attention", () => {
-		expect(describeEmailArrivals({ ready: 0, attention: 1, latestAt })).toBe(
-			"1 email needs attention.",
-		);
-		expect(describeEmailArrivals({ ready: 0, attention: 2, latestAt })).toBe(
-			"2 emails need attention.",
-		);
+	it("says how many emails need a look", () => {
+		expect(describeEmailArrivals({ ready: 0, attention: 1 })).toEqual({
+			title: "1 email needs a look",
+		});
+		expect(describeEmailArrivals({ ready: 0, attention: 2 })).toEqual({
+			title: "2 emails need a look",
+		});
 	});
 
-	it("joins both into one sentence", () => {
-		expect(describeEmailArrivals({ ready: 2, attention: 1, latestAt })).toBe(
-			"2 receipts from your email are ready to review, and 1 email needs attention.",
-		);
+	it("puts the emails that need a look under the receipts", () => {
+		expect(describeEmailArrivals({ ready: 2, attention: 1 })).toEqual({
+			title: "2 receipts came by email",
+			text: "1 more email needs a look.",
+		});
 	});
 });

@@ -12,10 +12,18 @@ function requestWithCookies(headers: Headers): Request {
 
 describe("flash toasts", () => {
 	it("hands a toast to the next request exactly once", async () => {
-		const set = await flashHeaders({ tone: "success", message: "Saved" });
+		const set = await flashHeaders({
+			tone: "success",
+			picture: "saved",
+			title: "Saved",
+		});
 		const { toast, headers } = await readFlash(requestWithCookies(set));
 
-		expect(toast).toMatchObject({ tone: "success", message: "Saved" });
+		expect(toast).toMatchObject({
+			tone: "success",
+			picture: "saved",
+			title: "Saved",
+		});
 		expect(typeof toast?.id).toBe("string");
 		// The read clears it: the cookie comes back expired.
 		const [cleared] = headers.getSetCookie();
@@ -23,12 +31,30 @@ describe("flash toasts", () => {
 		expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
 	});
 
+	it("carries the text and the page to open", async () => {
+		const sent = {
+			tone: "neutral",
+			picture: "scanned",
+			title: "3 receipts scanned",
+			text: "They wait in To review.",
+			action: { label: "Review", to: "/to-review" },
+		} as const;
+		const { toast } = await readFlash(
+			requestWithCookies(await flashHeaders(sent)),
+		);
+		expect(toast).toMatchObject(sent);
+	});
+
 	it("gives each flash its own id", async () => {
 		const a = await readFlash(
-			requestWithCookies(await flashHeaders({ tone: "neutral", message: "x" })),
+			requestWithCookies(
+				await flashHeaders({ tone: "neutral", picture: "saved", title: "x" }),
+			),
 		);
 		const b = await readFlash(
-			requestWithCookies(await flashHeaders({ tone: "neutral", message: "x" })),
+			requestWithCookies(
+				await flashHeaders({ tone: "neutral", picture: "saved", title: "x" }),
+			),
 		);
 		expect(a.toast?.id).not.toBe(b.toast?.id);
 	});
@@ -42,7 +68,11 @@ describe("flash toasts", () => {
 	});
 
 	it("ignores a tampered cookie", async () => {
-		const set = await flashHeaders({ tone: "success", message: "Saved" });
+		const set = await flashHeaders({
+			tone: "success",
+			picture: "saved",
+			title: "Saved",
+		});
 		const [name, value] = set.getSetCookie()[0].split(";")[0].split("=");
 		const forged = new Request("https://example.test/", {
 			headers: { Cookie: `${name}=${value.slice(0, -4)}AAAA` },
@@ -53,7 +83,7 @@ describe("flash toasts", () => {
 
 	it("serializes HttpOnly, Lax, short-lived", async () => {
 		const [line] = (
-			await flashHeaders({ tone: "warning", message: "Gone" })
+			await flashHeaders({ tone: "warning", picture: "saved", title: "Gone" })
 		).getSetCookie();
 		expect(line).toMatch(/HttpOnly/);
 		expect(line).toMatch(/SameSite=Lax/);
@@ -63,11 +93,12 @@ describe("flash toasts", () => {
 	it("redirects with the toast's cookie attached", async () => {
 		const response = await redirectWithToast("/receipts", {
 			tone: "success",
-			message: "Receipt deleted",
+			picture: "saved",
+			title: "Receipt deleted",
 		});
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toBe("/receipts");
 		const { toast } = await readFlash(requestWithCookies(response.headers));
-		expect(toast?.message).toBe("Receipt deleted");
+		expect(toast?.title).toBe("Receipt deleted");
 	});
 });

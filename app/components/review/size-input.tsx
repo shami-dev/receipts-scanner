@@ -62,7 +62,7 @@ export function SizeInput({
 								<Autocomplete.Item
 									key={size}
 									value={size}
-									className="cursor-pointer px-3 py-2 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary"
+									className="cursor-pointer px-3 py-2 text-sm data-highlighted:bg-primary/10 data-highlighted:text-primary-ink"
 								>
 									{size}
 								</Autocomplete.Item>

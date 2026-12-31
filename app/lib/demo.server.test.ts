@@ -352,6 +352,7 @@ describe("the demo is read-only", () => {
 			"routes/demo.ts", // sets this visitor's cookie only
 			"routes/logout.ts", // needs a session to end
 			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
+			"routes/resources.receipts-address.ts", // calls `requireUser`, which refuses writes
 			"routes/resources.theme.tsx", // sets this visitor's cookie only
 		]);
 		// Imports every route module, slow on a busy machine.
@@ -536,10 +537,8 @@ describe("what the demo pages load", () => {
 		const html = await render(file);
 		expect(html).toContain("You&#x27;re viewing sample receipts");
 		expect(html.match(REFUSED)).toBeNull();
-		expect([...new Set(postTargets(html))].sort()).toEqual([
-			"/demo",
-			"/resources/theme",
-		]);
+		// The account menu opens in the browser: `shell/account-menu.test.tsx`.
+		expect([...new Set(postTargets(html))]).toEqual(["/demo"]);
 		// The sample account's address and scan allowance.
 		expect(html).not.toContain(demo.DEMO_USER.email);
 		expect(html).not.toMatch(/scans left/);
@@ -577,7 +576,6 @@ describe("what the demo pages load", () => {
 				expect(html).toContain(label);
 				expect(html).not.toContain("viewing sample receipts");
 				expect(html).not.toContain("Exit demo");
-				expect(postTargets(html)).toContain("/logout");
 			}
 		} finally {
 			receiptId = demoReceiptId;

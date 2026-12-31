@@ -24,7 +24,7 @@ const PINNABLE = "(width < 64rem) and (min-height: 32rem)";
  */
 export function belowPinnedPhoto(previewUrl: string | null): string {
 	return previewUrl
-		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(25svh,10rem)+7.5rem)]"
+		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(25svh,10rem)+7.5rem+var(--head))]"
 		: "";
 }
 
@@ -35,8 +35,8 @@ export function belowPinnedPhoto(previewUrl: string | null): string {
  */
 export function clearOfPinnedPhoto(previewUrl: string | null): string {
 	return previewUrl
-		? "scroll-mt-4 max-lg:[@media(min-height:32rem)]:scroll-mt-[calc(max(25svh,10rem)+6rem)]"
-		: "scroll-mt-4";
+		? "scroll-mt-4 wide:scroll-mt-20 max-lg:[@media(min-height:32rem)]:scroll-mt-[calc(max(25svh,10rem)+6rem+var(--head))]"
+		: "scroll-mt-4 wide:scroll-mt-20";
 }
 
 /**
@@ -71,7 +71,7 @@ export function PinnedReceiptPhoto({
 }: PinnedReceiptPhotoProps) {
 	if (!previewUrl) {
 		return (
-			<div id={id} className="lg:sticky lg:top-4">
+			<div id={id} className="lg:sticky lg:top-20">
 				<ReviewPreview previewUrl={previewUrl} filename={filename} />
 			</div>
 		);
@@ -91,7 +91,8 @@ function PinnedStrip({
 	const stripRef = useRef<HTMLDivElement>(null);
 	const [shrunk, setShrunk] = useState(false);
 
-	// Pinned is sitting on the screen's top edge; at rest it's lower down. Read
+	// Pinned is sitting under what covers the screen's top; at rest it's
+	// lower down. Read
 	// off the strip's own position, so it never disagrees with what `sticky`
 	// actually did — after a scroll, and after a resize, which can move it
 	// without one. Unchanged readings don't re-render (same state value).
@@ -99,8 +100,13 @@ function PinnedStrip({
 		const strip = stripRef.current;
 		if (!strip) return;
 		const pinnable = window.matchMedia(PINNABLE);
+		// `top-(--head)`: the header's lower edge where it stays, else 0.
 		const update = () =>
-			setShrunk(pinnable.matches && strip.getBoundingClientRect().top < 0.5);
+			setShrunk(
+				pinnable.matches &&
+					strip.getBoundingClientRect().top <
+						Number.parseFloat(getComputedStyle(strip).top) + 0.5,
+			);
 		update();
 		window.addEventListener("scroll", update, { passive: true });
 		window.addEventListener("resize", update);
@@ -122,7 +128,7 @@ function PinnedStrip({
 			// moves, and the strip can't unpin itself by getting shorter. The
 			// margin is the two panel heights' difference, each floored at
 			// the panel's `min-h-40`.
-			className={`top-0 z-10 -mx-3 -mt-3 border-hairline border-b bg-base-100 px-3 pt-3 pb-3 max-lg:transition-[margin-bottom] max-lg:duration-200 motion-reduce:transition-none max-lg:[@media(min-height:32rem)]:sticky sm:-mx-4 sm:px-4 lg:sticky lg:top-4 lg:mx-0 lg:mt-0 lg:border-0 lg:bg-transparent lg:p-0 ${shrunk ? "max-lg:mb-[calc(max(33svh,10rem)_-_max(25svh,10rem))]" : ""}`}
+			className={`top-(--head) z-10 -mx-3 -mt-3 border-hairline border-b bg-base-100 px-3 pt-3 pb-3 max-lg:transition-[margin-bottom] max-lg:duration-200 motion-reduce:transition-none max-lg:[@media(min-height:32rem)]:sticky sm:-mx-4 sm:px-4 lg:sticky lg:top-20 lg:mx-0 lg:mt-0 lg:border-0 lg:bg-transparent lg:p-0 ${shrunk ? "max-lg:mb-[calc(max(33svh,10rem)_-_max(25svh,10rem))]" : ""}`}
 		>
 			<ReviewPreview
 				previewUrl={previewUrl}

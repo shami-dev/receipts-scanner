@@ -34,12 +34,12 @@ export function DashboardFrame({
 	return (
 		<main
 			aria-busy={isReloading}
-			// 3.5rem is the nav: the tint reaches the foot of a short page.
-			className="-mx-3 -mt-4 text-pretty sm:-mx-4 md:-mb-4 lg:min-h-[calc(100dvh-3.5rem)]"
+			// The tint reaches the foot of a short page.
+			className="-mx-3 -mt-4 text-pretty sm:-mx-4 md:-mb-4 lg:min-h-[calc(100dvh-var(--bars))]"
 		>
 			<div className="mx-auto max-w-7xl lg:grid lg:min-h-[inherit] lg:grid-cols-[27rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[32rem_minmax(0,1fr)]">
 				<header
-					className={`sticky top-0 z-30 flex items-center justify-between gap-4 bg-slip-ground px-4 py-3 lg:relative lg:z-20 lg:px-8 lg:pt-8 lg:pb-6 xl:px-10 ${TINT_BLEED}`}
+					className={`sticky top-(--head) z-30 lg:top-auto flex items-center justify-between gap-4 bg-slip-ground px-4 py-3 lg:relative lg:z-20 lg:px-8 lg:pt-8 lg:pb-6 xl:px-10 ${TINT_BLEED}`}
 				>
 					{/* Gives way before the picker does. */}
 					<h1 className="shrink-[99] font-semibold text-lg tracking-[-0.01em] lg:text-xl">

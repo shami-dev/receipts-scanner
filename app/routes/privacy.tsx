@@ -211,7 +211,7 @@ export default function Privacy() {
 						how we use it. Write to{" "}
 						<a
 							href={`mailto:${CONTACT_EMAIL}`}
-							className="focus-ring text-link text-primary"
+							className="focus-ring text-link text-primary-ink"
 						>
 							{CONTACT_EMAIL}
 						</a>{" "}

@@ -1,137 +1,221 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { XIcon } from "~/components/icons";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { Link } from "react-router";
+import { CrossLine } from "~/components/line-icons";
+import {
+	TOAST_PICTURES,
+	type ToastPicture,
+} from "~/components/ui/toast-pictures";
+import {
+	joinToastQueue,
+	type QueuedToast,
+	serverToastQueue,
+	subscribeToToasts,
+	toastQueue,
+} from "~/components/ui/toast-queue";
 
 /**
- * A transient notice, pinned to the bottom-right corner instead of pushing the
- * page down the way the old in-flow `Panel`/`alert` banners did.
+ * A short message printed on a coloured slip of paper by the app's bar: up out
+ * of the bottom one on a phone, down out of the header from 700px. The look is
+ * in `styles/shell.css`. One shows at a time (`toast-queue.ts`).
  *
- * `success`/`neutral` are for the outcome of something the user just did and
- * has already navigated away from — "Receipt saved", "Receipt discarded" —
- * where the outcome is also still visible elsewhere on the page (the receipt
- * is in the spending figure, or gone from the queue). Those disappear on a
- * timer (`TOAST_DURATION_MS`): missing one loses nothing, since the page still
- * says the same thing.
+ * `success` (green) and `neutral` (slate) say how something went that the page
+ * shows anyway: the receipt is in the total, or gone from the list. They close
+ * after 6 seconds, so missing one loses nothing.
  *
- * `warning`/`error` are for a one-shot failure or notice that is *not*
- * reflected anywhere else — a failed save, a dead review link. Those do not
- * auto-dismiss (see the tone check in the timer effect below): the toast is
- * the only record of what happened, so only the close button or a fresh
- * attempt landing clears it.
+ * `warning` (amber: have a look) and `error` (red: it failed) are the only
+ * record of what happened, so they stay until closed, or until the next attempt
+ * clears them.
  *
- * Still not for anything the user has to read at leisure or that belongs next
- * to the field it's about — a validation error sitting above the input it
- * concerns stays inline.
- *
- * The positioner and the body are daisyUI's own `toast` + `alert`; `z-50` puts
- * it over the app nav (`z-40`) — see the z-order note in `app/app.css`.
+ * Not for what belongs next to a field, or has to be read at leisure: that
+ * stands on the page.
  */
 export type ToastTone = "success" | "neutral" | "warning" | "error";
 
-/**
- * How long a `success`/`neutral` confirmation stays up before it dismisses
- * itself. `warning`/`error` skip this entirely — see the tone check below.
- *
- * A self-clearing message is a time limit on content, which WCAG 2.2.1 asks
- * you to let the user turn off, adjust or extend. Two of the three: the timer
- * stops while the toast is hovered or holds focus (so reading or tabbing to
- * the close button never races it), and the `X` ends it early. It is not
- * turned off outright because the message is a confirmation of something the
- * user just did and is repeated by the page's own state — the receipt is in
- * the spending figure, or gone from the queue — so nothing is lost when it
- * goes.
- */
-const TOAST_DURATION_MS = 6000;
-
-/** Tones with nothing else on the page still saying what happened — see above. */
-const PERSISTENT_TONES: ReadonlySet<ToastTone> = new Set(["warning", "error"]);
-
-// Soft for every tone — a status is a tint with role-coloured ink, never a
-// solid fill (see the semantic-scale note in `app/app.css`); `shadow-lg` below
-// gives it the edge to float above the page on.
-const TONE_CLASS: Record<ToastTone, string> = {
-	success: "alert alert-soft alert-success",
-	// The quiet grey alert rather than a bare one: daisyUI's untoned `.alert`
-	// fills with `base-200` and borders in the very same `base-200`, leaving it
-	// no edge of its own to float above the page on.
-	neutral: "alert alert-soft",
-	warning: "alert alert-soft alert-warning",
-	error: "alert alert-soft alert-error",
-};
+/** One thing to do about it: a page to open, or something to run. */
+export type ToastAction =
+	| { label: string; to: string }
+	| { label: string; onClick: () => void };
 
 interface ToastProps {
 	tone?: ToastTone;
+	picture: ToastPicture;
+	/** What happened, in a few words. No full stop. */
+	title: string;
+	/** One more sentence, when the title leaves a question. */
+	text?: string;
+	action?: ToastAction;
 	/**
-	 * Stays until closed, whatever the tone — for a notice about something that
-	 * happened while the user was away (the email-arrival notice), which they
-	 * may not be looking at when it appears.
+	 * Stays until closed whatever the tone, and lets every other toast go first:
+	 * for something that happened while the user was away (the email notice),
+	 * which they may not be looking at when it appears.
 	 */
-	persistent?: boolean;
-	/** Called by the timer and by the close button — unmount the toast here. */
+	patient?: boolean;
+	/** Called when its time is up and by its buttons. Unmount the toast here. */
 	onDismiss: () => void;
-	children: ReactNode;
 }
+
+const STAYS: ReadonlySet<ToastTone> = new Set(["warning", "error"]);
 
 export function Toast({
 	tone = "neutral",
-	persistent = false,
-	onDismiss,
-	children,
+	patient = false,
+	...rest
 }: ToastProps) {
-	// Read through a ref so an inline `onDismiss` closure — a new function on
-	// every render — cannot restart the timer, which would hold a toast open for
-	// as long as its page kept re-rendering.
+	const id = useId();
+	useEffect(() => joinToastQueue({ id, tone, patient }), [id, tone, patient]);
+	const queue = useSyncExternalStore(
+		subscribeToToasts,
+		toastQueue,
+		serverToastQueue,
+	);
+	const place = queue.findIndex((waiting) => waiting.id === id);
+	// Not in the queue yet, on the server and in the first render: a page's own
+	// message shows right away, one that can wait doesn't.
+	if (place === -1 ? patient || queue.length > 0 : place > 0) return null;
+	return (
+		<ToastSlip
+			tone={tone}
+			stays={patient || STAYS.has(tone)}
+			next={queue[1] ?? null}
+			{...rest}
+		/>
+	);
+}
+
+function ToastSlip({
+	tone,
+	picture,
+	title,
+	text,
+	action,
+	stays,
+	next,
+	onDismiss,
+}: Omit<ToastProps, "patient" | "tone"> & {
+	tone: ToastTone;
+	stays: boolean;
+	next: QueuedToast | null;
+}) {
+	// The timer is the barcode's own animation, listened to here and not with
+	// `onAnimationEnd`, so the paper sliding in can't be mistaken for it.
+	const fuseRef = useRef<HTMLSpanElement>(null);
 	const dismiss = useRef(onDismiss);
 	dismiss.current = onDismiss;
-
-	// Held while the pointer is over the toast or focus is inside it — see
-	// `TOAST_DURATION_MS`. Leaving restarts the full delay rather than resuming
-	// what was left of it: the point is to give the reader time, and a toast
-	// that vanishes half a second after they look away has not done that.
-	const [held, setHeld] = useState(false);
-
 	useEffect(() => {
-		if (held || persistent || PERSISTENT_TONES.has(tone)) return;
-		const timer = window.setTimeout(() => dismiss.current(), TOAST_DURATION_MS);
-		return () => window.clearTimeout(timer);
-	}, [held, persistent, tone]);
+		const fuse = fuseRef.current;
+		if (!fuse) return;
+		const onEnd = () => dismiss.current();
+		fuse.addEventListener("animationend", onEnd);
+		return () => fuse.removeEventListener("animationend", onEnd);
+	}, []);
 
-	return (
-		<div className="toast toast-end z-50">
-			{/* `<output>` carries an implicit `role="status"` /
-			 * `aria-live="polite"` (as in `ui/banner.tsx`), so the
-			 * message is announced without stealing focus from wherever the
-			 * arrival navigation left it.
-			 *
-			 * The hold handlers sit on the card rather than the positioner around
-			 * it — that one is a bare `div`, and a bare `div` has no business
-			 * carrying interaction. `onFocus`/`onBlur` rather than the focusin/out
-			 * listeners they are named after: React's are the bubbling version, so
-			 * focus landing on the close button inside is what they report. */}
-			<output
-				className={`${TONE_CLASS[tone]} max-w-sm shadow-lg`}
-				onMouseEnter={() => setHeld(true)}
-				onMouseLeave={() => setHeld(false)}
-				onFocus={() => setHeld(true)}
-				onBlur={() => setHeld(false)}
-			>
-				<div className="flex items-center gap-4">
-					<span className="text-sm">{children}</span>
-					{/* `text-current` keeps the glyph in the alert's own ink: daisyUI's
-					 * `.btn`/`.btn-ghost` re-declare `color` as `base-content`, the
-					 * *page's* ink. On the old solid fills that was load-bearing
-					 * (1.15:1 on night's teal `success`); on today's soft tints it
-					 * keeps the close button in the tone's colour, like the text
-					 * beside it. See docs/design-tokens.md § "daisyUI components". */}
-					<button
-						type="button"
-						className="btn btn-square btn-ghost btn-xs shrink-0 text-current"
-						onClick={onDismiss}
-						aria-label="Dismiss"
-					>
-						<XIcon aria-hidden className="h-4 w-4" />
-					</button>
-				</div>
-			</output>
+	const words = (
+		<div className={`min-w-0 text-pretty ${stays ? "pt-1" : "self-center"}`}>
+			<b className="block font-semibold text-[1.0625rem] leading-6">{title}</b>
+			{text && <span className="block text-[0.9375rem] leading-5">{text}</span>}
 		</div>
+	);
+	const drawing = (
+		<img src={TOAST_PICTURES[picture]} alt="" className="size-12" />
+	);
+	const paper = `toast-paper relative grid gap-x-3 px-3 ${
+		stays
+			? "grid-cols-[3rem_minmax(0,1fr)_auto] pt-4 pb-6 wide:pt-6"
+			: "min-h-19 grid-cols-[3rem_minmax(0,1fr)_auto] pt-3 pb-7 wide:pt-5"
+	}`;
+
+	// Amber and red interrupt a screen reader; the rest waits its turn.
+	const Region = STAYS.has(tone) ? "div" : "output";
+	return (
+		<div className="toast-tray" data-more={next ? true : undefined}>
+			<Region
+				role={STAYS.has(tone) ? "alert" : undefined}
+				className="toast-slip block"
+			>
+				{next && (
+					<span
+						aria-hidden
+						data-tone={next.tone}
+						className="toast-paper -top-3 wide:-bottom-3 absolute inset-x-2 -z-1 h-10 wide:top-auto"
+					/>
+				)}
+				<div data-tone={tone} className={paper}>
+					{drawing}
+					{words}
+					{stays ? (
+						<button
+							type="button"
+							aria-label="Close"
+							onClick={onDismiss}
+							className="toast-press -mt-1 grid size-11 cursor-pointer place-items-center rounded-key"
+						>
+							<CrossLine className="size-5" />
+						</button>
+					) : (
+						action && (
+							<ToastActionButton
+								action={action}
+								onDone={onDismiss}
+								className="toast-press -my-1 flex min-h-12 min-w-19 cursor-pointer items-center justify-center border-current/60 border-l-2 border-dashed pr-2 pl-3 font-semibold text-[1.0625rem]"
+							/>
+						)
+					)}
+					{stays && action && (
+						<ToastActionButton
+							action={action}
+							onDone={onDismiss}
+							className="toast-press toast-deed col-start-2 mt-3 flex min-h-11 cursor-pointer items-center justify-self-start rounded-key px-4 font-semibold"
+						/>
+					)}
+					{!stays && (
+						<span
+							ref={fuseRef}
+							aria-hidden
+							className="toast-fuse absolute inset-x-3 bottom-3 h-[5px] opacity-75"
+						/>
+					)}
+				</div>
+			</Region>
+			<span
+				aria-hidden
+				className="paper-slot absolute inset-x-1 bottom-0 h-[10px] wide:inset-x-0 wide:top-0 wide:bottom-auto"
+			/>
+		</div>
+	);
+}
+
+/** Either kind of action closes the toast: what it does is the answer to it. */
+function ToastActionButton({
+	action,
+	onDone,
+	className,
+}: {
+	action: ToastAction;
+	onDone: () => void;
+	className: string;
+}) {
+	if ("to" in action) {
+		return (
+			<Link
+				to={action.to}
+				prefetch="intent"
+				className={className}
+				onClick={onDone}
+			>
+				{action.label}
+			</Link>
+		);
+	}
+	return (
+		<button
+			type="button"
+			className={`cursor-pointer ${className}`}
+			onClick={() => {
+				onDone();
+				action.onClick();
+			}}
+		>
+			{action.label}
+		</button>
 	);
 }

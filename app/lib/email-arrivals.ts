@@ -27,21 +27,26 @@ export function emailArrivalsFrom(
 	};
 }
 
-/** "2 receipts from your email are ready to review." and the like. */
+/** "2 receipts came by email", and the emails that need a look, if any. */
 export function describeEmailArrivals({
 	ready,
 	attention,
-}: EmailArrivals): string {
-	const readyPart =
-		ready > 0
-			? `${describeCount(ready, "receipt")} from your email ${ready === 1 ? "is" : "are"} ready to review`
-			: null;
-	const attentionPart =
-		attention > 0
-			? `${describeCount(attention, "email")} ${attention === 1 ? "needs" : "need"} attention`
-			: null;
-	if (readyPart && attentionPart) return `${readyPart}, and ${attentionPart}.`;
-	return `${readyPart ?? attentionPart}.`;
+}: Pick<EmailArrivals, "ready" | "attention">): {
+	title: string;
+	text?: string;
+} {
+	if (ready === 0) {
+		return {
+			title: `${describeCount(attention, "email")} ${attention === 1 ? "needs" : "need"} a look`,
+		};
+	}
+	const title = `${describeCount(ready, "receipt")} came by email`;
+	return attention > 0
+		? {
+				title,
+				text: `${describeCount(attention, "more email")} ${attention === 1 ? "needs" : "need"} a look.`,
+			}
+		: { title };
 }
 
 /**

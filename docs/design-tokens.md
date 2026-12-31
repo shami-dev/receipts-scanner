@@ -1,7 +1,28 @@
 # Design tokens
 
-All tokens live in [`app/app.css`](../app/app.css). Build UI by selecting from these
-only; add a token (and update this doc) when a genuine gap appears.
+All tokens live in [`app/app.css`](../app/app.css) and the two files it imports from
+[`app/styles/`](../app/styles). Build UI by selecting from these only; add a token (and
+update this doc) when a genuine gap appears.
+
+## Roles — for the menu, toasts and every redesigned page
+
+The app is being redesigned page by page. A redesigned page uses the roles in
+[`roles.css`](../app/styles/roles.css); each has a value per theme, so no page needs a
+`night:` rule of its own. The rest of this doc covers the pages whose turn hasn't come.
+
+| Role | For |
+| --- | --- |
+| `bg-page`, `bg-card`, `bg-quiet`, `bg-band` | The ground, what lies on it, a pale fill, a strip across |
+| `text-ink` | Headings, figures, chosen things (`bg-ink` with `text-card`). Text around them is `text-base-content` |
+| `text-primary-ink` | Links. `primary` itself is a fill |
+| `bg-danger`, `text-danger-ink` | Deleting, and what went wrong |
+| `border-rule` | The edge of a field or a plain button |
+| `bg-food-*` | The eight food groups, always beside a name, never as text |
+
+[`shell.css`](../app/styles/shell.css) has the shapes: `bg-paper` with `paper-teeth-top` /
+`-bottom`, `paper-slot`, `paper-rule`, `paper-feed-up` / `-down`, and `rounded-key` (10px) for
+anything a thumb presses. Breakpoints: `wide` (700px, the menu moves into the header) and
+`desk` (1000px). Icons are `line-icons.tsx`; pictures are SVG files in `app/assets/pictures/`.
 
 The per-element class mapping for the redesign screens is decided in the Claude Design
 project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
@@ -35,11 +56,9 @@ utilities, never raw hex/oklch:
 Base values are stock winter (daisyUI v5.7), with three sets of deviations, all
 for the app's own needs and noted in `app/app.css`:
 
-- **`primary` / `primary-content` are hand-darkened.** `primary` →
-  `oklch(50% 0.18 257.57)` (stock `56.9% / 0.255`): `btn-primary`'s near-white
-  label clears 5.6:1 and `text-primary` as a link on `base-100` clears 6.2:1 —
-  stock winter's label pairing failed AA at 3.6:1, and its chroma sat outside the
-  sRGB gamut at that lightness. `--color-primary-content` is near-white to match.
+- **`primary-content` is white.** On stock winter's blue (`#0069ff`) that is 4.7:1;
+  stock's pale blue label was 3.6:1, under AA. As a link the blue falls short on a tint,
+  so links are `text-primary-ink` (`#0056d1`, 6.5:1).
 - **`base-content` is hand-darkened** to `oklch(34% 0.053 255.824)` (stock
   `41.9%`, winter's cool hue/chroma kept) so the muted-text floor below still
   holds — stock winter would push `text-base-content/70` to 3.9:1, under AA.
@@ -139,7 +158,7 @@ invisible against `base-100`, because night's `base-300` is *darker* than its
 `winter` pairs with daisyUI `night`, also pinned by value in a second
 `@plugin "daisyui/theme"` block (`prefersdark: true`). It applies two ways:
 
-- **Explicit choice** — the nav's theme menu (Light / Dark / System) writes a
+- **Explicit choice** — Appearance in the account menu (Light / Dark / System) writes a
   `theme` cookie; the root loader reads it and server-renders
   `<html data-theme="night">`, so there is no flash. `"system"` clears the cookie.
 - **OS-follow** — with no cookie, daisyUI's generated
@@ -394,7 +413,7 @@ rule.
 sets `color: var(--btn-fg)` and `.btn-ghost` sets it to `--color-base-content` outright —
 the *page's* ink. A filled alert (`alert-success`, `alert-error`, …) switches its own text
 to the matching `*-content`, so a button dropped inside one is painted in a colour chosen
-for a different background. The toast's close button measured **1.15:1** on night's
+for a different background. A close button measured **1.15:1** on night's
 `success` fill that way. The fix is `text-current` on the button, so it inherits the
 alert's ink (10.4:1 night, 9.6:1 winter) — Tailwind's colour utilities are unlayered
 inside `@layer utilities` while daisyUI's component rules sit in a sublayer, so the
@@ -458,7 +477,7 @@ rem (`1.75rem`, not `1.6rem`).
 
 `app/lib/spacing-rhythm.test.ts` fails on a fractional step (and on `text-2xs` outside
 its two sanctioned sites) in the dashboard route, `app/components/dashboard/`, the app
-nav and its menus, `app/routes/upload.tsx`, and
+menu (`app/components/shell/`), `app/routes/upload.tsx`, and
 `app/components/upload/`, `app/components/review/` and `app/components/ui/`; the `0.5`
 nudges and the `text-2xs` site it allows are listed there by file.
 
@@ -467,8 +486,8 @@ nudges and the `text-2xs` site it allows are listed there by file.
 One receipt slip leads `/dashboard`: the period's total, how it compares, and where the
 money went. Everything else is a plain list. From `lg` the slip sits in a tinted column
 (`bg-slip-ground`, `base-300`, bled to the window's left edge) with the lists on
-`base-100` beside it; below `lg` it is stacked above them on the same tint. The nav's
-content and the page share one centred `max-w-7xl` column. `DashboardFrame` is that
+`base-100` beside it; below `lg` it is stacked above them on the same tint. The page
+is one centred `max-w-7xl` column. `DashboardFrame` is that
 layout, and `ListColumns` puts Top subcategories and Where you shopped side by side
 wherever each gets 18.75rem.
 
@@ -534,26 +553,21 @@ hue-tinted shadow disappears on the dark ground). Set per theme in `app.css`.
 
 ## Transient confirmations — `Toast`
 
-The outcome of something the user just did and has already navigated away from —
-"Receipt saved", "Receipt discarded" — is a `Toast` (`app/components/ui/toast.tsx`),
-never a `Panel` in the flow: an in-flow banner pushed the whole page down on arrival
-and then sat there for the rest of the session. daisyUI's own `toast` positioner
-(fixed, bottom-right) plus `alert` for the body, `shadow-lg` for the lift, `z-50` to
-clear the nav, and an `<output>` so the message is announced politely without taking
-focus. It dismisses itself after 6s — held while it is hovered or holds focus, so
-reading it or tabbing to its `X` never races the timer (WCAG 2.2.1; the reasoning is
-on `TOAST_DURATION_MS`).
+A slip of coloured paper printed by the menu's bar (`app/components/ui/toast.tsx`): up out
+of the bottom one on a phone (out of the save bar on the two editors), down out of the
+header from 700px. For the outcome of something the user just did, never for what they have
+to read at leisure or what belongs next to a field: that stays on the page.
 
-Its close button carries `text-current` so it inherits the alert's own ink rather
-than the page's. See § "daisyUI components" above.
-
-Every tone is `alert-soft` — a status is never a solid fill (see "Status colours").
-`success` (`alert-soft alert-success`) for an affirmative outcome, `neutral`
-(`alert-soft`) for one that merely happened — a discard is not a win; `warning` and
-`error` for the transient failures that stay up until dismissed. `persistent` holds a
-toast of any tone until it is closed (the email-arrival notice).
-Anything the user has to *act* on, or read at leisure, stays a `Panel` or an
-in-flow `alert`, because a toast is gone in six seconds.
+- `success` (green) and `neutral` (slate: it happened, but isn't a win) close after 6
+  seconds. The barcode at the foot is the timer, and waits while a finger, the mouse or the
+  keyboard is on the slip (WCAG 2.2.1).
+- `warning` (amber: have a look) and `error` (red: it failed) stay until closed.
+- The colours are the same in both themes, and the one solid use of a status colour.
+- Give it a `picture`, a `title` without a full stop, and if needed one `text` sentence and
+  one `action`. `toastWords` splits a message written elsewhere.
+- One shows at a time, the newest first; the next peeks out behind it (`toast-queue.ts`).
+  `patient` lets the others go first and stays until closed: the email notice.
+- Across a redirect: `redirectWithToast` and `FlashToast`.
 
 ## Badges and banners — `Badge`, `Banner`
 
@@ -601,34 +615,25 @@ Tailwind's 1px default `border`.
 
 ## Sticky layout
 
-The app nav (`app/routes/app/layout.tsx`) is a fixed `h-14` at every width and
-scrolls away with the page. The bar and its rule span the viewport, but its
-content sits in an inner `mx-auto max-w-7xl` column — the dashboard's — so on a
-wide screen they stay with the page's column. The one sticky page header is the dashboard's (review keeps its
-own photo and save bar in view), and only below `lg`: the title and the period picker,
-68px, `sticky top-0`, sitting
-below the nav at rest and pinning to the viewport edge once the nav has scrolled
-off. z-order: **dashboard header `z-30`, page loading bar `z-40`, date-range popover and toast `z-50`** — both are the top layer, and they can
-meet there: the popover is `absolute` under the header and scrolls, the toast is
-`fixed` to the viewport's bottom-right, so on a short screen an open popover can
-reach it. The dashboard renders the toast after the page for that reason, so at
-the shared step the later element — the transient one — paints over.
+`AppFrame` (`app/components/shell/app-frame.tsx`) draws the header and the phone's bottom
+bar. Under 700px the header scrolls away and the bar stays; from 700px the header stays and
+there is no bar. The two receipt editors have their own bar in its place (`hasOwnBar`).
 
-The page loading bar (`PageLoadingBar`) is a zero-height sticky strip right after
-the nav, so it pins to the top edge over the dashboard header once the nav has
-scrolled away. See § "Loading states".
+Anything pinned reads what the bars cover from the root: `top-(--head)`, `bottom-(--foot)`.
+A page as tall as the window is `100dvh - var(--bars)`. Never write 56 or 64px yourself.
+
+Stacking: a page's own pinned parts up to `z-30`, the bars 40, toasts 45, the dimmer 50, the
+bar whose menu is open 60, the loading line 70. Modal dialogs are in the top layer.
 
 ## Loading states — one rule
 
 Three kinds of wait, three answers. Decide which one a new screen is in before giving
 it any spinner of its own:
 
-- **A move to another page** shows the app's one loading bar: daisyUI's indeterminate
-  `progress`, 2px, on the nav's bottom edge (`app/components/page-loading-bar.tsx`).
-  It fades in only after 150ms, so a fast page or one from the loader cache shows
-  nothing. The nav tab for that page gets its active underline at 40% (`border-primary/40`)
-  straight away. Upload is a button, not a tab, so it gets no underline, and nor
-  does the ☰ menu, which closes on the tap; the bar covers both. Under reduced motion the bar stays still and fills the width.
+- **A move to another page** shows the app's one loading bar: a coloured barcode rolling by
+  along the top of the window (`app/components/page-loading-bar.tsx`). It fades in only
+  after 150ms, so a fast page or one from the loader cache shows nothing. The link to that
+  page gets its mark at 40% straight away. Under reduced motion the bars stand still.
 - **A reload of the same page** (a new period, a search, Load more) keeps that page's own
   in-place state and shows no bar: the dashboard dims its slip and lists, and `/receipts`
   turns its Load more button into "Loading…".
@@ -636,5 +641,5 @@ it any spinner of its own:
   the redirect that ends it, and shows no bar either.
 
 "Same page" means the same pathname, whatever the search says. The rule is one pure
-function, `pageChangeTarget` in `app/lib/app-shell.ts`, and both the bar and the tab
+function, `pageChangeTarget` in `app/lib/app-shell.ts`, and both the bar and the links
 read it, so a page never shows two loading states at once.

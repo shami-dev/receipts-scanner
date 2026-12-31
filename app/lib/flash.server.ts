@@ -1,5 +1,9 @@
 import { createCookieSessionStorage, redirect } from "react-router";
 import type { ToastTone } from "~/components/ui/toast";
+import {
+	isToastPicture,
+	type ToastPicture,
+} from "~/components/ui/toast-pictures";
 import { env } from "~/lib/env.server";
 
 /**
@@ -22,7 +26,11 @@ export type FlashToast = {
 	/** Fresh per flash, so a dismissal never swallows the next identical one. */
 	id: string;
 	tone: ToastTone;
-	message: string;
+	picture: ToastPicture;
+	title: string;
+	text?: string;
+	/** Only a page to open: a cookie can't carry something to run. */
+	action?: { label: string; to: string };
 };
 
 type FlashData = { toast: FlashToast };
@@ -94,11 +102,29 @@ const TONES: ReadonlySet<string> = new Set<ToastTone>([
 
 function isFlashToast(value: unknown): value is FlashToast {
 	if (typeof value !== "object" || value === null) return false;
-	const { id, tone, message } = value as Record<string, unknown>;
+	const { id, tone, picture, title, text, action } = value as Record<
+		string,
+		unknown
+	>;
 	return (
 		typeof id === "string" &&
 		typeof tone === "string" &&
 		TONES.has(tone) &&
-		typeof message === "string"
+		// Also what turns away a cookie set just before a deploy changed the shape.
+		isToastPicture(picture) &&
+		typeof title === "string" &&
+		(text === undefined || typeof text === "string") &&
+		(action === undefined || isPageAction(action))
+	);
+}
+
+function isPageAction(value: unknown): boolean {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"label" in value &&
+		typeof value.label === "string" &&
+		"to" in value &&
+		typeof value.to === "string"
 	);
 }
