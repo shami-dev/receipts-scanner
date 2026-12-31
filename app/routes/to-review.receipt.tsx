@@ -195,8 +195,10 @@ export async function action({ request, context }: Route.ActionArgs) {
 	if (intent === "discard") {
 		// Read first, while this review still has a place in it.
 		const queue = await listPendingReceiptIds(user.id);
-		await discardReviews([token], user.id);
-		return afterReview(queue, token, "discarded");
+		const discarded = await discardReviews([token], user.id);
+		return discarded.length > 0
+			? afterReview(queue, token, "discarded")
+			: missingReview();
 	}
 
 	const json = formData.get("draft");
@@ -249,12 +251,12 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 	const queue = await listPendingReceiptIds(user.id);
 	try {
-		await saveReview(pending, user.id, edited, draft);
+		const isSaved = await saveReview(pending, user.id, edited, draft);
+		return isSaved ? afterReview(queue, token, "saved") : missingReview();
 	} catch (error) {
 		console.error(`Couldn't save a review: ${describeError(error)}`);
 		return actionError(500);
 	}
-	return afterReview(queue, token, "saved");
 }
 
 /**

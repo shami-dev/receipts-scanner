@@ -4,6 +4,7 @@ import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { parseReceiptDraft } from "~/lib/receipt-draft-schema";
+import { stopIf, type WriteStatement } from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
@@ -56,7 +57,7 @@ export type PendingReceiptEntry = {
  * its dedupe record.
  *
  * Ending a review doesn't delete the row at once, so that it can be undone. The
- * row is marked as ended instead ({@link endPendingReceipts}), which hides it
+ * row is marked as ended instead ({@link endedDraft}), which hides it
  * from everything here, and goes a minute later ({@link purgeEndedReceipts}).
  */
 
@@ -344,37 +345,68 @@ export async function deletePendingReceipt(
 }
 
 /**
- * Ends reviews, the discarded and the saved ones alike: they leave the To
- * review list now and the database a minute later, which is how long they can
- * be brought back. A token that is gone, ended already or someone else's is
- * skipped, not an error — the rest still end.
- *
- * `receiptId` is what a saved one became, and `draft` the form as it was when
- * Save was pressed, for the review to reopen with. Without a draft it keeps the
- * one it was parked with.
+ * The mark of a review ending now, for its `draft` column. Without a draft of
+ * its own it keeps the one the review was parked with.
+ */
+function endedDraft(receiptId?: string, draft: ReceiptDraft | null = null) {
+	const mark: EndedMark = { at: Date.now(), receiptId };
+	const kept = draft
+		? sql`json(${JSON.stringify(draft)})`
+		: sql`json(${pendingReceipts.draft})`;
+	return sql`json_object('ended', json(${JSON.stringify(mark)}), 'draft', ${kept})`;
+}
+
+/**
+ * Discards reviews: they leave the To review list now and the database a minute
+ * later, which is how long they can be brought back. Returns the ones it did. A
+ * token that is gone, ended already or someone else's is skipped, not an error.
  */
 export async function endPendingReceipts(
 	tokens: readonly string[],
 	userId: string,
-	saved: { receiptId?: string; draft?: ReceiptDraft | null } = {},
-): Promise<void> {
-	if (tokens.length === 0) return;
-	const mark: EndedMark = { at: Date.now(), receiptId: saved.receiptId };
-	const draft = saved.draft
-		? sql`json(${JSON.stringify(saved.draft)})`
-		: sql`json(${pendingReceipts.draft})`;
-	await db
+): Promise<string[]> {
+	if (tokens.length === 0) return [];
+	const ended = await db
 		.update(pendingReceipts)
-		.set({
-			draft: sql`json_object('ended', json(${JSON.stringify(mark)}), 'draft', ${draft})`,
-		})
+		.set({ draft: endedDraft() })
 		.where(
 			and(
 				inArray(pendingReceipts.id, [...tokens]),
 				eq(pendingReceipts.userId, userId),
 				isOpenReview,
 			),
-		);
+		)
+		.returning({ id: pendingReceipts.id });
+	return ended.map(({ id }) => id);
+}
+
+/**
+ * The statements that end a review as it is saved, to go first in the batch
+ * that saves it. They stop that batch when the review isn't waiting any more:
+ * one saved in another tab would be saved twice, and the photo of a discarded
+ * one is about to be deleted.
+ *
+ * `draft` is the form as it was when Save was pressed, for the review to reopen
+ * with.
+ */
+export function pendingReceiptSaving(
+	token: string,
+	userId: string,
+	saved: { receiptId: string; draft: ReceiptDraft | null },
+): WriteStatement[] {
+	return [
+		db
+			.update(pendingReceipts)
+			.set({ draft: endedDraft(saved.receiptId, saved.draft) })
+			.where(
+				and(
+					eq(pendingReceipts.id, token),
+					eq(pendingReceipts.userId, userId),
+					isOpenReview,
+				),
+			),
+		stopIf(sql`changes() = 0`),
+	];
 }
 
 /** A review that ended a moment ago, and the receipt it was saved as, if any. */
@@ -398,23 +430,28 @@ export async function listEndedReceipts(
 }
 
 /**
- * The statement that puts ended reviews back in To review, each with the draft
- * it had. For a batch, as a saved one's receipt has to go with it.
+ * The statements that put ended reviews back in To review, each with the draft
+ * it had. They go first in a batch, as a saved one's receipt has to go with it,
+ * and stop it when one of these is gone by now: its receipt would be all that is
+ * left of it.
  */
 export function pendingReceiptReopening(
 	tokens: readonly string[],
 	userId: string,
-) {
-	return db
-		.update(pendingReceipts)
-		.set({ draft: sql`json_extract(${pendingReceipts.draft}, '$.draft')` })
-		.where(
-			and(
-				inArray(pendingReceipts.id, [...tokens]),
-				eq(pendingReceipts.userId, userId),
-				not(isOpenReview),
+): WriteStatement[] {
+	return [
+		db
+			.update(pendingReceipts)
+			.set({ draft: sql`json_extract(${pendingReceipts.draft}, '$.draft')` })
+			.where(
+				and(
+					inArray(pendingReceipts.id, [...tokens]),
+					eq(pendingReceipts.userId, userId),
+					not(isOpenReview),
+				),
 			),
-		);
+		stopIf(sql`changes() <> ${tokens.length}`),
+	];
 }
 
 /** Which of these reviews are waiting, in To review order. */

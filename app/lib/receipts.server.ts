@@ -1548,11 +1548,13 @@ export async function persistExtractedReceipts(
 		source: ReceiptSource;
 		/** Omitted for a pending row written before extractions were recorded. */
 		extraction?: ReceiptExtraction | null;
+		/** Goes first in its batch, and can stop it (`stopIf`). */
+		first?: (receiptId: string) => WriteStatement[];
 	}[],
 	userId: string,
 ): Promise<string[]> {
 	const receiptIds: string[] = [];
-	for (const { data: receiptData, source, extraction } of extracted) {
+	for (const { data: receiptData, source, extraction, first } of extracted) {
 		const transactionDate = persistableTransactionDate(
 			receiptData.receipt.transactionDate,
 		);
@@ -1578,6 +1580,7 @@ export async function persistExtractedReceipts(
 		const writes = items.flatMap((item) => lineWrites(item, save));
 
 		await writeAtomically([
+			...(first?.(receiptId) ?? []),
 			...(store.insert ? [db.insert(stores).values(store.insert)] : []),
 			...taxonomyInserts(save.filings),
 			db.insert(receipts).values({

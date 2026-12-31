@@ -10,6 +10,7 @@ import {
 	listPendingReceipts,
 	type PendingReceiptEntry,
 	pendingReceiptReopening,
+	pendingReceiptSaving,
 	purgeEndedReceipts,
 	UNDO_MS,
 } from "~/lib/pending-receipt.server";
@@ -25,12 +26,14 @@ import {
 	reviewFacts,
 } from "~/lib/review-opening.server";
 import { reviewState } from "~/lib/review-questions";
-import { writeAtomically } from "~/lib/write-atomically.server";
+import { wasStopped, writeAtomically } from "~/lib/write-atomically.server";
 import { db } from "../../db";
 
 /**
- * Saves a reviewed receipt and takes it off the To review list. `draft` is the
- * form as it was left, for the review to reopen with if this is undone.
+ * Saves a reviewed receipt and takes it off the To review list, both or
+ * neither. False when it wasn't there any more: saved or discarded elsewhere a
+ * moment ago. `draft` is the form as it was left, for the review to reopen with
+ * if this is undone.
  *
  * The stored file is already in Cloudinary, and was checked against the user's
  * existing receipts, before the review page was ever rendered. All that is left
@@ -41,27 +44,34 @@ export async function saveReview(
 	userId: string,
 	reviewed: ExtractedReceipt,
 	draft: ReceiptDraft | null,
-): Promise<void> {
-	const [receiptId] = await persistExtractedReceipts(
-		[
-			{
-				data: reviewed,
-				source: {
-					publicId: pending.cloudinaryPublicId,
-					filename: pending.filename,
-					contentType: pending.contentType,
+): Promise<boolean> {
+	try {
+		await persistExtractedReceipts(
+			[
+				{
+					data: reviewed,
+					source: {
+						publicId: pending.cloudinaryPublicId,
+						filename: pending.filename,
+						contentType: pending.contentType,
+					},
+					// Read from the pending row, never from the browser: it is the
+					// models' answer, which the browser has no say in.
+					extraction: pending.extractionRecord && {
+						record: pending.extractionRecord,
+						source: pending.source,
+					},
+					first: (receiptId) =>
+						pendingReceiptSaving(pending.id, userId, { receiptId, draft }),
 				},
-				// Read from the pending row, never from the browser: it is the
-				// models' answer, which the browser has no say in.
-				extraction: pending.extractionRecord && {
-					record: pending.extractionRecord,
-					source: pending.source,
-				},
-			},
-		],
-		userId,
-	);
-	await endPendingReceipts([pending.id], userId, { receiptId, draft });
+			],
+			userId,
+		);
+		return true;
+	} catch (error) {
+		if (wasStopped(error)) return false;
+		throw error;
+	}
 }
 
 /**
@@ -84,8 +94,13 @@ export async function saveReadyReviews(
 		const draft = openingDraft(review);
 		if (!reviewState(draft, reviewFacts(review)).isReady) continue;
 		try {
-			await saveReview(entry, userId, toExtractedReceipt(draft), null);
-			saved.push(entry.id);
+			const isSaved = await saveReview(
+				entry,
+				userId,
+				toExtractedReceipt(draft),
+				null,
+			);
+			if (isSaved) saved.push(entry.id);
 		} catch (error) {
 			console.error(`Couldn't save a ready review: ${describeError(error)}`);
 		}
@@ -94,15 +109,16 @@ export async function saveReadyReviews(
 }
 
 /**
- * Discards reviews, whose files follow once it is too late for Undo. A token
- * that is gone already or someone else's is skipped.
+ * Discards reviews, whose files follow once it is too late for Undo. Returns
+ * the ones it did: a token that is gone already or someone else's is skipped.
  */
 export async function discardReviews(
 	tokens: readonly string[],
 	userId: string,
-): Promise<void> {
-	await endPendingReceipts(tokens, userId);
+): Promise<string[]> {
+	const discarded = await endPendingReceipts(tokens, userId);
 	purgeLater(userId, UNDO_MS + 1000);
+	return discarded;
 }
 
 /**
@@ -129,7 +145,9 @@ export function purgeLater(userId: string, delayMs = 0): void {
  * there now, so asking twice gives the same answer.
  *
  * One that was saved and whose receipt has been deleted since stays gone, as
- * its photo went with the receipt.
+ * its photo went with the receipt. What the save taught stays too: how a
+ * printed name is filed, and where a product that it moved now is. The review
+ * opens with the same answers in it, so saving it again changes nothing there.
  */
 export async function undoReviews(
 	tokens: readonly string[],
@@ -144,13 +162,16 @@ export async function undoReviews(
 		({ receiptId }) => receiptId === null || saved.includes(receiptId),
 	);
 	if (back.length > 0) {
-		await writeAtomically([
-			...receiptDeletion(db, userId, saved),
-			pendingReceiptReopening(
-				back.map(({ token }) => token),
-				userId,
-			),
-		]);
+		const reopened = back.map(({ token }) => token);
+		try {
+			await writeAtomically([
+				...pendingReceiptReopening(reopened, userId),
+				...receiptDeletion(db, userId, saved),
+			]);
+		} catch (error) {
+			// Gone for good since, or brought back by another tab.
+			if (!wasStopped(error)) throw error;
+		}
 	}
 	return listOpenReceipts(tokens, userId);
 }

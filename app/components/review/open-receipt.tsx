@@ -251,6 +251,7 @@ export function OpenReceipt({
 										draft={draft}
 										actions={actions}
 										answer={answer}
+										isBusy={sending !== null}
 										onDiscard={isDemo ? undefined : onDiscard}
 										onTypeDate={() => openAt("head", DATE_FIELD_ID)}
 										onAddItem={addItem}

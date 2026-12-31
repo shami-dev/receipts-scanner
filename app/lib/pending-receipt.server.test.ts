@@ -15,7 +15,11 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { createReceiptDraft, updateStore } from "~/lib/receipt-draft";
+import {
+	createReceiptDraft,
+	type ReceiptDraft,
+	updateStore,
+} from "~/lib/receipt-draft";
 
 /**
  * These run against a real (temporary, local) libSQL database rather than a
@@ -43,6 +47,7 @@ type PendingReceiptModule = typeof import("~/lib/pending-receipt.server");
 type DbModule = typeof import("../../db");
 
 let pendingReceipts: PendingReceiptModule;
+let writes: typeof import("~/lib/write-atomically.server");
 let db: DbModule["db"];
 let schema: DbModule["schema"];
 
@@ -82,6 +87,7 @@ beforeAll(async () => {
 	client.close();
 
 	pendingReceipts = await import("~/lib/pending-receipt.server");
+	writes = await import("~/lib/write-atomically.server");
 	({ db, schema } = await import("../../db"));
 
 	await db.insert(schema.user).values([
@@ -326,6 +332,34 @@ describe("pending receipts", () => {
 			expect(deleteReceiptFile).not.toHaveBeenCalled();
 		});
 
+		/** What saving and Undo write beside the receipt itself. */
+		const endSaved = (token: string, draft: ReceiptDraft | null = null) =>
+			writes.writeAtomically(
+				pendingReceipts.pendingReceiptSaving(token, USER_ID, {
+					receiptId: "receipt-1",
+					draft,
+				}),
+			);
+		const reopen = (tokens: string[], userId: string) =>
+			writes.writeAtomically(
+				pendingReceipts.pendingReceiptReopening(tokens, userId),
+			);
+
+		it("ends once: a second save, or one after a discard, is stopped", async () => {
+			const [saved, discarded] = [
+				await upload(USER_ID, "a.jpg"),
+				await upload(USER_ID, "b.jpg"),
+			];
+			await endSaved(saved);
+			expect(
+				await pendingReceipts.endPendingReceipts([saved, discarded], USER_ID),
+			).toEqual([discarded]);
+			for (const token of [saved, discarded, "already-gone"]) {
+				const error = await endSaved(token).catch((reason) => reason);
+				expect(writes.wasStopped(error), token).toBe(true);
+			}
+		});
+
 		it("comes back with the draft it had", async () => {
 			const token = await upload(USER_ID, "a.jpg");
 			const parked = updateStore(createReceiptDraft(extracted), "name", "LIDL");
@@ -334,26 +368,23 @@ describe("pending receipts", () => {
 				(await pendingReceipts.getPendingReceipt(token, USER_ID))?.draft;
 
 			await pendingReceipts.endPendingReceipts([token], USER_ID);
-			await pendingReceipts.pendingReceiptReopening([token], USER_ID);
+			await reopen([token], USER_ID);
 			expect(await draftNow()).toEqual(parked);
 
 			// Saved with later changes than it was parked with.
 			const left = updateStore(parked, "name", 'O\'Brien "Deli"');
-			await pendingReceipts.endPendingReceipts([token], USER_ID, {
-				receiptId: "receipt-1",
-				draft: left,
-			});
+			await endSaved(token, left);
 			expect(await pendingReceipts.listEndedReceipts([token], USER_ID)).toEqual(
 				[{ token, receiptId: "receipt-1" }],
 			);
-			await pendingReceipts.pendingReceiptReopening([token], USER_ID);
+			await reopen([token], USER_ID);
 			expect(await draftNow()).toEqual(left);
 		});
 
 		it("comes back without a draft when it had none", async () => {
 			const token = await upload(USER_ID, "a.jpg");
 			await pendingReceipts.endPendingReceipts([token], USER_ID);
-			await pendingReceipts.pendingReceiptReopening([token], USER_ID);
+			await reopen([token], USER_ID);
 			expect(
 				await pendingReceipts.getPendingReceipt(token, USER_ID),
 			).toMatchObject({ draft: null });
@@ -364,9 +395,7 @@ describe("pending receipts", () => {
 			const saved = await upload(USER_ID, "saved.jpg");
 			const waiting = await upload(USER_ID, "waiting.jpg");
 			await pendingReceipts.endPendingReceipts([discarded], USER_ID);
-			await pendingReceipts.endPendingReceipts([saved], USER_ID, {
-				receiptId: "receipt-1",
-			});
+			await endSaved(saved);
 
 			await pendingReceipts.purgeEndedReceipts(USER_ID);
 			expect(await rowsLeft()).toHaveLength(3);
@@ -391,7 +420,7 @@ describe("pending receipts", () => {
 			expect(
 				await pendingReceipts.listEndedReceipts(tokens, OTHER_USER_ID),
 			).toEqual([]);
-			await pendingReceipts.pendingReceiptReopening(tokens, OTHER_USER_ID);
+			await expect(reopen(tokens, OTHER_USER_ID)).rejects.toThrow();
 			await pendingReceipts.purgeEndedReceipts(OTHER_USER_ID, afterUndo());
 			await pendingReceipts.forgetEndedReceipt(
 				OTHER_USER_ID,

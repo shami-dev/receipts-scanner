@@ -11,6 +11,8 @@ const { addSampleReviews } = vi.hoisted(() => ({
 	addSampleReviews: vi.fn(async () => undefined),
 }));
 vi.mock("~/lib/demo-data.server", () => ({ addSampleReviews }));
+const { database } = vi.hoisted(() => ({ database: { isRemote: false } }));
+vi.mock("../../db/config", () => ({ resolveDbConfig: () => database }));
 
 import { loader } from "./demo.try";
 
@@ -34,6 +36,14 @@ describe("/demo/try", () => {
 	])("isn't there on a %s deployment", async (target) => {
 		vi.stubEnv("DEV", false);
 		vi.stubEnv("VERCEL_ENV", target);
+		await expect(open()).rejects.toMatchObject({ status: 404 });
+		expect(signUpEmail).not.toHaveBeenCalled();
+	});
+
+	it("isn't there on a dev server that uses the real database", async () => {
+		vi.stubEnv("DEV", true);
+		vi.stubEnv("VERCEL_ENV", undefined);
+		database.isRemote = true;
 		await expect(open()).rejects.toMatchObject({ status: 404 });
 		expect(signUpEmail).not.toHaveBeenCalled();
 	});

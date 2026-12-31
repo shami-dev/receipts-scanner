@@ -52,9 +52,11 @@ const drawnFile = (id: string) => ({
 
 /**
  * Hangs the receipts that wait in the demo up in someone's own account, where
- * they can be saved and discarded. Only for a database without anyone's
- * receipts in it: what earlier accounts taught it about these products is
- * forgotten, for them to be asked about again.
+ * they can be saved and discarded.
+ *
+ * Only for a database without anyone's receipts in it (`/demo/try` checks): what
+ * earlier accounts taught it about these products is forgotten, for them to be
+ * asked about again, and that part is shared by all of its accounts.
  */
 export async function addSampleReviews(
 	userId: string,

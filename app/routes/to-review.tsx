@@ -172,8 +172,7 @@ export async function action({
 		case "discardSelected": {
 			const tokens = readIds(formData, "token");
 			if (!tokens) return actionError(400);
-			await discardReviews(tokens, user.id);
-			return { discarded: tokens };
+			return { discarded: await discardReviews(tokens, user.id) };
 		}
 		case "dismissAllEmails": {
 			const emailIds = readIds(formData, "emailId");
@@ -247,6 +246,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 	const isDemo = useIsDemo();
 	const pickedToken = usePickedToken();
 	const { forwardByEmail } = useShellActions();
+	const batches = useBatches();
 	useRefreshWhileScanning(scanningEmails.length > 0 && !isOpen);
 
 	/** The receipts picked out to discard, or null while none are being picked. */
@@ -268,6 +268,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 			data-open={isOpen || undefined}
 		>
 			<FlashToast toast={toast} />
+			<BatchToasts {...batches} />
 			<section className="queue" aria-labelledby="to-review-title">
 				<div className="mb-4 flex items-baseline justify-between gap-4 px-1">
 					<Heading
@@ -320,6 +321,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 					<ListActions
 						tickets={tickets}
 						failedEmails={failedEmails.map(({ id }) => id)}
+						batches={batches}
 						selected={selected}
 						onSelect={setSelected}
 					/>
@@ -350,22 +352,20 @@ function usePickedToken(): string | null {
 		: null;
 }
 
-/** What can be done with several at once, and how that went. */
+/** What can be done with several at once. */
 function ListActions({
 	tickets,
 	failedEmails,
+	batches: { saving, discarding, dismissing },
 	selected,
 	onSelect,
 }: {
 	tickets: ReviewTicket[];
 	failedEmails: string[];
+	batches: Batches;
 	selected: ReadonlySet<string> | null;
 	onSelect: (selected: ReadonlySet<string> | null) => void;
 }) {
-	const saving = useBatch("saveReady", "token");
-	const discarding = useBatch("discardSelected", "token");
-	const dismissing = useBatch("dismissAllEmails", "emailId");
-	const undo = useUndo();
 	const [isAsking, setIsAsking] = useState(false);
 	const isBusy = saving.isSending || discarding.isSending;
 
@@ -383,13 +383,6 @@ function ListActions({
 
 	return (
 		<>
-			<BatchToasts
-				saving={saving}
-				discarding={discarding}
-				dismissing={dismissing}
-				undo={undo.undo}
-			/>
-			{undo.failed && <UndoFailedToast failed={undo.failed} />}
 			{isAsking && (
 				<DiscardSelectedDialog
 					count={picked.length}
@@ -485,19 +478,32 @@ function useBatch(intent: string, field: string) {
 
 type Batch = ReturnType<typeof useBatch>;
 
+const useBatches = () => ({
+	saving: useBatch("saveReady", "token"),
+	discarding: useBatch("discardSelected", "token"),
+	dismissing: useBatch("dismissAllEmails", "emailId"),
+	undoing: useUndo(),
+});
+
+type Batches = ReturnType<typeof useBatches>;
+
+/**
+ * How it went. Apart from the buttons, to still be there, Undo included, when a
+ * receipt is opened right after.
+ */
 function BatchToasts({
 	saving,
 	discarding,
 	dismissing,
-	undo,
-}: {
-	saving: Batch;
-	discarding: Batch;
-	dismissing: Batch;
-	undo: (tokens: readonly string[]) => void;
-}) {
+	undoing: { undo, failed },
+}: Batches) {
+	const discarded =
+		discarding.answer && "discarded" in discarding.answer
+			? discarding.answer.discarded
+			: [];
 	return (
 		<>
+			{failed && <UndoFailedToast failed={failed} />}
 			{saving.answer && "saved" in saving.answer && (
 				<SavedToast
 					{...saving.answer}
@@ -505,21 +511,21 @@ function BatchToasts({
 					onDismiss={saving.dismiss}
 				/>
 			)}
-			{discarding.answer && "discarded" in discarding.answer && (
+			{discarded.length > 0 && (
 				<Toast
 					tone="neutral"
 					picture="binned"
 					title={
-						discarding.answer.discarded.length === 1
+						discarded.length === 1
 							? "Receipt discarded"
-							: `${discarding.answer.discarded.length} receipts discarded`
+							: `${discarded.length} receipts discarded`
 					}
 					text={
-						discarding.answer.discarded.length === 1
+						discarded.length === 1
 							? "Nothing from it was saved."
 							: "Nothing from them was saved."
 					}
-					action={undoAction(undo, discarding.answer.discarded)}
+					action={undoAction(undo, discarded)}
 					onDismiss={discarding.dismiss}
 				/>
 			)}

@@ -18,6 +18,7 @@ export function SlipNote({
 	draft,
 	actions,
 	answer,
+	isBusy,
 	onDiscard,
 	onTypeDate,
 	onAddItem,
@@ -26,6 +27,8 @@ export function SlipNote({
 	draft: ReceiptDraft;
 	actions: ReceiptDraftActions;
 	answer: ReviewAnswers["answer"];
+	/** Something is being sent, so it can't be discarded as well. */
+	isBusy: boolean;
 	/** Left out in the demo, where nothing can be discarded. */
 	onDiscard?: () => void;
 	/** Opens the head's fields at the date. */
@@ -35,7 +38,11 @@ export function SlipNote({
 	const { currency } = draft;
 	const settle = () => answer(question.key);
 	const discard = (label: string) =>
-		onDiscard && <Pick onPick={onDiscard}>{label}</Pick>;
+		onDiscard && (
+			<Pick isDisabled={isBusy} onPick={onDiscard}>
+				{label}
+			</Pick>
+		);
 	const typeDate = <Pick onPick={onTypeDate}>Type the date</Pick>;
 
 	switch (question.kind) {
@@ -172,19 +179,39 @@ function Note({
 	);
 }
 
-/** An answer. White on the amber, so it is plain what can be tapped. */
+/**
+ * An answer. White on the amber, so it is plain what can be tapped.
+ *
+ * It goes away with its question. Whoever answered with a keyboard or a screen
+ * reader then goes on from the row it was asked in, and not from the top of the
+ * page.
+ */
 export function Pick({
+	isDisabled = false,
 	onPick,
 	children,
 }: {
+	isDisabled?: boolean;
 	onPick: () => void;
 	children: ReactNode;
 }) {
 	return (
 		<button
 			type="button"
-			onClick={onPick}
-			className="slip-pick min-h-11 cursor-pointer rounded-key bg-card px-3 text-left font-semibold text-base text-ink leading-5"
+			disabled={isDisabled}
+			onClick={({ currentTarget }) => {
+				const face = currentTarget
+					.closest("[data-line]")
+					?.querySelector<HTMLElement>("[data-face]");
+				onPick();
+				requestAnimationFrame(() => {
+					const isFocusLost =
+						!currentTarget.isConnected &&
+						document.activeElement === document.body;
+					if (isFocusLost) face?.focus({ preventScroll: true });
+				});
+			}}
+			className="slip-pick min-h-11 cursor-pointer rounded-key bg-card px-3 text-left font-semibold text-base text-ink leading-5 disabled:opacity-50"
 		>
 			{children}
 		</button>

@@ -107,6 +107,32 @@ beforeEach(async () => {
 	await db.delete(schema.pendingReceipts);
 });
 
+describe("saveReview", () => {
+	it("saves nothing once the review was ended in another tab", async () => {
+		const discarded = await waiting("a.jpg");
+		await outcome.discardReviews([discarded.id], USER_ID);
+		expect(await outcome.saveReview(discarded, USER_ID, extracted, null)).toBe(
+			false,
+		);
+		expect(await rowsOf()).toEqual({ receipts: 0, items: 0 });
+
+		const saved = await waiting("b.jpg");
+		const save = () => outcome.saveReview(saved, USER_ID, extracted, null);
+		expect([await save(), await save()]).toEqual([true, false]);
+		expect(await rowsOf()).toEqual({ receipts: 1, items: 1 });
+	});
+});
+
+describe("discardReviews", () => {
+	it("names only the ones it discarded, which are what Undo brings back", async () => {
+		const [saved, other] = [await waiting("a.jpg"), await waiting("b.jpg")];
+		await outcome.saveReview(saved, USER_ID, extracted, null);
+		expect(await outcome.discardReviews([saved.id, other.id], USER_ID)).toEqual(
+			[other.id],
+		);
+	});
+});
+
 describe("saveReadyReviews", () => {
 	/** `extracted` from another store, so no two of them look like copies. */
 	const fromStore = (name: string, totalPaidCents = 179): ExtractedReceipt => ({
@@ -213,6 +239,26 @@ describe("undoReviews", () => {
 			Date.now() + pendingReceipts.UNDO_MS,
 		);
 		expect(await outcome.undoReviews([discarded.id], USER_ID)).toEqual([]);
+	});
+
+	it("keeps the receipt when its review goes for good in the meantime", async () => {
+		const review = await waiting("a.jpg");
+		await outcome.saveReview(review, USER_ID, extracted, null);
+		// Between finding the review and bringing it back.
+		const { listExistingReceiptIds } = receiptsServer;
+		const lookup = vi
+			.spyOn(receiptsServer, "listExistingReceiptIds")
+			.mockImplementationOnce(async (...args) => {
+				const ids = await listExistingReceiptIds(...args);
+				await pendingReceipts.purgeEndedReceipts(
+					USER_ID,
+					Date.now() + pendingReceipts.UNDO_MS,
+				);
+				return ids;
+			});
+		expect(await outcome.undoReviews([review.id], USER_ID)).toEqual([]);
+		expect(lookup).toHaveBeenCalled();
+		expect(await rowsOf()).toEqual({ receipts: 1, items: 1 });
 	});
 
 	it("won't touch another user's", async () => {
