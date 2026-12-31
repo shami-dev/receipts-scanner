@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigation } from "react-router";
 import {
 	type Account,
@@ -20,6 +20,7 @@ import {
 	ReplaceAddress,
 } from "~/components/shell/forward-by-email";
 import { PaperMenu } from "~/components/shell/paper";
+import { ShellActionsProvider } from "~/components/shell/shell-actions";
 import { TabBar } from "~/components/shell/tab-bar";
 import { useAppMenu } from "~/components/shell/use-app-menu";
 import { type MenuView, menuOf, menuTitle } from "~/lib/app-menu";
@@ -74,19 +75,28 @@ export function AppFrame({
 
 	const forgetAddress = useCallback(() => setAddress(NO_ADDRESS), []);
 
+	const actions = useMemo(
+		() =>
+			demo
+				? {}
+				: {
+						addReceipts: () => show("add"),
+						forwardByEmail: emailIntake
+							? () => {
+									forgetAddress();
+									show("mail");
+								}
+							: undefined,
+					},
+		[demo, emailIntake, forgetAddress, show],
+	);
+
 	const views: Record<MenuView, () => ReactNode> = {
 		add: () => (
 			<AddMenu
 				onPick={(kind) => pickersRef.current[kind]?.click()}
 				// Read anew each time: To review can replace the address too.
-				onForward={
-					emailIntake
-						? () => {
-								forgetAddress();
-								show("mail");
-							}
-						: undefined
-				}
+				onForward={actions.forwardByEmail}
 			/>
 		),
 		mail: () => (
@@ -142,7 +152,7 @@ export function AppFrame({
 			{/* Horizontal inset only narrows below `sm`: a phone has less room to
 			 * give up than a tablet or desktop does. */}
 			<div inert={isOpen} className="px-3 pt-4 pb-4 sm:px-4">
-				{children}
+				<ShellActionsProvider value={actions}>{children}</ShellActionsProvider>
 			</div>
 			{!hasOwnBar(pathname, search) && (
 				<TabBar

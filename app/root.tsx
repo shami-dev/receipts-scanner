@@ -10,6 +10,7 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { onlyHashChanges } from "./lib/app-shell";
 import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
@@ -76,6 +77,7 @@ export function shouldRevalidate({
 	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
+	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
 	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) return false;
 	return defaultShouldRevalidate;
 }

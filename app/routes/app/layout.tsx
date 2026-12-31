@@ -9,7 +9,7 @@ import { EmailArrivalNotice } from "~/components/email-arrival-notice";
 import { PageLoadingBar } from "~/components/page-loading-bar";
 import { AppFrame } from "~/components/shell/app-frame";
 import { useRefreshOnReturn } from "~/hooks/use-refresh-on-return";
-import { isTaskScreen, pagePathname } from "~/lib/app-shell";
+import { isTaskScreen, onlyHashChanges, pagePathname } from "~/lib/app-shell";
 import { requireUserMiddleware } from "~/lib/auth-middleware.server";
 import { userContext } from "~/lib/context";
 import { parseEmailSeen } from "~/lib/cookies.server";
@@ -86,7 +86,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 // Search-param-only navs on these two pathnames never change what this loader
-// reads (quota, pending count, failed-email count) — dashboard's range picker,
+// reads (quota, pending count, failed-email count) — the dashboard's period,
 // /receipts' debounced search and Load more all just change the URL. Scoped to
 // these two rather than "same pathname, different search" in general: a
 // review's "Save and next" 302-redirects to `/to-review/receipt?token=B`,
@@ -100,6 +100,7 @@ export function shouldRevalidate({
 	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
+	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
 	// Going back to a page the client loader cache still holds: the page shows
 	// with no server request at all, as long as this loader doesn't make one.
 	// The nav badge and quota chip keep the values from the last load — every

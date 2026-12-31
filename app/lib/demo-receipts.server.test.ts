@@ -13,7 +13,7 @@ import {
 	scannedSamples,
 } from "~/lib/demo-receipts.server";
 import { buildPriceHistory } from "~/lib/price-history";
-import { buildPricePanel, buildPricesPage } from "~/lib/price-history-cards";
+import { buildPricesPage } from "~/lib/price-history-cards";
 import { listedProductNamed } from "~/lib/product-list";
 import { createReceiptDraft } from "~/lib/receipt-draft";
 import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
@@ -48,12 +48,12 @@ describe("the sample receipts", () => {
 		...SAMPLE_REVIEWS.map(({ id }) => review(id, ANCHORS[0]).printed),
 	];
 
-	it("cover eight months at four stores", () => {
+	it("cover fourteen months at four stores", () => {
 		expect(samples.length).toBeGreaterThanOrEqual(45);
 		expect(new Set(samples.map(({ store }) => store.name)).size).toBe(4);
 		const days = SAMPLE_RECEIPTS.map(({ daysAgo }) => daysAgo);
 		expect(days).toEqual([...days].sort((a, b) => b - a));
-		expect(days[0]).toBe(240);
+		expect(days[0]).toBe(440);
 	});
 
 	it("have ids of their own", () => {
@@ -126,7 +126,6 @@ describe("the sample receipts", () => {
 			expect(page.changed.some((card) => card.series.length > 1)).toBe(true);
 			expect(page.noComparison).not.toBeNull();
 			expect(page.same).not.toBeNull();
-			expect(buildPricePanel(histories)).not.toBeNull();
 		}
 	});
 });

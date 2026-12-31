@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	hasOwnBar,
 	isTaskScreen,
+	onlyHashChanges,
 	pageChangeTarget,
 	pagePathname,
 	RETURN_REFRESH_MS,
@@ -125,5 +126,28 @@ describe("pageChangeTarget", () => {
 		expect(
 			pageChangeTarget(loading("/to-review/receipt", "POST"), "/upload"),
 		).toBeNull();
+	});
+});
+
+describe("onlyHashChanges", () => {
+	const change = (from: string, to: string, formMethod?: string) =>
+		onlyHashChanges({
+			currentUrl: new URL(from, "http://localhost"),
+			nextUrl: new URL(to, "http://localhost"),
+			formMethod,
+		});
+
+	it("is a sheet opening, changing or closing", () => {
+		expect(change("/dashboard", "/dashboard#see-meat")).toBe(true);
+		expect(change("/dashboard#see-groups", "/dashboard#see-meat")).toBe(true);
+		expect(change("/dashboard#see-meat", "/dashboard")).toBe(true);
+	});
+
+	it("isn't a reload, another period or a form", () => {
+		expect(change("/dashboard", "/dashboard")).toBe(false);
+		expect(change("/dashboard#see-period", "/dashboard?period=2026")).toBe(
+			false,
+		);
+		expect(change("/receipts#a", "/receipts", "POST")).toBe(false);
 	});
 });

@@ -16,9 +16,11 @@ import {
 } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import { monthKeyOf } from "~/lib/date-range";
+import { dayOf } from "~/lib/insights/period";
+import { readItem } from "~/lib/insights/read-item";
+import type { InsightItem, InsightReceipt } from "~/lib/insights/types";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { asPacksSold, storedPackSize } from "~/lib/pack-size";
-import type { MonthlySpendRow } from "~/lib/period-comparison";
 import {
 	type PriceHistoryPurchase,
 	withoutUnweighedPacks,
@@ -61,8 +63,12 @@ import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { ItemElsewhere } from "~/lib/same-item";
 import { isUnanswered, pickOf } from "~/lib/scan-pick";
-import type { StoreSpendInput } from "~/lib/store-chain";
-import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
+import { chainOf } from "~/lib/store-chain";
+import {
+	canonicalStoreName,
+	displayStoreName,
+	normalizeStoreName,
+} from "~/lib/store-name";
 import {
 	type WriteStatement,
 	writeAtomically,
@@ -71,7 +77,6 @@ import { db, schema } from "../../db";
 
 const {
 	stores,
-	categories,
 	subcategories,
 	productTypes,
 	products,
@@ -89,41 +94,6 @@ const STORED_PRODUCT = {
 	userId: productTypes.userId,
 	nameKey: productTypes.nameKey,
 };
-
-export async function getTotalsForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-): Promise<{
-	totalSpentCents: number;
-	receiptCount: number;
-	itemCount: number;
-}> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const [[totalsRow], [itemsRow]] = await Promise.all([
-		db
-			.select({
-				totalSpentCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
-				receiptCount: sql<number>`count(*)`,
-			})
-			.from(receipts)
-			.where(and(...conditions)),
-		db
-			.select({ itemCount: sql<number>`count(*)` })
-			.from(receiptItems)
-			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-			.where(and(...conditions)),
-	]);
-
-	return {
-		totalSpentCents: Number(totalsRow?.totalSpentCents ?? 0),
-		receiptCount: Number(totalsRow?.receiptCount ?? 0),
-		itemCount: Number(itemsRow?.itemCount ?? 0),
-	};
-}
 
 /**
  * The earliest receipt on record for a user — the "All time" period tab's
@@ -334,9 +304,9 @@ export type ReceiptMonthSubtotal = {
  * set, not just one page, so a header reads right even before "Load more" has
  * pulled that month's later receipts in.
  *
- * Bucketed in JS like `getMonthlySpendForUserInRange`, for the same reason: one
- * user's receipts in a bounded range is a small result set, and the month frame
- * has to be the local-time frame every other date helper here uses.
+ * Bucketed in JS, not in SQL: one user's receipts in a bounded range is a small
+ * result set, and the month frame has to be the local-time frame every other
+ * date helper here uses.
  */
 export async function getReceiptMonthSubtotalsForUser(
 	userId: string,
@@ -574,319 +544,6 @@ export async function deleteReceiptForUser(
 	return true;
 }
 
-/**
- * Receipt spend bucketed by calendar month — the monthly-trend chart. Bucketing
- * happens in JS off the raw rows (not `strftime` in SQL) so the month frame is
- * the same local-time frame `monthKeysInRange` uses and the buckets reconcile
- * exactly with `getTotalsForUserInRange` over the same window. One user's
- * receipts in a bounded range is a small result set.
- *
- * Grouped by `transactionDate` — the purchase date printed on the receipt —
- * at month granularity only; roughly one receipt in seven carries the wrong
- * day, but the month is reliable.
- */
-export async function getMonthlySpendForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-): Promise<MonthlySpendRow[]> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const rows = await db
-		.select({
-			transactionDate: receipts.transactionDate,
-			totalPaidCents: receipts.totalPaidCents,
-		})
-		.from(receipts)
-		.where(and(...conditions));
-
-	const byMonth = new Map<
-		string,
-		{ totalCents: number; receiptCount: number }
-	>();
-	for (const row of rows) {
-		const key = monthKeyOf(row.transactionDate);
-		const bucket = byMonth.get(key) ?? { totalCents: 0, receiptCount: 0 };
-		bucket.totalCents += row.totalPaidCents;
-		bucket.receiptCount += 1;
-		byMonth.set(key, bucket);
-	}
-
-	return [...byMonth.entries()]
-		.map(([monthKey, v]) => ({ monthKey, ...v }))
-		.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
-}
-
-/**
- * Receipt spend and trips grouped by the store the user confirmed at
- * review — the raw material for "By store"
- * (`app/lib/store-chain.ts` folds the branch strings onto chains). Sums
- * `receipts.totalPaidCents`, the same column `getTotalsForUserInRange` sums, so
- * the store rows reconcile exactly with the period's total spend.
- *
- * A `leftJoin` with a `coalesce`d name, not an inner join: the `storeId`
- * foreign key means every receipt has a store today, but the reconciliation is
- * load-bearing, so this keeps a receipt in the aggregate even if that ever
- * stops being true rather than letting it vanish silently. Grouped by
- * name and address, both of which `chainOf` reads; one shop saved under two
- * addresses comes back as two rows and folds there.
- */
-export async function getSpendingByStoreForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-): Promise<StoreSpendInput[]> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const storeName = sql<string>`coalesce(${stores.name}, '(unknown store)')`;
-	const rows = await db
-		.select({
-			storeName,
-			storeAddress: stores.address,
-			totalCents: sql<number>`coalesce(sum(${receipts.totalPaidCents}), 0)`,
-			receiptCount: sql<number>`count(*)`,
-		})
-		.from(receipts)
-		.leftJoin(stores, eq(receipts.storeId, stores.id))
-		.where(and(...conditions))
-		.groupBy(storeName, stores.address);
-
-	return rows.map((row) => ({
-		storeName: row.storeName,
-		storeAddress: row.storeAddress,
-		totalCents: Number(row.totalCents ?? 0),
-		receiptCount: Number(row.receiptCount ?? 0),
-	}));
-}
-
-export type SpendingByCategoryRow = {
-	categoryId: string;
-	categoryName: string;
-	totalCents: number;
-	/** Distinct subcategories with spend under this category, so a row that
-	 *  wants to say "N subcategories" needs no second query. */
-	subcategoryCount: number;
-};
-
-export async function getSpendingsByCategoryForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-): Promise<SpendingByCategoryRow[]> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const rows = await db
-		.select({
-			categoryId: categories.id,
-			categoryName: categories.name,
-			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
-			subcategoryCount: sql<number>`count(distinct ${subcategories.id})`,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
-		.innerJoin(categories, eq(subcategories.categoryId, categories.id))
-		.where(and(...conditions))
-		.groupBy(categories.id, categories.name);
-
-	return rows.map((row) => ({
-		categoryId: row.categoryId,
-		categoryName: row.categoryName,
-		totalCents: Number(row.totalCents ?? 0),
-		subcategoryCount: Number(row.subcategoryCount ?? 0),
-	}));
-}
-
-/**
- * Restricts an aggregate to food and drink: a line the user did not flag as
- * non-food at review (see `non-food-cue.tsx`). This app tracks food only, so a
- * kept non-food line stays in the receipt total but is left out of the figures
- * that are *about* what a household eats.
- *
- * The flag defaults to `true` in the schema, so nothing saved before it
- * existed is quietly dropped from a figure it used to be in.
- *
- * This is deliberately *not* applied to the spend breakdowns or to the totals
- * stat. Those answer "where did my money go", and a Categories tab that
- * silently omitted a kept non-food line would stop adding up to the Total spent
- * beside it.
- */
-function pantryOnlyConditions() {
-	return [eq(receiptItems.pantryRelevant, true)];
-}
-
-export type SpendingBySubcategoryRow = {
-	categoryId: string;
-	categoryName: string;
-	subcategoryId: string;
-	subcategoryName: string;
-	totalCents: number;
-	/** Distinct products with spend under this subcategory. */
-	productCount: number;
-};
-
-/**
- * `pantryOnly` is a parameter rather than a fixed rule because this one query
- * serves two readings with different questions. A spend breakdown shows
- * everything and has to keep adding up to the period total; a food-only
- * reading asks what a household spends on food, and a non-food line is not
- * that.
- *
- * `categoryId` scopes the rows to one parent category. Omitted — which is how
- * the breakdown reads it — every subcategory across every category comes back.
- */
-export async function getSpendingsBySubcategoryForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-	options: { categoryId?: string; pantryOnly?: boolean } = {},
-): Promise<SpendingBySubcategoryRow[]> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-	if (options.categoryId !== undefined)
-		conditions.push(eq(subcategories.categoryId, options.categoryId));
-	if (options.pantryOnly) conditions.push(...pantryOnlyConditions());
-
-	const rows = await db
-		.select({
-			categoryId: categories.id,
-			categoryName: categories.name,
-			subcategoryId: subcategories.id,
-			subcategoryName: subcategories.name,
-			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
-			productCount: sql<number>`count(distinct ${products.id})`,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
-		.innerJoin(categories, eq(subcategories.categoryId, categories.id))
-		.where(and(...conditions))
-		.groupBy(
-			categories.id,
-			categories.name,
-			subcategories.id,
-			subcategories.name,
-		);
-
-	return rows.map((row) => ({
-		categoryId: row.categoryId,
-		categoryName: row.categoryName,
-		subcategoryId: row.subcategoryId,
-		subcategoryName: subcategoryNameOf({
-			id: row.subcategoryId,
-			name: row.subcategoryName,
-		}),
-		totalCents: Number(row.totalCents ?? 0),
-		productCount: Number(row.productCount ?? 0),
-	}));
-}
-
-export type SpendingByProductRow = {
-	id: string;
-	name: string;
-	purchaseCount: number;
-	totalCents: number;
-};
-
-export async function getSpendingsByProductForUserInRange(
-	userId: string,
-	from?: Date,
-	to?: Date,
-	options: { subcategoryId?: string } = {},
-): Promise<SpendingByProductRow[]> {
-	const conditions = [eq(receipts.userId, userId)];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-	if (options.subcategoryId !== undefined)
-		conditions.push(eq(productTypes.subcategoryId, options.subcategoryId));
-
-	// One row per product type ("Bananas"), not per `products` row: a product is
-	// the receipt's printed wording, so "BANANA" at one shop and "Banana kg" at
-	// another are two products but one thing bought. `products` stays joined
-	// only as the bridge from the line to its type.
-	const rows = await db
-		.select({
-			id: productTypes.id,
-			name: productTypes.name,
-			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
-			purchaseCount: sql<number>`count(${receiptItems.id})`,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.where(and(...conditions))
-		.groupBy(productTypes.id, productTypes.name);
-
-	return rows.map((row) => ({
-		id: row.id,
-		name: row.name,
-		totalCents: Number(row.totalCents ?? 0),
-		purchaseCount: Number(row.purchaseCount ?? 0),
-	}));
-}
-
-export type SpendingByProductInSubcategoryRow = SpendingByProductRow & {
-	subcategoryId: string;
-};
-
-/**
- * The same product breakdown as `getSpendingsByProductForUserInRange`, grouped
- * across several subcategories in one round trip instead of one query per
- * subcategory — for the dashboard loader's SSR preload of its initially
- * visible "By subcategory" rows, where `db` is a remote (Turso) connection and
- * each query is its own network round trip.
- */
-export async function getSpendingsByProductForUserInSubcategories(
-	userId: string,
-	from: Date | undefined,
-	to: Date | undefined,
-	options: { subcategoryIds: string[] },
-): Promise<SpendingByProductInSubcategoryRow[]> {
-	// `inArray` resolves an empty array to `sql`false``, so an empty request
-	// just returns no rows rather than erroring or matching everything.
-	const conditions = [
-		eq(receipts.userId, userId),
-		inArray(productTypes.subcategoryId, options.subcategoryIds),
-	];
-	if (from !== undefined) conditions.push(gte(receipts.transactionDate, from));
-	if (to !== undefined) conditions.push(lte(receipts.transactionDate, to));
-
-	const rows = await db
-		.select({
-			id: productTypes.id,
-			name: productTypes.name,
-			subcategoryId: productTypes.subcategoryId,
-			totalCents: sql<number>`coalesce(sum(${receiptItems.totalPriceCents}), 0)`,
-			purchaseCount: sql<number>`count(${receiptItems.id})`,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.where(and(...conditions))
-		.groupBy(productTypes.id, productTypes.name, productTypes.subcategoryId);
-
-	return rows.map((row) => ({
-		id: row.id,
-		name: row.name,
-		subcategoryId: row.subcategoryId,
-		totalCents: Number(row.totalCents ?? 0),
-		purchaseCount: Number(row.purchaseCount ?? 0),
-	}));
-}
-
 export interface PriceHistoryPurchases {
 	purchases: PriceHistoryPurchase[];
 	/**
@@ -1016,6 +673,68 @@ export async function getPriceHistoryPurchasesForUser(
 		purchases: withoutUnweighedPacks(purchases),
 		omittedForNoPrintedAmount,
 	};
+}
+
+/**
+ * Every receipt of this user with its items, for the dashboard's cards
+ * (`lib/insights`). All of them and not one period's: a month is compared with
+ * the usual one, and a price with what it was before.
+ */
+export async function getInsightReceiptsForUser(
+	userId: string,
+): Promise<InsightReceipt[]> {
+	const [receiptRows, itemRows] = await Promise.all([
+		db
+			.select({
+				id: receipts.id,
+				transactionDate: receipts.transactionDate,
+				storeName: stores.name,
+				storeAddress: stores.address,
+				paidCents: receipts.totalPaidCents,
+				depositCents: receipts.depositCents,
+			})
+			.from(receipts)
+			.innerJoin(stores, eq(receipts.storeId, stores.id))
+			.where(eq(receipts.userId, userId))
+			.orderBy(asc(receipts.transactionDate), asc(receipts.id)),
+		db
+			.select({
+				receiptId: receiptItems.receiptId,
+				rawName: products.rawName,
+				productName: productTypes.name,
+				subcategoryId: productTypes.subcategoryId,
+				isFood: receiptItems.pantryRelevant,
+				unit: receiptItems.unit,
+				quantity: receiptItems.quantity,
+				quantityPrinted: receiptItems.quantityPrinted,
+				packSize: receiptItems.packSize,
+				unitPriceCents: receiptItems.unitPriceCents,
+				totalPriceCents: receiptItems.totalPriceCents,
+				grossPriceCents: receiptItems.grossPriceCents,
+				discountCents: receiptItems.discountCents,
+			})
+			.from(receiptItems)
+			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+			.innerJoin(products, eq(receiptItems.productId, products.id))
+			.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
+			.where(eq(receipts.userId, userId)),
+	]);
+
+	const itemsByReceipt = new Map<string, InsightItem[]>(
+		receiptRows.map(({ id }) => [id, []]),
+	);
+	for (const { receiptId, ...line } of itemRows) {
+		itemsByReceipt.get(receiptId)?.push(readItem(line));
+	}
+	return receiptRows.map((row) => ({
+		id: row.id,
+		day: dayOf(row.transactionDate),
+		at: row.transactionDate.getTime(),
+		store: displayStoreName(chainOf(row.storeName, row.storeAddress)),
+		paidCents: row.paidCents,
+		depositCents: row.depositCents,
+		items: itemsByReceipt.get(row.id) ?? [],
+	}));
 }
 
 /**
@@ -1568,7 +1287,7 @@ export async function findReceiptBySourcePublicId(
  * receipt's and still count as "the same day, read twice".
  *
  * The model reads the date at month granularity and gets the day wrong on
- * roughly one receipt in seven (see the note on `getMonthlySpendForUserInRange`),
+ * roughly one receipt in seven,
  * so an exact-day match would let the same receipt, scanned again, fail to
  * recognise itself. Three days each way absorbs that; it is still narrow enough
  * that a genuine second trip to the same shop for the exact same amount is

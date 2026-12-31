@@ -276,7 +276,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// A stale or hand-edited id resolves to no name; that is read as "ignore
 	// this filter" rather than a 404 — see `getProductTypeName`'s doc comment.
 	//
-	// `?chain=` (a "By store" dashboard link) narrows a search typed after
+	// `?chain=` (which the old dashboard linked to) narrows a search typed after
 	// arriving from it. Resolved over this user's own stores, as `chainOf` is a
 	// JS function SQLite can't run. Neither depends on the other, so they run
 	// concurrently.
@@ -480,7 +480,7 @@ function ReceiptsReady({ data }: { data: ReadyData }) {
 		<div className="mx-auto max-w-3xl">
 			{(chain || productTypeName || categoryName || subcategoryName) && (
 				<div className="mb-3 flex flex-wrap items-center gap-2">
-					{/* These two are the dashboard's own links; a category is
+					{/* These two came from the old dashboard's links; a category is
 					    picked on this page. */}
 					{(chain || productTypeName) && (
 						<Link

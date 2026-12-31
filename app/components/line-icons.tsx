@@ -37,9 +37,13 @@ export const BinLine = lineIcon(
 	"M4 7h16M9 7V4h6v3M6 7v13h12V7M10 11v5M14 11v5",
 	1.9,
 );
+export const CalendarLine = lineIcon(
+	"M4 6.5h16v14H4zM4 10.5h16M8 3.5v4M16 3.5v4",
+);
 export const CheckLine = lineIcon("M5 12.5l4.5 4.5L19 7.5", 2.4);
 export const CopyLine = lineIcon("M8.5 8.5h11v11h-11zM15.5 5v-.5h-11v11H5");
 export const CrossLine = lineIcon("M6 6l12 12M18 6L6 18", 2.6);
+export const DownLine = lineIcon("M6 9.5l6 6 6-6", 2.4);
 export const ExitLine = lineIcon(
 	"M10 4.5H4.5v15H10M10 12h10M16.5 8.5L20 12l-3.5 3.5",
 	1.9,

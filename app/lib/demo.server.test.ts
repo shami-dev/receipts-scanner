@@ -198,6 +198,16 @@ afterAll(() => {
 });
 
 describe("opening the demo", () => {
+	it("loads the samples on a preview, which has its own database", async () => {
+		vi.stubEnv("VERCEL_ENV", "preview");
+		await emptyDatabase();
+		const { loader } = await load("routes/demo.ts");
+		const response = await loader?.({ request: request("/demo", {}, "") });
+		expect(response).toMatchObject({ status: 302 });
+		expect(await demo.demoIsLoaded()).toBe(true);
+		vi.unstubAllEnvs();
+	});
+
 	it("answers 404 until the sample account is loaded", async () => {
 		await emptyDatabase();
 		const { loader } = await load("routes/demo.ts");
@@ -606,22 +616,7 @@ describe("what the demo pages load", () => {
 		).toMatchObject({ demo: true, emailArrivals: null });
 	});
 
-	it("leaves this browser's dashboard period and email notice alone", async () => {
-		const { dashboardRangeCookie } = await import("~/lib/cookies.server");
-		const saved = asCookie(
-			await dashboardRangeCookie.serialize({ range: "all-time" }),
-		);
-		const result = await open(
-			"routes/dashboard.tsx",
-			"",
-			`${demoCookie}; ${saved}`,
-		);
-		expect(result).toMatchObject({ data: { rangeParam: "3months" } });
-		const { init } = result as { init: { headers: Headers } };
-		expect(init.headers.get("set-cookie") ?? "").not.toContain(
-			"dashboard-range",
-		);
-
+	it("leaves this browser's email notice alone", async () => {
 		expect(await open(APP_LAYOUT)).toMatchObject({ markEmailSeenAt: null });
 	});
 });
@@ -644,27 +639,6 @@ describe("with the sample receipts loaded", () => {
 		await seedDemo(new Date(Date.now() - 5 * WEEK_MS));
 	});
 
-	// The only test here that may let the dates refresh: the process remembers
-	// it did, and wouldn't move the next test's old dates.
-	it("brings old dates up to this week for an open demo cookie", async () => {
-		const old = await newestReceipt();
-		// Neither a guest nor a refused write moves them.
-		await outcome(() => requireUser(request("/dashboard", {}, "")));
-		await outcome(() => requireUser(request("/upload", { method: "POST" })));
-		expect(await newestReceipt()).toEqual(old);
-
-		// Never went through /demo.
-		await requireUser(request("/dashboard"));
-		const { transactionDate } = await newestReceipt();
-		expect(transactionDate.getTime() - old.transactionDate.getTime()).toBe(
-			5 * WEEK_MS,
-		);
-
-		const current = await snapshot();
-		await requireUser(request("/dashboard"));
-		expect(await snapshot()).toBe(current);
-	});
-
 	it("still opens the demo when the dates can't be moved", async () => {
 		const data = await import("~/lib/demo-data.server");
 		vi.spyOn(data, "refreshDemoDates").mockRejectedValueOnce(new Error("busy"));
@@ -682,7 +656,7 @@ describe("with the sample receipts loaded", () => {
 		const { id } = await newestReceipt();
 		const urls: string[] = [];
 		for (const [file, path] of [
-			["routes/receipts.tsx", "/receipts?range=all-time&pages=2"],
+			["routes/receipts.tsx", "/receipts?range=all-time&pages=6"],
 			["routes/receipts.$id.tsx", `/receipts/${id}`],
 			["routes/to-review.tsx", "/to-review"],
 			[
@@ -702,8 +676,8 @@ describe("with the sample receipts loaded", () => {
 			urls.push(...(found ?? []));
 			expect(JSON.stringify(loaded)).not.toContain("cloudinary.com");
 		}
-		// 45 saved, the one opened, 3 waiting, the one under review.
-		expect(urls).toHaveLength(50);
+		// 171 saved, the one opened, 3 waiting, the one under review.
+		expect(urls).toHaveLength(176);
 
 		const { loader } = await load("routes/resources.demo-receipt.ts");
 		for (const url of urls) {
@@ -717,5 +691,28 @@ describe("with the sample receipts loaded", () => {
 			),
 		).toMatchObject({ status: 404 });
 		expect(await snapshot()).toBe(before);
+	});
+
+	it("brings old dates up to this week for an open demo cookie", async () => {
+		// A process remembers that it did, so this one has to be new. Last in
+		// the file: what loads after this no longer shares modules with the rest.
+		vi.resetModules();
+		const { requireUser } = await import("~/lib/require-user.server");
+		const old = await newestReceipt();
+		// Neither a guest nor a refused write moves them.
+		await outcome(() => requireUser(request("/dashboard", {}, "")));
+		await outcome(() => requireUser(request("/upload", { method: "POST" })));
+		expect(await newestReceipt()).toEqual(old);
+
+		// Never went through /demo.
+		await requireUser(request("/dashboard"));
+		const { transactionDate } = await newestReceipt();
+		expect(transactionDate.getTime() - old.transactionDate.getTime()).toBe(
+			5 * WEEK_MS,
+		);
+
+		const current = await snapshot();
+		await requireUser(request("/dashboard"));
+		expect(await snapshot()).toBe(current);
 	});
 });

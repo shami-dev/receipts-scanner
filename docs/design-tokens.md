@@ -33,12 +33,9 @@ Flow A's shared pieces live in `app/components/ui/` (`panel`, `badge`) and
 `ui/banner` also live there but belong to no one flow — see § "Transient
 confirmations" and § "Badges and banners" below.
 
-For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
-up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
-before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`DashboardFrame`, `SpendingSlip`, `SlipComparison`, `SubcategoryList`, `StoreList`,
-`MonthlySpendingSection`, `ChartTooltip`), over two shared ones in `app/components/ui/` (`ReceiptSlip`, `ListSection`),
-with a dev-only gallery at `/dev/flow-c`. The layout has moved on since that audit: § "Dashboard" below is the current one.
+The dashboard's rules are in § "Dashboard" below.
+[`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) is the record of the one
+before it.
 
 ## Color — daisyUI `winter`
 
@@ -220,16 +217,8 @@ new multi-part mark should assume the same — two steps read, four do not.
 
 ## Category palette — `--cat-*`
 
-The one place in this app where hue carries identity, and the exception the
-section above exists to hold the line against. The dashboard's slip
-(`app/components/dashboard/spending-slip.tsx`) has a row per category ranked by
-spend, each with its swatch, and a barcode under them whose stripes take each
-category's colour for its share of the width. The rows are labelled directly and
-the barcode is decoration, in the rows' order, so colour never
-carries identity alone ("Top subcategories" marks each row with its parent's
-swatch). It stays as the one cue that holds still across
-periods: a category's rank, and with it its position, moves from month to
-month; its colour does not.
+Only the public page's picture still uses these. Signed-in pages group food by the eight
+`food-*` roles (§ "Roles"), always beside a printed name.
 
 Consumed only through `CATEGORY_COLOR_VAR` / `UNCATEGORISED` in
 [`app/lib/category-visuals.ts`](../app/lib/category-visuals.ts). Like
@@ -265,13 +254,6 @@ Pantry is set by hand: hue 78 rather than the olive (≈110) the search produced
 sat too close to Nutrition's lime. The search script's Pantry window still covers only
 olive, so a re-run would bring it back. At hue 78 both values fall just outside sRGB,
 so its two ratios are for the clipped colour.
-
-`base-100` is the surface these were validated against. In light mode the slip is that
-same white. The night slip is lighter than night's `base-100`, so ratios on it are lower: Bakery
-(2.58:1) and Snacks (2.66:1) fall under 3:1 there. Their swatches sit beside a printed name,
-amount and share, so nothing depends on seeing them. The lighter winter token `--cat-dairy`
-(2.85:1) falls just under 3:1 on `base-200`, so the `/dev/flow-c` gallery — whose own ground is a wash tint —
-previews the chart on a `base-100` block.
 
 No category sits on the theme's blue. `--color-primary` (hue ≈258 in winter, ≈233 in
 night) marks links and the selected period, so a category swatch in that band would read
@@ -451,11 +433,6 @@ A row that holds other controls, or whose link is only part of it, takes
 row. The hover wash and focus ring are the row's; a control beside the link needs
 `relative z-10`.
 
-A row in a list with no box around it — the dashboard's — is the `<a>` or `<button>`
-itself with `row-wash`: the same wash and ring, reaching 8px past the text on both sides
-so neither ends up touching it. A `<tr>` can't be a link, so its one link takes
-`row-link row-wash-link` and the row `relative isolate`.
-
 ## Spacing — the 4px grid
 
 Tailwind's scale as it ships: `1` = 4px, `2` = 8px, `4` = 16px, `6` = 24px, `8` =
@@ -483,50 +460,40 @@ nudges and the `text-2xs` site it allows are listed there by file.
 
 ## Dashboard
 
-One receipt slip leads `/dashboard`: the period's total, how it compares, and where the
-money went. Everything else is a plain list. From `lg` the slip sits in a tinted column
-(`bg-slip-ground`, `base-300`, bled to the window's left edge) with the lists on
-`base-100` beside it; below `lg` it is stacked above them on the same tint. The page
-is one centred `max-w-7xl` column. `DashboardFrame` is that
-layout, and `ListColumns` puts Top subcategories and Where you shopped side by side
-wherever each gets 18.75rem.
+A paper receipt leads `/dashboard`: what was spent, when, and on what. The cards beside it
+each say one thing about the shopping. From `wide` (700px) the receipt stays in view on the
+`band` while the cards scroll; under it they follow each other on `page`. Everything
+is in `app/components/dashboard/` and `app/styles/dashboard.css`.
 
-**Receipt slip** (`ui/receipt-slip.tsx`) — a sheet with two torn edges, Plex Mono
-throughout, in sentence case. `SlipRule` is its dashed rule. At night it is lifted dark
-paper, not a white sheet.
+- **What the cards say** is worked out in `app/lib/insights/` (`buildPeriodView`), on the
+  server, with no markup in it. A card with nothing fair to say is `null` and the next one
+  moves up, so no card is ever empty or says that data is missing. A price is compared only
+  for the same product, name, size and store, at full price, within a year.
+- **Sizes.** Cards are `square`, `tall`, `wide` or a `strip`. `toBlocks` keeps the ones that
+  fill a row together and `toColumns` puts each block on the shortest of one to three
+  columns. A card's insides follow its own width (container units), never the window's.
+- **Food** has one map: `app/lib/foods.ts` says which group, colour and picture a product
+  has. Draw it with `<FoodPicture name="…" />`; the pictures are one sprite,
+  `app/assets/pictures/foods.svg`. A product without a picture gets its group's.
+- **Drawing colours** (`--draw-*`, `--scene-*`) are only for the drawings, each with a night
+  value. `washed` gives a card the pale background of its `--hue`.
+- **Lists.** Every card and row opens the receipts behind it in a `BottomSheet`. The open one
+  is in the address (`#see-meat`), so the phone's back gesture closes it and coming back from
+  a receipt lands on it again. Open one with `SheetLink`, read it with `useOpenSheet`.
+- **Periods** are `?period=2026-12` or `?period=2026`; without one it is the latest month
+  with receipts.
 
-| Token | winter / night on `slip-paper` | Role |
-| --- | --- | --- |
-| `slip-ink` | 11.8:1 / 12.3:1 | text, this period's bar |
-| `slip-muted` | 6.0:1 / 7.3:1 | counts, dates, shares, the earlier period's figures |
-| `slip-past` | 2.2:1 / 2.7:1 | the earlier period's bar; its amount is printed beside it |
-| `--slip-rule` | 3.0:1 / 3.1:1 | dashed rules |
+**Mono only for numbers.** Off the paper, Plex Mono is for figures: amounts, counts, sizes.
+Names, captions and labels are sans. A receipt is mono all through.
 
-| Element | Recipe |
-| --- | --- |
-| Page total | `text-4xl sm:text-5xl font-semibold`, centred, with receipts · items under it. The dates join them only where nothing else on the page gives them. |
-| Comparison | A sentence and two bars (`SlipComparison`). Bar labels sit beside the bars, or above both when either is over 12 characters. Receipt counts and exact dates are in a box on hover, focus or tap, and always read out. With nothing to compare, one sentence says why. |
-| Category row | A button: swatch, name, share, amount without its €. It filters Top subcategories; the active one takes the wash and semibold, the other swatches and stripes fade. The total is what was paid; where the items come to more, a last "Discounts and refunds" row takes the rest off. |
-| List section | `ListSection` (`ui/list-section.tsx`): a `text-base font-semibold` `h2` over a hairline, rows of 44px or more with a hairline under each, no box. |
-| Row figure | `text-sm font-mono tabular-nums` — amounts and shares. |
-| Header control | "All categories" (`CategoryFilterMenu`): plain text with a chevron, 44px tall. |
-| Monthly spending | Last 6 months only: a column per month (`monthly-spending.tsx`) at the head of the lists. A month still running is hatched. |
-| Prices | A table of up to six products, or three short rows where its column is under 32rem. Every sparkline covers the same months. |
-
-**Mono only for numbers.** Off the slip, Plex Mono is for figures a reader compares down a
-column — amounts, counts, shares, axis ticks. Captions, names, month labels and eyebrows
-are sans, even when they contain a number. A slip is mono all through, like the till
-receipt it stands for.
-
-**Empty states.** A period with no receipts keeps the slip (€0.00 and its dates) and the
-list titles, each over one muted sentence (`ListEmpty`). Before the first receipt, the
-page is a blank slip with the way to upload one (`FirstReceiptSlip`). Prices shows
-skeleton rows while it streams in, and isn't drawn at all when it has nothing or fails.
+**Nothing to show.** Before the first receipt, for a period without any, and when loading
+fails, the page is one `Poster` (`app/components/ui/poster.tsx`): a scene, what is going on,
+and what to do about it.
 
 **Focus.** Custom controls use the two utilities in `app/app.css`, a 1px solid
 `base-content` outline on `:focus-visible` only:
 
-- `focus-ring` (offset 1px) for chart columns, nav links and text links;
+- `focus-ring` (offset 1px) for buttons, nav links and text links;
 - `focus-ring-inset` (offset −1px) for full-bleed rows and menu items, whose outer edge
   sits flush with a panel or popover border.
 
@@ -635,7 +602,7 @@ it any spinner of its own:
   after 150ms, so a fast page or one from the loader cache shows nothing. The link to that
   page gets its mark at 40% straight away. Under reduced motion the bars stand still.
 - **A reload of the same page** (a new period, a search, Load more) keeps that page's own
-  in-place state and shows no bar: the dashboard dims its slip and lists, and `/receipts`
+  in-place state and shows no bar: the dashboard dims its receipt and cards, and `/receipts`
   turns its Load more button into "Loading…".
 - **A form submission** keeps its own button busy (`loading loading-spinner`), through
   the redirect that ends it, and shows no bar either.

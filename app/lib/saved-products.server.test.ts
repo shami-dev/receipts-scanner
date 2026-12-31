@@ -685,14 +685,11 @@ describe("what was saved before the list", () => {
 		await oldReceipt(old.productId);
 		await save(ME, line("NOZ", { productType: "Walnuts" }));
 
-		const rows = await server.getSpendingsBySubcategoryForUserInRange(ME);
-		expect(rows).toMatchObject([
-			{
-				subcategoryId: RENAMED.id,
-				subcategoryName: "Nuts, Seeds & Dried Fruit",
-				totalCents: 200,
-				productCount: 2,
-			},
+		const read = await server.getInsightReceiptsForUser(ME);
+		const items = read.flatMap((receipt) => receipt.items);
+		expect(items.map((item) => item.subcategoryId)).toEqual([
+			RENAMED.id,
+			RENAMED.id,
 		]);
 	});
 

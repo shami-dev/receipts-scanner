@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	describeCount,
 	formatAmount,
-	formatDateRangeCompact,
 	formatReceiptDate,
 	formatShareLabel,
 } from "~/lib/format";
@@ -73,23 +72,5 @@ describe("formatAmount", () => {
 		expect(formatAmount(20)).toBe("0.20");
 		expect(formatAmount(123_456)).toBe("1,234.56");
 		expect(formatAmount(-300)).toBe("-3.00");
-	});
-});
-
-describe("formatDateRangeCompact", () => {
-	it("collapses whatever the two ends share", () => {
-		const at = (y: number, m: number, d: number) => new Date(y, m - 1, d);
-		expect(formatDateRangeCompact(at(2026, 9, 1), at(2026, 9, 17))).toBe(
-			"1–17 Sept 2026",
-		);
-		expect(formatDateRangeCompact(at(2026, 7, 1), at(2026, 9, 17))).toBe(
-			"1 Jul – 17 Sept 2026",
-		);
-		expect(formatDateRangeCompact(at(2025, 7, 1), at(2026, 9, 17))).toBe(
-			"1 Jul 2025 – 17 Sept 2026",
-		);
-		expect(formatDateRangeCompact(at(2026, 9, 1), at(2026, 9, 1))).toBe(
-			"1 Sept 2026",
-		);
 	});
 });

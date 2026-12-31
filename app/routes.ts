@@ -34,19 +34,12 @@ export default [
 	// Data-only endpoint (no page): `/upload` counts a running scan's finished
 	// receipts here.
 	route("resources/scan-progress", "routes/resources.scan-progress.ts"),
-	// Data-only endpoint (no page): the dashboard's "By subcategory" panel
-	// loads a row's products here when it is expanded.
-	route(
-		"resources/subcategory-items",
-		"routes/resources.subcategory-items.tsx",
-	),
 	// The Flow component galleries. Each loader throws 404 unless
 	// `import.meta.env.DEV`, which the production build statically replaces with
 	// `false`, so the pages are unreachable in prod. (A conditional entry here
 	// would drop the route from `react-router typegen` and break the build.)
 	route("dev/flow-a", "routes/dev.flow-a.tsx"),
 	route("dev/flow-b", "routes/dev.flow-b.tsx"),
-	route("dev/flow-c", "routes/dev.flow-c.tsx"),
 	index("routes/marketing.tsx"),
 	route("privacy", "routes/privacy.tsx"),
 	layout("routes/app/layout.tsx", [

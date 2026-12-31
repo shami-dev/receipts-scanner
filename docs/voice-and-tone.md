@@ -133,8 +133,8 @@ must not open a dialog titled "Discard this receipt?".
 - **Quotes:** use curly apostrophes in prose. `&apos;` in JSX is fine.
 - **Money:** always go through `formatCurrency` / `formatWholeCurrency` (`app/lib/format.ts`).
   Never build "€" strings by hand.
-- **Dates:** en-GB day-month order, through `formatDate` / `formatReceiptDate` /
-  `formatDateRangeCompact`. Never show `dd.mm.yyyy` or ISO dates.
+- **Dates:** en-GB day-month order, through `formatDate` / `formatReceiptDate`, or
+  `dayMonth` for a day number. Never show `dd.mm.yyyy` or ISO dates.
 - **Counts:** use `describeCount` for "1 item" / "3 items". Numbers are always digits, even
   under ten.
 - **Spelling:** en-GB (categorised, itemised, colour, organise). The document is
@@ -293,5 +293,5 @@ These were open when the guide was drafted and were settled on 2026-09-26.
 3. **Taxonomy names are plain English.** Subcategories are a closed list that non-native
    readers must understand at a glance: "Fruit & Vegetables", not "Produce"; "Cans & Jars",
    not "Canned & Jarred Goods". There is no "Uncategorized" subcategory — an item nobody
-   could place waits on review until someone picks one. The dashboard's "Uncategorised" row
-   is the part of the receipt totals that no categorised item accounts for.
+   could place waits on review until someone picks one. Money no item
+   accounts for is "Not itemised" on the dashboard, and "Discounts" when it is less than nothing.
