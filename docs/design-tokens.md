@@ -15,8 +15,9 @@ confirmations" and § "Badges and banners" below.
 For the dashboard (`Flow C`), the design-to-code gap and its token mapping are written
 up in [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) — read that
 before touching `app/routes/dashboard.tsx`. Its presentational primitives live in
-`app/components/dashboard/` (`PanelCard`, `MetricBar`, `CategoryBars`, `ChartTooltip`, `SpendingHeader`, `SubcategoryList`,
-`StoreList`, `MonthlySpendingPanel`), with a dev-only gallery at `/dev/flow-c`.
+`app/components/dashboard/` (`DashboardFrame`, `SpendingSlip`, `SlipComparison`, `SubcategoryList`, `StoreList`,
+`MonthlySpendingSection`, `ChartTooltip`), over two shared ones in `app/components/ui/` (`ReceiptSlip`, `ListSection`),
+with a dev-only gallery at `/dev/flow-c`. The layout has moved on since that audit: § "Dashboard" below is the current one.
 
 ## Color — daisyUI `winter`
 
@@ -124,7 +125,7 @@ pass.
 | --- | --- | --- | --- |
 | `--color-hairline` | 14% | 1.28:1 / 1.36:1 (was 1.22 / 1.06) | panel borders, header/footer rules, nav and header bottom, popovers, table head, chart baseline |
 | `--color-hairline-soft` | 8% | 1.15:1 / 1.17:1 | row dividers, `divide-*`, gridlines, menu `<hr>` |
-| `--color-track` | 10% | 1.19:1 / 1.23:1 | `MetricBar` and category bar tracks, filter and category chips |
+| `--color-track` | 10% | 1.19:1 / 1.23:1 | store bar and progress tracks, filter and category chips |
 | `--color-wash` | 5% | 1.09:1 / 1.10:1 | row hover, expanded-row ground, preset hover, dropzone dragging, empty-state box |
 
 These are non-text contrast ratios (borders and fills, not body copy) — the
@@ -201,9 +202,11 @@ new multi-part mark should assume the same — two steps read, four do not.
 ## Category palette — `--cat-*`
 
 The one place in this app where hue carries identity, and the exception the
-section above exists to hold the line against. "By category"
-(`app/components/dashboard/category-bars.tsx`) is a row per category ranked by
-spend, separated by position and length and labelled directly, so colour never
+section above exists to hold the line against. The dashboard's slip
+(`app/components/dashboard/spending-slip.tsx`) has a row per category ranked by
+spend, each with its swatch, and a barcode under them whose stripes take each
+category's colour for its share of the width. The rows are labelled directly and
+the barcode is decoration, in the rows' order, so colour never
 carries identity alone ("Top subcategories" marks each row with its parent's
 swatch). It stays as the one cue that holds still across
 periods: a category's rank, and with it its position, moves from month to
@@ -244,14 +247,16 @@ sat too close to Nutrition's lime. The search script's Pantry window still cover
 olive, so a re-run would bring it back. At hue 78 both values fall just outside sRGB,
 so its two ratios are for the clipped colour.
 
-`base-100` is the surface these were validated against because that is what the
-category chart's panel sits on. The lighter winter token `--cat-dairy`
+`base-100` is the surface these were validated against. In light mode the slip is that
+same white. The night slip is lighter than night's `base-100`, so ratios on it are lower: Bakery
+(2.58:1) and Snacks (2.66:1) fall under 3:1 there. Their swatches sit beside a printed name,
+amount and share, so nothing depends on seeing them. The lighter winter token `--cat-dairy`
 (2.85:1) falls just under 3:1 on `base-200`, so the `/dev/flow-c` gallery — whose own ground is a wash tint —
 previews the chart on a `base-100` block.
 
 No category sits on the theme's blue. `--color-primary` (hue ≈258 in winter, ≈233 in
-night) marks selected and running state and the comparison columns in "Monthly
-spending", so a category bar in that band read as primary. Nutrition (lime, ≈130°)
+night) marks links and the selected period, so a category swatch in that band would read
+as primary. Nutrition (lime, ≈130°)
 and Frozen (rose, ≈340°) were moved out of the 205–285° band; both lose some
 separation from their new neighbours (worst pair ≈0.55 of the floor, against ≈1.0
 for the blues), which the chart's labels and glyphs already cover.
@@ -282,22 +287,23 @@ series, and no re-stepping makes twelve colours pairwise-distinct. It is
 acceptable because the chart never asks colour to tell two categories apart on
 its own:
 
-- **Bars never touch.** Each is 8px high in its own row, with a hairline between
-  rows.
+- **Swatches never touch.** Each is in its own row. The barcode's groups do sit side
+  by side, with a gap between them, but it repeats the rows and is hidden from a
+  screen reader.
 - **Every row is labelled:** name, amount and share are printed at every width,
   with nothing waiting on a hover.
 
 Those are the secondary encoding the validator's floor band asks for.
 
-### The uncategorised bar is hatched, not grey
+### The uncategorised swatch is hatched, not grey
 
 `--cat-uncategorised` is achromatic on purpose — the remainder is not a
 category and must not read as one. For the same reason it is always the **last**
 row, whatever its size, rather than ranked among the categories. But grey is
 the one value that cannot be told from the teal/green end under simulated
 protanopia at *any* lightness (against the shipped values its worst CVD ΔE is
-0.9 winter / 1.9 night, both against `--cat-beverages`). So the chart draws that
-bar — and a category id the taxonomy no longer knows, which wears the same
+0.9 winter / 1.9 night, both against `--cat-beverages`). So the slip draws that
+swatch — and a category id the taxonomy no longer knows, which wears the same
 grey — as a 45° hatch rather than a flat fill: texture, the same channel
 "Monthly spending" uses for a period still running, which survives both a
 colour-blind check and greyscale.
@@ -399,12 +405,11 @@ app's alerts are all `alert-soft` now (status is never a solid fill), where the 
 
 ### Filter controls
 
-The `/receipts` search box, the dashboard date-range trigger and the "All categories" menu
-trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px tall below
+The `/receipts` search box and the date-range trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px tall below
 `sm`. The search box's text is 16px on touch screens. `input-sm` already lands there via the
-sizing block above; the two triggers are plain `<button>`s, not `input`s, so they read the
+sizing block above; the trigger is a plain `<button>`, not an `input`, so it reads the
 same geometry off daisyUI's own field variables through the `field-trigger` utility in
-`app/app.css` instead (and set their label `font-semibold`). `focus-ring` covers its
+`app/app.css` instead (and sets its label `font-semibold`). `focus-ring` covers its
 keyboard focus, replacing the input focus style it opts out of by not being a real `.input`.
 
 ### Text link
@@ -412,9 +417,8 @@ keyboard focus, replacing the input focus style it opts out of by not being a re
 An inline action inside running text — the review Items footer's "Add item", the
 receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
-`focus-ring` for keyboard focus. It is the store list's link look, pulled into a
-shared recipe. The one `link-primary` (blue, bold) in the app is the dashboard Prices
-panel's "View all prices"; the `/dev/flow-a` gallery has leftovers from before this pass
+`focus-ring` for keyboard focus. The one blue link in the app is the dashboard's
+"View all prices"; the `/dev/flow-a` gallery has leftovers from before this pass
 and is left alone.
 
 A standalone back link ("← Receipts", "Back to dashboard") keeps its own muted
@@ -427,6 +431,11 @@ A row that holds other controls, or whose link is only part of it, takes
 `row-link-host`, and its one link takes `row-link`, which stretches the link over the
 row. The hover wash and focus ring are the row's; a control beside the link needs
 `relative z-10`.
+
+A row in a list with no box around it — the dashboard's — is the `<a>` or `<button>`
+itself with `row-wash`: the same wash and ring, reaching 8px past the text on both sides
+so neither ends up touching it. A `<tr>` can't be a link, so its one link takes
+`row-link row-wash-link` and the row `relative isolate`.
 
 ## Spacing — the 4px grid
 
@@ -453,40 +462,47 @@ nav and its menus, `app/routes/upload.tsx`, and
 `app/components/upload/`, `app/components/review/` and `app/components/ui/`; the `0.5`
 nudges and the `text-2xs` site it allows are listed there by file.
 
-## Dashboard panels
+## Dashboard
 
-`/dashboard` is four peer `PanelCard`s in a **2×2 grid from `lg`** — By category | Top
-subcategories, then Where you shopped | Monthly spending — stacked in that order below
-`lg`, with a fifth, Prices, across both columns underneath (`app/routes/dashboard.tsx`).
-Rows keep the grid's default `items-stretch`, so two panels side by side are always one
-height. With the full subcategory list open, Top subcategories spans both rows and
-Monthly spending goes full width below. The nav's content, the sticky "Spending" header
-and the grid share one centred `max-w-7xl` column, so their left and right edges line up.
+One receipt slip leads `/dashboard`: the period's total, how it compares, and where the
+money went. Everything else is a plain list. From `lg` the slip sits in a tinted column
+(`bg-slip-ground`, `base-300`, bled to the window's left edge) with the lists on
+`base-100` beside it; below `lg` it is stacked above them on the same tint. The nav's
+content and the page share one centred `max-w-7xl` column. `DashboardFrame` is that
+layout, and `ListColumns` puts Top subcategories and Where you shopped side by side
+wherever each gets 18.75rem.
+
+**Receipt slip** (`ui/receipt-slip.tsx`) — a sheet with two torn edges, Plex Mono
+throughout, in sentence case. `SlipRule` is its dashed rule. At night it is lifted dark
+paper, not a white sheet.
+
+| Token | winter / night on `slip-paper` | Role |
+| --- | --- | --- |
+| `slip-ink` | 11.8:1 / 12.3:1 | text, this period's bar |
+| `slip-muted` | 6.0:1 / 7.3:1 | counts, dates, shares, the earlier period's figures |
+| `slip-past` | 2.2:1 / 2.7:1 | the earlier period's bar; its amount is printed beside it |
+| `--slip-rule` | 3.0:1 / 3.1:1 | dashed rules |
 
 | Element | Recipe |
 | --- | --- |
-| Panel title | `h2`, `text-base font-medium` (16 / 500). One weight for every panel. A panel may add a `text-sm /70` description under it (Prices does). |
-| Header row | `min-h-14 px-4 py-2 items-center` — 56px with a bare title or a 32px control, so the header rules of side-by-side panels align. `py-3` would make a 32px control's header 57px (32 + 24 + the 1px rule). |
-| Header control | "All categories" (`CategoryFilterMenu`): a `field-trigger`, `text-sm font-semibold`. |
-| Row label | `text-base`, regular (16 / 400) — category, subcategory and store names; `text-sm` on a phone. |
-| Row figure | `text-sm font-mono tabular-nums` (14) — amounts and shares. |
-| Chart ticks | `text-xs font-mono`; column labels `text-sm` sans at `/80`. |
-| Chart tooltip | `ChartTooltip` (`chart-tooltip.tsx`), used by the month columns: inverted ink, a `text-xs /80` title over a `text-sm` mono figure, on hover and keyboard focus. |
-| Category bars | One full-width button per category: name, an 8px bar on `bg-track`, amount and share, hairlines between rows (`category-bars.tsx`). A row also filters Top subcategories. |
-| Monthly spending | The period beside its equivalent span as two columns (`period-comparison-chart.tsx`), or one column per month for Last 6 months (`monthly-columns-chart.tsx`), with a `bg-primary/10` strip under the chart. The body is `h-74`, `h-79` from `sm`. A period still running is hatched. |
-| Page total | In the sticky header under "Spending" and the period picker: `text-2xl sm:text-3xl font-mono font-semibold`, with a `text-sm /70` caption (dates · receipts · items), below it on a phone and beside it from `sm`. It is By category's total, so it equals the sum of its bars. |
-| Body inset | `px-4`, the header's own inset (By category: `px-3 sm:px-4`), so a title and its content start at one x. List rows `py-3`, charts `py-4`. |
+| Page total | `text-4xl sm:text-5xl font-semibold`, centred, with receipts · items under it. The dates join them only where nothing else on the page gives them. |
+| Comparison | A sentence and two bars (`SlipComparison`). Bar labels sit beside the bars, or above both when either is over 12 characters. Receipt counts and exact dates are in a box on hover, focus or tap, and always read out. With nothing to compare, one sentence says why. |
+| Category row | A button: swatch, name, share, amount without its €. It filters Top subcategories; the active one takes the wash and semibold, the other swatches and stripes fade. The total is what was paid; where the items come to more, a last "Discounts and refunds" row takes the rest off. |
+| List section | `ListSection` (`ui/list-section.tsx`): a `text-base font-semibold` `h2` over a hairline, rows of 44px or more with a hairline under each, no box. |
+| Row figure | `text-sm font-mono tabular-nums` — amounts and shares. |
+| Header control | "All categories" (`CategoryFilterMenu`): plain text with a chevron, 44px tall. |
+| Monthly spending | Last 6 months only: a column per month (`monthly-spending.tsx`) at the head of the lists. A month still running is hatched. |
+| Prices | A table of up to six products, or three short rows where its column is under 32rem. Every sparkline covers the same months. |
 
-**Mono only for numbers.** Plex Mono is for figures a reader compares down a column —
-amounts, counts, shares, axis ticks. Captions, names, month labels and eyebrows are
-sans, even when they contain a number ("3 receipts · 12 items").
+**Mono only for numbers.** Off the slip, Plex Mono is for figures a reader compares down a
+column — amounts, counts, shares, axis ticks. Captions, names, month labels and eyebrows
+are sans, even when they contain a number. A slip is mono all through, like the till
+receipt it stands for.
 
-**Empty state.** A panel with nothing to show for the period keeps its title, drops its
-meta and renders `PanelEmpty` (`panel-card.tsx`) as its body: centred `text-base /70`
-copy, `flex-1` inside the panel's flex column, never shorter than its `min-h`
-(`min-h-74`, `min-h-79` from `sm`). With a
-56px header on every panel, an empty period shows frames of one size rather than four
-different collapses. Every panel's empty branch goes through `PanelEmpty`.
+**Empty states.** A period with no receipts keeps the slip (€0.00 and its dates) and the
+list titles, each over one muted sentence (`ListEmpty`). Before the first receipt, the
+page is a blank slip with the way to upload one (`FirstReceiptSlip`). Prices shows
+skeleton rows while it streams in, and isn't drawn at all when it has nothing or fails.
 
 **Focus.** Custom controls use the two utilities in `app/app.css`, a 1px solid
 `base-content` outline on `:focus-visible` only:
@@ -588,9 +604,9 @@ Tailwind's 1px default `border`.
 The app nav (`app/routes/app/layout.tsx`) is a fixed `h-14` at every width and
 scrolls away with the page. The bar and its rule span the viewport, but its
 content sits in an inner `mx-auto max-w-7xl` column — the dashboard's — so on a
-wide screen the wordmark and the user menu line up with the "Spending" header and
-the panel edges. The one sticky page header is the dashboard's (review keeps its
-own photo and save bar in view): `sticky top-0`, sitting
+wide screen they stay with the page's column. The one sticky page header is the dashboard's (review keeps its
+own photo and save bar in view), and only below `lg`: the title and the period picker,
+68px, `sticky top-0`, sitting
 below the nav at rest and pinning to the viewport edge once the nav has scrolled
 off. z-order: **dashboard header `z-30`, page loading bar `z-40`, date-range popover and toast `z-50`** — both are the top layer, and they can
 meet there: the popover is `absolute` under the header and scrolls, the toast is
@@ -614,7 +630,7 @@ it any spinner of its own:
   straight away. Upload is a button, not a tab, so it gets no underline, and nor
   does the ☰ menu, which closes on the tap; the bar covers both. Under reduced motion the bar stays still and fills the width.
 - **A reload of the same page** (a new period, a search, Load more) keeps that page's own
-  in-place state and shows no bar: the dashboard dims its panels, and `/receipts`
+  in-place state and shows no bar: the dashboard dims its slip and lists, and `/receipts`
   turns its Load more button into "Loading…".
 - **A form submission** keeps its own button busy (`loading loading-spinner`), through
   the redirect that ends it, and shows no bar either.

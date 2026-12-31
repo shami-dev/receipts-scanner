@@ -48,3 +48,39 @@ export function normalizeStoreName(name: string): string {
 export function canonicalStoreName(name: string): string {
 	return name.trim().toUpperCase().normalize("NFC");
 }
+
+/** Small words that stay lower-case inside a name: "Mercearia de São Bento". */
+const CONNECTORS = new Set([
+	"a",
+	"and",
+	"da",
+	"das",
+	"de",
+	"del",
+	"do",
+	"dos",
+	"e",
+	"of",
+	"the",
+	"y",
+]);
+
+/**
+ * A stored name as the dashboard prints it: "Larkmoor Market" for `LARKMOOR
+ * MARKET`. For reading only — links, keys and `stores.name` keep the stored
+ * casing. A name with any lower-case letter in it was written that way on
+ * purpose ("Independent / other") and is left alone, as is a short word with no
+ * vowel, which is initials rather than a word ("BP", "DHL").
+ */
+export function displayStoreName(name: string): string {
+	if (/\p{Ll}/u.test(name)) return name;
+	let first = true;
+	return name.replace(/\p{L}[\p{L}\p{M}]*(?:['’]\p{L}(?!\p{L}))?/gu, (word) => {
+		const lower = word.toLowerCase();
+		const leads = first;
+		first = false;
+		if (!leads && CONNECTORS.has(lower)) return lower;
+		if (word.length <= 3 && !/[AEIOUY\u00C0-\u00DC]/.test(word)) return word;
+		return `${word[0]}${lower.slice(1)}`;
+	});
+}

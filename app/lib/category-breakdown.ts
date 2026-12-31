@@ -44,7 +44,7 @@ export interface CategoryBar {
 export interface CategoryBreakdown {
 	/** Largest first; the uncategorised remainder, when there is one, last. */
 	bars: CategoryBar[];
-	/** The page's "total spent", and what `bars` sum to. */
+	/** What `bars` sum to: what was paid, or more where a discount came off after the items. */
 	totalCents: number;
 	hasData: boolean;
 }
@@ -120,8 +120,7 @@ export function buildCategoryBreakdown(
 	}
 
 	// The categorised bars plus a non-negative remainder come to exactly this,
-	// so a share of the total is a share of the bars: the labels add up, and so
-	// does the figure the header prints.
+	// so a share of the total is a share of the bars, and the labels add up.
 	const totalCents = Math.max(totalSpentCents, categorisedCents);
 	const maxCents = unscaled.reduce((max, bar) => Math.max(max, bar.cents), 0);
 

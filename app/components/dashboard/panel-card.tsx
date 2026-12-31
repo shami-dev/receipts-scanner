@@ -1,27 +1,23 @@
 import type { ReactNode } from "react";
 
 /**
- * The section shell every Flow C dashboard panel is built from: a flat
- * `rounded-box` ground, an optional header row (title left, meta right) and an
- * optional footer row, both divided by a hairline.
+ * The boxed panel `/prices` is built from: a flat `rounded-box` ground, an
+ * optional header row (title left, meta right) and an optional footer row, both
+ * divided by a hairline. The dashboard's own lists have no box — see
+ * `~/components/ui/list-section`.
  *
- * Every panel reads at one weight — a 16px `h2` under the page's `h1` — so in
- * the dashboard's 2×2 grid no panel is set up as a footnote to its neighbour.
  * The header is `min-h-14` (56px) whether it holds a bare title or a 32px
  * `select-sm`, so the header rules of two panels side by side sit on one line.
  *
  * The body between header and footer is the caller's — `PanelCard` sets no
- * padding there. Dashboard bodies match `insetX`, the header's own inset (`px-4`
- * by default), so a panel's title and its content start at one x. By category
- * is the one panel narrower on mobile (`insetX="px-3 sm:px-4"`) — its own body
- * wrapper matches it. The `<section>` is a flex column so the body can grow
- * when a grid row stretches the panel, which is what `PanelEmpty` relies on.
+ * padding there; match the header's `px-4` so a title and its content start at
+ * one x. The `<section>` is a flex column so the body can grow when a grid row
+ * stretches the panel.
  *
  * This is not `~/components/ui/panel` (Flow A): that one carries a `warning`
- * tint the dashboard never uses, and the dashboard needs a `primary` tint (the
- * "one thing worth knowing" card is the page's single emphasised element) plus
- * `dashed` (its locked variant) and `deferred` (the "not built yet" panel) —
- * tones that would be dead weight in the upload flow.
+ * tint this never uses, and this has a `primary` tint plus `dashed` (its locked
+ * variant) and `deferred` (the "not built yet" panel) — tones that would be
+ * dead weight in the upload flow.
  */
 export type PanelCardTone = "neutral" | "primary" | "dashed" | "deferred";
 
@@ -58,10 +54,6 @@ interface PanelCardProps {
 	titleAs?: "h2" | "h3";
 	/** Rendered in a bordered footer row when present. */
 	footer?: ReactNode;
-	/** The header's and footer's horizontal inset. The caller's body must match
-	 *  it — `PanelCard` has no way to enforce that itself. Defaults to `px-4`,
-	 *  every panel but By category. */
-	insetX?: string;
 	className?: string;
 	children: ReactNode;
 }
@@ -74,7 +66,6 @@ export function PanelCard({
 	metaBeside = false,
 	titleAs: Title = "h2",
 	footer,
-	insetX = "px-4",
 	className,
 	children,
 }: PanelCardProps) {
@@ -88,7 +79,7 @@ export function PanelCard({
 			 * title-only header beside it. */}
 			{(title || meta) && (
 				<header
-					className={`flex min-h-14 ${metaBeside ? "" : "flex-wrap"} items-center justify-between gap-x-4 gap-y-2 border-b py-2 ${insetX} ${t.edge}`}
+					className={`flex min-h-14 ${metaBeside ? "" : "flex-wrap"} items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2 ${t.edge}`}
 				>
 					{title ? (
 						<div className="min-w-0">
@@ -106,41 +97,7 @@ export function PanelCard({
 				</header>
 			)}
 			{children}
-			{footer && (
-				<div className={`border-t py-3 ${insetX} ${t.edge}`}>{footer}</div>
-			)}
+			{footer && <div className={`border-t px-4 py-3 ${t.edge}`}>{footer}</div>}
 		</section>
-	);
-}
-
-/**
- * A panel's body when the period gives it nothing to show. Every dashboard
- * panel renders its empty case through this — and drops its meta — so an empty
- * period shows frames of one size rather than four different collapses: the
- * header is always 56px, and `flex-1` grows this body to match a taller
- * neighbour in the same grid row.
- *
- * `min-h-74` (296px), and `min-h-79` from `sm`, is the height of Monthly
- * spending's body whatever it draws. By month can still have a body in a period
- * with no receipts, since its window looks back past the period's end — twelve
- * months, or only as far as the first receipt on a newer account — so any
- * shorter floor would make the grid's two rows two sizes. By category's bars
- * run a little short of it at their own body padding; the row's stretch
- * (above) closes the gap beside an empty By subcategory.
- */
-export function PanelEmpty({
-	insetX = "px-4",
-	children,
-}: {
-	/** Must match the panel's own `insetX`, same reasoning as `PanelCard`'s. */
-	insetX?: string;
-	children: ReactNode;
-}) {
-	return (
-		<p
-			className={`flex min-h-74 flex-1 items-center justify-center py-4 text-center text-base text-base-content/70 sm:min-h-79 ${insetX}`}
-		>
-			{children}
-		</p>
 	);
 }

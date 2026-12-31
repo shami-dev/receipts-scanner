@@ -195,6 +195,14 @@
 		transparent
 	);
 	--color-wash: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+	/* The receipt slip — see "Receipt slip" below. The ground is the theme's
+	 * deepest base, so only the paper and what is printed on it are new. */
+	--color-slip-ground: var(--color-base-300);
+	--color-slip-paper: var(--slip-paper);
+	--color-slip-ink: var(--slip-ink);
+	--color-slip-muted: var(--slip-muted);
+	--color-slip-past: var(--slip-past);
+	--drop-shadow-slip: 0 8px 12px var(--slip-shadow);
 }
 
 @theme {
@@ -345,6 +353,44 @@
 		translate: none;
 	}
 }
+/* -------------------------------------------------------------------------- */
+/* Rows of a list with no box around it (ListSection, the receipt slip). The   */
+/* text runs flush with the section's edges, so the hover wash, the pressed    */
+/* state and the focus ring sit on a layer 8px wider each side instead of      */
+/* touching it. The row is the `<a>` or `<button>` itself; for a `<tr>`, put   */
+/* `row-wash-link` on its one link and `relative isolate` on the row.          */
+/* -------------------------------------------------------------------------- */
+@utility row-wash {
+	@apply row-wash-link;
+	position: relative;
+	isolation: isolate;
+}
+@utility row-wash-link {
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0 -0.5rem;
+		z-index: -1;
+		border-radius: var(--radius-field);
+		transition: background-color var(--default-transition-duration)
+			var(--default-transition-timing-function);
+	}
+	@media (hover: hover) {
+		&:hover::before {
+			background-color: var(--color-wash);
+		}
+	}
+	&[aria-pressed="true"]::before {
+		background-color: var(--color-wash);
+	}
+	&:focus-visible {
+		outline: none;
+	}
+	&:focus-visible::before {
+		outline: 1px solid var(--color-base-content);
+		outline-offset: -1px;
+	}
+}
 @layer base {
 	:focus-visible {
 		outline: 1px solid var(--color-base-content);
@@ -470,6 +516,80 @@
 }
 
 /* -------------------------------------------------------------------------- */
+/* Receipt slip — a sheet of till paper on a tinted ground (ReceiptSlip).      */
+/*                                                                            */
+/* At night the slip is lifted dark paper, not a white sheet: brighter than    */
+/* the page, with ink a step above `base-content`. Measured on the paper:      */
+/*   ink    winter 11.8:1 / night 12.3:1                                       */
+/*   muted  winter 6.0:1 / night 7.3:1 — printed text's floor                  */
+/*   past   winter 2.2:1 / night 2.7:1 — the earlier period's bar, always      */
+/*          beside its printed label and figure                               */
+/*   rule   decorative dashes between sections                                 */
+/* -------------------------------------------------------------------------- */
+:root {
+	--slip-paper: oklch(100% 0 0);
+	--slip-ink: var(--color-base-content);
+	--slip-muted: oklch(49.9% 0.038 258.4);
+	--slip-rule: oklch(67.2% 0.029 257.1);
+	--slip-past: oklch(75.7% 0.021 257.5);
+	--slip-shadow: oklch(34% 0.053 255.824 / 0.16);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		--slip-paper: oklch(27% 0.042 264.3);
+		--slip-ink: oklch(93.1% 0.006 264.5);
+		--slip-muted: oklch(76.9% 0.018 264.5);
+		--slip-rule: oklch(54.9% 0.041 266.4);
+		--slip-past: oklch(51.7% 0.04 265.7);
+		--slip-shadow: oklch(0% 0 0 / 0.4);
+	}
+}
+[data-theme="night"] {
+	--slip-paper: oklch(27% 0.042 264.3);
+	--slip-ink: oklch(93.1% 0.006 264.5);
+	--slip-muted: oklch(76.9% 0.018 264.5);
+	--slip-rule: oklch(54.9% 0.041 266.4);
+	--slip-past: oklch(51.7% 0.04 265.7);
+	--slip-shadow: oklch(0% 0 0 / 0.4);
+}
+/* A dashed line across the paper, 6px on and 6px off. */
+@utility slip-rule {
+	height: 1px;
+	background-image: repeating-linear-gradient(
+		90deg,
+		var(--slip-rule) 0 6px,
+		transparent 6px 12px
+	);
+}
+/* Cuts any fill into barcode stripes: a 54px run of 4, 2, 6, 2, 2, 4, 2, 6, 4
+ * and 2px bars with 2px between them. */
+@utility barcode-stripes {
+	mask-image: repeating-linear-gradient(
+		90deg,
+		#000 0 4px,
+		transparent 4px 6px,
+		#000 6px 8px,
+		transparent 8px 10px,
+		#000 10px 16px,
+		transparent 16px 18px,
+		#000 18px 20px,
+		transparent 20px 22px,
+		#000 22px 24px,
+		transparent 24px 26px,
+		#000 26px 30px,
+		transparent 30px 32px,
+		#000 32px 34px,
+		transparent 34px 36px,
+		#000 36px 42px,
+		transparent 42px 44px,
+		#000 44px 48px,
+		transparent 48px 50px,
+		#000 50px 52px,
+		transparent 52px 54px
+	);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Chart ramp — the one ordinal scale the theme cannot supply itself.        */
 /*                                                                            */
 /* Series identity is deliberately kept off hue in this app's charts — the    */
@@ -516,7 +636,7 @@
 /* Category palette — `--cat-*`, the one place hue carries identity.          */
 /*                                                                            */
 /* Everywhere else in this app series identity is kept off hue (see the chart  */
-/* ramp above). "By category" is the exception: its rows are ranked by        */
+/* ramp above). The slip's category rows are the exception: ranked by          */
 /* spend and labelled directly, and colour is the lookup key that holds still */
 /* across periods while a category's rank moves.                              */
 /*                                                                            */
@@ -532,7 +652,8 @@
 /* "Category palette".                                                        */
 /*                                                                            */
 /* Constraints every value clears: OKLCH L inside the mode's band, chroma      */
-/* >= 0.10, and >= 3:1 against that theme's base-100 (the panel's ground).     */
+/* >= 0.10, and >= 3:1 against that theme's base-100. The night slip is        */
+/* lighter than that, and two land just under it there, beside their labels.   */
 /* Night keeps each category's hue within 8 deg of its winter one — the same   */
 /* palette lifted onto the dark ground, not a second palette.                  */
 /*                                                                            */
