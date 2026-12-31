@@ -6,7 +6,11 @@ import {
 	accountLabel,
 	YourAccount,
 } from "~/components/shell/account-menu";
-import { AddMenu, FilePickers } from "~/components/shell/add-menu";
+import {
+	AddMenu,
+	FilePickers,
+	type PickerInputs,
+} from "~/components/shell/add-menu";
 import { AppHeader } from "~/components/shell/app-header";
 import { DeleteAccount } from "~/components/shell/delete-account";
 import {
@@ -49,8 +53,7 @@ export function AppFrame({
 	const { view, wide, show, close, toggle, hold, headerRef, frameRef } =
 		useAppMenu();
 	const [address, setAddress] = useState(NO_ADDRESS);
-	const cameraRef = useRef<HTMLInputElement>(null);
-	const filesRef = useRef<HTMLInputElement>(null);
+	const pickersRef = useRef<PickerInputs>({});
 	const { pathname, search } = useLocation();
 	const loadingPath = pageChangeTarget(useNavigation(), pathname);
 	const { demo } = account;
@@ -74,8 +77,7 @@ export function AppFrame({
 	const views: Record<MenuView, () => ReactNode> = {
 		add: () => (
 			<AddMenu
-				onTakePhoto={() => cameraRef.current?.click()}
-				onChooseFiles={() => filesRef.current?.click()}
+				onPick={(kind) => pickersRef.current[kind]?.click()}
 				// Read anew each time: To review can replace the address too.
 				onForward={
 					emailIntake
@@ -118,13 +120,7 @@ export function AppFrame({
 			data-menu-open={isOpen || undefined}
 			className="min-h-dvh pb-(--room)"
 		>
-			{!demo && (
-				<FilePickers
-					cameraRef={cameraRef}
-					filesRef={filesRef}
-					onPicked={close}
-				/>
-			)}
+			{!demo && <FilePickers inputs={pickersRef} onPicked={close} />}
 			{banner && <div inert={isOpen}>{banner}</div>}
 			<AppHeader
 				ref={headerRef}
