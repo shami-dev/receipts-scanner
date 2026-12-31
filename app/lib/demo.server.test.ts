@@ -364,6 +364,7 @@ describe("the demo is read-only", () => {
 			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
 			"routes/resources.receipts-address.ts", // calls `requireUser`, which refuses writes
 			"routes/resources.theme.tsx", // sets this visitor's cookie only
+			"routes/to-review.undo.ts", // calls `requireUser`, which refuses writes
 		]);
 		// Imports every route module, slow on a busy machine.
 	}, 20_000);
@@ -541,7 +542,7 @@ describe("what the demo pages load", () => {
 	}
 
 	const REFUSED =
-		/>(?:Edit|Delete|Discard|Discard receipt|Discard selected|Save|Save and next|Save changes|Review later|Dismiss|Dismiss all|Retry|Replace address|Sign out)</g;
+		/>(?:Edit|Delete|Discard|Discard receipt|Discard several|Save|Save the \d+ that match|Save changes|Later|Dismiss \d+ emails|Dismiss email|Try again|Replace address|Sign out)<|Discard this receipt/g;
 
 	it.each(appPages)("%s shows no control the demo refuses", async (file) => {
 		const html = await render(file);
@@ -575,10 +576,10 @@ describe("what the demo pages load", () => {
 		receiptId = saved?.id ?? "";
 		try {
 			for (const [file, label] of [
-				["routes/to-review.tsx", "Discard selected"],
-				["routes/to-review.tsx", "Dismiss all"],
-				["routes/to-review.tsx", ">Retry<"],
-				["routes/to-review.receipt.tsx", "Review later"],
+				["routes/to-review.tsx", "Discard several"],
+				["routes/to-review.tsx", "Dismiss 2 emails"],
+				["routes/to-review.receipt.tsx", ">Later<"],
+				["routes/to-review.receipt.tsx", "Discard this receipt"],
 				["routes/receipts.$id.tsx", "Delete receipt"],
 				["routes/upload.tsx", 'type="file"'],
 			]) {
@@ -658,11 +659,10 @@ describe("with the sample receipts loaded", () => {
 		for (const [file, path] of [
 			["routes/receipts.tsx", "/receipts?range=all-time&pages=6"],
 			["routes/receipts.$id.tsx", `/receipts/${id}`],
-			["routes/to-review.tsx", "/to-review"],
-			[
+			...[1, 2, 3, 4, 5].map((n) => [
 				"routes/to-review.receipt.tsx",
-				"/to-review/receipt?token=demo-review-3",
-			],
+				`/to-review/receipt?token=demo-review-${n}`,
+			]),
 		]) {
 			const loaded = await (await load(file)).loader?.({
 				request: request(path),
@@ -676,8 +676,8 @@ describe("with the sample receipts loaded", () => {
 			urls.push(...(found ?? []));
 			expect(JSON.stringify(loaded)).not.toContain("cloudinary.com");
 		}
-		// 171 saved, the one opened, 3 waiting, the one under review.
-		expect(urls).toHaveLength(176);
+		// 171 saved, the one opened, 5 to review.
+		expect(urls).toHaveLength(177);
 
 		const { loader } = await load("routes/resources.demo-receipt.ts");
 		for (const url of urls) {

@@ -42,6 +42,7 @@ vi.mock("~/lib/cloudinary.server", () => ({
 }));
 vi.mock("~/lib/pending-receipt.server", () => ({
 	findPendingReceiptByPublicId: vi.fn(async () => undefined),
+	forgetEndedReceipt: vi.fn(async () => undefined),
 }));
 vi.mock("~/lib/receipts.server", () => ({
 	findReceiptBySourcePublicId: vi.fn(async () => undefined),

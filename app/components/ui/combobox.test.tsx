@@ -7,7 +7,7 @@ import { Combobox } from "./combobox";
  * environment, so the open/filter/keyboard/click-outside behavior Base UI's
  * `Autocomplete` provides can't be exercised here (it needs a real DOM for
  * Floating UI positioning and portal effects). Those were checked in a
- * browser instead, against `/dev/flow-b`.
+ * browser instead.
  *
  * What is worth pinning without one: that the value/id/placeholder reach the
  * actual `<input>`, and the `input-warning` / `input-info` / `input-bordered`

@@ -4,6 +4,7 @@ import { createReceiptDraft, draftMatchesExtraction } from "./receipt-draft";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
+	dateRemark,
 	MIN_TRANSACTION_YEAR,
 	onSameDay,
 	seedWithDateSwap,
@@ -352,5 +353,20 @@ describe("summaryDateStatus", () => {
 		const check = checkTransactionYear("2019-08-30T12:00:00.000Z", now);
 		expect(summaryDateStatus(true, check)).toBe("warning");
 		expect(summaryDateStatus(false, check)).toBe("ok");
+	});
+});
+
+describe("dateRemark", () => {
+	const now = new Date("2026-12-31T12:00:00Z");
+
+	it.each([
+		["2062-12-27", "27/12/2062 is in the future."],
+		["2009-03-08", "08/03/2009 is 17 years ago."],
+		["2025-12-26", "26/12/2025 is 1 year ago."],
+		["2026-02-01", "01/02/2026 is a while ago."],
+		["0309-08-27T19:08:39", "27/08/0309 is 1717 years ago."],
+		["not a date", "The scan couldn't read one."],
+	])("says what is odd about %s", (date, remark) => {
+		expect(dateRemark(date, now)).toBe(remark);
 	});
 });

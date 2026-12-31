@@ -175,8 +175,10 @@ export default function Privacy() {
 				<Section title="How long we keep it">
 					<Text>
 						Receipts stay until you delete or discard them, including the ones
-						waiting in To review. That removes the photo, items and prices. Item
-						names and store details stay, with no link to the receipt.
+						waiting in To review. That removes the photo, items and prices. A
+						discarded receipt is removed about a minute later, so that you can
+						undo it. Item names and store details stay, with no link to the
+						receipt.
 					</Text>
 					<Text>
 						Everything else stays until you delete your account: sign-in

@@ -43,16 +43,26 @@ export const CalendarLine = lineIcon(
 export const CheckLine = lineIcon("M5 12.5l4.5 4.5L19 7.5", 2.4);
 export const CopyLine = lineIcon("M8.5 8.5h11v11h-11zM15.5 5v-.5h-11v11H5");
 export const CrossLine = lineIcon("M6 6l12 12M18 6L6 18", 2.6);
+export const DownArrowLine = lineIcon("M12 5v13M6.5 12.5L12 18l5.5-5.5", 2.4);
 export const DownLine = lineIcon("M6 9.5l6 6 6-6", 2.4);
+export const EnvelopeLine = lineIcon(
+	"M3.5 6h17v12.5h-17zM3.5 7l8.5 6.5L20.5 7",
+	1.9,
+);
 export const ExitLine = lineIcon(
 	"M10 4.5H4.5v15H10M10 12h10M16.5 8.5L20 12l-3.5 3.5",
 	1.9,
+);
+export const ExpandLine = lineIcon(
+	"M14 4.5h5.5V10M19 5l-6 6M10 19.5H4.5V14M5 19l6-6",
+	2.2,
 );
 export const GoLine = lineIcon("M9 5.5l6.5 6.5L9 18.5", 2.6);
 export const InfoLine = lineIcon(
 	"M3.5 12a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0-17 0M12 11v5M12 8v.01",
 	1.9,
 );
+export const MinusLine = lineIcon("M5 12h14", 2.4);
 export const MoonLine = lineIcon(
 	"M12 3.5a6.5 6.5 0 0 0 8.5 8.5 8.5 8.5 0 1 1-8.5-8.5z",
 );
@@ -74,4 +84,8 @@ export const SunLine = lineIcon(
 );
 export const TrayLine = lineIcon(
 	"M4.5 4.5h15v15h-15zM4.5 14H8c.5 1.6 2 2.5 4 2.5s3.5-.9 4-2.5h3.5",
+);
+export const UpDownLine = lineIcon(
+	"M12 4v16M7.5 8.5L12 4l4.5 4.5M7.5 15.5L12 20l4.5-4.5",
+	2.2,
 );

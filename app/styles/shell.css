@@ -40,6 +40,15 @@
 		--bars: 64px;
 	}
 }
+/* Nor a header on a phone, where the page has its own way back at the top. */
+@media (width < 43.75rem) {
+	:root:has([data-own-head]) {
+		--bars: 0px;
+		& [data-app-header] {
+			display: none;
+		}
+	}
+}
 /* Nor while typing on a touch screen: Safari can leave a fixed bar floating
  * above the keys. */
 @media (width < 43.75rem) and (hover: none) {
@@ -152,6 +161,11 @@ body {
 		padding: 0 0.375rem 1.625rem;
 		&[data-more] {
 			padding: 0 0.375rem 2.125rem;
+		}
+		/* An open review has its first lines on the right, and is the next one by
+		 * the time its toast shows. */
+		:root:has([data-own-head]) & {
+			inset-inline: 0.625rem auto;
 		}
 	}
 }

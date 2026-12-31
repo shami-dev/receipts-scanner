@@ -26,14 +26,13 @@ anything a thumb presses. Breakpoints: `wide` (700px, the menu moves into the he
 
 The per-element class mapping for the redesign screens is decided in the Claude Design
 project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
-screen before implementing it. That one project holds all three flows
-(`Flow A - Capture & Extract`, `Flow B - Review & Confirm`, `Flow C - Dashboard`).
-Flow A's shared pieces live in `app/components/ui/` (`panel`, `badge`) and
+screen before implementing it. Of its three flows only `Flow A - Capture & Extract` is still
+in the app. Its shared pieces live in `app/components/ui/` (`panel`, `badge`) and
 `app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` and
 `ui/banner` also live there but belong to no one flow — see § "Transient
 confirmations" and § "Badges and banners" below.
 
-The dashboard's rules are in § "Dashboard" below.
+The rules of the redesigned pages are in § "Dashboard" and § "To review" below.
 [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) is the record of the one
 before it.
 
@@ -502,6 +501,29 @@ covers controls with no ring of their own (instead of the browser's blue `auto` 
 and daisyUI's controls (`btn`, `input`, `select`, `checkbox`, `toggle`, `tab`, `link`, …)
 are narrowed from their 2px. daisyUI keeps its own offset and colour.
 
+## To review
+
+Receipts that wait hang from a rail as paper tickets, and one opens over the list on a phone
+or beside it from `desk` (1000px). The list is `app/components/to-review/`, the open receipt
+`app/components/review/`, and both are styled in `app/styles/review.css`.
+
+- **One set of questions.** `app/lib/review-questions.ts` says what to ask about a receipt.
+  The page asks it, the ticket counts it, and "Save the 3 that match" takes the receipts
+  without any, so the three always agree. Only a date no receipt can have holds Save back.
+- **Amber asks, red refuses.** A question sits where its answer goes, inside the item or
+  under the receipt's head, and one tap answers it. "2 to check" in the bar goes to the next.
+- **Rows** are two lines tall and open in place, one at a time. The row that was pressed
+  keeps its place on the screen (`useRows` in `open-receipt.tsx`). Fields are `Cell`s: the
+  label is inside the box, and the whole box is the target.
+- **The photo follows the list.** The scan doesn't say where an item is on the photo, so
+  `app/lib/photo-follow.ts` works it out: the edges of the paper, how far down a store's first
+  item is, and how many lines each item takes. Dragging the photo corrects it for that store,
+  on that device (`print-habits.ts`). `photo-follower.ts` moves the photo straight on the
+  page, so nothing in React may set its place or size.
+- **Undo.** A saved or discarded review stays in the database for a minute (`UNDO_MS`),
+  marked as ended, and `/to-review/undo` brings it back. A discarded photo is deleted after
+  that minute.
+
 ## Radius — 2 / 4 / 6 / 8px
 
 `rounded-sm` 2px · `rounded-md` 4px · `rounded-lg` 6px · `rounded-xl` 8px
@@ -534,7 +556,10 @@ to read at leisure or what belongs next to a field: that stays on the page.
   one `action`. `toastWords` splits a message written elsewhere.
 - One shows at a time, the newest first; the next peeks out behind it (`toast-queue.ts`).
   `patient` lets the others go first and stays until closed: the email notice.
-- Across a redirect: `redirectWithToast` and `FlashToast`.
+- Across a redirect: `redirectWithToast` and `FlashToast`. Its `action` is a page to open, or
+  `{ label: "Undo", undo: token }` for a review that just ended.
+- On an open review it comes out on the left from 700px, over the list, as the next receipt's
+  first items are on the right.
 
 ## Badges and banners — `Badge`, `Banner`
 
@@ -573,7 +598,7 @@ Icons are Phosphor, bold weight (the app's one stroke weight, set in
 one button size (`btn-sm`) for its actions. A non-destructive action is
 `btn-outline` or `btn-ghost` — never a solid tone colour (`btn-warning` etc.),
 which reads as more consequential than "leave it" or "add a line" is; a
-genuinely destructive action (discard) stays solid `btn-error` regardless of
+genuinely destructive action (delete) stays solid `btn-error` regardless of
 the banner's own tone.
 
 The review flow's item-row status ring (`ReviewItemRow`'s `TONE_CIRCLE`) uses
@@ -584,7 +609,8 @@ Tailwind's 1px default `border`.
 
 `AppFrame` (`app/components/shell/app-frame.tsx`) draws the header and the phone's bottom
 bar. Under 700px the header scrolls away and the bar stays; from 700px the header stays and
-there is no bar. The two receipt editors have their own bar in its place (`hasOwnBar`).
+there is no bar. The two receipt editors have their own bar in its place (`hasOwnBar`), and
+an open review its own header on a phone too (`hasOwnHeader`).
 
 Anything pinned reads what the bars cover from the root: `top-(--head)`, `bottom-(--foot)`.
 A page as tall as the window is `100dvh - var(--bars)`. Never write 56 or 64px yourself.

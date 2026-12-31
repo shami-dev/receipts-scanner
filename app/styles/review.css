@@ -1,0 +1,807 @@
+/* -------------------------------------------------------------------------- */
+/* To review: receipts that wait hang from a rail like orders in a kitchen,    */
+/* and an open one lies beside its photo.                                      */
+/*                                                                            */
+/* Only what utilities can't say well: parts whose size follows their own      */
+/* container, the photo's film, and fields with their label inside. Colours    */
+/* are roles (`roles.css`) or one of the few below.                            */
+/* -------------------------------------------------------------------------- */
+:root {
+	/* Amber: have a look. Red: it can't be saved like this. Ink on both. */
+	--look: #ffe3a3;
+	--stop: #ffd5d1;
+	/* What a photographed receipt lies on. */
+	--table: #3b4456;
+	/* The sheets on the spike. */
+	--sheet: #ffffff;
+	--sheet-turned: #c9d4e6;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		@apply night-review;
+	}
+}
+[data-theme="night"] {
+	@apply night-review;
+}
+@utility night-review {
+	--look: oklch(44% 0.08 80);
+	--stop: oklch(41% 0.1 25);
+	--table: #070c17;
+	--sheet: #cfd8e6;
+	--sheet-turned: #8c9ab2;
+}
+
+@layer components {
+	/* ---------- The page ---------- */
+
+	/* The list alone, or the open receipt with the list beside it from `desk`. */
+	.review-page {
+		min-height: calc(100dvh - var(--bars));
+		background: var(--role-band);
+
+		@media (width >= 62.5rem) {
+			&[data-open] {
+				display: grid;
+				grid-template-columns: clamp(344px, 31vw, 432px) minmax(0, 1fr);
+				background: var(--role-page);
+			}
+		}
+	}
+	.queue {
+		container: queue / inline-size;
+		padding: 16px 12px 28px;
+		background: var(--role-band);
+
+		@media (width >= 43.75rem) {
+			padding: 24px 24px 32px;
+		}
+	}
+	.review-page[data-open] .queue {
+		display: none;
+
+		@media (width >= 62.5rem) {
+			display: block;
+			position: sticky;
+			top: var(--head);
+			height: calc(100dvh - var(--head));
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+	}
+
+	/* ---------- The rail ---------- */
+
+	/* Tickets hang in rows, and each draws the metal bar over its own row, wide
+	 * enough for the whole width whatever its place in it. */
+	.rail {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 24px 12px;
+		margin-inline: -12px;
+		padding: 0 16px;
+		overflow-x: clip;
+
+		@media (width >= 43.75rem) {
+			margin-inline: -24px;
+			padding-inline: 28px;
+		}
+	}
+	@container queue (width >= 560px) {
+		.rail {
+			grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+			column-gap: 16px;
+		}
+	}
+	.peg {
+		position: relative;
+		min-width: 0;
+		padding-top: 11px;
+
+		&::before {
+			content: "";
+			position: absolute;
+			z-index: 1;
+			top: 0;
+			left: -100vw;
+			width: 300vw;
+			height: 14px;
+			background: linear-gradient(
+				var(--metal-light) 0 3px,
+				var(--metal) 3px 11px,
+				var(--metal-dark) 11px
+			);
+			pointer-events: none;
+		}
+	}
+	.hung {
+		filter: drop-shadow(0 5px 7px var(--paper-shadow));
+		transition: translate 0.18s;
+
+		@media (hover: hover) {
+			.peg:hover:not([data-picked]) & {
+				translate: 0 3px;
+			}
+		}
+	}
+	.ticket {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		min-height: 148px;
+		padding: 16px 12px 20px;
+		background: var(--role-paper);
+		color: var(--role-ink);
+		text-align: left;
+		@apply paper-teeth-bottom;
+
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -5px;
+		}
+	}
+	/* The one that is open, or on its way. */
+	.peg[data-picked] {
+		& .hung {
+			translate: 0 8px;
+		}
+		& .ticket {
+			--role-rule: color-mix(in srgb, var(--role-card) 55%, transparent);
+			background: var(--role-ink);
+			color: var(--role-card);
+		}
+		& .ticket-day {
+			color: inherit;
+		}
+	}
+	/* Ticks a ticket off while several are picked out. */
+	.ticket-tick {
+		position: absolute;
+		top: 14px;
+		right: 10px;
+		display: grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		border: 2px solid var(--role-rule);
+		border-radius: 50%;
+
+		.peg[data-picked] & {
+			border-color: var(--role-card);
+			background: var(--role-card);
+			color: var(--role-ink);
+		}
+		& + * {
+			padding-right: 28px;
+		}
+	}
+	/* What is done with the ones picked out, always in reach. */
+	.queue-bar {
+		position: sticky;
+		bottom: var(--foot);
+		z-index: 2;
+		display: flex;
+		gap: 8px;
+		margin: 24px -12px -28px;
+		padding: 10px 12px;
+		border-top: 1px solid var(--role-quiet);
+		background: var(--role-card);
+
+		@media (width >= 43.75rem) {
+			justify-content: flex-end;
+			margin: 24px -24px -32px;
+			padding: 12px 24px;
+		}
+	}
+	.ticket-day {
+		font: 500 0.875rem / 1.125rem var(--font-mono);
+		letter-spacing: -0.03em;
+		word-spacing: -0.2em;
+		color: var(--color-base-content);
+	}
+	.ticket-basket {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 12px;
+
+		& > svg {
+			width: 100%;
+			max-width: 30px;
+			height: 28px;
+		}
+	}
+	/* What it says at its foot, to the torn edge when there is something to do. */
+	.ticket-foot {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: auto;
+		font-size: 0.875rem;
+		font-weight: 500;
+		line-height: 1.25rem;
+
+		&[data-look] {
+			margin: auto -12px -20px;
+			padding: 8px 12px 14px;
+			background: var(--look);
+			color: var(--role-ink);
+			font-weight: 600;
+		}
+	}
+	.bang {
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		background: var(--role-ink);
+		color: var(--look);
+		font: 600 0.8125rem / 1 var(--font-mono);
+	}
+	/* The lines of a receipt still being read, or that couldn't be. */
+	.ticket-lines {
+		position: relative;
+		display: grid;
+		gap: 9px;
+		margin: 16px 0;
+		overflow: hidden;
+
+		& > i {
+			height: 7px;
+			border-radius: 2px;
+			background: var(--role-quiet);
+		}
+		& > i:nth-child(even) {
+			width: 72%;
+		}
+		&[data-reading]::after {
+			content: "";
+			position: absolute;
+			inset-inline: 0;
+			top: 40%;
+			height: 3px;
+			border-radius: 2px;
+			background: var(--color-primary);
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			&[data-reading]::after {
+				animation: ticket-read 2.2s ease-in-out infinite alternate;
+			}
+		}
+		&[data-smudged] {
+			filter: blur(2.5px);
+		}
+	}
+
+	/* ---------- One receipt, open ---------- */
+
+	.desk {
+		container: desk / inline-size;
+		/* The part of the photo that stays in view over the items. */
+		--strip: min(38cqi, 24svh, 160px);
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: calc(100dvh - var(--bars));
+		overflow-anchor: none;
+	}
+	/* A phone's way back, instead of the app's header. */
+	.open-bar {
+		display: flex;
+		align-items: center;
+		height: 56px;
+		padding: 0 4px;
+
+		/* Clear of the edge when no button ends the bar. */
+		p:last-child {
+			padding-right: 12px;
+		}
+		@media (width >= 43.75rem) {
+			height: 64px;
+			padding: 0 16px 0 12px;
+		}
+		@media (width >= 62.5rem) {
+			display: none;
+		}
+	}
+	.bench {
+		flex: 1;
+	}
+	.reads {
+		container: reads / inline-size;
+		min-width: 0;
+		padding: 14px 12px 24px;
+	}
+
+	/* The photo: large at first, then a strip that stays while the items pass
+	 * under it. `--lines` and `--photo-height` are measured (`photo-follower.ts`). */
+	.shot {
+		--strip: min(38cqi, 24svh, 160px);
+		--full: min(var(--lines, 52svh), 52svh, 480px);
+		container-type: inline-size;
+		position: sticky;
+		top: calc(var(--strip) - var(--full));
+		z-index: 3;
+		height: var(--full);
+		overflow: hidden;
+		background: var(--table);
+		box-shadow: 0 6px 14px -4px rgb(2 12 32 / 0.45);
+		cursor: grab;
+		touch-action: pinch-zoom;
+		user-select: none;
+
+		&:active {
+			cursor: grabbing;
+		}
+	}
+	.film {
+		position: relative;
+		will-change: transform;
+
+		& > img {
+			position: absolute;
+			max-width: none;
+			/* A drag moves the film, and never picks the picture up. */
+			pointer-events: none;
+		}
+		&[data-glides] {
+			transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.3, 1);
+		}
+	}
+	/* About three lines stay bright and fade into the rest. Nothing is outlined,
+	 * as the place is a good guess and no more. */
+	.reading-light {
+		position: absolute;
+		inset: 0 0 auto;
+		height: 0;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.2s;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset: -500cqi 0;
+			background: linear-gradient(
+				rgb(7 12 23 / 0.34) calc(50% - var(--line, 20px) * 3),
+				transparent calc(50% - var(--line, 20px) * 1.4)
+					calc(50% + var(--line, 20px) * 1.4),
+				rgb(7 12 23 / 0.34) calc(50% + var(--line, 20px) * 3)
+			);
+		}
+		&[data-on] {
+			opacity: 1;
+		}
+	}
+	.shot-hint {
+		position: absolute;
+		bottom: 8px;
+		left: 50%;
+		z-index: 2;
+		translate: -50% 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		padding: 0 14px 0 10px;
+		border-radius: 16px;
+		background: rgb(7 12 23 / 0.9);
+		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3);
+		color: #ffffff;
+		font-size: 0.875rem;
+		font-weight: 500;
+		white-space: nowrap;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.2s;
+
+		&[data-on] {
+			opacity: 1;
+		}
+	}
+	/* Until the photo is there, and when it doesn't come. */
+	.shot-wait {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		color: #ffffff;
+		font-weight: 500;
+	}
+	.shot[data-status="failed"] {
+		--lines: 88px;
+		--photo-height: 240px;
+		cursor: default;
+	}
+	.shot[data-status="failed"] .film {
+		display: none;
+	}
+	.shot-corner {
+		position: absolute;
+		top: 5px;
+		right: 6px;
+		z-index: 2;
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		border-radius: 50%;
+		background: rgb(7 12 23 / 0.86);
+		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3);
+		color: #ffffff;
+
+		&::after {
+			content: "";
+			position: absolute;
+			inset: -5px -6px -6px;
+		}
+		&:focus-visible {
+			outline: 3px solid #ffffff;
+			outline-offset: 1px;
+		}
+		@media (hover: hover) {
+			&:hover {
+				background: rgb(7 12 23);
+			}
+		}
+	}
+
+	/* Room for two: the photo stays beside the items. `--beside` tells the
+	 * script, so the two can't disagree. */
+	@container desk (width >= 640px) {
+		.bench {
+			display: grid;
+			grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+			align-items: start;
+			gap: 20px;
+			width: 100%;
+			max-width: 1136px;
+			margin-inline: auto;
+			padding: 0 24px 28px;
+		}
+		.bench:not(:has(.shot)) {
+			grid-template-columns: minmax(0, 640px);
+			justify-content: center;
+		}
+		.reads {
+			padding: 0;
+		}
+		.shot {
+			--beside: 1;
+			--full: min(var(--photo-height, 100vh), 100vh - 176px);
+			top: calc(var(--head) + 20px);
+			border-radius: 14px;
+			box-shadow: none;
+		}
+	}
+	@media (width >= 62.5rem) {
+		.bench {
+			padding-top: 24px;
+		}
+	}
+
+	/* ---------- The slip ---------- */
+
+	.review-slip {
+		padding: 16px 12px 28px;
+		background: var(--role-paper);
+		color: var(--role-ink);
+		@apply paper-teeth-both;
+	}
+	@container desk (width >= 640px) {
+		.review-slip {
+			padding: 20px 16px 32px;
+		}
+	}
+	.slip-row {
+		border-radius: 10px;
+		transition: background-color 0.15s;
+
+		&[data-now],
+		&[data-open] {
+			background: color-mix(in srgb, var(--role-ink) 8%, transparent);
+		}
+		&[data-tone="look"] {
+			background: var(--look);
+		}
+		&[data-tone="stop"] {
+			background: var(--stop);
+		}
+		&[data-tone][data-now],
+		&[data-tone][data-open] {
+			box-shadow: inset 0 0 0 2px var(--role-ink);
+		}
+		& + & {
+			margin-top: 6px;
+		}
+	}
+	/* What a row shows closed: a picture, the name over the printed one, the
+	 * price over what makes it up, and an arrow. */
+	.row-face {
+		display: grid;
+		grid-template-columns: 40px minmax(0, 1fr) auto 16px;
+		align-content: center;
+		column-gap: 10px;
+		width: 100%;
+		min-height: 56px;
+		padding: 7px 4px;
+		border-radius: 10px;
+		text-align: left;
+
+		@media (hover: hover) {
+			&:hover {
+				background: color-mix(in srgb, var(--role-ink) 5%, transparent);
+			}
+		}
+		& > .row-arrow {
+			grid-area: 1 / -2 / span 2;
+			align-self: center;
+			width: 16px;
+			height: 16px;
+			opacity: 0.6;
+			transition: rotate 0.2s;
+		}
+		&[aria-expanded="true"] > .row-arrow {
+			rotate: 180deg;
+		}
+	}
+	.row-tile {
+		grid-row: 1 / span 2;
+		align-self: center;
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 9px;
+		background: color-mix(in srgb, var(--hue) 24%, var(--role-paper));
+	}
+	.row-under {
+		grid-area: 2 / 2 / auto / span 2;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		column-gap: 8px;
+		font: 500 0.875rem / 1.125rem var(--font-mono);
+		letter-spacing: -0.045em;
+		word-spacing: -0.2em;
+		color: var(--color-base-content);
+
+		.slip-row[data-tone] & {
+			color: inherit;
+		}
+		& > :first-child {
+			min-width: 0;
+			overflow-wrap: anywhere;
+		}
+		& > :last-child:not(:first-child) {
+			margin-left: auto;
+			text-align: right;
+		}
+	}
+	.row-face[data-head] {
+		grid-template-columns: minmax(0, 1fr) auto 16px;
+		row-gap: 2px;
+
+		& > .row-under {
+			grid-column: 1 / span 2;
+		}
+	}
+	.row-place {
+		display: none;
+	}
+	.slip-sums {
+		padding: 0 4px;
+		font: 500 1rem / 1.625rem var(--font-mono);
+		letter-spacing: -0.035em;
+		word-spacing: -0.2em;
+
+		& > div {
+			display: flex;
+			justify-content: space-between;
+			gap: 16px;
+		}
+		& dd {
+			font-weight: 600;
+		}
+		& > .slip-paid {
+			margin-inline: -4px;
+			padding: 4px;
+			border-radius: 8px;
+			font-size: 1.125rem;
+			font-weight: 600;
+		}
+		&[data-now] > .slip-paid {
+			background: color-mix(in srgb, var(--role-ink) 8%, transparent);
+		}
+	}
+	.slip-tag {
+		padding: 0 6px;
+		border-radius: 4px;
+		background: color-mix(in srgb, var(--role-ink) 9%, transparent);
+		font-family: var(--font-sans);
+		letter-spacing: normal;
+		word-spacing: normal;
+		white-space: nowrap;
+
+		:not(:empty) + & {
+			margin-left: 8px;
+		}
+	}
+	.slip-pick {
+		transition: box-shadow 0.12s;
+
+		@media (hover: hover) {
+			&:hover {
+				box-shadow: inset 0 0 0 2px var(--role-ink);
+			}
+		}
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: 1px;
+		}
+	}
+	.slip-done {
+		min-height: 48px;
+		border-radius: 10px;
+		background: var(--role-ink);
+		color: var(--role-card);
+		font-size: 1rem;
+		font-weight: 600;
+
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: 2px;
+		}
+	}
+	@container reads (width >= 440px) {
+		.row-face[data-item] {
+			grid-template-columns: 40px minmax(0, 1fr) 156px auto 16px;
+
+			& .row-place {
+				display: block;
+				grid-area: 1 / 3;
+				align-self: center;
+				font-size: 0.875rem;
+				line-height: 1.25rem;
+				color: var(--color-base-content);
+
+				.slip-row[data-tone] & {
+					color: inherit;
+				}
+			}
+			& .row-price {
+				grid-column: 4;
+				min-width: 48px;
+			}
+			& .row-under {
+				grid-column-end: span 3;
+			}
+		}
+	}
+
+	/* ---------- Fields with their label inside ---------- */
+
+	.cells {
+		display: grid;
+		grid-template-columns: 148px minmax(0, 1fr);
+		gap: 6px;
+		padding: 2px 6px 8px;
+	}
+	/* The input is the whole cell, so all of it can be tapped. */
+	.cell {
+		position: relative;
+		min-width: 0;
+
+		& > label {
+			position: absolute;
+			z-index: 1;
+			top: 7px;
+			left: 11px;
+			right: 11px;
+			overflow: hidden;
+			font-size: 0.8125rem;
+			line-height: 1.0625rem;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			color: var(--color-base-content);
+			pointer-events: none;
+		}
+	}
+	.cell-input {
+		display: block;
+		width: 100%;
+		min-width: 0;
+		height: 54px;
+		padding: 24px 10px 5px;
+		border: 1px solid var(--role-rule);
+		border-radius: 10px;
+		background: var(--role-card);
+		color: var(--role-ink);
+		font: 500 1rem / 1.5rem var(--font-sans);
+		/* Clear of the photo over it, when a keyboard scrolls it into view. */
+		scroll-margin-top: calc(var(--head) + min(40vw, 24svh, 160px) + 16px);
+		appearance: none;
+
+		&::placeholder {
+			color: var(--color-base-content);
+			opacity: 0.8;
+		}
+		&:focus {
+			border-color: var(--role-ink);
+			box-shadow: 0 0 0 1px var(--role-ink);
+			outline: none;
+		}
+		&[aria-invalid="true"] {
+			border-color: var(--role-danger-ink);
+			box-shadow: 0 0 0 1px var(--role-danger-ink);
+		}
+		.cell[data-figures] & {
+			font-family: var(--font-mono);
+			letter-spacing: -0.035em;
+		}
+		&::-webkit-date-and-time-value {
+			text-align: left;
+		}
+	}
+	/* Less and more, in the cell of the number between them. */
+	.cell-stepper {
+		& > label,
+		& > .cell-input {
+			text-align: center;
+		}
+		& > .cell-input {
+			padding-inline: 44px;
+		}
+		& > button {
+			position: absolute;
+			z-index: 1;
+			top: 1px;
+			bottom: 1px;
+			display: grid;
+			place-items: center;
+			width: 44px;
+			border-radius: 9px;
+			color: var(--role-ink);
+
+			@media (hover: hover) {
+				&:hover {
+					background: color-mix(in srgb, var(--role-ink) 7%, transparent);
+				}
+			}
+		}
+	}
+
+	/* ---------- The bar with Save ---------- */
+
+	.save-bar {
+		position: sticky;
+		bottom: 0;
+		z-index: 4;
+		display: flex;
+		gap: 8px;
+		padding: 10px 12px max(10px, var(--safe-bottom));
+		border-top: 1px solid var(--role-quiet);
+		background: var(--role-card);
+	}
+	@container desk (width >= 640px) {
+		.save-bar {
+			justify-content: flex-end;
+			padding: 12px max(24px, 50cqi - 544px);
+		}
+		.open-bar-discard {
+			display: none;
+		}
+	}
+}
+@keyframes ticket-read {
+	from {
+		top: 0;
+	}
+	to {
+		top: calc(100% - 3px);
+	}
+}

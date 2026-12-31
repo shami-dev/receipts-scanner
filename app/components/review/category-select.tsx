@@ -21,6 +21,8 @@ interface CategorySelectProps {
 	onChange: (place: ItemPlace) => void;
 	/** The id of the note under the field. */
 	describedBy?: string;
+	/** Inside a `Cell`, which has the label in the field. */
+	isCell?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function CategorySelect({
 	place,
 	onChange,
 	describedBy,
+	isCell = false,
 }: CategorySelectProps) {
 	const chosen = canonicalizeSubcategory(place.category, place.subcategory);
 	const namesIn = (category: CategoryId): readonly string[] => {
@@ -51,8 +54,10 @@ export function CategorySelect({
 			<select
 				id={id}
 				aria-describedby={describedBy}
-				className={`select select-bordered select-sm w-full cursor-pointer bg-none pr-9 ${
-					chosen === null ? "text-base-content/70" : ""
+				className={`w-full cursor-pointer pr-9 ${
+					isCell
+						? "cell-input"
+						: `select select-bordered select-sm bg-none ${chosen === null ? "text-base-content/70" : ""}`
 				}`}
 				value={chosen === null ? "" : subcategoryIdFor(place.category, chosen)}
 				onChange={(event) => {

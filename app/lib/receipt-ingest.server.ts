@@ -21,6 +21,7 @@ import { extractReceiptFromFile } from "~/lib/openai.server";
 import {
 	deletePendingReceipt,
 	findPendingReceiptByPublicId,
+	forgetEndedReceipt,
 	setPendingReceipt,
 } from "~/lib/pending-receipt.server";
 import { consumeDailyQuota, dailyLimitMessage } from "~/lib/rate-limit.server";
@@ -347,6 +348,8 @@ export async function ingestReceiptFile({
 
 	let data: Buffer;
 	try {
+		// Discarded a moment ago and now sent again.
+		await forgetEndedReceipt(userId, publicId);
 		data = await fetchReceiptOriginal(publicId);
 	} catch (err) {
 		// The one failure worth deleting the blob over: a client that ignored
@@ -513,6 +516,8 @@ export async function ingestReceiptBytes({
 	}
 
 	try {
+		// Discarded a moment ago and now forwarded again.
+		await forgetEndedReceipt(userId, publicId);
 		await uploadReceiptBuffer(publicId, bytes, fileType);
 	} catch (err) {
 		console.error(`Could not store ${publicId}: ${describeError(err)}`);

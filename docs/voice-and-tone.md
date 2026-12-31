@@ -94,13 +94,14 @@ Use one word for one thing, everywhere. The guard test flags the "Not" column wh
 | Verb | Means | Example |
 | --- | --- | --- |
 | **Delete** | A saved receipt or an account, permanently | "Delete this receipt?" |
-| **Discard** | An unsaved receipt, before it counts | "Discard this receipt?" |
+| **Discard** | An unsaved receipt, before it counts | "Discard 3 receipts?" |
 | **Remove** | A row or filter. Nothing is lost beyond it | "Remove item", "Remove filter" |
-| **Dismiss** | A notice or a failed email | "Dismiss all" |
+| **Dismiss** | A notice or a failed email | "Dismiss email" |
+| **Undo** | Bring back what was just saved or discarded | "Undo" |
 | **Replace** | Swap one file or address for another | "Replace file", "Replace address" |
 
-Don't let a button and its dialog use different verbs or different nouns. "Discard this scan"
-must not open a dialog titled "Discard this receipt?".
+Don't let a button and its dialog use different verbs or different nouns. "Discard 3 scans"
+must not open a dialog titled "Discard 3 receipts?".
 
 ### Brand and product names
 
@@ -206,7 +207,7 @@ repeat the first-run pitch.
 | Do | Don't |
 | --- | --- |
 | **Delete this receipt?** It leaves your dashboard totals, and the photo is deleted too. This can't be undone. [Delete receipt] | **Are you sure?** [OK] |
-| **Discard this receipt?** Its items and photo are removed for good. [Discard receipt] [Keep reviewing] | [Discard this scan] → **Discard this receipt?** |
+| **Discard 3 receipts?** Nothing from them is saved. [Discard 3 receipts] [Cancel] | [Discard scans] → **Discard 3 receipts?** |
 | **Leave without saving?** Your changes to this receipt haven't been saved. [Leave] [Keep editing] | Unsaved changes will be lost! |
 | **Keep your changes?** This receipt isn't saved yet. Keep your changes to finish it later from To review. [Keep changes] [Don't keep] ✕ | Save draft? [Yes] [No] [Cancel] |
 
@@ -217,6 +218,8 @@ Confirm what happened in one short line.
 - If there's a second clause saying what happens next, write two sentences: "Receipt saved.
   Here's the next one."
 - Neutral outcomes such as a discard get the quiet `neutral` tone, not `success`.
+- What can be undone gets an **Undo** in its toast instead of a question before it. Then don't
+  say that anything is gone.
 
 | Do | Don't |
 | --- | --- |

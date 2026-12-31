@@ -30,6 +30,8 @@ interface ProductInputProps {
 	/** The products that aren't on the list but can be picked (`addedProductsOn`). */
 	added: readonly ProductChoice[];
 	onPick: (product: ProductChoice) => void;
+	/** With the label inside the field, as the open receipt has them all. */
+	isCell?: boolean;
 }
 
 /** One line of the list: a product, or the typed name to add as one. */
@@ -76,6 +78,7 @@ export function ProductInput({
 	product,
 	added,
 	onPick,
+	isCell = false,
 }: ProductInputProps) {
 	const id = productFieldId(index);
 	const input = useRef<HTMLInputElement>(null);
@@ -135,8 +138,13 @@ export function ProductInput({
 	};
 
 	return (
-		<div className="flex flex-col gap-2">
-			<label htmlFor={id} className="text-sm font-medium text-base-content/70">
+		<div className={isCell ? "cell col-span-full" : "flex flex-col gap-2"}>
+			<label
+				htmlFor={id}
+				className={
+					isCell ? undefined : "text-sm font-medium text-base-content/70"
+				}
+			>
 				Product
 			</label>
 			<Autocomplete.Root
@@ -170,6 +178,7 @@ export function ProductInput({
 				<ComboboxInput
 					ref={input}
 					id={id}
+					isCell={isCell}
 					autoComplete="off"
 					autoCapitalize="off"
 					spellCheck={false}

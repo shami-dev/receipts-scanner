@@ -1,8 +1,12 @@
-import type { ExtractedReceipt } from "~/lib/openai.server";
+import type {
+	ExtractedReceipt,
+	ExtractedReceiptItem,
+} from "~/lib/openai.server";
 import { type ListedProductId, listedProduct } from "~/lib/product-list";
 import { isNotFood } from "~/lib/receipt-taxonomy";
 import { reconcileReceipt } from "~/lib/reconciliation";
 import { checkTransactionDatePlausibility } from "~/lib/review-date-plausibility";
+import { pickOf } from "~/lib/scan-pick";
 
 /**
  * The demo's sample receipts, as code: made-up stores, products and prices,
@@ -1194,12 +1198,45 @@ type Misread =
 	/** One line's price, so the lines no longer add up to the total. */
 	| { kind: "price"; line: number; cents: number }
 	/** The date, with its year and day swapped. */
-	| { kind: "date" };
+	| { kind: "date" }
+	/** Some lines' products, which their printed names speak against. */
+	| { kind: "products"; read: Readonly<Record<number, ListedProductId>> };
 
 type SampleReview = SampleReceipt & { misread?: Misread };
 
 /** The receipts waiting in To review, in the order the list shows them. */
 export const SAMPLE_REVIEWS: readonly SampleReview[] = [
+	{
+		id: "demo-review-4",
+		store: "larkmoor",
+		daysAgo: 1,
+		time: "11:26",
+		// Long enough for its photo to have to follow the list.
+		lines: [
+			["bananas", 0.942],
+			["apples", 1.126],
+			["tomatoes", 0.524],
+			["avocados"],
+			["broccoli", 0.488],
+			["spinach"],
+			["eggs"],
+			["cheddar"],
+			["kefir", 2],
+			["salmon"],
+			["thighs"],
+			["spaghetti", 3],
+			["gnocchi"],
+			["oliveOil"],
+			["walnuts"],
+			["chocolate", 2, { offer: 60 }],
+			["coffee"],
+			["orangeJuice", 2],
+		],
+		misread: {
+			kind: "products",
+			read: { 8: "semi-skimmed-milk", 14: "almonds" },
+		},
+	},
 	{
 		id: "demo-review-1",
 		store: "larkmoor",
@@ -1244,6 +1281,13 @@ export const SAMPLE_REVIEWS: readonly SampleReview[] = [
 			["potatoes", 1.64],
 		],
 		misread: { kind: "date" },
+	},
+	{
+		id: "demo-review-5",
+		store: "quillmere",
+		daysAgo: 4,
+		time: "09:12",
+		lines: [["sourdough"], ["croissant", 2], ["cinnamonBun"]],
 	},
 ];
 
@@ -1418,14 +1462,41 @@ export type ScannedSample = {
 	scannedAt: Date;
 };
 
+type ReadLine = Pick<
+	ExtractedReceiptItem,
+	"category" | "subcategory" | "productType" | "scanPick"
+>;
+const readLines = new Map<string, ReadLine>();
+
+/**
+ * A line whose product the scan got wrong, as it comes out of a real one. Kept,
+ * as looking for what else it could be goes through the whole product list.
+ */
+function readAs(productId: ListedProductId, rawName: string): ReadLine {
+	const key = `${productId}|${rawName}`;
+	const known = readLines.get(key);
+	if (known) return known;
+	const product = listedProduct(productId);
+	if (!product) throw new Error(`${productId} isn't on the product list.`);
+	const { category, subcategory, name: productType } = product;
+	const scanPick = pickOf(rawName, product);
+	const line = { category, subcategory, productType, scanPick };
+	readLines.set(key, line);
+	return line;
+}
+
 export function scannedSamples(anchor: Date): ScannedSample[] {
 	return SAMPLE_REVIEWS.map((review, index) => {
 		const printed = buildReview(review, anchor);
 		const { misread } = review;
 		const items = printed.items.map((item, line) => ({
 			...item,
-			// Right and sure, all of them: what `pickOf` makes of these names.
-			scanPick: { productId: PRODUCTS[review.lines[line][0]].product },
+			...(misread?.kind === "products" && misread.read[line]
+				? readAs(misread.read[line], item.rawName)
+				: // Right and sure: what `pickOf` makes of these names.
+					{
+						scanPick: { productId: PRODUCTS[review.lines[line][0]].product },
+					}),
 			...(misread?.kind === "price" &&
 				misread.line === line && {
 					unitPriceCents: misread.cents,

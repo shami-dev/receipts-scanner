@@ -1,10 +1,8 @@
 import { WarningIcon, XCircleIcon } from "~/components/icons";
 import { Banner } from "~/components/ui/banner";
-import { toDateInputValue } from "~/lib/receipt-draft";
 import {
-	type DateSwap,
+	numericDate,
 	type TransactionYearCheck,
-	transactionDateCalendarDay,
 } from "~/lib/review-date-plausibility";
 
 interface DatePlausibilityCueProps {
@@ -27,24 +25,6 @@ interface DatePlausibilityCueProps {
 }
 
 /**
- * The ISO calendar digits straight to `dd/mm/yyyy` — no parse, no timezone, no
- * `Intl` (which drops the leading zeros on a year below 1000, printing
- * "27/08/309" for the very misread this cue exists to surface, one character
- * off from the zero-padded "0309" the native `<input type="date">` shows right
- * above it). `transactionDateCalendarDay` stays as the validity guard.
- *
- * All-numeric, not a spelled-out month: this cue exists to be checked against
- * the Date field sitting right above it — a written-out month name here
- * ("19 March 2609") reads as a different fact instead of the same one
- * restated for confirmation.
- */
-function numericDate(isoDate: string): string {
-	return transactionDateCalendarDay(isoDate)
-		? toDateInputValue(isoDate).split("-").reverse().join("/")
-		: isoDate;
-}
-
-/**
  * Shown when the transaction date looks implausible — a model misread that
  * garbled the year is otherwise invisible, since the date field looks like
  * any other. See `checkTransactionDatePlausibility`
@@ -62,10 +42,8 @@ function numericDate(isoDate: string): string {
  * boundary — warns in amber and can be waved through, or the cue would
  * reappear on every re-render. A year outside `2000 … now` is not a judgement
  * call but a misread, the action refuses to save it, and a dismiss action
- * would only lead to a failed Save; that tier is `danger` — the one review
- * cue that is, since `danger` means "can't save" and every other cue (the
- * duplicate and non-purchase ones included) only warns — and names the range
- * instead of offering a way past.
+ * would only lead to a failed Save; that tier is `danger`, which means "can't
+ * save", and names the range instead of offering a way past.
  */
 export function DatePlausibilityCue({
 	transactionDate,
@@ -135,68 +113,6 @@ export function DatePlausibilityCue({
 					>
 						It's correct
 					</button>
-				</>
-			}
-		/>
-	);
-}
-
-interface SwappedDateCueProps {
-	swap: DateSwap;
-	/**
-	 * Whether the read date could be saved at all. When it couldn't (a future
-	 * year, say) there's nothing to go back to, so only "It's correct" shows.
-	 */
-	canUseRead: boolean;
-	onConfirm: () => void;
-	/** Puts `swap.read` back in the Date field. */
-	onUseRead: () => void;
-}
-
-/**
- * Shown when the review form started on the swapped reading rather than the
- * date as read — see `seedWithDateSwap`. The same amber "check this" as
- * {@link DatePlausibilityCue}, but the other way round: the likelier date is
- * already in the field, so the usual click is "It's correct", and the read
- * date is the one offered back.
- */
-export function SwappedDateCue({
-	swap,
-	canUseRead,
-	onConfirm,
-	onUseRead,
-}: SwappedDateCueProps) {
-	const read = numericDate(swap.read);
-	return (
-		<Banner
-			tone="warning"
-			icon={<WarningIcon aria-hidden className="h-5 w-5" />}
-			title="Check this date"
-			detail={
-				<>
-					We read the transaction date as {read}. That looked like the day and
-					year the wrong way round, so we changed it to{" "}
-					{numericDate(swap.suggested)} — check it against the photo.
-				</>
-			}
-			actions={
-				<>
-					<button
-						type="button"
-						className="btn btn-outline btn-sm"
-						onClick={onConfirm}
-					>
-						It's correct
-					</button>
-					{canUseRead && (
-						<button
-							type="button"
-							className="btn btn-outline btn-sm"
-							onClick={onUseRead}
-						>
-							Use {read}
-						</button>
-					)}
 				</>
 			}
 		/>

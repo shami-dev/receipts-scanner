@@ -23,6 +23,21 @@ interface SheetState {
 const readState = (state: unknown): SheetState => (state as SheetState) ?? {};
 const isSheet = (hash: string): boolean => hash.startsWith(PREFIX);
 
+/** The address of a sheet over this page, and what its history entry keeps. */
+function useSheetTarget() {
+	const { search, hash, state } = useLocation();
+	const { sheetDepth = 0, isStart = isSheet(hash) && sheetDepth === 0 } =
+		readState(state);
+	const next: SheetState = {
+		sheetDepth: (isStart ? Math.max(1, sheetDepth) : sheetDepth) + 1,
+		isStart,
+	};
+	return (sheet: string) => ({
+		to: { search, hash: `${PREFIX}${sheet}` },
+		state: next,
+	});
+}
+
 export function SheetLink({
 	sheet,
 	...props
@@ -32,22 +47,26 @@ export function SheetLink({
 	"aria-label"?: string;
 	children?: ReactNode;
 }) {
-	const { search, hash, state } = useLocation();
-	const { sheetDepth = 0, isStart = isSheet(hash) && sheetDepth === 0 } =
-		readState(state);
-	const next: SheetState = {
-		sheetDepth: (isStart ? Math.max(1, sheetDepth) : sheetDepth) + 1,
-		isStart,
-	};
+	const { to, state } = useSheetTarget()(sheet);
 	return (
 		<Link
 			{...props}
-			to={{ search, hash: `${PREFIX}${sheet}` }}
-			state={next}
+			to={to}
+			state={state}
 			preventScrollReset
 			aria-haspopup="dialog"
 		/>
 	);
+}
+
+/** Opens a sheet from something that can't be a link, like a tap on a photo. */
+export function useShowSheet(): (sheet: string) => void {
+	const navigate = useNavigate();
+	const target = useSheetTarget();
+	return (sheet) => {
+		const { to, state } = target(sheet);
+		navigate(to, { state, preventScrollReset: true });
+	};
 }
 
 /** The open sheet, or null. Always null until the page's script runs: the

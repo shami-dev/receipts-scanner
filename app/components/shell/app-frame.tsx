@@ -24,7 +24,12 @@ import { ShellActionsProvider } from "~/components/shell/shell-actions";
 import { TabBar } from "~/components/shell/tab-bar";
 import { useAppMenu } from "~/components/shell/use-app-menu";
 import { type MenuView, menuOf, menuTitle } from "~/lib/app-menu";
-import { hasOwnBar, isTaskScreen, pageChangeTarget } from "~/lib/app-shell";
+import {
+	hasOwnBar,
+	hasOwnHeader,
+	isTaskScreen,
+	pageChangeTarget,
+} from "~/lib/app-shell";
 
 const NO_ADDRESS: AddressState = { address: null, failed: false };
 
@@ -127,6 +132,7 @@ export function AppFrame({
 		<div
 			ref={frameRef}
 			data-app-shell={hasOwnBar(pathname, search) ? "own-bar" : "tabs"}
+			data-own-head={hasOwnHeader(pathname) || undefined}
 			data-menu-open={isOpen || undefined}
 			className="min-h-dvh pb-(--room)"
 		>

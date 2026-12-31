@@ -1,7 +1,7 @@
 import { Link } from "react-router";
-import { vars } from "~/components/dashboard/insight-card";
 import { SheetLink } from "~/components/dashboard/sheet-link";
 import { GoLine } from "~/components/line-icons";
+import { vars } from "~/lib/css-vars";
 import type { PeriodView, SlipBar } from "~/lib/insights/types";
 
 /**

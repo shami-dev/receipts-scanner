@@ -20,12 +20,16 @@ export default [
 	// Data-only endpoint (no page): the menu's "Forward by email" reads and
 	// replaces the receipts address here.
 	route("resources/receipts-address", "routes/resources.receipts-address.ts"),
+	// Action-only (no page): a toast's Undo posts here, after a save or discard.
+	route("to-review/undo", "routes/to-review.undo.ts"),
 	// Action-only (no page): the account menu's Sign out button posts here.
 	route("logout", "routes/logout.ts"),
 	// Action-only (no page): the account menu's Delete my account posts here.
 	route("account/delete", "routes/account.delete.ts"),
 	// No page: a GET opens the read-only demo, a POST leaves it.
 	route("demo", "routes/demo.ts"),
+	// No page, and only on a preview: an account with receipts to review in it.
+	route("demo/try", "routes/demo.try.ts"),
 	// The demo's receipt pictures, drawn from its sample data.
 	route(
 		"resources/demo-receipt/:anchor/:id",
@@ -34,19 +38,20 @@ export default [
 	// Data-only endpoint (no page): `/upload` counts a running scan's finished
 	// receipts here.
 	route("resources/scan-progress", "routes/resources.scan-progress.ts"),
-	// The Flow component galleries. Each loader throws 404 unless
+	// The Upload components' gallery. Its loader throws 404 unless
 	// `import.meta.env.DEV`, which the production build statically replaces with
-	// `false`, so the pages are unreachable in prod. (A conditional entry here
+	// `false`, so the page is unreachable in prod. (A conditional entry here
 	// would drop the route from `react-router typegen` and break the build.)
 	route("dev/flow-a", "routes/dev.flow-a.tsx"),
-	route("dev/flow-b", "routes/dev.flow-b.tsx"),
 	index("routes/marketing.tsx"),
 	route("privacy", "routes/privacy.tsx"),
 	layout("routes/app/layout.tsx", [
 		route("dashboard", "routes/dashboard.tsx"),
 		route("prices", "routes/prices.tsx"),
-		route("to-review", "routes/to-review.tsx"),
-		route("to-review/receipt", "routes/to-review.receipt.tsx"),
+		// The list, and the open receipt over it (on a phone) or beside it.
+		route("to-review", "routes/to-review.tsx", [
+			route("receipt", "routes/to-review.receipt.tsx"),
+		]),
 		route("upload", "routes/upload.tsx"),
 		route("receipts", "routes/receipts.tsx"),
 		route("receipts/:id", "routes/receipts.$id.tsx"),

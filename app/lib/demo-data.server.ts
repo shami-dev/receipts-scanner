@@ -1,13 +1,16 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { DEMO_USER, demoIsLoaded } from "~/lib/demo.server";
 import { demoPicturePath } from "~/lib/demo-picture.server";
 import {
 	demoAnchor,
 	SAMPLE_RECEIPTS,
+	SAMPLE_REVIEWS,
 	sampleDate,
 	savedSamples,
 	scannedSamples,
 } from "~/lib/demo-receipts.server";
+import { normalizeProductName } from "~/lib/product-name";
 import { fileItem, taxonomyInserts } from "~/lib/product-rows.server";
 import {
 	insertProductIfMissing,
@@ -21,8 +24,14 @@ import {
 } from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
 
-const { pendingReceipts, receiptExtractions, receiptItems, receipts, stores } =
-	schema;
+const {
+	pendingReceipts,
+	productAliases,
+	receiptExtractions,
+	receiptItems,
+	receipts,
+	stores,
+} = schema;
 
 /** What the pending rows hold that depends on the anchor. */
 function pendingValues(anchor: Date) {
@@ -32,6 +41,47 @@ function pendingValues(anchor: Date) {
 		previewUrl: demoPicturePath(id, anchor),
 		createdAt: scannedAt,
 	}));
+}
+
+/** What the others hold. A file is required, and one per account, but there is none. */
+const drawnFile = (id: string) => ({
+	cloudinaryPublicId: `demo/${id}`,
+	filename: `${id}.jpg`,
+	contentType: "image/svg+xml",
+});
+
+/**
+ * Hangs the receipts that wait in the demo up in someone's own account, where
+ * they can be saved and discarded. Only for a database without anyone's
+ * receipts in it: what earlier accounts taught it about these products is
+ * forgotten, for them to be asked about again.
+ */
+export async function addSampleReviews(
+	userId: string,
+	now: Date = new Date(),
+): Promise<void> {
+	const reviews = pendingValues(demoAnchor(now));
+	const names = reviews.flatMap(({ extracted }) =>
+		extracted.receipt.items.map(({ rawName }) => normalizeProductName(rawName)),
+	);
+	await writeAtomically([
+		db
+			.delete(productAliases)
+			.where(
+				and(
+					isNull(productAliases.userId),
+					inArray(productAliases.normalizedName, names),
+				),
+			),
+		db.insert(pendingReceipts).values(
+			reviews.map(({ id, ...values }) => ({
+				...values,
+				...drawnFile(id),
+				id: randomUUID(),
+				userId,
+			})),
+		),
+	]);
 }
 
 /**
@@ -122,11 +172,8 @@ export async function seedDemo(
 		db.insert(pendingReceipts).values(
 			reviews.map((review) => ({
 				...review,
+				...drawnFile(review.id),
 				userId,
-				// Required and unique per account, but names no file.
-				cloudinaryPublicId: `demo/${review.id}`,
-				filename: `${review.id}.jpg`,
-				contentType: "image/svg+xml",
 			})),
 		),
 	]);
@@ -163,13 +210,22 @@ export async function refreshDemoDates(now: Date = new Date()): Promise<void> {
 	if (datedFrom === anchor.getTime()) return;
 
 	const newest = SAMPLE_RECEIPTS[SAMPLE_RECEIPTS.length - 1];
-	const rows = await db.query.receipts.findMany({
-		columns: { id: true, transactionDate: true },
-		where: eq(receipts.userId, DEMO_USER.id),
-	});
+	const [rows, waiting] = await Promise.all([
+		db.query.receipts.findMany({
+			columns: { id: true, transactionDate: true },
+			where: eq(receipts.userId, DEMO_USER.id),
+		}),
+		db.query.pendingReceipts.findMany({
+			columns: { id: true },
+			where: eq(pendingReceipts.userId, DEMO_USER.id),
+		}),
+	]);
 	const dates = new Map(rows.map((row) => [row.id, row.transactionDate]));
 	const stored = dates.get(newest.id);
-	if (!stored || !SAMPLE_RECEIPTS.every(({ id }) => dates.has(id))) {
+	const isLoaded =
+		SAMPLE_RECEIPTS.every(({ id }) => dates.has(id)) &&
+		SAMPLE_REVIEWS.every(({ id }) => waiting.some((row) => row.id === id));
+	if (!stored || !isLoaded) {
 		// The samples in the code are newer than the ones in the database. The
 		// demo user isn't there at all where nobody ever loaded the demo, and a
 		// cookie from elsewhere is no reason to.

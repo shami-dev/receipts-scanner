@@ -496,11 +496,62 @@ export async function getItemsForUser(
 }
 
 /**
- * Deletes a saved receipt and its lines in one userId-scoped transaction, then
- * the Cloudinary blob it was extracted from — best-effort and outside the
- * transaction, the same order `discardPendingReceipt` uses, since a surviving
- * blob only costs storage while a failed delete must not leave the DB row
- * behind.
+ * The statements that delete saved receipts with their lines, and leave their
+ * files alone. `run` is the database, for a batch, or a transaction.
+ */
+export function receiptDeletion(
+	run: Pick<typeof db, "delete" | "select">,
+	userId: string,
+	ids: readonly string[],
+) {
+	const own = and(inArray(receipts.id, [...ids]), eq(receipts.userId, userId));
+	const ownIds = run.select({ id: receipts.id }).from(receipts).where(own);
+	return [
+		run.delete(receiptItems).where(inArray(receiptItems.receiptId, ownIds)),
+		run
+			.delete(receiptExtractions)
+			.where(
+				and(
+					inArray(receiptExtractions.receiptId, [...ids]),
+					eq(receiptExtractions.userId, userId),
+				),
+			),
+		run.delete(receipts).where(own),
+	];
+}
+
+/** How many receipts this user has from a day on, or in all without one. */
+export async function countReceipts(
+	userId: string,
+	from?: Date,
+): Promise<number> {
+	return db.$count(
+		receipts,
+		and(
+			eq(receipts.userId, userId),
+			from && gte(receipts.transactionDate, from),
+		),
+	);
+}
+
+/** Which of these receipts this user still has. */
+export async function listExistingReceiptIds(
+	userId: string,
+	ids: readonly string[],
+): Promise<string[]> {
+	if (ids.length === 0) return [];
+	const rows = await db
+		.select({ id: receipts.id })
+		.from(receipts)
+		.where(and(inArray(receipts.id, [...ids]), eq(receipts.userId, userId)));
+	return rows.map(({ id }) => id);
+}
+
+/**
+ * Deletes a saved receipt and its lines in one transaction, then the Cloudinary
+ * blob it was extracted from — best-effort and outside the transaction, since a
+ * surviving blob only costs storage while a failed delete must not leave the
+ * row behind.
  *
  * Returns whether a matching receipt existed at all, so the route can 404 a
  * missing or someone-else's id instead of reporting success either way.
@@ -517,16 +568,7 @@ export async function deleteReceiptForUser(
 			.limit(1);
 		if (!row) return null;
 
-		await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
-		await tx
-			.delete(receiptExtractions)
-			.where(
-				and(
-					eq(receiptExtractions.receiptId, id),
-					eq(receiptExtractions.userId, userId),
-				),
-			);
-		await tx.delete(receipts).where(eq(receipts.id, id));
+		for (const statement of receiptDeletion(tx, userId, [id])) await statement;
 		return row;
 	});
 
@@ -1497,6 +1539,8 @@ export function insertReceiptItem(
  * A receipt that comes with its `extraction` gets its `receipt_extractions`
  * row in the same batch, so a saved receipt never lacks the record of how it
  * was read.
+ *
+ * Returns the new receipts' ids, in the order they came.
  */
 export async function persistExtractedReceipts(
 	extracted: {
@@ -1506,7 +1550,8 @@ export async function persistExtractedReceipts(
 		extraction?: ReceiptExtraction | null;
 	}[],
 	userId: string,
-): Promise<void> {
+): Promise<string[]> {
+	const receiptIds: string[] = [];
 	for (const { data: receiptData, source, extraction } of extracted) {
 		const transactionDate = persistableTransactionDate(
 			receiptData.receipt.transactionDate,
@@ -1553,7 +1598,9 @@ export async function persistExtractedReceipts(
 			...writes,
 			...save.after,
 		]);
+		receiptIds.push(receiptId);
 	}
+	return receiptIds;
 }
 
 /** The saved receipt's record of how it was extracted — see `receiptExtractions`. */

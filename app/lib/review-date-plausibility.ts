@@ -1,3 +1,4 @@
+import { describeCount } from "~/lib/format";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { toDateInputValue } from "~/lib/receipt-draft";
 
@@ -210,6 +211,36 @@ export function transactionDateCalendarDay(isoDate: string): Date | null {
 	const [y, m, d] = toDateInputValue(isoDate).split("-").map(Number);
 	if (!y || !m || !d) return null;
 	return new Date(y, m - 1, d);
+}
+
+/**
+ * The ISO calendar digits straight to `dd/mm/yyyy` — no parse, no timezone, no
+ * `Intl` (which drops the leading zeros on a year below 1000, printing
+ * "27/08/309" for the very misread this cue exists to surface, one character
+ * off from the zero-padded "0309" the native `<input type="date">` shows right
+ * above it). `transactionDateCalendarDay` stays as the validity guard.
+ *
+ * All-numeric, not a spelled-out month: this cue exists to be checked against
+ * the Date field sitting right above it — a written-out month name here
+ * ("19 March 2609") reads as a different fact instead of the same one
+ * restated for confirmation.
+ */
+export function numericDate(isoDate: string): string {
+	return transactionDateCalendarDay(isoDate)
+		? toDateInputValue(isoDate).split("-").reverse().join("/")
+		: isoDate;
+}
+
+/** "27/12/2062 is in the future.": what is odd about a date, for its question. */
+export function dateRemark(isoDate: string, now: Date = new Date()): string {
+	const time = new Date(isoDate).getTime();
+	if (Number.isNaN(time)) return "The scan couldn't read one.";
+	const when = numericDate(isoDate);
+	if (time > now.getTime()) return `${when} is in the future.`;
+	const years = Math.floor((now.getTime() - time) / (365.25 * DAY_MS));
+	return years < 1
+		? `${when} is a while ago.`
+		: `${when} is ${describeCount(years, "year")} ago.`;
 }
 
 /**

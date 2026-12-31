@@ -11,6 +11,14 @@ export function hasOwnBar(pathname: string, search: string): boolean {
 }
 
 /**
+ * Whether the screen has a bar of its own at the top on a phone, in place of
+ * the app's header: an open review, with its way back to the list.
+ */
+export function hasOwnHeader(pathname: string): boolean {
+	return pathname === "/to-review/receipt";
+}
+
+/**
  * Whether the user is mid-task here: the upload page, and the two receipt
  * editors. The app keeps out of their way on these screens: no email notice,
  * no background refresh while a form is being filled in, and Add receipts in

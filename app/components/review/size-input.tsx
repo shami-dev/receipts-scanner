@@ -12,6 +12,9 @@ interface SizeInputProps {
 	invalid: boolean;
 	/** The id of the note under the field. */
 	describedBy?: string;
+	placeholder?: string;
+	/** The field's own look, in place of the old form's. */
+	className?: string;
 }
 
 /**
@@ -28,6 +31,8 @@ export function SizeInput({
 	onBlur,
 	invalid,
 	describedBy,
+	placeholder,
+	className = "input input-bordered input-sm w-full font-mono",
 }: SizeInputProps) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -48,7 +53,8 @@ export function SizeInput({
 			<Autocomplete.Input
 				id={id}
 				autoComplete="off"
-				className="input input-bordered input-sm w-full font-mono"
+				placeholder={placeholder}
+				className={className}
 				onFocus={onFocus}
 				onBlur={onBlur}
 				aria-invalid={invalid || undefined}

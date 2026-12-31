@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	hasOwnBar,
+	hasOwnHeader,
 	isTaskScreen,
 	onlyHashChanges,
 	pageChangeTarget,
@@ -42,6 +43,14 @@ describe("hasOwnBar", () => {
 		expect(hasOwnBar("/receipts/r1", "")).toBe(false);
 		expect(hasOwnBar("/upload", "")).toBe(false);
 		expect(hasOwnBar("/to-review", "")).toBe(false);
+	});
+});
+
+describe("hasOwnHeader", () => {
+	it("is the open review, and not the list or a saved receipt", () => {
+		expect(hasOwnHeader("/to-review/receipt")).toBe(true);
+		expect(hasOwnHeader("/to-review")).toBe(false);
+		expect(hasOwnHeader("/receipts/r1")).toBe(false);
 	});
 });
 

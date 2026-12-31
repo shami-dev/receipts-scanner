@@ -14,8 +14,8 @@ import {
  * Pure-function coverage for the zoom-anchor math — the fix for a `+`/click
  * zoom jumping the photo to an unrelated crop. This repo has no DOM test
  * environment, so the `useLayoutEffect` that actually applies these numbers
- * to `scrollLeft`/`scrollTop` was verified live in a browser instead (against
- * `/dev/flow-b`); what's pinned here is the arithmetic underneath it, which is
+ * to `scrollLeft`/`scrollTop` was verified live in a browser instead;
+ * what's pinned here is the arithmetic underneath it, which is
  * easy to silently break with a sign or operand swap in a future edit.
  */
 
@@ -76,7 +76,7 @@ describe("anchoredScrollOffset", () => {
 	});
 
 	it("reproduces the exact click-to-zoom case verified live in the browser", () => {
-		// From a live /dev/flow-b measurement: a 658×291 fitted image (height
+		// From a live measurement: a 658×291 fitted image (height
 		// constrained by the panel, per the `fitted` className), clicked at
 		// viewport (402, 553), against a container starting at (57, 495.09).
 		// Once zoomed to 300%, the image switches to width-driven sizing at its

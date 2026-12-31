@@ -23,7 +23,7 @@ import {
 	seedWithDateSwap,
 } from "~/lib/review-date-plausibility";
 import { reconcileDraft } from "~/lib/review-reconciliation";
-import { pickOf } from "~/lib/scan-pick";
+import { isUnanswered, pickOf } from "~/lib/scan-pick";
 import { chainOf, isKnownChain } from "~/lib/store-chain";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -155,7 +155,7 @@ describe("the anchor day", () => {
 });
 
 describe("the receipts waiting in To review", () => {
-	it("starts with one that has nothing wrong", () => {
+	it("has one that has nothing wrong", () => {
 		for (const anchor of ANCHORS) {
 			const { extracted, printed } = review("demo-review-1", anchor);
 			expect(
@@ -182,6 +182,20 @@ describe("the receipts waiting in To review", () => {
 				if (!product) throw new Error(`${productType} isn't on the list.`);
 				expect(scanPick, rawName).toEqual(pickOf(rawName, product));
 			}
+		}
+	});
+
+	it("asks about two products on the long one, with the right one to pick", () => {
+		const { extracted, printed } = review("demo-review-4", ANCHORS[0]);
+		const { items } = extracted.receipt;
+		const unsure = items.flatMap(({ scanPick }, line) =>
+			isUnanswered(scanPick) ? [line] : [],
+		);
+		expect(unsure).toHaveLength(2);
+		for (const line of unsure) {
+			const right = listedProductNamed(printed.items[line].productType);
+			expect(items[line].productType).not.toBe(right?.name);
+			expect(items[line].scanPick?.choices).toContain(right?.id);
 		}
 	});
 
