@@ -8,9 +8,9 @@ interface ExpandToggleProps {
 }
 
 /**
- * The footer row of a capped dashboard list: a full-bleed, left-aligned
+ * The footer row of a capped list in a `PanelCard`: a full-bleed, left-aligned
  * "show more / show fewer" toggle under a hairline, matching the list's own
- * rows. The caret turns over rather than swapping, so the toggle reads as one
+ * rows. A list with no box around it uses `ListToggle` instead. The caret turns over rather than swapping, so the toggle reads as one
  * thing in both directions.
  */
 export function ExpandToggle({

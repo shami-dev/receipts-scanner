@@ -10,7 +10,6 @@ import {
 	type PriceCard,
 	type PricesPage,
 	priceMonths,
-	pricePanelCardCount,
 	priceTicks,
 	spreadLabels,
 } from "~/lib/price-history-cards";
@@ -899,65 +898,46 @@ describe("card titles and prices by size", () => {
 	});
 });
 
-describe("pricePanelCardCount", () => {
-	it("shows three cards, or six once there are six", () => {
-		expect([0, 1, 2, 3, 5, 6, 9].map(pricePanelCardCount)).toEqual([
-			0, 1, 2, 3, 3, 6, 6,
-		]);
-	});
-});
-
 describe("buildPricePanel", () => {
-	const product = (id: string, s: StorePriceHistory[]) =>
-		history(s, { productId: id, productName: id.toUpperCase() });
+	const product = (
+		id: string,
+		s: StorePriceHistory[],
+		overrides: Partial<ProductPriceHistory> = {},
+	) =>
+		history(s, {
+			productId: id,
+			productName: id.toUpperCase(),
+			productTypeName: id,
+			...overrides,
+		});
+	const months = (from: number, to: number) => [
+		point("2026-04", from),
+		point("2026-05", to),
+	];
+	const panelOf = (...ranked: ProductPriceHistory[]) => {
+		const panel = buildPricePanel(ranked);
+		if (!panel) throw new Error("no panel");
+		return panel;
+	};
+	const idsOf = (...ranked: ProductPriceHistory[]) =>
+		panelOf(...ranked).rows.map((row) => row.productId);
 
 	it("isn't drawn when no product qualifies", () => {
 		expect(buildPricePanel([])).toBeNull();
 	});
 
-	it("keeps the ranked order inside a group and caps at an even row", () => {
-		const ranked = ["a", "b", "c", "d", "e"].map((id) =>
-			product(id, [
-				store("LIDL", [point("2026-04", 100), point("2026-05", 110)], 10),
-			]),
-		);
-		const panel = buildPricePanel(ranked);
-		expect(panel?.cards.map((c) => c.productId)).toEqual(["a", "b", "c"]);
+	it("puts the biggest change first, up or down, keeping the ranked order in a tie", () => {
+		expect(
+			idsOf(
+				product("small", [store("LIDL", months(100, 104), 4)]),
+				product("down", [store("LIDL", months(100, 80), -20)]),
+				product("tied", [store("LIDL", months(100, 104), 4)]),
+				product("up", [store("LIDL", months(100, 110), 10)]),
+			),
+		).toEqual(["down", "up", "small", "tied"]);
 	});
 
-	it("says the change and since when, and at which store", () => {
-		const panel = buildPricePanel([
-			product("banana", [
-				store("MERCADONA", [point("2026-05", 120), point("2026-09", 125)], 4),
-			]),
-		]);
-		expect(panel?.cards[0]).toMatchObject({
-			priceText: "€1.25",
-			unitLabel: "per kg",
-			change: { direction: "up", text: "4%" },
-			summary: "4% since May",
-			storeText: "at MERCADONA",
-		});
-	});
-
-	it("says latest or offer price while there's no change to show", () => {
-		const panel = buildPricePanel([
-			product("one", [store("LIDL", [point("2026-04", 100)])]),
-			product("offer", [
-				store("LIDL", [point("2026-04", 90, { offerOnly: true })]),
-			]),
-		]);
-		expect(panel?.cards.map((c) => c.summary)).toEqual([
-			"Latest price",
-			"Offer price",
-		]);
-	});
-
-	it("fills up in the page's group order, whatever was spent most on", () => {
-		const months = (from: number, to: number) => [
-			point("2026-04", from),
-			point("2026-05", to),
-		];
+	it("takes six from the page's group order, whatever was spent most on", () => {
 		const ranked = [
 			product("same", [store("LIDL", months(100, 100), 0)]),
 			product("once", [store("LIDL", [point("2026-04", 100)])]),
@@ -970,32 +950,101 @@ describe("buildPricePanel", () => {
 			product("up", [store("LIDL", months(100, 110), 10)]),
 			product("down", [store("LIDL", months(100, 90), -10)]),
 			product("tiny", [store("LIDL", months(999, 1002), 0)]),
+			product("free", [store("LIDL", [point("2026-04", 0)])]),
 		];
-		const ids = buildPricePanel(ranked)?.cards.map((c) => c.productId);
-		expect(ids).toEqual(["up", "down", "tiny", "pack", "once", "same"]);
+		const ids = idsOf(...ranked);
+		expect(ids).toEqual(["up", "down", "tiny", "pack", "once", "free"]);
 		expect(ids).toEqual(
-			allCards(buildPricesPage(ranked, 0)).map((c) => c.productId),
+			allCards(buildPricesPage(ranked, 0))
+				.slice(0, 6)
+				.map((c) => c.productId),
 		);
-		// Grouped before it's cut, so a change low in the ranking still gets in.
-		expect(
-			buildPricePanel(ranked.slice(0, 5))?.cards.map((c) => c.productId),
-		).toEqual(["up", "down", "pack"]);
 	});
 
-	it("titles a card as the page does", () => {
-		const stores = [store("LIDL", [point("2026-04", 100)])];
-		const panel = buildPricePanel([
-			history(stores, { productName: "PEPINO", productTypeName: "Cucumber" }),
-			history(stores, { productName: "Kefir", productTypeName: "Kefir" }),
+	it("says what it cost first and last, and the change", () => {
+		const { rows } = panelOf(
+			product("banana", [
+				store("MERCADONA", [point("2026-05", 120), point("2026-09", 125)], 4),
+			]),
+		);
+		expect(rows[0]).toMatchObject({
+			first: { priceText: "€1.20", monthText: "May" },
+			latestText: "€1.25",
+			kind: "price",
+			change: { direction: "up", text: "4%" },
+			unitText: "per kg",
+			sentence: "Up 4% at MERCADONA since May, from €1.20.",
+		});
+	});
+
+	it("leaves the unit out of a price per item, unless its packs vary", () => {
+		const { rows } = panelOf(
+			product("eggs", [store("LIDL", [point("2026-04", 100)])], {
+				unit: "pieces",
+			}),
+			product("chicken", [packStore("LIDL", [["2026-04", 361]])], {
+				unit: "pieces",
+			}),
+		);
+		expect(rows.map((r) => [r.productId, r.unitText])).toEqual([
+			["chicken", "per pack"],
+			["eggs", null],
 		]);
-		expect(panel?.cards.map((c) => [c.title, c.printedName])).toEqual([
-			["Cucumber", "PEPINO"],
+	});
+
+	it("names the store and the first month once where every row shares them", () => {
+		const shared = panelOf(
+			product("a", [store("LIDL", months(100, 110), 10)]),
+			product("b", [store("LIDL", months(100, 120), 20)]),
+			// Nothing to compare yet, so no first price to disagree.
+			product("c", [store("LIDL", [point("2026-05", 100)])]),
+		);
+		expect(shared).toMatchObject({ storeName: "LIDL", firstMonthText: "Apr" });
+		expect(shared.rows.map((r) => r.storeName)).toEqual([null, null, null]);
+
+		const mixed = panelOf(
+			product("a", [store("LIDL", months(100, 110), 10)]),
+			product("b", [
+				store("ALDI", [point("2026-05", 100), point("2026-06", 120)], 20),
+			]),
+		);
+		expect(mixed).toMatchObject({ storeName: null, firstMonthText: null });
+		expect(mixed.rows.map((r) => [r.storeName, r.first?.monthText])).toEqual([
+			["ALDI", "May"],
+			["LIDL", "Apr"],
+		]);
+	});
+
+	it("names the year of a first price from before the page's latest year", () => {
+		expect(
+			panelOf(
+				product("a", [
+					store("LIDL", [point("2025-11", 100), point("2026-02", 110)], 10),
+				]),
+			).firstMonthText,
+		).toBe("Nov 2025");
+	});
+
+	it("prints the receipt's name only to tell two rows apart", () => {
+		const stores = [store("LIDL", [point("2026-04", 100)])];
+		const milk = { productTypeName: "Milk" };
+		const names = panelOf(
+			product("a", stores, { ...milk, productName: "LEITE MG" }),
+			product("b", stores, { ...milk, productName: "LEITE UHT" }),
+			product("c", stores, {
+				productTypeName: "Kefir",
+				productName: "KEFIR X",
+			}),
+		).rows.map((row) => [row.title, row.printedName]);
+		expect(names).toEqual([
+			["Milk", "LEITE MG"],
+			["Milk", "LEITE UHT"],
 			["Kefir", null],
 		]);
 	});
 
-	it("gives packs of varying weight a range, and never a percentage", () => {
-		const panel = buildPricePanel([
+	it("gives packs of varying weight a range and dots, never a change", () => {
+		const { rows, monthCount } = panelOf(
 			product("chicken", [
 				packStore(
 					"LIDL",
@@ -1007,189 +1056,87 @@ describe("buildPricePanel", () => {
 					[point("2026-05", 250, { offerOnly: true })],
 				),
 			]),
-		]);
-		const card = panel?.cards[0];
-		expect(card).toMatchObject({
-			unitLabel: "per pack",
-			priceText: "€2.94–€3.61",
-			isRange: true,
+		);
+		expect(rows[0]).toMatchObject({
+			latestText: "€2.94–€3.61",
+			kind: "pack",
+			first: null,
 			change: null,
-			summary: "Depends on the pack",
-			segments: [],
-			ends: [
-				{ monthLabel: "Apr", priceText: null },
-				{ monthLabel: "Jun", priceText: null },
-			],
+			joined: false,
 		});
-		expect(card?.points.map((p) => [p.monthIndex, p.offerOnly])).toEqual([
-			[0, false],
-			[1, true],
-			[2, false],
-			[2, false],
-		]);
-		expect(JSON.stringify(card)).not.toContain("%");
+		expect(rows[0].points.map((p) => p.monthIndex)).toEqual([0, 2, 2]);
+		expect(monthCount).toBe(3);
+		expect(JSON.stringify(rows[0])).not.toContain("%");
 	});
 
 	it("says less than 1% where a move rounds to nothing", () => {
-		const panel = buildPricePanel([
-			product("wine", [
-				store("LIDL", [point("2026-04", 1002), point("2026-05", 999)], 0),
-			]),
-		]);
-		expect(panel?.cards[0]).toMatchObject({
-			change: { direction: "down", text: "<1%" },
-			summary: "<1% since April",
-		});
+		const { rows } = panelOf(
+			product("wine", [store("LIDL", months(1002, 999), 0)]),
+		);
+		expect(rows[0].change).toEqual({ direction: "down", text: "<1%" });
 	});
 
-	it("adds the price per kg or per litre when the name gives a size", () => {
-		const stores = [store("LIDL", [point("2026-04", 749)])];
-		const panel = buildPricePanel([
-			history(stores, {
-				unit: "pieces",
-				packSize: readPackSize("AZEITE 75CL"),
-			}),
-			history(stores, { unit: "pieces" }),
-		]);
-		expect(panel?.cards.map((c) => c.priceBySizeText)).toEqual([
-			"€9.99 per l",
-			null,
-		]);
-	});
-
-	it("plots only the headline store, scaled to its own prices", () => {
-		const panel = buildPricePanel([
-			product("banana", [
-				store("MERCADONA", [point("2026-04", 100), point("2026-06", 200)], 100),
-				store("LIDL", [point("2026-05", 1000)]),
-			]),
-		]);
-		const card = panel?.cards[0];
-		expect(card?.points.map((p) => [p.monthIndex, p.yFraction])).toEqual([
-			[0, 0.1],
-			[2, 0.9],
-		]);
-		expect(card?.segments).toHaveLength(1);
-		expect(card?.segments[0].dotted).toBe(true);
-	});
-
-	it("draws a small move as a small move, not a full swing", () => {
-		const panel = buildPricePanel([
-			product("banana", [
-				store("MERCADONA", [point("2026-04", 100), point("2026-05", 101)], 1),
-			]),
-		]);
-		const [from, to] = panel?.cards[0].points ?? [];
-		expect(to.yFraction - from.yFraction).toBeGreaterThan(0);
-		expect(to.yFraction - from.yFraction).toBeLessThan(0.05);
-	});
-
-	it("puts a flat line mid-plot", () => {
-		const panel = buildPricePanel([
-			product("banana", [
-				store("LIDL", [point("2026-04", 100), point("2026-09", 100)], 0),
-			]),
-		]);
-		for (const p of panel?.cards[0].points ?? []) {
-			expect(p.yFraction).toBeCloseTo(0.5);
-		}
-	});
-
-	it("puts a line that was always free mid-plot too", () => {
-		const panel = buildPricePanel([
-			product("free", [
-				store("LIDL", [point("2026-04", 0), point("2026-09", 0)]),
-			]),
-		]);
-		expect(panel?.cards[0].points.map((p) => p.yFraction)).toEqual([0.5, 0.5]);
-	});
-
-	it("labels each end with its month and the price plotted there", () => {
-		const panel = buildPricePanel([
+	it("leaves offers off the line, unless there is nothing else to draw", () => {
+		const { rows } = panelOf(
 			product("banana", [
 				store(
-					"MERCADONA",
+					"LIDL",
 					[
-						point("2026-04", 120),
-						point("2026-06", 125),
-						point("2026-09", 99, { offerOnly: true }),
+						point("2026-04", 100),
+						point("2026-05", 50, { offerOnly: true }),
+						point("2026-06", 200),
 					],
-					4,
+					100,
 				),
 			]),
+			product("offer", [
+				store("LIDL", [point("2026-05", 90, { offerOnly: true })]),
+			]),
+		);
+		expect(rows[0].points).toEqual([
+			{ monthIndex: 0, yFraction: 0 },
+			{ monthIndex: 2, yFraction: 1 },
 		]);
-		expect(panel?.cards[0]).toMatchObject({
-			monthCount: 6,
-			ends: [
-				{ monthLabel: "Apr", priceText: "€1.20" },
-				{ monthLabel: "Sept", priceText: "€0.99" },
-			],
+		expect(rows[1]).toMatchObject({
+			kind: "offer",
+			latestText: "€0.90",
+			points: [{ monthIndex: 1, yFraction: expect.closeTo(0.5) }],
 		});
 	});
 
-	/** The end labels of a line between two months, on a page whose latest year is 2026. */
-	const endLabels = (first: string, last: string) => {
-		const panel = buildPricePanel([
-			product("banana", [
-				store("LIDL", [point(first, 100), point(last, 110)], 10),
-			]),
-			product("latest", [store("LIDL", [point("2026-06", 100)])]),
-		]);
-		const ends = panel?.cards[0].ends ?? [];
-		expect(ends.map((e) => e.monthKey)).toEqual([first, last]);
-		return ends.map((e) => e.monthLabel);
-	};
-
-	it("names the year at both ends of a line that crosses one", () => {
-		expect(endLabels("2025-02", "2026-01")).toEqual(["Feb 25", "Jan 26"]);
-		expect(endLabels("2025-04", "2026-05")).toEqual(["Apr 25", "May 26"]);
-		expect(endLabels("2025-12", "2026-01")).toEqual(["Dec 25", "Jan 26"]);
-	});
-
-	it("names both years on a line of several years, even between the same months", () => {
-		expect(endLabels("2023-04", "2026-05")).toEqual(["Apr 23", "May 26"]);
-		expect(endLabels("2024-05", "2026-05")).toEqual(["May 24", "May 26"]);
-	});
-
-	it("names no year on a line inside the page's latest year, however long", () => {
-		expect(endLabels("2026-01", "2026-12")).toEqual(["Jan", "Dec"]);
-	});
-
-	it("names the year on a line wholly before the page's latest year", () => {
-		expect(endLabels("2025-02", "2025-11")).toEqual(["Feb 25", "Nov 25"]);
-		const panel = buildPricePanel([
-			product("once", [store("LIDL", [point("2025-04", 100)])]),
-			product("latest", [store("LIDL", [point("2026-06", 100)])]),
-		]);
-		expect(panel?.cards[0].ends.map((e) => e.monthLabel)).toEqual(["Apr 25"]);
-	});
-
-	it("runs each sparkline over its own headline store's months", () => {
-		const panel = buildPricePanel([
+	it("runs every line over the same months, the headline store's only", () => {
+		const { rows, monthCount } = panelOf(
 			product("a", [
-				store("LIDL", [point("2026-01", 100), point("2026-02", 110)], 10),
+				store("LIDL", [point("2026-03", 100), point("2026-04", 120)], 20),
 			]),
 			product("b", [
 				store("LIDL", [point("2026-05", 100), point("2026-09", 110)], 10),
-				// Not plotted, so it doesn't stretch the line's axis.
+				// Not drawn, so it doesn't stretch the axis.
 				store("ALDI", [point("2026-01", 90)]),
 			]),
-		]);
-		expect(
-			panel?.cards.map((c) => [c.monthCount, c.ends.map((e) => e.monthLabel)]),
-		).toEqual([
-			[2, ["Jan", "Feb"]],
-			[5, ["May", "Sept"]],
+		);
+		expect(monthCount).toBe(7);
+		expect(rows.map((r) => r.points.map((p) => p.monthIndex))).toEqual([
+			[0, 1],
+			[2, 6],
 		]);
 	});
 
-	it("labels a single month once", () => {
-		const panel = buildPricePanel([
-			product("one", [store("LIDL", [point("2026-04", 100)])]),
-		]);
-		expect(panel?.cards[0]).toMatchObject({
-			monthCount: 1,
-			ends: [{ monthLabel: "Apr", priceText: "€1.00" }],
-		});
+	it("draws a small move as a small move, not a full swing", () => {
+		const [from, to] = panelOf(
+			product("banana", [store("LIDL", months(100, 101), 1)]),
+		).rows[0].points;
+		expect(to.yFraction - from.yFraction).toBeGreaterThan(0);
+		expect(to.yFraction - from.yFraction).toBeLessThan(0.06);
+	});
+
+	it("puts a flat line mid-plot, one that was always free too", () => {
+		const { rows } = panelOf(
+			product("flat", [store("LIDL", months(100, 100), 0)]),
+			product("free", [store("LIDL", months(0, 0))]),
+		);
+		for (const p of rows.flatMap((row) => row.points)) {
+			expect(p.yFraction).toBeCloseTo(0.5);
+		}
 	});
 });

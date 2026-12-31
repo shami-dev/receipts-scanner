@@ -1,250 +1,314 @@
 import { Suspense, useEffect, useState } from "react";
 import { Await, Link } from "react-router";
-import { PanelCard } from "~/components/dashboard/panel-card";
-import { ArrowDownIcon, ArrowUpIcon, EqualsIcon } from "~/components/icons";
-import type {
-	PriceChartPoint,
-	PricePanel,
-	PricePanelCard,
-} from "~/lib/price-history-cards";
-import { Marker } from "./price-history-chart";
+import { ArrowDownIcon, ArrowUpIcon } from "~/components/icons";
+import { ListSection } from "~/components/ui/list-section";
+import type { PricePanel, PricePanelRow } from "~/lib/price-history-cards";
+import { displayStoreName } from "~/lib/store-name";
 
-/** One row: three cards from `lg`, stacked below it. */
-const GRID = "grid grid-cols-1 gap-3 p-4 lg:grid-cols-3";
-/** Without its `display` — see `STACKED_CAP`. */
-const CARD = "gap-4 rounded-box border border-hairline p-4";
-/**
- * Cards shown while they stack, below `lg`: six in one column is a long
- * block to scroll past, and "View all prices" is right above them. From `lg` the
- * sixth card completes a second row of three.
- */
-const STACKED_CAP = 3;
-/** A fixed width, so the figures beside it keep theirs. */
-const SPARKLINE_WIDTH = "w-32 shrink-0 self-center";
+/** Rows on a phone; "View all prices" is right above them. */
+const NARROW_CAP = 3;
+
+/** Two layouts of one list, by the section's own width rather than the window's. */
+const NARROW = "@lg:hidden";
+const WIDE = "@max-lg:hidden";
+
+/** Unique down the panel: one product can be sold both by weight and by the item. */
+const rowKey = (row: PricePanelRow) => `${row.productId}:${row.unitText}`;
+
+const SPARKLINE_HEIGHT = 28;
+/** Room at each edge for the end dot. */
+const SPARKLINE_INSET = 4;
 
 /**
- * End to end, so the first and last points sit over the labels at the
- * sparkline's two ends; a single month sits mid-line.
+ * A row's price by month, on the axis every row shares, so the same month sits
+ * at the same x all the way down. A dot marks the latest price. Packs of
+ * varying weight are dots with no line: a line would read as a trend.
+ * Decorative — the row's sentence says what it shows.
  */
-const xPercent = (monthIndex: number, monthCount: number) =>
-	monthCount === 1 ? 50 : (monthIndex / (monthCount - 1)) * 100;
-
-/** Says which products are here and what their lines are, before a card does. */
-const DESCRIPTION = "Price changes first, at your main store, by month";
-
-function svgPoint(point: PriceChartPoint, monthCount: number) {
-	return {
-		x: xPercent(point.monthIndex, monthCount),
-		y: 100 - point.yFraction * 100,
-	};
-}
-
-/**
- * The headline store's line, from its first month to its last — the same
- * solid/dotted and hollow-offer rules as `/prices`'s chart, without its
- * scale. Each end is labelled with its month and the price plotted there, so
- * the line reads as "from this to this" without a y-axis. Packs of varying
- * weight are dots with no line, and only months under them.
- */
-function Sparkline({ card }: { card: PricePanelCard }) {
-	const { monthCount } = card;
+function Sparkline({
+	row,
+	monthCount,
+	width,
+}: {
+	row: PricePanelRow;
+	monthCount: number;
+	width: number;
+}) {
+	const run = width - 2 * SPARKLINE_INSET;
+	const rise = SPARKLINE_HEIGHT - 2 * SPARKLINE_INSET;
+	const points = row.points.map(({ monthIndex, yFraction }) => ({
+		x:
+			SPARKLINE_INSET +
+			(monthCount === 1 ? 0.5 : monthIndex / (monthCount - 1)) * run,
+		y: SPARKLINE_INSET + (1 - yFraction) * rise,
+	}));
 	return (
-		<div aria-hidden="true" className={SPARKLINE_WIDTH}>
-			<div className="relative h-10 border-hairline border-b">
-				<svg
-					aria-hidden="true"
-					className="absolute inset-0 h-full w-full overflow-visible"
-					viewBox="0 0 100 100"
-					preserveAspectRatio="none"
-				>
-					{card.segments.map((segment) => {
-						const from = svgPoint(segment.from, monthCount);
-						const to = svgPoint(segment.to, monthCount);
-						return (
-							<line
-								key={segment.from.monthIndex}
-								x1={from.x}
-								y1={from.y}
-								x2={to.x}
-								y2={to.y}
-								vectorEffect="non-scaling-stroke"
-								strokeLinecap="round"
-								strokeWidth={2}
-								strokeDasharray={segment.dotted ? "2 4" : undefined}
-								className="stroke-primary"
-							/>
-						);
-					})}
-				</svg>
-				{card.points.map((point, index) => (
-					<span
-						// biome-ignore lint/suspicious/noArrayIndexKey: several packs can share a month and a price, and the points never reorder
-						key={index}
-						className="absolute -translate-x-1/2 translate-y-1/2"
-						style={{
-							left: `${xPercent(point.monthIndex, monthCount)}%`,
-							bottom: `${point.yFraction * 100}%`,
-						}}
-					>
-						<Marker
-							marker="circle"
-							headline
-							hollow={point.offerOnly}
-							className="ring-2 ring-base-100"
-						/>
-					</span>
-				))}
-			</div>
-			<div
-				className={`mt-1 flex text-xs leading-4 ${
-					card.ends.length > 1 ? "justify-between" : "justify-center"
-				}`}
-			>
-				{card.ends.map((end) => (
-					<span
-						key={end.monthKey}
-						className={card.ends.length > 1 ? "last:text-right" : "text-center"}
-					>
-						{end.priceText && (
-							<span className="block font-mono tabular-nums">
-								{end.priceText}
-							</span>
-						)}
-						<span className="block text-base-content/70">{end.monthLabel}</span>
-					</span>
-				))}
-			</div>
-		</div>
+		<svg
+			aria-hidden="true"
+			width={width}
+			height={SPARKLINE_HEIGHT}
+			className="block shrink-0 text-base-content"
+		>
+			{row.joined && (
+				<polyline
+					points={points.map(({ x, y }) => `${x},${y}`).join(" ")}
+					fill="none"
+					stroke="currentColor"
+					strokeWidth={1.5}
+					strokeLinejoin="round"
+					strokeLinecap="round"
+				/>
+			)}
+			{(row.joined ? points.slice(-1) : points).map(({ x, y }, i) => (
+				<circle
+					// biome-ignore lint/suspicious/noArrayIndexKey: several packs can share a month and a price, and the points never reorder
+					key={i}
+					cx={x}
+					cy={y}
+					r={row.joined ? 3 : 2}
+					fill="currentColor"
+				/>
+			))}
+		</svg>
 	);
 }
 
-function Summary({ card }: { card: PricePanelCard }) {
-	const Icon =
-		card.change &&
-		{ up: ArrowUpIcon, down: ArrowDownIcon, same: EqualsIcon }[
-			card.change.direction
-		];
+/** The arrow and percentage, or a word where there's none to give. */
+function Change({ row }: { row: PricePanelRow }) {
+	const { change } = row;
 	return (
-		<p aria-hidden="true" className="mt-1 text-base-content/70 text-sm">
-			{/* Wraps rather than running under the sparkline: "since September
-			 * 2025" is wider than a phone's figure column. The icon stays level
-			 * with the first line. */}
-			<span className="flex items-start gap-1 tabular-nums">
-				{Icon && (
-					<span className="flex h-5 shrink-0 items-center">
-						<Icon className="h-4 w-4" />
+		<>
+			<span className="sr-only">{row.sentence}</span>
+			<span
+				aria-hidden="true"
+				className="inline-flex items-center justify-end gap-1 whitespace-nowrap font-mono text-sm tabular-nums"
+			>
+				{change ? (
+					<>
+						{change.direction === "up" && <ArrowUpIcon className="h-3 w-3" />}
+						{change.direction === "down" && (
+							<ArrowDownIcon className="h-3 w-3" />
+						)}
+						<span className="font-semibold">{change.text}</span>
+					</>
+				) : (
+					<span className="font-sans text-base-content/80 text-xs">
+						{{ pack: "Varies", offer: "Offer", price: "–" }[row.kind]}
 					</span>
 				)}
-				<span className="text-pretty">{card.summary}</span>
 			</span>
-			<span className="wrap-anywhere block">{card.storeText}</span>
-		</p>
+		</>
 	);
 }
 
-function PriceCard({
-	card,
-	desktopOnly,
+/** "Chicken breast, per kg", then whatever tells it from the other rows. */
+function ItemName({ row }: { row: PricePanelRow }) {
+	const details = [
+		row.printedName,
+		row.storeName && displayStoreName(row.storeName),
+	].filter(Boolean);
+	return (
+		<>
+			{row.title}
+			{row.unitText && `, ${row.unitText}`}
+			{details.length > 0 && (
+				<span className="block text-base-content/80 text-xs">
+					{details.join(", ")}
+				</span>
+			)}
+		</>
+	);
+}
+
+function NarrowRow({
+	row,
+	monthCount,
 }: {
-	card: PricePanelCard;
-	/** Past `STACKED_CAP`: hidden until the cards sit in rows. */
-	desktopOnly: boolean;
+	row: PricePanelRow;
+	monthCount: number;
 }) {
 	return (
-		<li className={`${desktopOnly ? "hidden lg:flex" : "flex"} ${CARD}`}>
-			<div className="min-w-0 flex-1">
-				<h3 className="wrap-anywhere font-medium text-sm">{card.title}</h3>
-				{card.printedName && (
-					<p className="wrap-anywhere text-base-content/70 text-xs">
-						{card.printedName}
-					</p>
-				)}
-				{/* The unit drops below a price too wide to share the line with it. A
-				 * range is a size smaller on the same line height, so prices stay
-				 * level across a row. */}
-				<p className="mt-1 flex flex-wrap items-baseline gap-x-1">
+		<li>
+			<Link
+				to="/prices"
+				prefetch="intent"
+				className="row-wash flex min-h-14 items-center gap-3 border-hairline border-b py-2 text-sm"
+			>
+				<span className="wrap-anywhere min-w-0 flex-1">
+					<ItemName row={row} />
 					<span
-						className={`font-mono font-semibold tabular-nums ${
-							card.isRange ? "text-lg/[1.9375rem]" : "text-xl"
-						}`}
+						aria-hidden="true"
+						className="block font-mono text-base-content/80 text-xs tabular-nums"
 					>
-						{card.priceText}
+						{row.first && `${row.first.priceText} → `}
+						{row.latestText}
 					</span>
-					<span className="whitespace-nowrap text-base-content/70 text-xs">
-						{card.unitLabel}
-					</span>
-				</p>
-				{card.priceBySizeText && (
-					<p className="text-base-content/70 text-xs">{card.priceBySizeText}</p>
-				)}
-				<Summary card={card} />
-				<p className="sr-only">{card.sentence}</p>
-			</div>
-			<Sparkline card={card} />
+				</span>
+				<Sparkline row={row} monthCount={monthCount} width={72} />
+				<span className="min-w-12 text-right">
+					<Change row={row} />
+				</span>
+			</Link>
 		</li>
 	);
 }
 
-const SEE_ALL = (
-	<Link
-		to="/prices"
-		className="focus-ring link link-hover link-primary text-sm"
-	>
-		View all prices
-	</Link>
-);
-
-/** The mockup's loading state: the frame and three card outlines, no "View all prices" yet. */
-function PricePanelSkeleton() {
+function WideRow({
+	row,
+	monthCount,
+	nameMonth,
+}: {
+	row: PricePanelRow;
+	monthCount: number;
+	/** The rows start in different months, so each says its own. */
+	nameMonth: boolean;
+}) {
+	const price = "text-right font-mono tabular-nums";
 	return (
-		<PanelCard
-			title="Prices"
-			description={DESCRIPTION}
-			className="lg:col-span-2"
-		>
-			<ul aria-busy="true" aria-label="Loading prices" className={GRID}>
-				{[0, 1, 2].map((i) => (
-					<li key={i} className={`flex ${CARD}`}>
-						{/* A loaded card's height with every line on it, each one line long. */}
-						<div className="flex h-35 min-w-0 flex-1 flex-col justify-between">
-							<div className="skeleton h-3 w-16" />
-							<div className="skeleton h-3 w-24" />
-							<div className="skeleton h-6 w-20" />
-							<div className="skeleton h-3 w-16" />
-							<div className="skeleton h-3 w-24" />
-							<div className="skeleton h-3 w-20" />
-						</div>
-						<div className={`skeleton h-19 ${SPARKLINE_WIDTH}`} />
-					</li>
-				))}
-			</ul>
-		</PanelCard>
+		<tr className="relative isolate h-11">
+			<th
+				scope="row"
+				className="wrap-anywhere border-hairline border-b py-1 pr-4 text-left font-normal"
+			>
+				<Link to="/prices" prefetch="intent" className="row-link row-wash-link">
+					<ItemName row={row} />
+				</Link>
+			</th>
+			<td className="border-hairline border-b">
+				<Sparkline row={row} monthCount={monthCount} width={112} />
+			</td>
+			{row.kind === "pack" ? (
+				// A range is as wide as two prices, and has no first and latest.
+				<td colSpan={2} className={`border-hairline border-b ${price}`}>
+					{row.latestText}
+				</td>
+			) : (
+				<>
+					<td className={`border-hairline border-b ${price}`}>
+						{row.first ? (
+							<>
+								{row.first.priceText}
+								{nameMonth && (
+									<span className="block font-sans text-base-content/80 text-xs">
+										{row.first.monthText}
+									</span>
+								)}
+							</>
+						) : (
+							<span aria-hidden="true" className="text-base-content/80">
+								–
+							</span>
+						)}
+					</td>
+					<td className={`border-hairline border-b ${price}`}>
+						{row.latestText}
+					</td>
+				</>
+			)}
+			<td className="border-hairline border-b text-right">
+				<Change row={row} />
+			</td>
+		</tr>
 	);
 }
 
+const HEAD_CELL = "border-hairline border-b py-2 font-normal";
+
 /**
- * "Prices" on the dashboard: the first few products of `/prices`, compact and
- * in its order, with "View all prices" to the rest. Not drawn at all when no
- * product qualifies.
+ * "Prices" on the dashboard: the first few products of `/prices`, the biggest
+ * change on top, with "View all prices" to the rest; every row leads there too. A table
+ * where there is room for one, and a shorter list on a phone. Not drawn at all
+ * when no product qualifies.
  */
-function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
+export function PriceHistoryPanel({ panel }: { panel: PricePanel }) {
+	const { rows, storeName, firstMonthText, monthCount } = panel;
 	return (
-		<PanelCard
+		<ListSection
 			title="Prices"
-			description={DESCRIPTION}
-			meta={SEE_ALL}
-			className="lg:col-span-2"
+			note={storeName && `at ${displayStoreName(storeName)}`}
+			meta={
+				<Link
+					to="/prices"
+					className="focus-ring inline-flex min-h-11 items-center whitespace-nowrap rounded-field text-primary text-sm hover:underline"
+				>
+					View all prices
+				</Link>
+			}
+			className="@container"
 		>
-			<ul className={GRID}>
-				{panel.cards.map((card, index) => (
-					<PriceCard
-						key={`${card.productId}:${card.unitLabel}`}
-						card={card}
-						desktopOnly={index >= STACKED_CAP}
-					/>
+			<ul className={NARROW}>
+				{rows.slice(0, NARROW_CAP).map((row) => (
+					<NarrowRow key={rowKey(row)} row={row} monthCount={monthCount} />
 				))}
 			</ul>
-		</PanelCard>
+			{/* `relative` holds the rows' stretched links inside the table in a
+			 * browser that can't position a `<tr>`. */}
+			<div className={`relative ${WIDE}`}>
+				<table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+					<thead className="text-base-content/80 text-xs">
+						<tr>
+							<th scope="col" className={`w-[30%] text-left ${HEAD_CELL}`}>
+								Item
+							</th>
+							<th scope="col" className={`w-[22%] text-left ${HEAD_CELL}`}>
+								By month
+							</th>
+							<th scope="col" className={`w-[16%] text-right ${HEAD_CELL}`}>
+								{firstMonthText ? `In ${firstMonthText}` : "First"}
+							</th>
+							<th scope="col" className={`w-[16%] text-right ${HEAD_CELL}`}>
+								Latest
+							</th>
+							<th scope="col" className={`w-[16%] text-right ${HEAD_CELL}`}>
+								Change
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{rows.map((row) => (
+							<WideRow
+								key={rowKey(row)}
+								row={row}
+								monthCount={monthCount}
+								nameMonth={firstMonthText === null}
+							/>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</ListSection>
+	);
+}
+
+/** The section's frame at its usual height, with no "View all prices" yet. */
+export function PricePanelSkeleton() {
+	const row = "flex items-center gap-3 border-hairline border-b";
+	return (
+		<ListSection title="Prices" className="@container">
+			<div aria-busy="true">
+				<span className="sr-only">Loading prices…</span>
+				{[0, 1, 2].map((i) => (
+					<div key={i} className={`h-14 ${row} ${NARROW}`}>
+						<div className="flex flex-1 flex-col gap-2">
+							<div className="skeleton h-3 w-24" />
+							<div className="skeleton h-3 w-32" />
+						</div>
+						<div className="skeleton h-4 w-18" />
+						<div className="skeleton h-3 w-12" />
+					</div>
+				))}
+				<div className={`h-9 ${row} ${WIDE}`} />
+				{[0, 1, 2, 3, 4, 5].map((i) => (
+					<div key={i} className={`h-11 ${row} ${WIDE}`}>
+						<div className="w-[30%]">
+							<div className="skeleton h-3 w-28" />
+						</div>
+						<div className="skeleton h-4 w-28" />
+						<div className="skeleton ml-auto h-3 w-40" />
+					</div>
+				))}
+			</div>
+		</ListSection>
 	);
 }
 
@@ -260,7 +324,7 @@ function Resolved({
 	return panel && <PriceHistoryPanel panel={panel} />;
 }
 
-/** A failed load: no panel, and the rest of the dashboard untouched. */
+/** A failed load: no section, and the rest of the dashboard untouched. */
 function NoPanel() {
 	return null;
 }

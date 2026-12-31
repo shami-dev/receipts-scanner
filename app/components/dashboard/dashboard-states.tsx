@@ -1,11 +1,17 @@
 import { Link } from "react-router";
+import { ReceiptSlip, SlipRule } from "~/components/ui/receipt-slip";
 
 /** Decorative bar-chart glyph heights, tallest fourth — purely cosmetic. */
 const EMPTY_GLYPH_BARS = [38, 62, 48, 100, 71];
 
+const TITLE = "Nothing to show you yet";
+const BODY =
+	"This page is built from receipts you've saved — no sample data, no placeholders.";
+const ACTION = "Scan your first receipt";
+
 /**
- * Shown in place of the whole dashboard when the user has never saved a
- * receipt (see `docs/dashboard-design-audit.md` §2.6).
+ * `/receipts` when the user has never saved one. The dashboard says the same
+ * on a slip of its own (`FirstReceiptSlip`).
  */
 export function DashboardEmptyState() {
 	return (
@@ -23,17 +29,43 @@ export function DashboardEmptyState() {
 				))}
 			</div>
 			<div className="flex flex-col gap-3">
-				<h1 className="font-semibold text-2xl tracking-tight">
-					Nothing to show you yet
-				</h1>
-				<p className="text-base text-base-content/70">
-					This page is built from receipts you've saved — no sample data, no
-					placeholders.
-				</p>
+				<h1 className="font-semibold text-2xl tracking-tight">{TITLE}</h1>
+				<p className="text-base text-base-content/70">{BODY}</p>
 			</div>
 			<Link to="/upload" className="btn btn-primary btn-sm">
-				Scan your first receipt
+				{ACTION}
 			</Link>
+		</main>
+	);
+}
+
+/**
+ * `/dashboard` when the user has never saved a receipt: a blank slip on the
+ * page's tinted ground, where their first one will print. No title row and no
+ * period picker — there is no period to pick.
+ */
+export function FirstReceiptSlip() {
+	return (
+		// `3.5rem` is the app nav; the negative margins undo the layout's inset, as
+		// `DashboardFrame`'s do, and its bottom one on a phone is the Upload
+		// button's own space.
+		<main className="-mx-3 -mt-4 -mb-20 sm:-mx-4 md:-mb-4 flex min-h-[calc(100dvh-3.5rem)] items-center justify-center bg-slip-ground px-4 py-10">
+			<ReceiptSlip label={TITLE}>
+				<div className="py-4 text-center">
+					<h1 className="text-balance font-sans font-semibold text-2xl tracking-tight">
+						{TITLE}
+					</h1>
+					<p className="mt-3 text-pretty text-slip-muted">{BODY}</p>
+					<Link
+						to="/upload"
+						className="btn btn-primary mt-6 font-sans max-sm:min-h-11"
+					>
+						{ACTION}
+					</Link>
+				</div>
+				<SlipRule />
+				<div aria-hidden="true" className="barcode-stripes h-12 bg-slip-past" />
+			</ReceiptSlip>
 		</main>
 	);
 }

@@ -5,23 +5,23 @@ import {
 	useNavigation,
 	useSearchParams,
 } from "react-router";
-import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
-import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
+import {
+	DashboardFrame,
+	ListColumns,
+} from "~/components/dashboard/dashboard-frame";
+import { FirstReceiptSlip } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
-import { MonthlySpendingPanel } from "~/components/dashboard/monthly-spending-panel";
-import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
-import { SpendingHeader } from "~/components/dashboard/spending-header";
+import { MonthlySpendingSection } from "~/components/dashboard/monthly-spending";
+import { SpendingSlip } from "~/components/dashboard/spending-slip";
 import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
 import { StreamedPriceHistoryPanel } from "~/components/prices/price-history-panel";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
-import {
-	buildCategoryBreakdown,
-	type CategoryBreakdown,
-} from "~/lib/category-breakdown";
+import { ListEmpty, ListSection } from "~/components/ui/list-section";
+import { buildCategoryBreakdown } from "~/lib/category-breakdown";
 import { userContext } from "~/lib/context";
 import {
 	dashboardRangeCookie,
@@ -30,7 +30,7 @@ import {
 import { getAllTimeRange, RANGE_IDS, resolveDateRange } from "~/lib/date-range";
 import { isDemoUser } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
-import { describeCount, formatDateRangeCompact } from "~/lib/format";
+import { formatDateRangeCompact } from "~/lib/format";
 import { evictLoaderCache, withLoaderCache } from "~/lib/loader-cache";
 import {
 	buildMonthlyColumns,
@@ -77,13 +77,13 @@ interface ByStore {
 
 /** How many subcategories the list shows before asking — and how many of the
  *  top rows the loader preloads products for, see `loader` below. */
-const SUBCATEGORY_CAP = 7;
+const SUBCATEGORY_CAP = 5;
 
 /**
  * "By store" — the period's store rows folded onto chains
  * (`app/lib/store-chain.ts`) and ranked by spend. `buildChainBreakdown` drops
  * no cents, so the rows sum back to the period's confirmed spend and a share
- * here means what a share means in By category.
+ * here means what a share means on the slip.
  */
 function loadByStore(storeRows: StoreSpendInput[]): ByStore {
 	const breakdown = buildChainBreakdown(storeRows);
@@ -131,9 +131,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		return data({ ready: false as const, toast }, { headers });
 	}
 
-	// "Price history" doesn't depend on the period, and the page must not wait
+	// "Prices" doesn't depend on the period, and the page must not wait
 	// for it: started before the period's queries, handed to the page as a
-	// promise, and streamed in behind a skeleton. A failure only hides the panel.
+	// promise, and streamed in behind a skeleton. A failure only hides the section.
 	const pricePanel: Promise<PricePanel | null> =
 		getPriceHistoryPurchasesForUser(user.id)
 			.then(({ purchases }) =>
@@ -152,8 +152,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		? getAllTimeRange(firstReceiptDate, now)
 		: resolveDateRange(rangeParam, fromParam, toParam, now);
 
-	// "Monthly spending" sets the period against its equivalent span (see
-	// `resolveComparisonPlan`), so it queries that span's totals too — and the
+	// The slip sets the period against its equivalent span (see
+	// `resolveComparisonPlan`), so it needs that span's totals too — and the
 	// period's months, for presets long enough to quote a monthly average and
 	// for Last 6 months, which draws them as columns instead of comparing.
 	const comparisonPlan = resolveComparisonPlan(
@@ -194,7 +194,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		categoryRows,
 		totals.totalSpentCents,
 	);
-	const topCategory = byCategory.bars.find((bar) => !bar.hatched);
 	const monthlySpending =
 		comparisonPlan.mode === "by-month"
 			? buildMonthlyColumns({
@@ -209,19 +208,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					selectedTotals: totals,
 					comparisonTotals,
 					monthlyRows: monthlySpendRows,
-					topSpend: topCategory
-						? { label: topCategory.label, cents: topCategory.cents }
-						: null,
 					firstReceiptDate,
 					now,
 				});
-	// By category's own denominator, so a share reads the same in both panels.
+	// The slip's own denominator, so a share reads the same in both places.
 	const bySubcategory = buildSubcategoryBreakdown(
 		subcategoryRows,
 		byCategory.totalCents,
 	);
 
-	// The panel shows these `SUBCATEGORY_CAP` rows before "Show all", so their
+	// The list shows these `SUBCATEGORY_CAP` rows before "Show all", so their
 	// products are worth shipping with the page rather than making every visit
 	// wait on a client round trip, after hydration, for something already known
 	// to be on screen. Sequential after `bySubcategory`: which rows are "the
@@ -229,8 +225,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// one only visible because a category filter surfaced it from outside this
 	// unfiltered top set, still fetches for itself — see `SubcategoryListRow`.
 	//
-	// One grouped query, not one per row: `db` is a remote connection, so seven
-	// queries would be seven network round trips. And guarded on its own — a
+	// One grouped query, not one per row: `db` is a remote connection, so five
+	// queries would be five network round trips. And guarded on its own — a
 	// failed preload should not take the whole dashboard down with it, so every
 	// row just falls back to fetching itself when its id isn't a key below.
 	const preloadIds = bySubcategory.rows
@@ -257,10 +253,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		console.error("subcategory items preload failed", error);
 	}
 
+	const datesText = formatDateRangeCompact(from, to);
 	const payload = {
 		ready: true as const,
 		monthlySpending,
 		byStore,
+		totalSpentCents: totals.totalSpentCents,
 		byCategory,
 		bySubcategory,
 		subcategoryPreload,
@@ -274,10 +272,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// in the server's timezone, and the browser re-reading them from the ISO
 		// strings above would land on its own — a different day wherever the two
 		// differ, and a hydration mismatch.
-		caption: describeBasis(from, to, totals.receiptCount, totals.itemCount),
+		datesText,
+		receiptCount: totals.receiptCount,
+		itemCount: totals.itemCount,
 		rangeLabel,
 		rangeParam,
-		rangeButtonLabel: buildRangeButtonLabel(rangeParam, rangeLabel),
+		// A custom range's own label spells the year out twice, which is wider than
+		// a phone's title row has room for.
+		rangeButtonLabel: buildRangeButtonLabel(
+			rangeParam,
+			rangeParam === "custom" ? datesText : rangeLabel,
+		),
 		customFrom: rangeParam === "custom" ? fromParam : "",
 		customTo: rangeParam === "custom" ? toParam : "",
 	};
@@ -335,26 +340,7 @@ export function meta() {
 }
 
 /**
- * The caption beside the header's total — what that figure was computed from.
- * This is all that survives of the three stat tiles: "Total spent" is the
- * header figure, and the counts are context for it rather than figures in
- * their own right.
- */
-function describeBasis(
-	from: Date,
-	to: Date,
-	receiptCount: number,
-	itemCount: number,
-): string {
-	return [
-		formatDateRangeCompact(from, to),
-		describeCount(receiptCount, "receipt"),
-		describeCount(itemCount, "item"),
-	].join(" · ");
-}
-
-/**
- * The header's title — "September spending" for the single-month presets,
+ * The page's title — "September spending" for the single-month presets,
  * where the period reads naturally as a name; every other preset (rolling
  * windows, year to date, all time, custom) falls back to the plain "Spending"
  * rather than forcing its label into the same shape.
@@ -367,23 +353,22 @@ function describeSpendingTitle(rangeParam: string, rangeLabel: string): string {
 }
 
 /**
- * "By subcategory" — the ranked list and its category filter. Each row fetches
- * and opens independently now (`SubcategoryList` owns that), so this only
- * reads the filter's scope; `CategoryPanels` owns the state, since "By
- * category"'s bars are the other way into the same filter.
+ * "Top subcategories" — the ranked list and its category filter. Each row
+ * fetches and opens for itself (`SubcategoryList`); the filter's state is the
+ * page's, since the slip's category rows are the other way into it.
  *
  * The filter is client-side over rows the loader already sent: scoping the
  * list is a reading of data that is on the page, not a different question, and
  * routing it through the URL would re-run all five aggregates to hide rows the
  * browser is already holding. Shares stay taken against the whole period
  * either way — filtering changes what you are looking at, not what it is a
- * share of — so a scoped list still reads against the category bars beside it.
+ * share of — so a scoped list still reads against the slip beside it.
  *
  * `preloadedItems` covers the loader's unfiltered top `SUBCATEGORY_CAP` rows —
  * a filtered view can surface a row outside that set, and that row just
  * fetches for itself like a "Show all" row does.
  */
-function SubcategoryPanel({
+function TopSubcategories({
 	breakdown,
 	fromIso,
 	toIso,
@@ -397,7 +382,7 @@ function SubcategoryPanel({
 	toIso: string;
 	period: DashboardPeriod;
 	preloadedItems: Record<string, SubcategoryItem[]>;
-	/** `""` for "All categories" — shared with the "By category" bars. */
+	/** `""` for "All categories" — shared with the slip's rows. */
 	categoryId: string;
 	onCategoryChange: (id: string) => void;
 }) {
@@ -407,13 +392,7 @@ function SubcategoryPanel({
 			: breakdown.rows.filter((row) => row.categoryId === categoryId);
 
 	return (
-		<PanelCard
-			// Opened in full, the list is far taller than its neighbours: it
-			// spans both grid rows and By month goes full width beneath, so the
-			// four panels reflow into a bento rather than stretching By category
-			// to match. This leans on the DOM order (By category, this, Where you
-			// shopped, By month) for the auto-placement to land as intended.
-			className="lg:group-has-[[data-subs-expanded=true]]/main:row-span-2"
+		<ListSection
 			title="Top subcategories"
 			meta={
 				breakdown.categories.length > 1 && (
@@ -426,85 +405,22 @@ function SubcategoryPanel({
 			}
 		>
 			{rows.length > 0 ? (
-				<div>
-					<SubcategoryList
-						rows={rows}
-						cap={SUBCATEGORY_CAP}
-						period={period}
-						fromIso={fromIso}
-						toIso={toIso}
-						preloadedItems={preloadedItems}
-					/>
-				</div>
+				<SubcategoryList
+					rows={rows}
+					cap={SUBCATEGORY_CAP}
+					period={period}
+					fromIso={fromIso}
+					toIso={toIso}
+					preloadedItems={preloadedItems}
+				/>
 			) : (
-				<PanelEmpty>
+				<ListEmpty>
 					{breakdown.hasData
 						? "Nothing in this category in this period."
 						: "No categorised items in this period."}
-				</PanelEmpty>
+				</ListEmpty>
 			)}
-		</PanelCard>
-	);
-}
-
-/**
- * "By category" and "By subcategory" together: clicking a category bar
- * scopes the subcategory list beside it, exactly as picking it from that
- * panel's own menu does, so the two panels share one filter rather than each
- * keeping its own. Keyed by the caller on the period, like `SubcategoryPanel`
- * used to be — a period switch remounts this and the filter resets with it.
- */
-function CategoryPanels({
-	byCategory,
-	bySubcategory,
-	fromIso,
-	toIso,
-	period,
-	preloadedItems,
-}: {
-	byCategory: CategoryBreakdown;
-	bySubcategory: SubcategoryBreakdown;
-	fromIso: string;
-	toIso: string;
-	period: DashboardPeriod;
-	preloadedItems: Record<string, SubcategoryItem[]>;
-}) {
-	const [categoryId, setCategoryId] = useState("");
-
-	// A bar's own click is a toggle — clicking the active category again
-	// clears the filter, same as picking "All categories" from the menu.
-	function toggleCategory(id: string) {
-		setCategoryId((current) => (current === id ? "" : id));
-	}
-
-	return (
-		<>
-			<PanelCard title="By category" insetX="px-3 sm:px-4">
-				{byCategory.hasData ? (
-					<div>
-						<CategoryBars
-							bars={byCategory.bars}
-							activeCategoryId={categoryId}
-							onCategoryClick={toggleCategory}
-						/>
-					</div>
-				) : (
-					<PanelEmpty insetX="px-3 sm:px-4">
-						No spending in this period to break down.
-					</PanelEmpty>
-				)}
-			</PanelCard>
-
-			<SubcategoryPanel
-				breakdown={bySubcategory}
-				fromIso={fromIso}
-				toIso={toIso}
-				period={period}
-				preloadedItems={preloadedItems}
-				categoryId={categoryId}
-				onCategoryChange={setCategoryId}
-			/>
-		</>
+		</ListSection>
 	);
 }
 
@@ -512,14 +428,14 @@ type ReadyData = Extract<Route.ComponentProps["loaderData"], { ready: true }>;
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
 	// Rendered after both branches below, and out of the flow: it is fixed to
-	// the corner, so neither the chart nor the empty state — where discarding
+	// the corner, so neither the slip nor the empty state — where discarding
 	// your only-ever review lands — moves to make room for it.
 	const toast = <FlashToast toast={loaderData.toast} />;
 
 	if (!loaderData.ready) {
 		return (
 			<>
-				<DashboardEmptyState />
+				<FirstReceiptSlip />
 				{toast}
 			</>
 		);
@@ -541,12 +457,15 @@ function DashboardReady({ data }: { data: ReadyData }) {
 		customTo,
 		monthlySpending,
 		byStore,
+		totalSpentCents,
 		byCategory,
 		bySubcategory,
 		subcategoryPreload,
 		fromIso,
 		toIso,
-		caption,
+		datesText,
+		receiptCount,
+		itemCount,
 		pricePanel,
 	} = data;
 	const [searchParams] = useSearchParams();
@@ -568,6 +487,18 @@ function DashboardReady({ data }: { data: ReadyData }) {
 	// through unresolved so `/receipts` re-resolves the period itself.
 	const period: DashboardPeriod = { rangeParam, customFrom, customTo };
 
+	// The picked category belongs to the period it was picked in, so a switch
+	// clears it, coming back later included. Reset here rather than by a key: a
+	// key would remount the streamed Prices too, which keeps its last rows
+	// meanwhile.
+	const [categoryId, setCategoryId] = useState("");
+	const [filteredPeriod, setFilteredPeriod] = useState(periodKey);
+	if (filteredPeriod !== periodKey) {
+		setFilteredPeriod(periodKey);
+		setCategoryId("");
+	}
+	const title = describeSpendingTitle(rangeParam, rangeLabel);
+
 	function presetHref(range: string) {
 		return `?${withParams(searchParams, { range })}`;
 	}
@@ -579,71 +510,62 @@ function DashboardReady({ data }: { data: ReadyData }) {
 	});
 
 	return (
-		<>
-			<SpendingHeader
-				title={describeSpendingTitle(rangeParam, rangeLabel)}
-				totalCents={byCategory.totalCents}
-				caption={caption}
-				isReloading={isReloading}
-				headline={
-					monthlySpending?.kind === "comparison"
-						? monthlySpending.headline
-						: null
-				}
-				picker={
-					<DateRangePicker
-						activeId={rangeParam}
-						buttonLabel={rangeButtonLabel}
-						customFrom={customFrom}
-						customTo={customTo}
-						presetHref={presetHref}
-						customRangeParams={customRangeParams}
-					/>
-				}
-			/>
-			<main
-				aria-busy={isReloading}
-				className={`group/main mx-auto grid max-w-7xl grid-cols-1 gap-5 transition-opacity lg:grid-cols-2 ${
-					isReloading ? "opacity-60" : ""
-				}`}
-			>
-				{/* Four peer panels in the order they answer in — where the money
-				 * went beside what it bought, then where it was spent beside when —
-				 * a 2×2 from `lg` and that same order stacked below it. One weight
-				 * for all four: none is a footnote to another.
-				 *
-				 * Rows keep the grid's default `items-stretch`, so two panels side
-				 * by side are always one height, and an empty panel's body grows to
-				 * match its neighbour. A panel with nothing to show drops its meta
-				 * and renders `PanelEmpty`. */}
-				{/* The page's one drill-down: sixty rows that each open into a
-				 * product list, filterable from either panel. */}
-				<CategoryPanels
+		<DashboardFrame
+			title={title}
+			isReloading={isReloading}
+			picker={
+				<DateRangePicker
+					titleRow
+					activeId={rangeParam}
+					buttonLabel={rangeButtonLabel}
+					customFrom={customFrom}
+					customTo={customTo}
+					presetHref={presetHref}
+					customRangeParams={customRangeParams}
+				/>
+			}
+			slip={
+				<SpendingSlip
+					label={title}
+					totalCents={totalSpentCents}
+					receiptCount={receiptCount}
+					itemCount={itemCount}
+					datesText={datesText}
+					spending={monthlySpending}
+					categories={byCategory.bars}
+					activeCategoryId={categoryId}
+					// Clicking the active category again clears the filter, same as
+					// picking "All categories" from the menu.
+					onCategoryClick={(id) => setCategoryId(id === categoryId ? "" : id)}
+				/>
+			}
+		>
+			{/* Last 6 months has no comparison on its slip; its months are the
+			 * next thing to read. */}
+			{monthlySpending?.kind === "months" && (
+				<MonthlySpendingSection months={monthlySpending} />
+			)}
+			<ListColumns>
+				<TopSubcategories
 					key={periodKey}
-					byCategory={byCategory}
-					bySubcategory={bySubcategory}
+					breakdown={bySubcategory}
 					fromIso={fromIso}
 					toIso={toIso}
 					period={period}
 					preloadedItems={subcategoryPreload}
+					categoryId={categoryId}
+					onCategoryChange={setCategoryId}
 				/>
-
-				<PanelCard title="Where you shopped">
+				<ListSection title="Where you shopped">
 					{byStore.hasData ? (
-						<StoreList rows={byStore.rows} period={period} />
+						<StoreList key={periodKey} rows={byStore.rows} period={period} />
 					) : (
-						<PanelEmpty>No receipts in this period to group.</PanelEmpty>
+						<ListEmpty>No receipts in this period.</ListEmpty>
 					)}
-				</PanelCard>
-
-				<MonthlySpendingPanel
-					spending={monthlySpending}
-					className="lg:group-has-[[data-subs-expanded=true]]/main:col-span-2"
-				/>
-
-				<StreamedPriceHistoryPanel panel={pricePanel} loadKey={location.key} />
-			</main>
-		</>
+				</ListSection>
+			</ListColumns>
+			<StreamedPriceHistoryPanel panel={pricePanel} loadKey={location.key} />
+		</DashboardFrame>
 	);
 }
 

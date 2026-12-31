@@ -279,60 +279,42 @@ function planFor(rangeId: string, selected: Span, now: Date): ComparisonPlan {
 
 export interface ComparisonBar {
 	id: "comparison" | "selected";
-	/** Under the bar on a phone — "1–18 Aug", "Sept to date", "2025". */
+	/** Beside the bar — "1–18 Aug", "Jul", "2025". */
 	label: string;
-	/** Under the bar from `@md` — "1–18 Sept"; a year-long pair keeps its name. */
-	wideLabel: string;
-	/** The exact dates, for a screen reader — "1–17 Sept 2026". */
+	/** The exact dates — "1–17 Sept 2026". */
 	datesText: string;
-	/** Exact figure, with cents — printed above the bar; two columns leave room for it. */
+	/** Exact figure, with cents. */
 	valueText: string;
-	/** 0–1 of the chart's ceiling — the top tick. */
-	heightFraction: number;
-	inProgress: boolean;
+	/** 0–1 of the longer bar. */
+	widthFraction: number;
 	receiptCount: number;
 }
 
-export type StripKind = "above" | "below" | "same" | "info";
-
-export interface ComparisonStrip {
-	kind: StripKind;
-	/** The line: what state the period is in, then the difference and what it is measured against. */
-	sentence: string;
-	/** How many receipts each side rests on; `null` with nothing to compare. */
-	counts: string | null;
-	/** The comparison's exact dates, or why there is no comparison. */
-	detail: string | null;
-	/** The monthly average, once three months have closed; `null` before. */
-	note: string | null;
-	/**
-	 * What the strip says on a phone, where the header carries the difference:
-	 * "September is in progress." — or `null` to leave the strip out.
-	 */
-	compactSentence: string | null;
-}
-
-/** The header's box on a phone, under the total. */
-export interface ComparisonHeadline {
-	kind: Exclude<StripKind, "info">;
+/** The selected period set against its equivalent span. */
+export interface PeriodComparison {
+	kind: "comparison";
+	/** The comparison, then the selected period. */
+	bars: [ComparisonBar, ComparisonBar];
+	/** "€32.10, 33% below the same dates in November". */
 	sentence: string;
 	/** "1 receipt so far, 18 by this date in August". */
 	counts: string;
+	/** Both sides' exact dates — "1–18 Sept 2026 against 1–18 Aug 2026". */
 	detail: string;
+	/** The bars go by a name ("2025") that doesn't give their dates. */
+	namedBars: boolean;
+	/** The monthly average, once three months have closed; `null` before. */
+	note: string | null;
 }
 
-export interface PeriodComparison {
-	kind: "comparison";
-	/** One column with nothing to set it against, else the comparison then the selected period. */
-	bars: ComparisonBar[];
-	/** The scale down the left, zero first. */
-	ticks: ComparisonTick[];
-	strip: ComparisonStrip;
-	headline: ComparisonHeadline | null;
-	/** Under the panel's title — how the two spans were matched; `null` with nothing to match. */
-	subtitle: string | null;
-	/** Names the chart for assistive tech. */
-	chartLabel: string;
+/** A period with nothing to set it against. */
+export interface NoComparison {
+	kind: "alone";
+	/** Why, in one line — or how far back All time goes. */
+	reason: string;
+	/** The reason already says which days the period covers. */
+	reasonGivesDates: boolean;
+	note: string | null;
 }
 
 interface Totals {
@@ -346,27 +328,44 @@ interface Totals {
  */
 const between = (from: string, to: string) => `${from} – ${to}`;
 
-/** "1–18 Aug", "1 Jul – 18 Sept", "18 Sept 2025 – 17 Sept 2026"; whole months as "Jun – Aug". */
-function barSpan(span: Span): string {
-	const { from, to } = span;
-	const sameYear = from.getFullYear() === to.getFullYear();
-	if (isMonthStart(from) && isLastDayOfMonth(to)) {
-		if (monthIndex(from) === monthIndex(to)) return monthShort(from);
-		return sameYear
-			? between(monthShort(from), monthShort(to))
-			: between(
-					`${monthShort(from)} ${from.getFullYear()}`,
-					`${monthShort(to)} ${to.getFullYear()}`,
-				);
-	}
-	return dayRange(span, !sameYear);
+const isWholeMonths = ({ from, to }: Span) =>
+	isMonthStart(from) && isLastDayOfMonth(to);
+
+/** Whole months by name: "Aug", "Jun – Aug", "Dec 2025 – Feb 2026". */
+function monthRange({ from, to }: Span): string {
+	if (monthIndex(from) === monthIndex(to)) return monthShort(from);
+	return from.getFullYear() === to.getFullYear()
+		? between(monthShort(from), monthShort(to))
+		: between(
+				`${monthShort(from)} ${from.getFullYear()}`,
+				`${monthShort(to)} ${to.getFullYear()}`,
+			);
+}
+
+/**
+ * The two bars' labels, the comparison's first, in one style: by month only
+ * where both sides are whole months. "Nov" over "1–30 Dec" would read as two
+ * different kinds of period. "Same dates" always prints them.
+ */
+function dateLabels(
+	{ mode, selected }: ComparisonPlan,
+	comparison: Span,
+): [comparison: string, selected: string] {
+	const labelOf =
+		mode !== "same-dates-last-month" &&
+		isWholeMonths(comparison) &&
+		isWholeMonths(selected)
+			? monthRange
+			: (span: Span) =>
+					dayRange(span, span.from.getFullYear() !== span.to.getFullYear());
+	return [labelOf(comparison), labelOf(selected)];
 }
 
 /**
  * The names a year-long pair goes by, the comparison's first, or `null` to
  * label the bars by their dates. Two spans a year apart otherwise print
  * near-identical dates ("7 Jan – 31 Dec", "1 Jan – 25 Dec") or long ones
- * ("3 Mar 2025 – 31 Jan 2026"); the strip and the header still give them.
+ * ("3 Mar 2025 – 31 Jan 2026"); the slip's details still give them.
  *
  * "2025" and "2026" where each side sits in one calendar year: Year to date,
  * and Last 12 months in December. Any other month Last 12 months crosses a
@@ -422,7 +421,7 @@ function datesText(span: Span): string {
 	return `${text} ${to.getFullYear()}`;
 }
 
-/** "Average €42/month across Jun – Aug" over the months that have closed, or `null` until three have. */
+/** "Average €42.00 a month, Jun – Aug" over the months that have closed, or `null` until three have. */
 function monthlyAverageNote(
 	span: Span,
 	rows: MonthlySpendRow[],
@@ -459,57 +458,41 @@ function monthlyAverageNote(
 					`${monthShort(head)} ${head.getFullYear()}`,
 					`${monthShort(tail)} ${tail.getFullYear()}`,
 				);
-	return `Average ${formatCurrency(Math.round(total / count))}/month across ${range}.`;
+	return `Average ${formatCurrency(Math.round(total / count))} a month, ${range}`;
 }
 
-interface Wording {
-	/** Completes "€45.23 above …" in the strip. */
-	basis: string;
-	/** The same, in the header. */
-	headlineBasis: string;
-	subtitle: string;
-}
-
-function wordingFor(plan: ComparisonPlan, comparison: Span): Wording {
-	const days = daysIn(comparison.from, comparison.to);
+/** Completes "€45.23 above …". */
+function basisFor(plan: ComparisonPlan, comparison: Span): string {
 	switch (plan.mode) {
 		case "same-dates-last-month":
-			return {
-				basis: "the same dates last month",
-				headlineBasis: `the same dates in ${monthLong(comparison.from)}`,
-				subtitle: "Comparison uses the same dates each month.",
-			};
-		case "previous-month": {
-			const name = monthLong(comparison.from);
-			return {
-				basis: name,
-				headlineBasis: name,
-				subtitle: "Compared with the month before.",
-			};
-		}
-		case "previous-months": {
-			const basis = `the previous ${plan.months} months`;
-			return {
-				basis,
-				headlineBasis: basis,
-				subtitle: `Compared with the ${days} days before, the same length.`,
-			};
-		}
+			return `the same dates in ${monthLong(comparison.from)}`;
+		case "previous-month":
+			return monthLong(comparison.from);
+		case "previous-months":
+			return `the previous ${plan.months} months`;
 		case "same-dates-last-year":
-			return {
-				basis: "the same dates last year",
-				headlineBasis: "the same dates last year",
-				subtitle: "Comparison uses the same dates last year.",
-			};
+			return "the same dates last year";
 		default: {
-			const basis = `the previous ${days} days`;
-			return {
-				basis,
-				headlineBasis: basis,
-				subtitle: `Compared with the previous ${days} days.`,
-			};
+			const days = daysIn(comparison.from, comparison.to);
+			return days === 1 ? "the day before" : `the previous ${days} days`;
 		}
 	}
+}
+
+/** Why the period stands alone — see `NoComparison`. */
+function reasonAlone(plan: ComparisonPlan, firstReceiptDate: Date): string {
+	if (plan.rangeId === "all-time") {
+		const day = `${firstReceiptDate.getDate()} ${monthShort(firstReceiptDate)}`;
+		return `Every receipt since ${day} ${firstReceiptDate.getFullYear()}`;
+	}
+	if (plan.mode === "none") {
+		return plan.rangeId === "year-to-date"
+			? "Nothing to compare with: last year had no 29 February"
+			: "Nothing to compare with: last month was shorter";
+	}
+	return plan.comparison === null
+		? "No earlier spending to compare with yet"
+		: `No spending from ${basisFor(plan, plan.comparison)} to compare with`;
 }
 
 /**
@@ -555,194 +538,95 @@ export interface PeriodComparisonInput {
 	comparisonTotals: Totals | null;
 	/** The selected period's spend per month, for the average. */
 	monthlyRows: MonthlySpendRow[];
-	/** The biggest category, for a lifetime summary. */
-	topSpend: { label: string; cents: number } | null;
 	firstReceiptDate: Date;
 	now: Date;
 }
 
 /**
- * The panel's content, or `null` when the period has no receipts — the panel
- * says so itself and offers an upload.
- *
- * With nothing usable to compare against (All time, or a comparison span that
- * holds no receipts) it draws the period alone and says why, rather than print
- * "€X above €0".
+ * What the slip says under the total, or `null` when the period has no
+ * receipts. With nothing usable to compare against (All time, or a comparison
+ * span that holds no receipts) it says why, rather than print "€X above €0".
  */
 export function buildPeriodComparison({
 	plan,
 	selectedTotals,
 	comparisonTotals,
 	monthlyRows,
-	topSpend,
 	firstReceiptDate,
 	now,
-}: PeriodComparisonInput): PeriodComparison | null {
+}: PeriodComparisonInput): PeriodComparison | NoComparison | null {
 	if (plan.mode === "by-month") {
 		throw new Error("A by-month plan is drawn by buildMonthlyColumns");
 	}
 	if (selectedTotals.receiptCount === 0) return null;
 
-	const { selected } = plan;
-	const comparable =
-		plan.comparison !== null &&
-		comparisonTotals !== null &&
-		comparisonTotals.receiptCount > 0 &&
-		comparisonTotals.totalSpentCents > 0;
-	const comparison = comparable ? plan.comparison : null;
-
-	const selectedCents = selectedTotals.totalSpentCents;
-	const comparisonCents = comparable ? comparisonTotals.totalSpentCents : 0;
-	const { ticks, ceiling } = chartScale(
-		Math.max(selectedCents, comparisonCents),
-	);
-
-	const singleMonth =
-		monthIndex(selected.from) === monthIndex(selected.to) &&
-		plan.rangeId === "current-month";
-	const names = comparison ? yearLongLabels(plan, comparison) : null;
-	const selectedSpan = names?.[1] ?? barSpan(selected);
-	// Only this month, on a phone, says "to date" on the bar: a range's dates
-	// already end today, and the hatch and the strip say it is in progress.
-	const selectedLabel =
-		selected.inProgress && singleMonth
-			? `${monthShort(selected.from)} to date`
-			: selectedSpan;
-
-	const bar = (
-		id: ComparisonBar["id"],
-		span: Span,
-		label: string,
-		wideLabel: string,
-		totals: Totals,
-		inProgress: boolean,
-	): ComparisonBar => ({
-		id,
-		label,
-		wideLabel,
-		datesText: datesText(span),
-		valueText: formatCurrency(totals.totalSpentCents),
-		heightFraction: totals.totalSpentCents / ceiling,
-		inProgress,
-		receiptCount: totals.receiptCount,
-	});
-
-	const selectedBar = bar(
-		"selected",
-		selected,
-		selectedLabel,
-		selectedSpan,
-		selectedTotals,
-		selected.inProgress,
-	);
+	const { selected, comparison } = plan;
 	const note = plan.monthlyAverage
 		? monthlyAverageNote(selected, monthlyRows, firstReceiptDate, now)
 		: null;
 
-	const lead = selected.inProgress
-		? plan.rangeId === "year-to-date"
-			? "This year is in progress"
-			: `${monthLong(now)} is in progress`
-		: null;
-	const progressLine = lead ? `${lead}.` : null;
-
-	if (comparison === null || comparisonTotals === null) {
-		const summary =
-			plan.rangeId === "all-time"
-				? `${formatCurrency(selectedCents)} across ${describeCount(selectedTotals.receiptCount, "receipt")}`
-				: plan.mode === "none"
-					? "No equivalent dates to compare with"
-					: "No comparable period yet";
-		const detail =
-			plan.rangeId === "all-time"
-				? [
-						`From ${firstReceiptDate.getDate()} ${monthShort(firstReceiptDate)} ${firstReceiptDate.getFullYear()} to today`,
-						topSpend
-							? `Most spent: ${topSpend.label} · ${formatCurrency(topSpend.cents)}`
-							: null,
-					]
-						.filter(Boolean)
-						.join(" · ")
-				: plan.mode === "none"
-					? plan.rangeId === "year-to-date"
-						? "Last year had no 29 Feb."
-						: "Last month is shorter than this one."
-					: "Add more receipts to compare spending over time.";
+	if (
+		comparison === null ||
+		comparisonTotals === null ||
+		comparisonTotals.receiptCount === 0 ||
+		comparisonTotals.totalSpentCents <= 0
+	) {
 		return {
-			kind: "comparison",
-			bars: [selectedBar],
-			ticks,
-			strip: {
-				kind: "info",
-				sentence: lead ? `${lead}. ${summary}.` : `${summary}.`,
-				counts: null,
-				detail,
-				note,
-				compactSentence: `${summary}.`,
-			},
-			headline: null,
-			subtitle: null,
-			chartLabel: `Spend, ${datesText(selected)}`,
+			kind: "alone",
+			reason: reasonAlone(plan, firstReceiptDate),
+			reasonGivesDates: plan.rangeId === "all-time",
+			note,
 		};
 	}
 
-	const wording = wordingFor(plan, comparison);
-	const comparisonLabel = names?.[0] ?? barSpan(comparison);
+	const selectedCents = selectedTotals.totalSpentCents;
+	const comparisonCents = comparisonTotals.totalSpentCents;
+	const longest = Math.max(selectedCents, comparisonCents);
+	const bar = (
+		id: ComparisonBar["id"],
+		span: Span,
+		label: string,
+		totals: Totals,
+	): ComparisonBar => ({
+		id,
+		label,
+		datesText: datesText(span),
+		valueText: formatCurrency(totals.totalSpentCents),
+		widthFraction: Math.max(0, totals.totalSpentCents) / longest,
+		receiptCount: totals.receiptCount,
+	});
+	const names = yearLongLabels(plan, comparison);
+	const labels = names ?? dateLabels(plan, comparison);
+
 	const difference = selectedCents - comparisonCents;
 	const percent = Math.round((Math.abs(difference) / comparisonCents) * 100);
-	const kind: Exclude<StripKind, "info"> =
-		Math.abs(difference) <= comparisonCents * SAME_TOLERANCE
-			? "same"
-			: difference > 0
-				? "above"
-				: "below";
+	const basis = basisFor(plan, comparison);
 	const amount = formatCurrency(Math.abs(difference));
-	const showPercent =
-		kind !== "same" && percent > 0 && comparisonCents >= MIN_PERCENT_BASE_CENTS;
-	const measured = (basis: string) =>
-		kind === "same"
+	const direction = difference > 0 ? "above" : "below";
+	const showPercent = percent > 0 && comparisonCents >= MIN_PERCENT_BASE_CENTS;
+	const sentence =
+		Math.abs(difference) <= comparisonCents * SAME_TOLERANCE
 			? `About the same as ${basis}`
 			: showPercent
-				? `${amount}, ${percent}% ${kind} ${basis}`
-				: `${amount} ${kind} ${basis}`;
-	const counts = receiptCounts(
-		plan,
-		comparison,
-		selectedTotals.receiptCount,
-		comparisonTotals.receiptCount,
-	);
-	const detail = `Compared with ${datesText(comparison)}`;
+				? `${amount}, ${percent}% ${direction} ${basis}`
+				: `${amount} ${direction} ${basis}`;
 
 	return {
 		kind: "comparison",
-		ticks,
 		bars: [
-			bar(
-				"comparison",
-				comparison,
-				comparisonLabel,
-				comparisonLabel,
-				comparisonTotals,
-				false,
-			),
-			selectedBar,
+			bar("comparison", comparison, labels[0], comparisonTotals),
+			bar("selected", selected, labels[1], selectedTotals),
 		],
-		strip: {
-			kind,
-			sentence: `${lead ? `${lead} · ` : ""}${measured(wording.basis)}.`,
-			counts,
-			detail,
-			note,
-			compactSentence: progressLine,
-		},
-		headline: {
-			kind,
-			sentence: measured(wording.headlineBasis),
-			counts,
-			detail,
-		},
-		subtitle: wording.subtitle,
-		chartLabel: `Spend, ${datesText(selected)} against ${datesText(comparison)}`,
+		sentence,
+		counts: receiptCounts(
+			plan,
+			comparison,
+			selectedTotals.receiptCount,
+			comparisonTotals.receiptCount,
+		),
+		detail: `${datesText(selected)} against ${datesText(comparison)}`,
+		namedBars: names !== null,
+		note,
 	};
 }
 
@@ -764,20 +648,20 @@ export interface MonthColumn {
 	inProgress: boolean;
 }
 
-/** Last 6 months' panel content: one column per calendar month, oldest first. */
+/** Last 6 months: one column per calendar month, oldest first. */
 export interface MonthlyColumns {
 	kind: "months";
 	columns: MonthColumn[];
 	/** The scale down the left, zero first. */
 	ticks: ComparisonTick[];
 	/** The month in progress and the monthly average — `null` with neither to say. */
-	strip: ComparisonStrip | null;
+	note: string | null;
 	/** Names the chart for assistive tech. */
 	chartLabel: string;
 }
 
-/** What "Monthly spending" draws for a period. */
-export type MonthlySpending = PeriodComparison | MonthlyColumns;
+/** How a period reads: against another, alone, or month by month. */
+export type MonthlySpending = PeriodComparison | NoComparison | MonthlyColumns;
 
 export interface MonthlyColumnsInput {
 	plan: ComparisonPlan;
@@ -829,30 +713,19 @@ export function buildMonthlyColumns({
 	});
 
 	const progress = selected.inProgress
-		? `${monthLong(now)} is in progress.`
+		? `${monthLong(now)} is in progress`
 		: null;
-	const note = plan.monthlyAverage
+	const average = plan.monthlyAverage
 		? monthlyAverageNote(selected, monthlyRows, firstReceiptDate, now)
 		: null;
-	const lines = [progress, note].filter((line) => line !== null);
+	const notes = [progress, average].filter((note) => note !== null);
 
 	return {
 		kind: "months",
 		columns,
 		ticks,
-		strip:
-			lines.length === 0
-				? null
-				: {
-						kind: "info",
-						sentence: lines[0],
-						counts: null,
-						detail: null,
-						note: lines[1] ?? null,
-						// No header box carries anything for this view, so a phone gets
-						// the average too.
-						compactSentence: lines.join(" "),
-					},
+		// One of them is a caption; the two together are sentences.
+		note: notes.length > 1 ? `${notes.join(". ")}.` : (notes[0] ?? null),
 		chartLabel: `Spend by month, ${datesText(selected)}`,
 	};
 }

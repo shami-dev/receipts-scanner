@@ -11,10 +11,11 @@
  *
  * Products fall into four groups by what their headline store's prices say
  * (`groupPriceHistories`). The page draws a section for each
- * (`buildPricesPage`); the dashboard's panel (`buildPricePanel`) takes its few
- * cards from the top of the same order.
+ * (`buildPricesPage`); the dashboard's table (`buildPricePanel`) takes its few
+ * rows from the top of the same order.
  */
 
+import { monthKeysInRange } from "~/lib/date-range";
 import {
 	describeCount,
 	formatCurrency,
@@ -720,65 +721,41 @@ export function buildPricesPage(
 	};
 }
 
-/** The dashboard panel shows three cards, or six once there are six to show — never a ragged row. */
-export function pricePanelCardCount(available: number): number {
-	return available >= 6 ? 6 : Math.min(available, 3);
-}
+/** The dashboard's table is six rows at most; a phone shows the first three. */
+const PANEL_ROW_CAP = 6;
 
-export interface PricePanelCard {
+export interface PricePanelRow {
 	productId: string;
+	/** "Chicken breast". */
 	title: string;
-	/** The name on the receipt, or `null` when it's the same as the title. */
+	/** "per kg", or `null` for a price per item, which needs no saying. */
+	unitText: string | null;
+	/** The name on the receipt, where another row has the same title; else `null`. */
 	printedName: string | null;
-	unitLabel: string;
-	/** The headline store's latest regular price, or its range where packs vary in weight. */
-	priceText: string;
-	/** `priceText` is a range — wider than one price, so it's set smaller. */
-	isRange: boolean;
-	/** "€9.99 per l", or `null` with no size to work from. */
-	priceBySizeText: string | null;
+	/** The headline store, or `null` where the whole panel shares one. */
+	storeName: string | null;
+	/** The first regular price; `null` with only one to show. */
+	first: { priceText: string; monthText: string } | null;
+	/** The latest regular price, or a range where packs vary in weight. */
+	latestText: string;
+	kind: "price" | "offer" | "pack";
 	change: PriceCard["change"];
-	/**
-	 * The line under the price: "4% since May" beside the change arrow,
-	 * "Depends on the pack" where packs vary in weight, or "Latest price" /
-	 * "Offer price" while there's no change to show.
-	 */
-	summary: string;
-	/** "at MERCADONA". */
-	storeText: string;
-	/** The change in full, for a screen reader. */
+	/** What the row says, in full, for a screen reader. */
 	sentence: string;
-	/**
-	 * Months from the headline store's first purchase to its last; a point's
-	 * `monthIndex` is into this span.
-	 */
-	monthCount: number;
-	/** The sparkline's two ends, left and right — one when it spans a single month. */
-	ends: PricePanelEnd[];
-	/**
-	 * The headline store only, scaled to its own prices so a small move still
-	 * shows. A point per pack, and no segments, where packs vary in weight.
-	 */
-	points: PriceChartPoint[];
-	segments: PriceChartSegment[];
-}
-
-/** Under one end of a sparkline: the month, and the price plotted there. */
-export interface PricePanelEnd {
-	/** "2026-04" — tells the two ends apart, whatever their labels say. */
-	monthKey: string;
-	/**
-	 * "Apr", or "Nov 25" where the line crosses a year or lies wholly before
-	 * the page's latest one. Both ends name it, unlike `/prices`'s axis: with no
-	 * months between them, "Apr" to "May" would read as one month apart.
-	 */
-	monthLabel: string;
-	/** `null` where packs vary in weight: a price at each end would read as a change. */
-	priceText: string | null;
+	/** `monthIndex` is into the panel's shared months; `yFraction` is the row's own scale. */
+	points: Omit<PriceChartPoint, "offerOnly">[];
+	/** Packs that vary in weight are dots: a line between them would read as a trend. */
+	joined: boolean;
 }
 
 export interface PricePanel {
-	cards: PricePanelCard[];
+	rows: PricePanelRow[];
+	/** The one store behind every row, or `null` where they differ. */
+	storeName: string | null;
+	/** "May", where every row that has a first price starts in the same month. */
+	firstMonthText: string | null;
+	/** How many months the rows' lines share, first to last. */
+	monthCount: number;
 }
 
 /**
@@ -789,106 +766,137 @@ export interface PricePanel {
 const SPARKLINE_MIN_SPREAD = 0.1;
 
 /**
- * A sparkline's headline store, between 10% and 90% of its plot — on its own
- * prices' range, widened to at least `SPARKLINE_MIN_SPREAD` around their
- * average, so a small move draws as a small move and a flat line sits mid-plot.
- * All zero, there's no range even then, and the line still sits mid-plot.
+ * Where each price sits on its row's own scale, 0–1: the prices' range, widened
+ * to at least `SPARKLINE_MIN_SPREAD` around their average, so a small move
+ * draws as a small move and a flat line sits mid-plot. All zero, there's no
+ * range even then, and the line still sits mid-plot.
  */
-function sparklinePoints(
-	plotted: PlottedPrice[],
-	monthIndexOf: Map<string, number>,
-): PriceChartPoint[] {
-	const prices = plotted.map((p) => p.unitPriceCents);
+function sparklineScale(prices: number[]): (cents: number) => number {
 	const average = prices.reduce((sum, p) => sum + p, 0) / prices.length;
-	const lo = Math.min(
-		prices.reduce((min, p) => Math.min(min, p)),
-		average * (1 - SPARKLINE_MIN_SPREAD),
-	);
-	const hi = Math.max(
-		prices.reduce((max, p) => Math.max(max, p)),
-		average * (1 + SPARKLINE_MIN_SPREAD),
-	);
-	return plotted.map((p) => ({
-		monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
-		yFraction:
-			hi === lo ? 0.5 : 0.1 + (0.8 * (p.unitPriceCents - lo)) / (hi - lo),
-		offerOnly: p.offerOnly,
-	}));
+	const lo = Math.min(...prices, average * (1 - SPARKLINE_MIN_SPREAD));
+	const hi = Math.max(...prices, average * (1 + SPARKLINE_MIN_SPREAD));
+	return (cents) => (hi === lo ? 0.5 : (cents - lo) / (hi - lo));
 }
 
-/** The line under a panel card's price — see `PricePanelCard.summary`. */
-function panelSummary(
-	store: StorePriceHistory,
-	change: PriceCard["change"],
-	lastYear: number,
-): string {
-	if (store.packRange) return "Depends on the pack";
-	const solid = solidPoints(store);
-	if (solid.length === 0) return "Offer price";
-	if (change === null) return "Latest price";
-	return `${change.text} since ${sentenceMonth(solid[0].monthKey, lastYear)}`;
+/** The regular prices a row draws — or its offers, when it has nothing else. */
+function sparklinePrices(store: StorePriceHistory): PlottedPrice[] {
+	const plotted = plottedPrices(store);
+	const regular = plotted.filter((p) => !p.offerOnly);
+	return regular.length > 0 ? regular : plotted;
 }
 
-function buildPanelCard(
+function buildPanelRow(
 	history: ProductPriceHistory,
 	lastYear: number,
-): PricePanelCard {
+	monthIndexOf: Map<string, number>,
+): PricePanelRow {
 	const store = history.stores[0];
-	const headline = headlineOf(store, lastYear);
-	const priceBySize = priceBySizeOf(history);
-	const months = priceMonths([store], lastYear);
-	const points = sparklinePoints(
-		plottedPrices(store),
-		new Map(months.map((m, i) => [m.key, i])),
-	);
-	const first = store.points[0];
-	const last = store.points[store.points.length - 1];
-	const namesYears = spanNamesYears(
-		monthDate(first.monthKey),
-		monthDate(last.monthKey),
-		lastYear,
-	);
-	const ends = (months.length > 1 ? [first, last] : [first]).map(
-		(point): PricePanelEnd => ({
-			monthKey: point.monthKey,
-			monthLabel: shortMonth(monthDate(point.monthKey), namesYears),
-			priceText: store.packRange ? null : formatCurrency(point.unitPriceCents),
-		}),
-	);
+	const { priceText, change, sentence } = headlineOf(store, lastYear);
+	const solid = solidPoints(store);
+	const prices = sparklinePrices(store);
+	const yOf = sparklineScale(prices.map((p) => p.unitPriceCents));
+	const pack = store.packRange !== null;
 	return {
 		productId: history.productId,
 		...titlesOf(history),
-		unitLabel: cardUnitLabelOf(history),
-		isRange: store.packRange !== null,
-		priceBySizeText:
-			priceBySize && `${priceBySize.priceText} ${priceBySize.unitText}`,
-		...headline,
-		summary: panelSummary(store, headline.change, lastYear),
-		storeText: `at ${store.storeName}`,
-		monthCount: months.length,
-		ends,
-		points,
-		segments: store.packRange ? [] : segmentsOf(points, false),
+		unitText:
+			!pack && history.unit === "pieces" ? null : cardUnitLabelOf(history),
+		storeName: store.storeName,
+		first:
+			pack || solid.length < 2
+				? null
+				: {
+						priceText: formatCurrency(solid[0].unitPriceCents),
+						monthText: panelMonth(solid[0].monthKey, lastYear),
+					},
+		latestText: priceText,
+		kind: pack ? "pack" : solid.length === 0 ? "offer" : "price",
+		change,
+		sentence,
+		points: prices.map((p) => ({
+			monthIndex: monthIndexOf.get(p.monthKey) ?? 0,
+			yFraction: yOf(p.unitPriceCents),
+		})),
+		joined: !pack,
 	};
 }
 
+/** "May", or "May 2025" when it isn't the page's latest year. */
+function panelMonth(monthKey: string, lastYear: number): string {
+	const date = monthDate(monthKey);
+	return formatDate(
+		date,
+		LOCALE,
+		date.getFullYear() === lastYear
+			? { month: "short" }
+			: { month: "short", year: "numeric" },
+	);
+}
+
+/** The value every item shares, or `null` where they differ or there are none. */
+function sharedValue(values: string[]): string | null {
+	return new Set(values).size === 1 ? values[0] : null;
+}
+
 /**
- * The dashboard's "Prices" panel: compact cards for the first of `ranked`
+ * The dashboard's "Prices" table: the first few of `ranked`
  * (`rankPriceHistoryBySpend`) in the page's group order, so a price that
- * changed comes before one that didn't. Each plots only its headline store.
- * `null` when no product qualifies — the panel isn't drawn at all.
+ * changed gets in before one that didn't — then the biggest change first.
+ * Each row draws only its headline store, on one month axis for all of them,
+ * so the lines can be read down the table. `null` when no product qualifies —
+ * the section isn't drawn at all.
  */
 export function buildPricePanel(
 	ranked: ProductPriceHistory[],
 ): PricePanel | null {
 	if (ranked.length === 0) return null;
-	// Over every ranked product, as `/prices` reckons it, so a card's "since"
-	// month reads the same on both pages.
+	// Over every ranked product, as `/prices` reckons it, so a row names a year
+	// only where that page does.
 	const lastYear = latestYear(ranked);
 	const groups = groupPriceHistories(ranked, lastYear);
+	const changeOf = ({ stores }: ProductPriceHistory) =>
+		Math.abs(stores[0].changePercent ?? 0);
+	const shown = PRICE_GROUPS.flatMap((group) =>
+		groups[group].map((history) => ({ group, history })),
+	).slice(0, PANEL_ROW_CAP);
+	const histories = [
+		...shown
+			.filter(({ group }) => group === "changed")
+			.sort((a, b) => changeOf(b.history) - changeOf(a.history)),
+		...shown.filter(({ group }) => group !== "changed"),
+	].map(({ history }) => history);
+
+	const months = monthSpan(
+		histories.flatMap((h) =>
+			sparklinePrices(h.stores[0]).map((p) => p.monthKey),
+		),
+	);
+	const monthIndexOf = new Map(months.map((key, i) => [key, i]));
+	const rows = histories.map((h) => buildPanelRow(h, lastYear, monthIndexOf));
+	const storeName = sharedValue(histories.map((h) => h.stores[0].storeName));
+	const titles = rows.map((row) => row.title);
 	return {
-		cards: PRICE_GROUPS.flatMap((group) => groups[group])
-			.slice(0, pricePanelCardCount(ranked.length))
-			.map((history) => buildPanelCard(history, lastYear)),
+		rows: rows.map((row) => ({
+			...row,
+			storeName: storeName === null ? row.storeName : null,
+			printedName:
+				titles.filter((title) => title === row.title).length > 1
+					? row.printedName
+					: null,
+		})),
+		storeName,
+		firstMonthText: sharedValue(
+			rows.flatMap((row) => (row.first ? [row.first.monthText] : [])),
+		),
+		monthCount: months.length,
 	};
+}
+
+/** Every month from the earliest key to the latest, as "2026-05" keys. */
+function monthSpan(keys: string[]): string[] {
+	const sorted = [...keys].sort();
+	return monthKeysInRange(
+		monthDate(sorted[0]),
+		monthDate(sorted[sorted.length - 1]),
+	);
 }

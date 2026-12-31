@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canonicalStoreName, normalizeStoreName } from "~/lib/store-name";
+import {
+	canonicalStoreName,
+	displayStoreName,
+	normalizeStoreName,
+} from "~/lib/store-name";
 
 describe("normalizeStoreName", () => {
 	it("folds case", () => {
@@ -79,5 +83,25 @@ describe("canonicalStoreName", () => {
 		expect(canonicalStoreName(decomposed)).toBe(
 			canonicalStoreName("çontinente"),
 		);
+	});
+});
+
+describe("displayStoreName", () => {
+	it.each([
+		["LARKMOOR MARKET", "Larkmoor Market"],
+		["MERCEARIA DE SÃO BENTO", "Mercearia de São Bento"],
+		["A PADARIA DO BAIRRO", "A Padaria do Bairro"],
+		["MINIPREÇO - LOJA 421", "Minipreço - Loja 421"],
+		["SAINSBURY'S", "Sainsbury's"],
+		["O'BRIEN", "O'Brien"],
+		["BP", "BP"],
+		["M&S FOODHALL", "M&S Foodhall"],
+		["7-ELEVEN", "7-Eleven"],
+	])("prints %s as %s", (stored, shown) => {
+		expect(displayStoreName(stored)).toBe(shown);
+	});
+
+	it("leaves a name written in mixed case alone", () => {
+		expect(displayStoreName("Independent / other")).toBe("Independent / other");
 	});
 });

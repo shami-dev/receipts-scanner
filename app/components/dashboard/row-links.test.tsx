@@ -10,8 +10,9 @@ import { ItemList } from "./subcategory-list";
 
 const period = { rangeParam: "last-month", customFrom: "", customTo: "" };
 
-/** The link itself stretches; `row-link-host` alone leaves the row dead. */
-const STRETCHED_LINK = /<a [^>]*class="(?:[^"]* )?row-link[ "]/;
+/** The link is the row: nothing sits beside it in the `<li>`. */
+const WHOLE_ROW_LINK =
+	/^[^>]*><a [^>]*class="(?:[^"]* )?row-wash[ "].*<\/a><\/li>/;
 
 function renderRows(element: ReactElement): string[] {
 	const Stub = createRoutesStub([{ path: "/", Component: () => element }]);
@@ -36,11 +37,10 @@ describe("StoreList", () => {
 				period={period}
 			/>,
 		);
-		expect(named).toContain("row-link-host");
-		expect(named).toMatch(STRETCHED_LINK);
+		expect(named).toMatch(WHOLE_ROW_LINK);
 		expect(named.match(/<a /g)).toHaveLength(1);
 		expect(named).toContain("chain=MERCADO+VERDE");
-		expect(grouped).not.toContain("row-link");
+		expect(named).toContain("Mercado Verde");
 		expect(grouped).not.toContain("<a ");
 	});
 });
@@ -60,15 +60,14 @@ describe("ItemList", () => {
 				onRetry={() => undefined}
 			/>,
 		);
-		expect(rows[0]).toContain("row-link-host");
-		expect(rows[0]).toMatch(STRETCHED_LINK);
+		expect(rows[0]).toMatch(WHOLE_ROW_LINK);
 		expect(rows[0].match(/<a /g)).toHaveLength(1);
 		expect(rows[0]).toContain("productType=type-0");
 		expect(rows[0].replace(/<[^>]*>/g, "")).toContain(
-			"View receipt for Product 0",
+			"View receipts for Product 0",
 		);
 		// "+1 more product" leads nowhere.
 		expect(rows.at(-1)).toContain("+1 more product");
-		expect(rows.at(-1)).not.toContain("row-link");
+		expect(rows.at(-1)).not.toContain("<a ");
 	});
 });

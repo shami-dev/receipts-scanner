@@ -14,6 +14,19 @@ export function formatCurrency(
 	return formatter.format(cents / 100);
 }
 
+const amountFormatter = new Intl.NumberFormat("en-GB", {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+
+/**
+ * "17.57" — an amount without its sign, for a column under a total that
+ * already names the currency, as a printed receipt has it.
+ */
+export function formatAmount(cents: number): string {
+	return amountFormatter.format(cents / 100);
+}
+
 /**
  * Whole units, no cents — "450 €". For marks that only give a scale, like an
  * axis tick or a reference line's label; any figure a reader adds up or
@@ -119,6 +132,14 @@ export function formatReceiptDate(
 export function formatDateRangeCompact(from: Date, to: Date): string {
 	const sameYear = from.getFullYear() === to.getFullYear();
 	const sameMonth = sameYear && from.getMonth() === to.getMonth();
+
+	if (sameMonth && from.getDate() === to.getDate()) {
+		return formatDate(to, "en-GB", {
+			day: "numeric",
+			month: "short",
+			year: "numeric",
+		});
+	}
 
 	if (sameMonth) {
 		const day = formatDate(from, "en-GB", { day: "numeric" });

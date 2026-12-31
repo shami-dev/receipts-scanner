@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link, useFetcher } from "react-router";
-import { ExpandToggle } from "~/components/dashboard/expand-toggle";
+import { CategorySwatch } from "~/components/dashboard/category-swatch";
 import { CaretRightIcon } from "~/components/icons";
+import { LIST_ROW, ListToggle } from "~/components/ui/list-section";
 import { CATEGORY_COLOR_VAR, UNCATEGORISED } from "~/lib/category-visuals";
 import { formatCurrency, formatShareLabel } from "~/lib/format";
 import type { DashboardPeriod } from "~/lib/receipts-link";
@@ -42,31 +43,21 @@ interface SubcategoryListProps {
 /** Products listed inside an expanded row before the tail is summarised. */
 const ITEM_CAP = 8;
 
-/** The row's category colour swatch — the same hue By category uses. */
-function CategorySquare({ row }: { row: SubcategoryRow }) {
-	const colorVar = row.swatchCategoryId
-		? CATEGORY_COLOR_VAR[row.swatchCategoryId]
-		: UNCATEGORISED.colorVar;
-	return (
-		<span
-			aria-hidden="true"
-			className="h-3 w-3 shrink-0 rounded-xs"
-			style={{ background: `var(${colorVar})` }}
-		/>
-	);
-}
+/**
+ * One set of columns for a row and the products under it — swatch, name,
+ * amount, share, caret — so an open row's figures run down the same lines.
+ */
+const COLUMNS =
+	"grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto_2rem_0.75rem] items-center gap-x-3 text-left text-sm";
 
 /**
- * "By subcategory" — the period's subcategories ranked by spend, each row
+ * "Top subcategories" — the period's subcategories ranked by spend, each row
  * expandable into the products behind it.
  *
  * The expansion is the only thing on the dashboard that drills. Everything
  * else the page shows is a whole; this is the one place a reader can ask "what
  * *is* that €71.60 of cheese", and the answer arrives in place rather than on
  * another screen, so the ranking it came from stays on the page beside it.
- *
- * Rows are ranked by spend; the swatch carries the category's colour and the
- * printed amount and share carry the numbers.
  *
  * A visible row's products come from `preloadedItems` (shipped with the page
  * for the initial top rows) or, failing that, from its own fetcher
@@ -91,13 +82,8 @@ export function SubcategoryList({
 	const hidden = rows.length - cap;
 
 	return (
-		// `data-subs-expanded` is read by the dashboard grid (`:has()`), which
-		// reflows into a bento when the full list is open.
-		<div
-			data-subs-expanded={showAll && hidden > 0}
-			className="flex flex-col overflow-hidden rounded-b-box"
-		>
-			<ul className="flex flex-col divide-y divide-hairline">
+		<>
+			<ul>
 				{visible.map((row) => (
 					<SubcategoryListRow
 						key={row.id}
@@ -111,13 +97,13 @@ export function SubcategoryList({
 				))}
 			</ul>
 			{hidden > 0 && (
-				<ExpandToggle
+				<ListToggle
 					expanded={showAll}
 					onToggle={() => setShowAll((v) => !v)}
 					collapsedLabel={`Show all ${rows.length} subcategories`}
 				/>
 			)}
-		</div>
+		</>
 	);
 }
 
@@ -143,9 +129,6 @@ function SubcategoryListRow({
 }) {
 	const [open, setOpen] = useState(false);
 	const fetcher = useFetcher<SubcategoryItemsResponse | { error: string }>();
-	// One right-pointing caret that turns down, on the same transition as
-	// `ExpandToggle`'s, rather than swapping between two icons.
-	const caretClass = `h-4 w-4 text-base-content/70 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`;
 	const preloaded = preloadedItems[row.id];
 
 	// Started on hover/focus (to have the products ready by the time a click
@@ -170,65 +153,40 @@ function SubcategoryListRow({
 	}
 
 	return (
-		<li>
-			{/* Phone row: name and caret on one line, amount + share on the
-			 * next ("45% of total") — there is no room for a
-			 * separate share column at this width, and two figures side by
-			 * side would read as unrelated numbers rather than "this much,
-			 * that share". "of total" (not the category) because the share
-			 * is against the whole period, the same denominator the desktop
-			 * row and By category use — several subcategories in one
-			 * category legitimately sum to less than 100%. */}
+		<li className={LIST_ROW}>
 			<button
 				type="button"
 				aria-expanded={open}
-				aria-controls={regionId}
+				aria-controls={open ? regionId : undefined}
 				onClick={() => {
 					ensureLoaded();
 					setOpen((v) => !v);
 				}}
 				onPointerEnter={ensureLoaded}
 				onFocus={ensureLoaded}
-				// Full-bleed rows divided by hairlines, like By category, so
-				// the hover wash runs edge to edge; `px-4` is the header's inset.
-				className="focus-ring-inset flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:hidden cursor-pointer"
+				// Over the row's own hairline, so the two make 44px together.
+				className={`row-wash -mb-px min-h-11 cursor-pointer ${COLUMNS}`}
 			>
-				<CategorySquare row={row} />
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="truncate text-sm leading-5">{row.name}</span>
-					<span className="truncate text-base-content/70 text-sm leading-5">
-						{formatCurrency(row.totalCents)} ·{" "}
-						{formatShareLabel(row.sharePercent)} of total
-					</span>
-				</span>
-				<CaretRightIcon
-					aria-hidden="true"
-					className={`shrink-0 ${caretClass}`}
+				<CategorySwatch
+					colorVar={
+						row.swatchCategoryId
+							? CATEGORY_COLOR_VAR[row.swatchCategoryId]
+							: UNCATEGORISED.colorVar
+					}
 				/>
-			</button>
-			{/* Desktop/tablet row: swatch, name, amount and share each
-			 * their own column, full-bleed like the phone row. */}
-			<button
-				type="button"
-				aria-expanded={open}
-				aria-controls={regionId}
-				onClick={() => {
-					ensureLoaded();
-					setOpen((v) => !v);
-				}}
-				onPointerEnter={ensureLoaded}
-				onFocus={ensureLoaded}
-				className="focus-ring-inset hidden w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-wash sm:grid sm:grid-cols-[0.75rem_minmax(0,1fr)_5rem_3rem_1rem] cursor-pointer"
-			>
-				<CategorySquare row={row} />
-				<span className="min-w-0 truncate text-base leading-5">{row.name}</span>
-				<span className="text-right font-mono text-sm tabular-nums">
+				<span>{row.name}</span>
+				<span className="font-mono tabular-nums">
 					{formatCurrency(row.totalCents)}
 				</span>
-				<span className="text-right font-mono text-base-content/70 text-sm tabular-nums">
+				<span className="text-right font-mono text-base-content/80 text-xs tabular-nums">
 					{formatShareLabel(row.sharePercent)}
 				</span>
-				<CaretRightIcon aria-hidden="true" className={caretClass} />
+				{/* One right-pointing caret that turns down, on the same transition
+				 * as `ListToggle`'s, rather than swapping between two icons. */}
+				<CaretRightIcon
+					aria-hidden="true"
+					className={`h-3 w-3 text-base-content/80 transition-transform duration-250 ease-in-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+				/>
 			</button>
 			{open && (
 				<div
@@ -237,9 +195,7 @@ function SubcategoryListRow({
 					// opened (the preload hasn't resolved yet) updates in place
 					// with no focus move to announce it.
 					aria-live="polite"
-					// `pl-10` is the row's `px-4` + the 12px swatch + its
-					// `gap-3`, so the products start under the row's name.
-					className="bg-wash py-4 pr-4 pl-10"
+					className="pb-2"
 				>
 					<ItemList expansion={expansion} period={period} onRetry={retry} />
 				</div>
@@ -270,64 +226,64 @@ export function ItemList({
 	onRetry: () => void;
 }) {
 	if (expansion.status === "loading") {
-		return <p className="text-base-content/70 text-sm">Loading products…</p>;
+		return <ItemNote>Loading products…</ItemNote>;
 	}
 	if (expansion.status === "error") {
 		return (
-			<p className="text-error text-sm">
-				Couldn't load these products.{" "}
-				<button type="button" onClick={onRetry} className="text-link">
+			<ItemNote>
+				<span className="text-error">Couldn't load these products.</span>{" "}
+				<button
+					type="button"
+					onClick={onRetry}
+					className="focus-ring min-h-11 cursor-pointer rounded-field font-medium text-base-content hover:underline"
+				>
 					Try again
 				</button>
-			</p>
+			</ItemNote>
 		);
 	}
 	if (expansion.items.length === 0) {
-		return (
-			<p className="text-base-content/70 text-sm">
-				No products on record for this subcategory.
-			</p>
-		);
+		return <ItemNote>No products on record for this subcategory.</ItemNote>;
 	}
 
 	const shown = expansion.items.slice(0, ITEM_CAP);
 	const rest = expansion.items.length - shown.length;
 
 	return (
-		// Out over the band's own padding, which each row takes on instead, so a
-		// row's hover runs edge to edge and its text stays put.
-		<ul className="-my-2 -mr-4 -ml-10 flex flex-col">
+		<ul>
 			{shown.map((item) => (
-				<li key={item.id} className="row-link-host py-2 pr-4 pl-10 text-sm">
-					{/* One layout at every width: the name on its own line, then price,
-					 * count and the receipt link underneath. A long product name and the
-					 * figures both want the full width, and truncating the name to fit
-					 * them on one line loses the thing the row exists to say. */}
-					<div className="flex flex-col gap-2">
-						<span className="truncate">{item.name}</span>
-						<div className="flex items-center justify-between gap-3">
-							<span className="flex items-baseline gap-3 font-mono tabular-nums">
-								{formatCurrency(item.totalCents)}
-								<span className="text-base-content/70">
-									×{item.purchaseCount}
-								</span>
-							</span>
-							<Link
-								to={receiptsHrefForProductType(item.id, period)}
-								prefetch="intent"
-								className="row-link text-link shrink-0 text-base-content/70"
-							>
-								View receipt<span className="sr-only"> for {item.name}</span>
-							</Link>
-						</div>
-					</div>
+				<li key={item.id}>
+					<Link
+						to={receiptsHrefForProductType(item.id, period)}
+						prefetch="intent"
+						className={`row-wash min-h-11 py-1 lg:min-h-9 ${COLUMNS}`}
+					>
+						<span className="wrap-anywhere col-start-2">
+							<span className="sr-only">View receipts for </span>
+							{item.name}
+						</span>
+						<span className="font-mono tabular-nums">
+							{formatCurrency(item.totalCents)}
+						</span>
+						<span className="text-right font-mono text-base-content/80 text-xs tabular-nums">
+							×{item.purchaseCount}
+						</span>
+					</Link>
 				</li>
 			))}
 			{rest > 0 && (
-				<li className="py-2 pr-4 pl-10 text-base-content/70 text-xs">
-					+{rest} more {rest === 1 ? "product" : "products"}, smaller than these
+				<li>
+					<ItemNote>
+						+{rest} more {rest === 1 ? "product" : "products"}, smaller than
+						these
+					</ItemNote>
 				</li>
 			)}
 		</ul>
 	);
+}
+
+/** A line under an open row, starting where its name does. */
+function ItemNote({ children }: { children: ReactNode }) {
+	return <p className="py-2 pl-6 text-base-content/80 text-sm">{children}</p>;
 }

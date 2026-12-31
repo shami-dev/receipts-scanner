@@ -7,6 +7,9 @@ import { PresetMenu } from "./preset-menu";
 // The calendar is most of this control's code and few visits open it, so it is
 // fetched when the popover opens — ahead of the "Custom range…" click.
 const importCalendar = () => import("./custom-range-panel");
+/** A custom range across two years: on a phone it needs the calendar glyph's room. */
+const LONG_LABEL = 22;
+
 type Calendar = Awaited<ReturnType<typeof importCalendar>>["CustomRangePanel"];
 
 /**
@@ -32,6 +35,12 @@ interface DateRangePickerProps {
 	presetHref: (id: string) => string;
 	/** The page's current params with `range`/`from`/`to` stripped — carried as the custom-range form's hidden fields so the rest of the query survives the submit. */
 	customRangeParams: URLSearchParams;
+	/**
+	 * The dashboard's title row: 36px from `lg` and 44px below it, a lighter face
+	 * and caret, and a label that shortens rather than widen the row. Without it,
+	 * the 32px control of a filter toolbar.
+	 */
+	titleRow?: boolean;
 }
 
 export function DateRangePicker({
@@ -41,6 +50,7 @@ export function DateRangePicker({
 	customTo,
 	presetHref,
 	customRangeParams,
+	titleRow = false,
 }: DateRangePickerProps) {
 	const [open, setOpen] = useState(false);
 	const [view, setView] = useState<"presets" | "calendar">("presets");
@@ -148,12 +158,18 @@ export function DateRangePicker({
 		flushSync(() => setOpen(false));
 	}
 
+	const longLabel = titleRow && buttonLabel.length > LONG_LABEL;
+
 	return (
-		<div className="relative shrink-0">
+		<div className={`relative ${longLabel ? "min-w-0" : "shrink-0"}`}>
 			<button
 				ref={triggerRef}
 				type="button"
-				className="field-trigger focus-ring max-sm:min-h-11 cursor-pointer gap-2 whitespace-nowrap font-semibold text-sm"
+				className={`field-trigger focus-ring max-w-full cursor-pointer gap-2 whitespace-nowrap text-sm ${
+					titleRow
+						? "min-h-11 font-medium lg:min-h-9"
+						: "max-sm:min-h-11 font-semibold"
+				}`}
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				aria-controls={open ? panelId : undefined}
@@ -169,10 +185,16 @@ export function DateRangePicker({
 					}
 				}}
 			>
-				<CalendarBlankIcon aria-hidden className="h-4 w-4" />
+				<CalendarBlankIcon
+					aria-hidden
+					className={`h-4 w-4 shrink-0 ${longLabel ? "max-sm:hidden" : ""}`}
+				/>
 				<span className="sr-only">Date range: </span>
-				{buttonLabel}
-				<CaretDownIcon aria-hidden className="h-4 w-4" />
+				<span className="truncate">{buttonLabel}</span>
+				<CaretDownIcon
+					aria-hidden
+					className={`shrink-0 ${titleRow ? "h-3 w-3" : "h-4 w-4"}`}
+				/>
 			</button>
 
 			{open && (

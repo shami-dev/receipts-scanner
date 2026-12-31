@@ -140,44 +140,77 @@ function build(
 		selectedTotals: selected,
 		comparisonTotals: comparison,
 		monthlyRows,
-		topSpend: { label: "Produce", cents: 4_700 },
 		firstReceiptDate: first,
 		now,
 	});
 }
 
+/** The same, where the case is known to have something to compare with. */
+function compare(...args: Parameters<typeof build>) {
+	const built = build(...args);
+	if (built?.kind !== "comparison") throw new Error("nothing to compare");
+	return built;
+}
+
+/** Why a period stands alone. */
+function reasonOf(...args: Parameters<typeof build>) {
+	const built = build(...args);
+	if (built?.kind !== "alone") throw new Error("not alone");
+	return built.reason;
+}
+
+const labels = (c: ReturnType<typeof compare>) => c.bars.map((b) => b.label);
+
 describe("buildPeriodComparison", () => {
 	const thisMonthPlan = plan("current-month", thisMonth);
 
-	it("labels this month's bars with exact dates and says it is in progress", () => {
-		const c = build(thisMonthPlan, totals(5_627, 3), totals(1_104, 1));
-		expect(c?.bars.map((b) => b.label)).toEqual(["1–18 Aug", "Sept to date"]);
-		expect(c?.bars.map((b) => b.wideLabel)).toEqual(["1–18 Aug", "1–18 Sept"]);
-		expect(c?.bars[1]).toMatchObject({
-			datesText: "1–18 Sept 2026",
-			inProgress: true,
-			heightFraction: 5_627 / 6_000,
-		});
-		expect(c?.strip).toMatchObject({
-			kind: "above",
-			sentence: `September is in progress · ${formatCurrency(4_523)} above the same dates last month.`,
-			detail: "Compared with 1–18 Aug 2026",
-			compactSentence: "September is in progress.",
-		});
-		expect(c?.headline).toEqual({
-			kind: "above",
+	it("sets this month's dates over the same ones last month", () => {
+		const c = compare(thisMonthPlan, totals(5_627, 3), totals(1_104, 1));
+		expect(c).toMatchObject({
 			sentence: `${formatCurrency(4_523)} above the same dates in August`,
 			counts: "3 receipts so far, 1 by this date in August",
-			detail: "Compared with 1–18 Aug 2026",
+			detail: "1–18 Sept 2026 against 1–18 Aug 2026",
+			namedBars: false,
 		});
+		expect(c.bars).toEqual([
+			{
+				id: "comparison",
+				label: "1–18 Aug",
+				datesText: "1–18 Aug 2026",
+				valueText: formatCurrency(1_104),
+				widthFraction: 1_104 / 5_627,
+				receiptCount: 1,
+			},
+			{
+				id: "selected",
+				label: "1–18 Sept",
+				datesText: "1–18 Sept 2026",
+				valueText: formatCurrency(5_627),
+				widthFraction: 1,
+				receiptCount: 3,
+			},
+		]);
+	});
+
+	it("prints the dates on both bars where they cover the whole of last month", () => {
+		const day = new Date(2026, 11, 30);
+		const c = compare(
+			plan("current-month", { from: new Date(2026, 11, 1), to: day }, day),
+			totals(6_598, 3),
+			totals(9_808, 4),
+		);
+		expect(labels(c)).toEqual(["1–30 Nov", "1–30 Dec"]);
+		expect(c.detail).toBe("1–30 Dec 2026 against November 2026");
+		expect(c.sentence).toBe(
+			`${formatCurrency(3_210)}, 33% below the same dates in November`,
+		);
+		expect(c.bars[0].widthFraction).toBe(1);
 	});
 
 	describe("receipt counts", () => {
 		const counts = (p: ComparisonPlan, selected = 1, comparison = 18) => {
-			const c = build(p, totals(1_500, selected), totals(30_000, comparison));
-			// Both sizes say the same thing: the header's box, the panel's strip.
-			expect(c?.strip.counts).toBe(c?.headline?.counts);
-			return c?.headline?.counts;
+			return compare(p, totals(1_500, selected), totals(30_000, comparison))
+				.counts;
 		};
 		const at = (id: string, from: Date, to: Date) => plan(id, { from, to }, to);
 
@@ -248,162 +281,122 @@ describe("buildPeriodComparison", () => {
 		});
 
 		it("says them whatever the difference reads as", () => {
-			const same = build(thisMonthPlan, totals(9_850, 3), totals(9_800, 2));
-			expect(same?.headline).toMatchObject({
-				kind: "same",
-				counts: "3 receipts so far, 2 by this date in August",
-			});
+			const same = compare(thisMonthPlan, totals(9_850, 3), totals(9_800, 2));
+			expect(same.counts).toBe("3 receipts so far, 2 by this date in August");
 		});
-
-		it("says none with nothing to compare", () => {
-			for (const none of [null, totals(0, 0)]) {
-				const c = build(thisMonthPlan, totals(1_500, 1), none);
-				expect(c?.headline).toBeNull();
-				expect(c?.strip.counts).toBeNull();
-			}
-		});
-	});
-
-	it("scales the columns against a ceiling above the taller one", () => {
-		const c = build(thisMonthPlan, totals(5_627, 3), totals(1_104, 1));
-		expect(c?.ticks.map((t) => t.label)).toEqual(["€0", "€20", "€40", "€60"]);
-		expect(c?.ticks.at(-1)?.fraction).toBe(1);
-		expect(c?.bars[0].heightFraction).toBeCloseTo(1_104 / 6_000);
 	});
 
 	it("withholds the percentage on a small base and a rounded-to-zero one", () => {
 		expect(1_104).toBeLessThan(MIN_PERCENT_BASE_CENTS);
 		expect(
-			build(thisMonthPlan, totals(5_627), totals(1_104))?.strip.sentence,
+			compare(thisMonthPlan, totals(5_627), totals(1_104)).sentence,
 		).not.toMatch(/%/);
-		const tiny = build(thisMonthPlan, totals(50_030), totals(50_000));
-		expect(tiny?.strip.sentence).not.toMatch(/%/);
+		const tiny = compare(thisMonthPlan, totals(50_030), totals(50_000));
+		expect(tiny.sentence).not.toMatch(/%/);
 	});
 
 	it("prints a whole-number percentage on a sound base", () => {
-		const c = build(thisMonthPlan, totals(6_000), totals(4_000));
-		expect(c?.headline?.sentence).toBe(
+		const c = compare(thisMonthPlan, totals(6_000), totals(4_000));
+		expect(c.sentence).toBe(
 			`${formatCurrency(2_000)}, 50% above the same dates in August`,
 		);
 	});
 
 	it("reads below", () => {
-		const c = build(thisMonthPlan, totals(4_200), totals(9_800));
-		expect(c?.strip.kind).toBe("below");
-		expect(c?.headline?.sentence).toContain("57% below");
+		const c = compare(thisMonthPlan, totals(4_200), totals(9_800));
+		expect(c.sentence).toContain("57% below");
 	});
 
 	it("reads about the same within 1%", () => {
-		const c = build(thisMonthPlan, totals(9_850), totals(9_800));
-		expect(c?.strip.kind).toBe("same");
-		expect(c?.headline?.sentence).toBe(
-			"About the same as the same dates in August",
-		);
+		const c = compare(thisMonthPlan, totals(9_850), totals(9_800));
+		expect(c.sentence).toBe("About the same as the same dates in August");
 	});
 
-	it("labels a last-month comparison by month, both complete", () => {
-		const c = build(
+	it("draws no negative bar for a period that came out as a refund", () => {
+		const c = compare(thisMonthPlan, totals(-500, 1), totals(9_800));
+		expect(c.bars.map((b) => b.widthFraction)).toEqual([1, 0]);
+	});
+
+	it("labels a last-month comparison by month", () => {
+		const c = compare(
 			plan("last-month", lastMonth),
 			totals(666, 1),
 			totals(1_075, 1),
 		);
-		expect(c?.bars.map((b) => b.label)).toEqual(["Jul", "Aug"]);
-		expect(c?.bars.every((b) => !b.inProgress)).toBe(true);
-		expect(c?.strip.sentence).toBe(`${formatCurrency(409)} below July.`);
-		expect(c?.strip.compactSentence).toBeNull();
+		expect(labels(c)).toEqual(["Jul", "Aug"]);
+		expect(c.sentence).toBe(`${formatCurrency(409)} below July`);
 	});
 
 	it("names the previous days for a rolling window", () => {
-		const c = build(
+		const c = compare(
 			plan("last-30-days", { from: new Date(2026, 7, 20), to: now }),
 			totals(23_870),
 			totals(21_000),
 		);
-		expect(c?.bars.map((b) => b.label)).toEqual([
-			"21 Jul – 19 Aug",
-			"20 Aug – 18 Sept",
-		]);
-		expect(c?.strip.sentence).toContain("above the previous 30 days.");
+		expect(labels(c)).toEqual(["21 Jul – 19 Aug", "20 Aug – 18 Sept"]);
+		expect(c.sentence).toContain("above the previous 30 days");
 	});
 
-	it("marks year to date in progress and names the year before", () => {
-		const c = build(
-			plan("year-to-date", { from: new Date(2026, 0, 1), to: now }),
-			totals(284_000),
-			totals(260_500),
+	it("names a month only where both sides are whole ones", () => {
+		// 30 days to 30 December: the 30 before are all of November.
+		const day = new Date(2026, 11, 30);
+		const c = compare(
+			plan("last-30-days", { from: new Date(2026, 11, 1), to: day }, day),
+			totals(6_598),
+			totals(9_808),
 		);
-		expect(c?.strip.sentence).toMatch(/^This year is in progress · /);
-		expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
+		expect(labels(c)).toEqual(["1–30 Nov", "1–30 Dec"]);
+	});
+
+	it("names the day before for a single day", () => {
+		const day = new Date(2026, 7, 28);
+		const c = compare(
+			plan("custom", { from: day, to: day }),
+			totals(3_000),
+			totals(2_500),
+		);
+		expect(c.sentence).toContain("above the day before");
+		expect(labels(c)).toEqual(["27 Aug", "28 Aug"]);
 	});
 
 	describe("year-long labels", () => {
-		const bars = (id: string, from: Date, to: Date) => {
-			const c = buildPeriodComparison({
-				plan: plan(id, { from, to }, to),
-				selectedTotals: totals(93_779, 82),
-				comparisonTotals: totals(329, 1),
-				monthlyRows: [],
-				topSpend: null,
-				firstReceiptDate: first,
-				now: to,
-			});
-			// Both sizes print the same label.
-			expect(c?.bars.map((b) => b.wideLabel)).toEqual(
-				c?.bars.map((b) => b.label),
-			);
-			return c;
-		};
+		const named = (id: string, from: Date, to: Date) =>
+			compare(plan(id, { from, to }, to), totals(93_779, 82), totals(329, 1));
 
-		it("names the years for year to date, and keeps the dates in the strip", () => {
-			const c = bars("year-to-date", new Date(2026, 0, 1), now);
-			expect(c?.bars.map((b) => b.label)).toEqual(["2025", "2026"]);
-			expect(c?.bars[0].datesText).toBe("1 Jan – 18 Sept 2025");
-			expect(c?.strip.detail).toBe("Compared with 1 Jan – 18 Sept 2025");
+		it("names the years for year to date, and keeps the dates in the detail", () => {
+			const c = named("year-to-date", new Date(2026, 0, 1), now);
+			expect(labels(c)).toEqual(["2025", "2026"]);
+			expect(c.namedBars).toBe(true);
+			expect(c.bars[0].datesText).toBe("1 Jan – 18 Sept 2025");
+			expect(c.detail).toBe(
+				"1 Jan – 18 Sept 2026 against 1 Jan – 18 Sept 2025",
+			);
 		});
 
 		it("names the years for last 12 months in December", () => {
-			const c = bars("12months", new Date(2026, 0, 1), new Date(2026, 11, 25));
-			expect(c?.bars.map((b) => b.label)).toEqual(["2025", "2026"]);
-			expect(c?.headline?.detail).toBe("Compared with 7 Jan – 31 Dec 2025");
+			const c = named("12months", new Date(2026, 0, 1), new Date(2026, 11, 25));
+			expect(labels(c)).toEqual(["2025", "2026"]);
+			expect(c.bars[0].datesText).toBe("7 Jan – 31 Dec 2025");
 		});
 
 		it("names the windows where last 12 months crosses a year end", () => {
-			const c = bars("12months", new Date(2025, 9, 1), now);
-			expect(c?.bars.map((b) => b.label)).toEqual([
-				"Previous 12 months",
-				"Last 12 months",
-			]);
-			expect(c?.bars[1].datesText).toBe("1 Oct 2025 – 18 Sept 2026");
-			expect(c?.headline?.detail).toBe(
-				"Compared with 13 Oct 2024 – 30 Sept 2025",
-			);
-		});
-
-		it("names the windows on 31 December of a leap year, 366 days long", () => {
-			const c = bars("12months", new Date(2028, 0, 1), new Date(2028, 11, 31));
-			expect(c?.bars.map((b) => b.label)).toEqual([
-				"Previous 12 months",
-				"Last 12 months",
-			]);
-		});
-
-		it("keeps the dates with nothing to compare", () => {
-			const c = build(
-				plan("12months", { from: new Date(2025, 9, 1), to: now }),
-				totals(93_779, 82),
-				totals(0, 0),
-			);
-			expect(c?.bars.map((b) => b.label)).toEqual([
+			const c = named("12months", new Date(2025, 9, 1), now);
+			expect(labels(c)).toEqual(["Previous 12 months", "Last 12 months"]);
+			expect(c.bars.map((b) => b.datesText)).toEqual([
+				"13 Oct 2024 – 30 Sept 2025",
 				"1 Oct 2025 – 18 Sept 2026",
 			]);
 		});
 
+		it("names the windows on 31 December of a leap year, 366 days long", () => {
+			const c = named("12months", new Date(2028, 0, 1), new Date(2028, 11, 31));
+			expect(labels(c)).toEqual(["Previous 12 months", "Last 12 months"]);
+		});
+
 		it("keeps the dates for a short period either side of New Year", () => {
-			const c = bars("3months", new Date(2026, 0, 1), new Date(2026, 2, 20));
-			expect(c?.bars.map((b) => b.label)).toEqual([
-				"14 Oct – 31 Dec",
-				"1 Jan – 20 Mar",
-			]);
+			const c = named("3months", new Date(2026, 0, 1), new Date(2026, 2, 20));
+			expect(labels(c)).toEqual(["14 Oct – 31 Dec", "1 Jan – 20 Mar"]);
+			expect(c.namedBars).toBe(false);
 		});
 	});
 
@@ -422,8 +415,8 @@ describe("buildPeriodComparison", () => {
 				monthlyRows: rows(4, 9),
 				firstReceiptDate: first,
 				now,
-			})?.strip?.note,
-		).toBe(`Average ${formatCurrency(30_000)}/month across Apr – Aug.`);
+			})?.note,
+		).toContain(`Average ${formatCurrency(30_000)} a month, Apr – Aug`);
 		// Last 3 months holds the current month, so it can never quote one.
 		const threeMonths = plan("3months", {
 			from: new Date(2026, 6, 1),
@@ -431,8 +424,7 @@ describe("buildPeriodComparison", () => {
 		});
 		expect(threeMonths.monthlyAverage).toBe(false);
 		expect(
-			build(threeMonths, totals(64_100), totals(59_400), rows(7, 9))?.strip
-				.note,
+			build(threeMonths, totals(64_100), totals(59_400), rows(7, 9))?.note,
 		).toBeNull();
 	});
 
@@ -443,11 +435,21 @@ describe("buildPeriodComparison", () => {
 			{ from: new Date(2026, 9, 1), to: day },
 			day,
 		);
-		const c = build(p, totals(5_627, 3), null);
-		expect(c?.strip.compactSentence).toBe(
-			"No equivalent dates to compare with.",
+		expect(reasonOf(p, totals(5_627, 3), null)).toBe(
+			"Nothing to compare with: last month was shorter",
 		);
-		expect(c?.strip.detail).toBe("Last month is shorter than this one.");
+		const leapDay = new Date(2028, 1, 29);
+		expect(
+			reasonOf(
+				plan(
+					"year-to-date",
+					{ from: new Date(2028, 0, 1), to: leapDay },
+					leapDay,
+				),
+				totals(5_627, 3),
+				null,
+			),
+		).toBe("Nothing to compare with: last year had no 29 February");
 	});
 
 	it("leaves out a first month that was only part-recorded", () => {
@@ -464,11 +466,11 @@ describe("buildPeriodComparison", () => {
 				monthlyRows: rows,
 				firstReceiptDate: firstReceipt,
 				now,
-			})?.strip?.note;
+			})?.note;
 		// First receipt on 1 May: May–Aug, four full months.
-		expect(note(new Date(2026, 4, 1))).toContain("across May – Aug");
+		expect(note(new Date(2026, 4, 1))).toContain("a month, May – Aug");
 		// First receipt on 12 May: May was only part-recorded, so Jun–Aug.
-		expect(note(new Date(2026, 4, 12))).toContain("across Jun – Aug");
+		expect(note(new Date(2026, 4, 12))).toContain("a month, Jun – Aug");
 	});
 
 	it("says nothing about an average before three months have closed", () => {
@@ -480,46 +482,49 @@ describe("buildPeriodComparison", () => {
 			firstReceiptDate: new Date(2026, 7, 5), // one closed month on record
 			now,
 		});
-		expect(c?.strip).toMatchObject({
-			sentence: "September is in progress.",
+		expect(c?.note).toBe("September is in progress");
+	});
+
+	it("gives no note where the preset quotes no average", () => {
+		expect(build(thisMonthPlan, totals(5_627), totals(1_104))?.note).toBeNull();
+	});
+
+	it("says how far back all time goes", () => {
+		expect(
+			build(
+				plan("all-time", { from: first, to: now }),
+				totals(490_040, 128),
+				null,
+			),
+		).toEqual({
+			kind: "alone",
+			reason: "Every receipt since 12 Jan 2025",
+			reasonGivesDates: true,
 			note: null,
 		});
 	});
 
-	it("gives no note where the preset quotes no average", () => {
-		expect(
-			build(thisMonthPlan, totals(5_627), totals(1_104))?.strip.note,
-		).toBeNull();
-	});
-
-	it("draws all time alone, with lifetime context and no delta", () => {
-		const c = build(
-			plan("all-time", { from: first, to: now }),
-			totals(490_040, 128),
-			null,
-		);
-		expect(c?.bars).toHaveLength(1);
-		expect(c?.headline).toBeNull();
-		expect(c?.strip).toMatchObject({
-			kind: "info",
-			sentence: `${formatCurrency(490_040)} across 128 receipts.`,
-			detail: `From 12 Jan 2025 to today · Most spent: Produce · ${formatCurrency(4_700)}`,
-		});
-	});
-
-	it("says there is no comparable period when the comparison holds no receipts", () => {
+	it("says which period has nothing in it to compare with", () => {
 		for (const empty of [totals(0, 0), totals(-300, 1)]) {
-			const c = build(thisMonthPlan, totals(5_627, 3), empty);
-			expect(c?.bars).toHaveLength(1);
-			expect(c?.headline).toBeNull();
-			expect(c?.strip.detail).toBe(
-				"Add more receipts to compare spending over time.",
+			expect(reasonOf(thisMonthPlan, totals(5_627, 3), empty)).toBe(
+				"No spending from the same dates in August to compare with",
 			);
-			expect(c?.strip.compactSentence).toBe("No comparable period yet.");
 		}
 	});
 
-	it("has no panel content for a period with no receipts", () => {
+	it("says so where the comparison ended before the first receipt", () => {
+		const p = resolveComparisonPlan(
+			"current-month",
+			thisMonth,
+			now,
+			new Date(2026, 8, 3),
+		);
+		expect(reasonOf(p, totals(5_627, 3), null)).toBe(
+			"No earlier spending to compare with yet",
+		);
+	});
+
+	it("has nothing to say for a period with no receipts", () => {
 		expect(build(thisMonthPlan, totals(0, 0), totals(1_104, 1))).toBeNull();
 	});
 });
@@ -603,19 +608,14 @@ describe("buildMonthlyColumns", () => {
 			false,
 			true,
 		]);
-		expect(c?.strip?.sentence).toBe("September is in progress.");
+		expect(c?.note).toMatch(/^September is in progress/);
 	});
 
-	it("puts the average under the month in progress, and both on a phone", () => {
+	it("says the average after the month in progress", () => {
 		const c = columns([4, 5, 6, 7, 8, 9].map((m) => row(m, 30_000)));
-		const average = `Average ${formatCurrency(30_000)}/month across Apr – Aug.`;
-		expect(c?.strip).toMatchObject({
-			kind: "info",
-			sentence: "September is in progress.",
-			detail: null,
-			note: average,
-			compactSentence: `September is in progress. ${average}`,
-		});
+		expect(c?.note).toBe(
+			`September is in progress. Average ${formatCurrency(30_000)} a month, Apr – Aug.`,
+		);
 	});
 
 	it("has nothing running on the month's last day", () => {
@@ -628,13 +628,12 @@ describe("buildMonthlyColumns", () => {
 		);
 		expect(c?.columns.some((col) => col.inProgress)).toBe(false);
 		// September only counts towards the average once it has closed.
-		expect(c?.strip?.sentence).toBe(
-			`Average ${formatCurrency(30_000)}/month across Apr – Aug.`,
+		expect(c?.note).toBe(
+			`Average ${formatCurrency(30_000)} a month, Apr – Aug`,
 		);
-		expect(c?.strip?.note).toBeNull();
 	});
 
-	it("leaves the strip out with neither a running month nor an average", () => {
+	it("says nothing with neither a running month nor an average", () => {
 		const day = new Date(2026, 8, 30, 12);
 		const p = plan("6months", { from: new Date(2026, 3, 1), to: day }, day);
 		const c = buildMonthlyColumns({
@@ -644,10 +643,10 @@ describe("buildMonthlyColumns", () => {
 			firstReceiptDate: new Date(2026, 8, 2),
 			now: day,
 		});
-		expect(c?.strip).toBeNull();
+		expect(c?.note).toBeNull();
 	});
 
-	it("has no panel content for a period with no receipts", () => {
+	it("has nothing to say for a period with no receipts", () => {
 		expect(columns([])).toBeNull();
 	});
 

@@ -1,16 +1,26 @@
 import { type ReactNode, useState } from "react";
-import { CategoryBars } from "~/components/dashboard/category-bars";
 import { CategoryFilterMenu } from "~/components/dashboard/category-filter-menu";
-import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
+import {
+	DashboardFrame,
+	ListColumns,
+} from "~/components/dashboard/dashboard-frame";
+import {
+	DashboardEmptyState,
+	FirstReceiptSlip,
+} from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
-import { MetricBar } from "~/components/dashboard/metric-bar";
-import { MonthlySpendingPanel } from "~/components/dashboard/monthly-spending-panel";
-import { PanelCard, PanelEmpty } from "~/components/dashboard/panel-card";
-import { SpendingHeader } from "~/components/dashboard/spending-header";
+import { MonthlySpendingSection } from "~/components/dashboard/monthly-spending";
+import { PanelCard } from "~/components/dashboard/panel-card";
+import { SpendingSlip } from "~/components/dashboard/spending-slip";
 import { StoreList } from "~/components/dashboard/store-list";
 import { SubcategoryList } from "~/components/dashboard/subcategory-list";
+import {
+	PriceHistoryPanel,
+	PricePanelSkeleton,
+} from "~/components/prices/price-history-panel";
 import { ThemeMenu } from "~/components/theme-menu";
 import { Badge } from "~/components/ui/badge";
+import { ListEmpty, ListSection } from "~/components/ui/list-section";
 import { UserMenu } from "~/components/user-menu";
 import {
 	buildCategoryBreakdown,
@@ -21,11 +31,12 @@ import { formatCurrency } from "~/lib/format";
 import {
 	buildMonthlyColumns,
 	buildPeriodComparison,
+	type MonthlyColumns,
 	type MonthlySpending,
 	type MonthlySpendRow,
-	type PeriodComparison,
 	resolveComparisonPlan,
 } from "~/lib/period-comparison";
+import type { PricePanel } from "~/lib/price-history-cards";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	CATEGORY_IDS,
@@ -106,14 +117,18 @@ const categoryRows = (ids: readonly CategoryId[]): CategorySpendInput[] =>
 		totalCents: CATEGORY_CENTS[id],
 	}));
 
-// By category runs through the real builder, at a few row counts: twelve (the
+// The slip's categories run through the real builder, at a few row counts: twelve (the
 // taxonomy ceiling), seven (its remainder outspends Snacks and still comes
 // last), four, and a period whose receipts have no itemised lines at all.
 const FULL_CATEGORIES = buildCategoryBreakdown(
 	categoryRows(CATEGORY_IDS),
 	PERIOD_TOTAL,
 );
-const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
+const CATEGORY_DATASETS: {
+	name: string;
+	breakdown: CategoryBreakdown;
+	paidCents?: number;
+}[] = [
 	{ name: "12 categories + remainder", breakdown: FULL_CATEGORIES },
 	{
 		name: "7 categories + remainder",
@@ -138,27 +153,67 @@ const CATEGORY_DATASETS: { name: string; breakdown: CategoryBreakdown }[] = [
 		),
 	},
 	{ name: "Remainder only", breakdown: buildCategoryBreakdown([], 12_480) },
+	{
+		name: "Items come to more than was paid — a discount off the whole receipt",
+		breakdown: buildCategoryBreakdown(
+			categoryRows(["PRODUCE", "MEAT_SEAFOOD"]),
+			150_000,
+		),
+		paidCents: 150_000,
+	},
 ];
+const EMPTY_CATEGORIES = buildCategoryBreakdown([], 0);
 
-/** By category as the route renders it — click-to-filter included. */
-function CategoryPanel({ breakdown }: { breakdown: CategoryBreakdown }) {
+/** The slip with its own filter state, as the route holds it. */
+function SlipDemo({
+	spending,
+	breakdown = FULL_CATEGORIES,
+	paidCents = breakdown.totalCents,
+	datesText = "1–18 Sept 2026",
+	receiptCount = 3,
+}: {
+	spending: MonthlySpending | null;
+	breakdown?: CategoryBreakdown;
+	paidCents?: number;
+	datesText?: string;
+	receiptCount?: number;
+}) {
 	const [categoryId, setCategoryId] = useState("");
 	return (
-		<PanelCard title="By category" insetX="px-3 sm:px-4">
-			<div>
-				<CategoryBars
-					bars={breakdown.bars}
-					activeCategoryId={categoryId}
-					onCategoryClick={(id) =>
-						setCategoryId((current) => (current === id ? "" : id))
-					}
-				/>
-			</div>
-		</PanelCard>
+		<SpendingSlip
+			label="September spending"
+			totalCents={paidCents}
+			receiptCount={receiptCount}
+			itemCount={receiptCount * 6}
+			datesText={datesText}
+			spending={spending}
+			categories={breakdown.bars}
+			activeCategoryId={categoryId}
+			onCategoryClick={(id) =>
+				setCategoryId((current) => (current === id ? "" : id))
+			}
+		/>
 	);
 }
 
-// "Monthly spending" runs its seed through the real resolver and builder,
+/** The slips' tinted ground, one copy per width it is drawn at. */
+function SlipWidths({ children }: { children: ReactNode }) {
+	return (
+		<div className="flex flex-wrap items-start gap-5">
+			{[288, 343, 432].map((width) => (
+				<div
+					key={width}
+					className="bg-slip-ground py-6"
+					style={{ width: width + 32, paddingInline: 16 }}
+				>
+					{children}
+				</div>
+			))}
+		</div>
+	);
+}
+
+// The comparison runs its seed through the real resolver and builder,
 // pinned to a fixed "today" so the gallery renders the same frames whenever it
 // is opened: 18 September 2026, that month still in progress.
 const MONTH_NOW = new Date(2026, 8, 18);
@@ -201,7 +256,7 @@ function comparisonCase(
 	comparison: DemoTotals | null,
 	monthlyRows: MonthlySpendRow[] = [],
 	now: Date = MONTH_NOW,
-): PeriodComparison {
+): MonthlySpending {
 	const plan = resolveComparisonPlan(rangeId, span, now, FIRST_RECEIPT);
 	const built = buildPeriodComparison({
 		plan,
@@ -214,7 +269,6 @@ function comparisonCase(
 			receiptCount: comparison.receipts,
 		},
 		monthlyRows,
-		topSpend: { label: "Fruit & Vegetables", cents: 89_170 },
 		firstReceiptDate: FIRST_RECEIPT,
 		now,
 	});
@@ -224,8 +278,8 @@ function comparisonCase(
 
 const THIS_MONTH = { from: new Date(2026, 8, 1), to: MONTH_NOW };
 
-/** One of each state the panel draws. */
-const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
+/** One of each state the slip draws under its total. */
+const COMPARISON_CASES: { name: string; comparison: MonthlySpending }[] = [
 	{
 		name: "This month — €56.27 so far against €11.04 on the same dates (small base: no percentage)",
 		comparison: comparisonCase(
@@ -254,7 +308,7 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "Last month — both complete, so both columns are solid",
+		name: "Last month — both complete, so labelled by month",
 		comparison: comparisonCase(
 			"last-month",
 			wholeMonths([2026, 8], [2026, 8]),
@@ -272,7 +326,7 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "Last 3 months — includes September, so “to date”; two completed months, no average yet",
+		name: "Last 3 months — two completed months, no average yet",
 		comparison: comparisonCase(
 			"3months",
 			{ from: new Date(2026, 6, 1), to: MONTH_NOW },
@@ -303,7 +357,7 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "Last 12 months in September — each side crosses a year end, so the bars are named, not dated",
+		name: "Last 12 months in September — each side crosses a year end, so the bars are named and the dates sit under the total",
 		comparison: comparisonCase(
 			"12months",
 			{ from: new Date(2025, 9, 1), to: MONTH_NOW },
@@ -322,7 +376,7 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 		),
 	},
 	{
-		name: "All time — no comparison, lifetime context instead",
+		name: "All time — no comparison, how far back it goes instead",
 		comparison: comparisonCase(
 			"all-time",
 			{ from: FIRST_RECEIPT, to: MONTH_NOW },
@@ -337,6 +391,17 @@ const COMPARISON_CASES: { name: string; comparison: PeriodComparison }[] = [
 			THIS_MONTH,
 			{ cents: 5_627, receipts: 3 },
 			{ cents: 0, receipts: 0 },
+		),
+	},
+	{
+		name: "This month on 31 October — September has no 31st, so there are no same dates",
+		comparison: comparisonCase(
+			"current-month",
+			{ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) },
+			{ cents: 5_627, receipts: 3 },
+			null,
+			[],
+			new Date(2026, 9, 31),
 		),
 	},
 ];
@@ -356,7 +421,7 @@ function monthsCase(
 		now = MONTH_NOW,
 		firstReceipt = FIRST_RECEIPT,
 	}: { now?: Date; firstReceipt?: Date } = {},
-): MonthlySpending {
+): MonthlyColumns {
 	const span = { from: new Date(2026, 3, 1), to: now };
 	const built = buildMonthlyColumns({
 		plan: resolveComparisonPlan("6months", span, now, firstReceipt),
@@ -373,7 +438,7 @@ function monthsCase(
 }
 
 /** Last 6 months, one column per month — each state it draws. */
-const MONTHS_CASES: { name: string; spending: MonthlySpending }[] = [
+const MONTHS_CASES: { name: string; spending: MonthlyColumns }[] = [
 	{
 		name: "Last 6 months — one column per month, September to date; five closed months, so the average is quoted",
 		spending: monthsCase(
@@ -400,7 +465,7 @@ const MONTHS_CASES: { name: string; spending: MonthlySpending }[] = [
 		}),
 	},
 	{
-		name: "Last 6 months — on 30 Sept nothing is in progress: no hatch, and the strip is down to the average",
+		name: "Last 6 months — on 30 Sept nothing is in progress: no hatch, and the note is down to the average",
 		spending: monthsCase(
 			monthRows({
 				4: 28_450,
@@ -610,12 +675,10 @@ const DEMO_PERIOD: DashboardPeriod = {
 };
 
 /**
- * The full "By subcategory" panel — filter and list together, since the real
- * `CategoryFilterMenu` needs somewhere to write its choice to scope the rows
- * beside it. Passes `SUBCATEGORY_ITEMS` as every row's `preloadedItems`,
- * standing in for the dashboard loader's real SSR preload.
+ * "Top subcategories" with its filter. Passes `SUBCATEGORY_ITEMS` as every
+ * row's `preloadedItems`, standing in for the dashboard loader's SSR preload.
  */
-function SubcategoryPanelDemo() {
+function SubcategoriesDemo() {
 	const [categoryId, setCategoryId] = useState("");
 	const rows =
 		categoryId === ""
@@ -623,7 +686,7 @@ function SubcategoryPanelDemo() {
 			: SUBCATEGORIES.rows.filter((row) => row.categoryId === categoryId);
 
 	return (
-		<PanelCard
+		<ListSection
 			title="Top subcategories"
 			meta={
 				<CategoryFilterMenu
@@ -633,24 +696,133 @@ function SubcategoryPanelDemo() {
 				/>
 			}
 		>
-			<div>
-				<SubcategoryList
-					rows={rows}
-					cap={7}
-					period={DEMO_PERIOD}
-					fromIso=""
-					toIso=""
-					preloadedItems={SUBCATEGORY_ITEMS}
-				/>
-			</div>
-		</PanelCard>
+			<SubcategoryList
+				rows={rows}
+				cap={5}
+				period={DEMO_PERIOD}
+				fromIso=""
+				toIso=""
+				preloadedItems={SUBCATEGORY_ITEMS}
+			/>
+		</ListSection>
 	);
 }
 
+/** One row of each kind: changed, a pack range, one price, only ever an offer, unchanged. */
+const PRICES: PricePanel = {
+	storeName: null,
+	firstMonthText: null,
+	monthCount: 6,
+	rows: [
+		{
+			productId: "coffee",
+			title: "Ground coffee",
+			unitText: null,
+			printedName: null,
+			storeName: "LARKMOOR MARKET",
+			first: { priceText: "€3.99", monthText: "Apr" },
+			latestText: "€4.89",
+			kind: "price",
+			change: { direction: "up", text: "23%" },
+			sentence: "Up 23% at LARKMOOR MARKET since April, from €3.99.",
+			points: [
+				{ monthIndex: 0, yFraction: 0.1 },
+				{ monthIndex: 3, yFraction: 0.4 },
+				{ monthIndex: 5, yFraction: 1 },
+			],
+			joined: true,
+		},
+		{
+			productId: "oil",
+			title: "Olive oil",
+			unitText: null,
+			printedName: "AZEITE VIRGEM EXTRA 75CL",
+			storeName: "PENNYWREN",
+			first: { priceText: "€8.99", monthText: "May" },
+			latestText: "€7.29",
+			kind: "price",
+			change: { direction: "down", text: "19%" },
+			sentence: "Down 19% at PENNYWREN since May, from €8.99.",
+			points: [
+				{ monthIndex: 1, yFraction: 1 },
+				{ monthIndex: 4, yFraction: 0 },
+			],
+			joined: true,
+		},
+		{
+			productId: "chicken",
+			title: "Chicken breast",
+			unitText: "per pack",
+			printedName: null,
+			storeName: "LARKMOOR MARKET",
+			first: null,
+			latestText: "€2.94–€3.61",
+			kind: "pack",
+			change: null,
+			sentence:
+				"3 packs at LARKMOOR MARKET since April. The receipts don't include the weight, so a higher price may just be a bigger pack.",
+			points: [
+				{ monthIndex: 0, yFraction: 1 },
+				{ monthIndex: 2, yFraction: 0 },
+				{ monthIndex: 2, yFraction: 0.3 },
+			],
+			joined: false,
+		},
+		{
+			productId: "kefir",
+			title: "Kefir",
+			unitText: null,
+			printedName: null,
+			storeName: "PENNYWREN",
+			first: null,
+			latestText: "€1.29",
+			kind: "price",
+			change: null,
+			sentence:
+				"Latest price at PENNYWREN, in June. Only one month at the regular price so far, so no change yet.",
+			points: [{ monthIndex: 2, yFraction: 0.5 }],
+			joined: true,
+		},
+		{
+			productId: "wine",
+			title: "Red wine",
+			unitText: null,
+			printedName: null,
+			storeName: "PENNYWREN",
+			first: null,
+			latestText: "€3.49",
+			kind: "offer",
+			change: null,
+			sentence:
+				"Offer price at PENNYWREN, in July. No regular price yet to compare with.",
+			points: [{ monthIndex: 3, yFraction: 0.5 }],
+			joined: true,
+		},
+		{
+			productId: "milk",
+			title: "Whole milk",
+			unitText: "per l",
+			printedName: null,
+			storeName: "LARKMOOR MARKET",
+			first: { priceText: "€0.95", monthText: "Apr" },
+			latestText: "€0.95",
+			kind: "price",
+			change: { direction: "same", text: "0%" },
+			sentence: "Same price at LARKMOOR MARKET since April.",
+			points: [
+				{ monthIndex: 0, yFraction: 0.5 },
+				{ monthIndex: 5, yFraction: 0.5 },
+			],
+			joined: true,
+		},
+	],
+};
+
 /** The period picker's face — the gallery has no route for it to navigate. */
-function GalleryPicker({ label = "September 2026" }: { label?: string }) {
+function GalleryPicker({ label = "This month" }: { label?: string }) {
 	return (
 		<DateRangePicker
+			titleRow
 			activeId="current-month"
 			buttonLabel={label}
 			customFrom=""
@@ -685,6 +857,29 @@ function Block({
 	);
 }
 
+/** One named case of a block. */
+function Case({ name, children }: { name: string; children: ReactNode }) {
+	return (
+		<div className="flex flex-col gap-3">
+			<h3 className="font-mono text-base-content/70 text-xs">{name}</h3>
+			{children}
+		</div>
+	);
+}
+
+/** A phone's column, the widest it gets at 1024px, and the desktop one. */
+function Widths({ children }: { children: ReactNode }) {
+	return (
+		<div className="flex flex-wrap items-start gap-10">
+			{[343, 512, 688].map((width) => (
+				<div key={width} className="w-full" style={{ maxWidth: width }}>
+					{children}
+				</div>
+			))}
+		</div>
+	);
+}
+
 export default function DevFlowC() {
 	return (
 		<div className="min-h-screen bg-wash text-base-content">
@@ -699,116 +894,150 @@ export default function DevFlowC() {
 				</div>
 			</div>
 
-			{/* The dashboard's own frame — a base-100 ground, the layout's `p-4`, a
-			 * `max-w-7xl` column — so the 2×2 below breaks at the same widths and
-			 * lands at the same panel sizes as `/dashboard`. The primitives further
-			 * down sit in a narrower column. */}
-			<div className="border-hairline border-b bg-base-100 p-4">
-				<div className="mx-auto flex max-w-7xl flex-col gap-12 py-6">
-					<Block
-						title="SpendingHeader"
-						note="The dashboard's sticky header: the period's name and picker share a row, the total sits large underneath (By category's total, so it equals the sum of the bars), and a receipts · items caption trails it — all at every width, the picker at its natural size beside the title. The second copy carries the comparison box that stands in for “Monthly spending”'s strip on a phone (below sm only). The third copy is mid-reload — the total dims with the panels — and carries a custom range's label, the longest the picker shows. Each copy sits in a pt-4 so its -mx-3 -mt-4 (-mx-4 from sm) breaks out exactly as it does from the app layout's own responsive inset. The picker here is inert."
-					>
-						<div className="flex flex-col gap-5">
-							<div className="pt-4">
-								<SpendingHeader
-									title="March–May spending"
-									totalCents={PERIOD_TOTAL}
-									caption="1 Mar-31 May 2024 · 128 receipts · 641 items"
-									isReloading={false}
-									picker={<GalleryPicker />}
-								/>
-							</div>
-							<div className="pt-4">
-								<SpendingHeader
-									title="September spending"
-									totalCents={1_500}
-									caption="1–18 Sept 2026 · 1 receipt · 4 items"
-									isReloading={false}
-									headline={COMPARISON_CASES[1].comparison.headline}
-									picker={<GalleryPicker />}
-								/>
-							</div>
-							<div className="pt-4">
-								<SpendingHeader
-									title="Spending"
-									totalCents={PERIOD_TOTAL}
-									caption="1 Mar-31 May 2024 · 128 receipts · 641 items"
-									isReloading
-									picker={<GalleryPicker label="Mar 1, 2024 – May 31, 2024" />}
-								/>
-							</div>
-						</div>
-					</Block>
+			{/* Full width, like the route, inside the layout's own inset that
+			 * `DashboardFrame` breaks out of. */}
+			<div className="border-hairline border-b bg-base-100 px-3 pt-4 sm:px-4">
+				<DashboardFrame
+					title="September spending"
+					picker={<GalleryPicker />}
+					slip={<SlipDemo spending={COMPARISON_CASES[0].comparison} />}
+				>
+					<ListColumns>
+						<SubcategoriesDemo />
+						<ListSection title="Where you shopped">
+							<StoreList rows={STORES} period={DEMO_PERIOD} />
+						</ListSection>
+					</ListColumns>
+					<PriceHistoryPanel panel={PRICES} />
+				</DashboardFrame>
+			</div>
 
-					<Block
-						title="Dashboard grid"
-						note="The route's composition on the gallery seed: a 2×2 from lg (By category | By subcategory, then By store | By month), stacked in that order below it. Rows stretch, so side-by-side panels are one height; every header is 56px, so their rules align; every body matches its header's inset — px-4, except By category, which narrows to px-3 below sm — so a title and its content start at one x."
-					>
-						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-							<CategoryPanel breakdown={FULL_CATEGORIES} />
-							<SubcategoryPanelDemo />
-							<PanelCard title="Where you shopped">
-								<StoreList rows={STORES} period={DEMO_PERIOD} />
-							</PanelCard>
-							<MonthlySpendingPanel spending={COMPARISON_CASES[0].comparison} />
-						</div>
-					</Block>
+			<div className="border-hairline border-b bg-base-100 px-3 pt-4 sm:px-4">
+				<DashboardFrame
+					title="Spending"
+					picker={<GalleryPicker label="20 Aug 2024 – 18 Sept 2025" />}
+					isReloading
+					slip={
+						<SlipDemo
+							spending={null}
+							breakdown={EMPTY_CATEGORIES}
+							datesText="20 Aug 2024 – 18 Sept 2025"
+							receiptCount={0}
+						/>
+					}
+				>
+					<ListColumns>
+						<ListSection title="Top subcategories">
+							<ListEmpty>No categorised items in this period.</ListEmpty>
+						</ListSection>
+						<ListSection title="Where you shopped">
+							<ListEmpty>No receipts in this period.</ListEmpty>
+						</ListSection>
+					</ListColumns>
+					<PricePanelSkeleton />
+				</DashboardFrame>
+			</div>
 
-					<Block
-						title="Dashboard grid — empty period"
-						note="A period with no receipts in it, like a custom January 2026 for an account whose first receipt is from August 2026 — the case on production. Every panel keeps its title, drops its meta and renders PanelEmpty, so the four frames are one size. By month runs back from the period's end, so for an empty period after the first receipt it would still have a body; this one ends before any receipt, so it is empty too."
-					>
-						<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-							<PanelCard title="By category" insetX="px-3 sm:px-4">
-								<PanelEmpty insetX="px-3 sm:px-4">
-									No spend in this period to break down.
-								</PanelEmpty>
-							</PanelCard>
-							<PanelCard title="Top subcategories">
-								<PanelEmpty>
-									No categorised lines in this period to rank.
-								</PanelEmpty>
-							</PanelCard>
-							<PanelCard title="Where you shopped">
-								<PanelEmpty>No receipts in this period to group.</PanelEmpty>
-							</PanelCard>
-							<MonthlySpendingPanel spending={null} />
-						</div>
-					</Block>
-					<Block
-						title="CategoryBars"
-						note="By category: one row per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Name, a bar scaled to the longest one, the amount and its share, every figure printed, permanently — nothing here waits on a hover. The name column is a fixed 5.5rem below sm (10rem from it), so bars start at the same x whatever the row's name length; a name past that truncates, with no hover fallback — its accessible name still carries the full text. The bar keeps a minmax(1.5rem, 1fr) floor below sm so it stays visible at a 320px panel, this app's floor, instead of collapsing to 0px against a fixed name plus the amount and share columns. Click a real category to filter By subcategory to it, click again to clear. One row shape at every width — a 343px phone panel, a half panel at 1024px (486px), a half panel at the 1280px cap (630px), and full width. Shown on base-100, the ground the palette is validated against."
-					>
-						<div className="flex flex-col gap-8">
-							{CATEGORY_DATASETS.map(({ name, breakdown }) => (
-								<div key={name} className="flex flex-col gap-3">
-									<h3 className="font-mono text-base-content/70 text-xs">
-										{name}
-									</h3>
-									<div className="flex flex-wrap items-start gap-5">
-										<div className="w-full max-w-[343px]">
-											<CategoryPanel breakdown={breakdown} />
-										</div>
-										<div className="w-full max-w-[486px]">
-											<CategoryPanel breakdown={breakdown} />
-										</div>
-										<div className="w-full max-w-[630px]">
-											<CategoryPanel breakdown={breakdown} />
-										</div>
-									</div>
-									<CategoryPanel breakdown={breakdown} />
-								</div>
-							))}
-						</div>
-					</Block>
-				</div>
+			<div className="mx-auto flex max-w-7xl flex-col gap-12 bg-base-100 px-6 py-10">
+				<Block
+					title="SpendingSlip"
+					note="The page's answer as one receipt: the total, what it rests on, the difference from the equivalent period with a bar each, the categories, and a barcode striped in their shares. Hover, focus or tap the comparison for its receipt counts and exact dates. Labels sit beside their bars, or over them once one is longer than 12 characters. With nothing to compare with, one line says why. The dates print under the total only where nothing else on the slip gives them. Each case is fixed to 18 September 2026, except where its name gives another day, at 288px (a 320px phone), 343px and 432px."
+				>
+					<div className="flex flex-col gap-8">
+						{COMPARISON_CASES.map(({ name, comparison }) => (
+							<Case key={name} name={name}>
+								<SlipWidths>
+									<SlipDemo
+										spending={comparison}
+										breakdown={CATEGORY_DATASETS[2].breakdown}
+									/>
+								</SlipWidths>
+							</Case>
+						))}
+					</div>
+				</Block>
+
+				<Block
+					title="SpendingSlip — categories"
+					note="One row per category ranked by spend, the uncategorised remainder always last and hatched rather than filled. Click a real category to pick it, click again to clear: its row is washed and semibold, and the other swatches and stripes fade. Last 6 months has no comparison on its slip, which is what these show."
+				>
+					<div className="flex flex-col gap-8">
+						{CATEGORY_DATASETS.map(({ name, breakdown, paidCents }) => (
+							<Case key={name} name={name}>
+								<SlipWidths>
+									<SlipDemo
+										spending={MONTHS_CASES[0].spending}
+										breakdown={breakdown}
+										paidCents={paidCents}
+										datesText="1 Apr – 18 Sept 2026"
+										receiptCount={128}
+									/>
+								</SlipWidths>
+							</Case>
+						))}
+					</div>
+				</Block>
+
+				<Block
+					title="MonthlySpendingSection"
+					note="Last 6 months: one column per calendar month, oldest first, the running month hatched and labelled “to date”, an empty month kept as a labelled slot with no figure. The exact figure and receipt count are in a tooltip on hover or focus (Escape hides it), and whole-euro figures print from 448px. At 343px, 512px and 688px."
+				>
+					<div className="flex flex-col gap-8">
+						{MONTHS_CASES.map(({ name, spending }) => (
+							<Case key={name} name={name}>
+								<Widths>
+									<MonthlySpendingSection months={spending} />
+								</Widths>
+							</Case>
+						))}
+					</div>
+				</Block>
+
+				<Block
+					title="PriceHistoryPanel"
+					note="One row of each kind: a price that rose and one that fell, packs of varying weight (a range, dots with no line), a single price, one only ever bought on offer, and one that stayed the same. The rows come from two stores and start in different months, so each names its own; the route's rows usually share one, and then the heading and the column header carry it. Three rows under 512px, six in a table from it."
+				>
+					<Widths>
+						<PriceHistoryPanel panel={PRICES} />
+					</Widths>
+				</Block>
+
+				<Block
+					title="StoreList"
+					note="Where you shopped, ranked by spend, each row a link to its receipts over a bar as long as its share. The grouped Independent / other tail is muted and italic and links nowhere. Past three stores, a toggle shows the rest."
+				>
+					<div className="grid grid-cols-1 gap-10 lg:grid-cols-2 xl:grid-cols-3">
+						<ListSection title="Lone independent">
+							<StoreList rows={STORES_LONE_INDEPENDENT} period={DEMO_PERIOD} />
+						</ListSection>
+						<ListSection title="Independents only">
+							<StoreList rows={STORES_INDEPENDENTS_ONLY} period={DEMO_PERIOD} />
+						</ListSection>
+						<ListSection title="All grouped">
+							<StoreList rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
+						</ListSection>
+					</div>
+				</Block>
+
+				<Block
+					title="Page states"
+					note="No receipts on record at all: /dashboard's blank slip, then the version /receipts shows."
+				>
+					{/* Both fill the viewport by design; capped here so the gallery
+					 * stays scannable. */}
+					<div className="max-h-128 overflow-y-auto rounded-box border border-hairline bg-base-100 px-3 pt-4 sm:px-4">
+						<FirstReceiptSlip />
+					</div>
+					<div className="max-h-128 overflow-y-auto rounded-box border border-hairline bg-base-100">
+						<DashboardEmptyState />
+					</div>
+				</Block>
 			</div>
 
 			<div className="mx-auto flex max-w-5xl flex-col gap-12 px-6 py-10">
 				<Block
 					title="PanelCard"
-					note="The section shell — a rounded-box ground, a 56px header (an h2 title left, meta right) and an optional footer. `tone` says what a panel is: neutral / primary, the one emphasised card / dashed, its locked variant / deferred, not built yet. Every panel reads at one weight — the header is the same height with a bare title or a select, so the rules of panels side by side line up."
+					note="/prices' boxed panel — a rounded-box ground, a 56px header (an h2 title left, meta right) and an optional footer. `tone` says what a panel is: neutral / primary, the one emphasised card / dashed, its locked variant / deferred, not built yet. Every panel reads at one weight — the header is the same height with a bare title or a select, so the rules of panels side by side line up."
 				>
 					<div className="grid gap-4 lg:grid-cols-2">
 						<PanelCard
@@ -863,87 +1092,6 @@ export default function DevFlowC() {
 							</p>
 						</PanelCard>
 					</div>
-				</Block>
-
-				<Block
-					title="MetricBar"
-					note="The one bar style page-wide: an 8px fully-rounded track with a single fill. primary = spend, neutral = a descriptive ratio, muted = the grouped chain row."
-				>
-					<div className="flex max-w-md flex-col gap-4 rounded-box border border-hairline bg-base-100 p-5">
-						<MetricBar fraction={0.82} />
-						<MetricBar fraction={0.55} tone="neutral" />
-						<MetricBar fraction={0.13} tone="muted" />
-					</div>
-				</Block>
-
-				<Block
-					title="MonthlySpendingPanel"
-					note="The replacement for By month. The selected period against its equivalent span — same number of days, same completion status, never a part-month against a whole one — as two columns with a scale down the left and their exact figures printed above. A subtitle says how they were matched; the running column is hatched as well as coloured, and this month's label reads “Sept to date” on a phone and “1-18 Sept” from a 448px panel; a year-long pair reads “2025” and “2026”, or “Previous 12 months” and “Last 12 months” when it crosses a year end; a strip gives the difference, its basis, the receipts each side rests on and the comparison's exact dates, plus the monthly average once three months have closed (nothing before). Below sm the header carries the difference instead and the strip is down to the state. All time and a comparison with no receipts draw the period alone and say why. Last 6 months draws one column per calendar month instead, oldest first: the running month hatched and labelled “to date”, an empty month kept as a labelled slot with no figure, the exact figure and receipt count in a tooltip on hover or focus (Escape hides it), and whole-euro figures printed from a 448px panel; its strip says the month is in progress and gives the average. Each case is fixed to 18 September 2026, except where its name gives another day or first receipt, at 343px, 486px and 630px."
-				>
-					<div className="flex flex-col gap-8">
-						{[
-							...COMPARISON_CASES.map(({ name, comparison }) => ({
-								name,
-								spending: comparison,
-							})),
-							...MONTHS_CASES,
-						].map(({ name, spending }) => (
-							<div key={name} className="flex flex-col gap-3">
-								<h3 className="font-mono text-base-content/70 text-xs">
-									{name}
-								</h3>
-								<div className="flex flex-wrap items-start gap-5">
-									{[343, 486, 630].map((width) => (
-										<div
-											key={width}
-											className="w-full"
-											style={{ maxWidth: width }}
-										>
-											<MonthlySpendingPanel spending={spending} />
-										</div>
-									))}
-								</div>
-							</div>
-						))}
-					</div>
-				</Block>
-
-				<Block
-					title="StoreList"
-					note="Where you shopped. A ranked, hairline-divided list rank, name, the bar directly under the name, then the figures. On a phone the figures are one muted line under the bar; from sm amount and share move to the right of the name (as in By category) and the line keeps visits · avg. A long name truncates against the amount, and the bar always spans the row. The grouped Independent / other tail is dimmed and italic, unranked, with a muted bar. Past three stores, a footer toggles the rest. A lone sub-threshold independent keeps its own name and still gets a rank; an independents-only period has no chains at all, so every row is ranked; and when no independent reaches the tail threshold either, the whole period folds into one unranked grouped row."
-				>
-					<div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-4">
-						<PanelCard title="Where you shopped">
-							<StoreList rows={STORES} period={DEMO_PERIOD} />
-						</PanelCard>
-						<PanelCard title="Where you shopped — lone independent">
-							<StoreList rows={STORES_LONE_INDEPENDENT} period={DEMO_PERIOD} />
-						</PanelCard>
-						<PanelCard title="Where you shopped — independents only">
-							<StoreList rows={STORES_INDEPENDENTS_ONLY} period={DEMO_PERIOD} />
-						</PanelCard>
-						<PanelCard title="Where you shopped — all grouped">
-							<StoreList rows={STORES_ALL_GROUPED} period={DEMO_PERIOD} />
-						</PanelCard>
-					</div>
-				</Block>
-
-				<Block
-					title="Page states"
-					note="The empty state replaces the whole dashboard when the user has never saved a receipt."
-				>
-					{/* The empty state fills the viewport by design; cap it here so
-					    the gallery stays scannable. */}
-					<div className="max-h-128 overflow-y-auto rounded-box border border-hairline bg-base-100">
-						<DashboardEmptyState />
-					</div>
-				</Block>
-
-				<Block
-					title="SubcategoryList"
-					note="By subcategory. Ranked rows — swatch, name, its category as a tag, a max-relative bar, amount and share of the whole period — each expanding in place into the products behind it. Bars are max-relative on purpose: with sixty subcategories in a period the biggest is a tenth of it, so share-relative bars would all be stubs; the printed percentage carries the share. Every row preloads its products on mount and opens independently, so several can be open at once with no wait. The last row's category is off the current vocabulary: it keeps its stored name and the uncategorised swatch."
-				>
-					<SubcategoryPanelDemo />
 				</Block>
 
 				<Block
