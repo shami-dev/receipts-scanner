@@ -44,6 +44,7 @@ function receipt(
 	return {
 		id: `r${made}`,
 		day: day(date),
+		at: new Date(date).getTime(),
 		store: "Lidl",
 		paidCents: items.reduce((sum, { cents }) => sum + cents, 0),
 		depositCents: 0,
@@ -279,6 +280,44 @@ describe("the cards", () => {
 				price(receipt("2026-11-03", [oil(900)], { store: "Aldi" })),
 			).toBeUndefined();
 		});
+	});
+
+	it("lists exactly the weeks of a streak that skips empty ones", () => {
+		const monthly = ["07-06", "08-03", "09-07", "10-05", "11-02"].map((date) =>
+			receipt(`2026-${date}`, [bananas()]),
+		);
+		const { cards, sheets } = viewOf(monthly, "2026-11");
+		expect(cardOf(cards, "streak")?.title).toBe("Bananas, 5 weeks in a row");
+		expect(sheets.streak.groups[0].rows).toHaveLength(5);
+	});
+
+	it("counts one receipt scanned twice once, and two coffees twice", () => {
+		const coffee = (time: string) =>
+			receipt(`2026-11-03T${time}Z`, [item("Coffee", "fruit", 120)]);
+		expect(
+			viewOf([coffee("09:00:00"), coffee("09:00:00")], "2026-11").slip.total,
+		).toBe("€1.20");
+		expect(
+			viewOf([coffee("09:00:00"), coffee("15:00:00")], "2026-11").slip.total,
+		).toBe("€2.40");
+	});
+
+	it("takes a refund off the money, and counts nothing for it", () => {
+		const { slip, cards } = viewOf(
+			[
+				receipt("2026-11-03", [
+					item("Chicken breast", "poultry", 700, grams(500)),
+					item("Beef mince", "meat", 500, grams(400)),
+				]),
+				receipt("2026-11-10", [
+					item("Chicken breast", "poultry", 700, grams(500)),
+					item("Chicken breast", "poultry", -700, grams(500)),
+				]),
+			],
+			"2026-11",
+		);
+		expect(slip.rows[0]).toMatchObject({ amount: "12.00" });
+		expect(cardOf(cards, "meat")?.title).toBe("Poultry won by 600 g");
 	});
 
 	it("counts weeks in a row", () => {

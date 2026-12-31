@@ -51,7 +51,12 @@ export interface Scope extends Period {
 	/** The period's receipts, and those from before it, oldest first. */
 	here: Trip[];
 	before: Trip[];
-	/** Their items: the period's, the earlier ones, and both. */
+	/** Every line of the period's receipts, for adding up the money. */
+	lines: Bought[];
+	/**
+	 * What was bought, without what was taken back: the period's, the earlier
+	 * ones, and both.
+	 */
 	items: Bought[];
 	past: Bought[];
 	all: Bought[];
@@ -86,12 +91,15 @@ export const isTelling = (item: InsightItem): boolean =>
 export const pictureOf = (item: InsightItem) =>
 	foodPicture(item.name, groupOf(item));
 
-/** Two people scanning one receipt, or one person twice, bought it once. */
+/**
+ * Two people scanning one receipt, or one person twice, bought it once. Two of
+ * the same coffee on one day are told apart by their printed times.
+ */
 function withoutRepeats(receipts: readonly InsightReceipt[]): InsightReceipt[] {
 	const seen = new Set<string>();
-	return receipts.filter(({ day, store, paidCents, items }) => {
+	return receipts.filter(({ at, store, paidCents, items }) => {
 		const lines = items.map(({ printed, cents }) => `${printed}:${cents}`);
-		const key = [day, store, paidCents, ...lines.sort()].join("|");
+		const key = [at, store, paidCents, ...lines.sort()].join("|");
 		if (seen.has(key)) return false;
 		seen.add(key);
 		return true;
@@ -110,8 +118,10 @@ export function readScope(
 		trips.flatMap(({ id, day, store, items }) =>
 			items.map((item) => ({ ...item, receiptId: id, day, store })),
 		);
-	const items = bought(here);
-	const past = bought(before);
+	const isKept = ({ cents }: Bought) => cents >= 0;
+	const lines = bought(here);
+	const items = lines.filter(isKept);
+	const past = bought(before).filter(isKept);
 	const isCurrent = today >= period.from && today <= period.to;
 	const until = isCurrent ? (here.at(-1)?.day ?? today) : period.to;
 
@@ -130,6 +140,7 @@ export function readScope(
 		months: [...new Set(all.map(({ day }) => monthKeyOf(day)))],
 		here,
 		before,
+		lines,
 		items,
 		past,
 		all: past.concat(items),

@@ -86,11 +86,13 @@ export function meatCard(scope: Scope): Made {
 	);
 	const isTie = lead < (isWeighed ? 50 : 1);
 	const leader = standing(scope, first.label, second.label, isTie);
-	const title = then
-		? `${shift.label} ${shift.value > shift.before ? "up" : "down"} ${show(Math.abs(shift.value - shift.before))} on ${scope.year - 1}`
-		: isTie
-			? leader
-			: `${leader} by ${isWeighed ? amountText(lead, "g").replace(".0 ", " ") : packs(lead)}`;
+	const change = Math.abs(shift.value - shift.before);
+	const title =
+		then && change >= (isWeighed ? 50 : 1)
+			? `${shift.label} ${shift.value > shift.before ? "up" : "down"} ${show(change)} on ${scope.year - 1}`
+			: isTie
+				? leader
+				: `${leader} by ${isWeighed ? amountText(lead, "g").replace(".0 ", " ") : packs(lead)}`;
 	const longest = Math.max(
 		...lanes.map(({ value, before }) => Math.max(value, before)),
 	);

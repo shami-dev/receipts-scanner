@@ -34,6 +34,8 @@ export interface InsightReceipt {
 	id: string;
 	/** See `period.ts`. */
 	day: number;
+	/** The date as saved, in epoch ms, with the time when the receipt has one. */
+	at: number;
 	/** The chain, as it is shown: "Pingo Doce". */
 	store: string;
 	paidCents: number;

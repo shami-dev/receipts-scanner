@@ -5,7 +5,7 @@ import {
 	endDemoCookie,
 	startDemoCookie,
 } from "~/lib/demo.server";
-import { seedDemo } from "~/lib/demo-data.server";
+import { loadDemo } from "~/lib/demo-data.server";
 
 import type { Route } from "./+types/demo";
 
@@ -30,7 +30,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 		if (process.env.VERCEL_ENV !== "preview") {
 			throw new Response("Not Found", { status: 404 });
 		}
-		await seedDemo();
+		await loadDemo();
 	}
 	return redirectDocument("/dashboard", {
 		headers: { "Set-Cookie": await startDemoCookie() },

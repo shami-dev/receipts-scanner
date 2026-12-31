@@ -6,13 +6,14 @@ import type { InsightItem, Sheet, SheetRow } from "./types";
 export const sum = <T>(list: readonly T[], of: (entry: T) => number): number =>
 	list.reduce((total, entry) => total + of(entry), 0);
 
+/** In whole units, as cents and grams are. */
 export function median(numbers: readonly number[]): number {
 	if (numbers.length === 0) return 0;
 	const sorted = [...numbers].sort((a, b) => a - b);
 	const middle = sorted.length >> 1;
 	return sorted.length % 2 === 1
 		? sorted[middle]
-		: (sorted[middle - 1] + sorted[middle]) / 2;
+		: Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 /** The entries under each key, in the order the keys first appear. */

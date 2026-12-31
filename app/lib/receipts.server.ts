@@ -729,6 +729,7 @@ export async function getInsightReceiptsForUser(
 	return receiptRows.map((row) => ({
 		id: row.id,
 		day: dayOf(row.transactionDate),
+		at: row.transactionDate.getTime(),
 		store: displayStoreName(chainOf(row.storeName, row.storeAddress)),
 		paidCents: row.paidCents,
 		depositCents: row.depositCents,

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
@@ -309,10 +310,26 @@ describe("keeping the dates current", () => {
 		expect(await dates()).toEqual(current);
 	});
 
+	it("loads samples that a new version brings, and once for visitors together", async () => {
+		const expected = await dates();
+		const { receipts } = await readTables();
+		const [gone] = receipts.filter((row) => row.user_id === DEMO_ID);
+		const { db, schema } = await import("../../db");
+		await db
+			.delete(schema.receiptItems)
+			.where(eq(schema.receiptItems.receiptId, String(gone.id)));
+		await db
+			.delete(schema.receipts)
+			.where(eq(schema.receipts.id, String(gone.id)));
+		const { refreshDemoDates } = await newProcess();
+		await Promise.all([refreshDemoDates(NOW), refreshDemoDates(NOW)]);
+		expect(await dates()).toEqual(expected);
+	});
+
 	it("asks the database once a week per process", async () => {
 		const { refreshDemoDates } = await newProcess();
 		const { db } = await import("../../db");
-		const query = vi.spyOn(db.query.receipts, "findFirst");
+		const query = vi.spyOn(db.query.receipts, "findMany");
 		await refreshDemoDates(NOW);
 		await refreshDemoDates(NOW);
 		expect(query).toHaveBeenCalledTimes(1);

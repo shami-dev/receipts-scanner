@@ -86,7 +86,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 // Search-param-only navs on these two pathnames never change what this loader
-// reads (quota, pending count, failed-email count) — dashboard's range picker,
+// reads (quota, pending count, failed-email count) — the dashboard's period,
 // /receipts' debounced search and Load more all just change the URL. Scoped to
 // these two rather than "same pathname, different search" in general: a
 // review's "Save and next" 302-redirects to `/to-review/receipt?token=B`,

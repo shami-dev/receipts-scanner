@@ -51,8 +51,9 @@ export function BottomSheet({
 			className="modal modal-bottom wide:modal-middle"
 			aria-labelledby="sheet-title"
 			onCancel={(event) => {
+				// Escape, or back on Android: one step, like the button.
 				event.preventDefault();
-				onClose();
+				(onBack ?? onClose)();
 			}}
 		>
 			<div className="modal-box flex max-h-[min(82dvh,40rem)] flex-col overflow-hidden bg-card p-0 text-base-content wide:w-110">

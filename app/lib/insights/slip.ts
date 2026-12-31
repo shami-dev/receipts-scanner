@@ -39,9 +39,9 @@ import type { Sheet, SheetGroup, Slip, SlipBar, SlipRow } from "./types";
 /** The paper receipt that opens the page: the total, when it was spent, on what. */
 
 /** Every period's own list of groups, dearest first. */
-export function spendByGroup({ items }: Scope): [FoodGroup, Bought[]][] {
+export function spendByGroup({ lines }: Scope): [FoodGroup, Bought[]][] {
 	const spent = (list: Bought[]) => sum(list, ({ cents }) => cents);
-	return [...groupBy(items, groupOf)].sort(
+	return [...groupBy(lines, groupOf)].sort(
 		([a, listA], [b, listB]) =>
 			Number(a === "other") - Number(b === "other") ||
 			spent(listB) - spent(listA),
@@ -59,8 +59,8 @@ export function makeSlip(scope: Scope): {
 	slip: Slip;
 	sheets: Record<string, Sheet>;
 } {
-	const { items, paidCents, isYear, until, from } = scope;
-	const itemsCents = sum(items, ({ cents }) => cents);
+	const { lines, paidCents, isYear, until, from } = scope;
+	const itemsCents = sum(lines, ({ cents }) => cents);
 	const groups = spendByGroup(scope).map(([group, list]) => ({
 		group,
 		list,
@@ -155,7 +155,7 @@ export function makeSlip(scope: Scope): {
 			span: isYear
 				? `${dayMonth(scope.here[0]?.day ?? from)} to ${dayMonth(until)}`
 				: `1–${dayOfMonth(until)} ${scope.name}`,
-			items: itemCount(items.length),
+			items: itemCount(lines.length),
 			note: spent.note,
 			says: `Spent ${euros(paidCents)}. ${spent.note}`.trim(),
 			bars: spent.bars,
@@ -294,7 +294,7 @@ function comparedWithUsual(scope: Scope): Pick<Spent, "note" | "how"> {
 }
 
 function spentByMonth(scope: Scope): Spent {
-	const { here, year, today, key, isRunning, until } = scope;
+	const { here, year, today, key, isRunning } = scope;
 	const byMonth = groupBy(here, ({ day }) => monthOf(day));
 	const months = MONTH_NAMES.map((name, month) => {
 		const trips = byMonth.get(month) ?? [];
@@ -307,12 +307,12 @@ function spentByMonth(scope: Scope): Spent {
 		({ month, trips }) =>
 			trips.length > 3 &&
 			trips.length * 2 >= busiest &&
-			!(isRunning && month === monthOf(until)),
+			!(isRunning && month === monthOf(today)),
 	);
 	return {
 		note:
 			full.length > 1
-				? `About ${euros(sum(full, ({ cents }) => cents) / full.length)} a month`
+				? `About ${euros(Math.round(sum(full, ({ cents }) => cents) / full.length))} a month`
 				: "",
 		how: "Tap a month to open it.",
 		behind: [{ rows: monthRows(scope, (trips) => euros(paid(trips))) }],

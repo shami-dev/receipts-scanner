@@ -134,6 +134,16 @@ export async function seedDemo(
 	return { receiptCount: samples.length, reviewCount: reviews.length };
 }
 
+let loading: Promise<unknown> | null = null;
+
+/** Loads the samples once, however many visitors are waiting for them. */
+export async function loadDemo(now?: Date): Promise<void> {
+	loading ??= seedDemo(now).finally(() => {
+		loading = null;
+	});
+	await loading;
+}
+
 /** The anchor this process last saw the stored dates at, in epoch ms. */
 let datedFrom: number | null = null;
 
@@ -153,21 +163,23 @@ export async function refreshDemoDates(now: Date = new Date()): Promise<void> {
 	if (datedFrom === anchor.getTime()) return;
 
 	const newest = SAMPLE_RECEIPTS[SAMPLE_RECEIPTS.length - 1];
-	const stored = await db.query.receipts.findFirst({
-		columns: { transactionDate: true },
-		where: and(eq(receipts.id, newest.id), eq(receipts.userId, DEMO_USER.id)),
+	const rows = await db.query.receipts.findMany({
+		columns: { id: true, transactionDate: true },
+		where: eq(receipts.userId, DEMO_USER.id),
 	});
-	if (!stored) {
+	const dates = new Map(rows.map((row) => [row.id, row.transactionDate]));
+	const stored = dates.get(newest.id);
+	if (!stored || !SAMPLE_RECEIPTS.every(({ id }) => dates.has(id))) {
 		// The samples in the code are newer than the ones in the database. The
 		// demo user isn't there at all where nobody ever loaded the demo, and a
 		// cookie from elsewhere is no reason to.
 		if (!(await demoIsLoaded())) return;
-		await seedDemo(now);
+		await loadDemo(now);
 		datedFrom = anchor.getTime();
 		return;
 	}
 
-	if (stored.transactionDate < sampleDate(newest, anchor)) {
+	if (stored < sampleDate(newest, anchor)) {
 		await writeAtomically([
 			...savedSamples(anchor).map(({ id, date }) =>
 				db

@@ -90,7 +90,7 @@ function deferredIn(data: unknown): Promise<unknown>[] {
  *
  * A deferred (streamed) promise in the data is stored as-is and handed to
  * every later render, so one that rejects takes its entry with it: catching
- * errors in the loader, as the dashboard's price panel does, doesn't cover a
+ * errors in the loader doesn't cover a
  * response cut off halfway by the next navigation.
  */
 export async function withLoaderCache<T>(

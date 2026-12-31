@@ -66,13 +66,13 @@ const byTrips = (
  * is a week nothing is known about, so it is skipped.
  */
 export function streakCard(scope: Scope): About {
-	const { items, all, isYear, isCurrent, from, until } = scope;
+	const { items, all, isYear, isCurrent, from } = scope;
 	const weeks = [...new Set(all.map(({ day }) => mondayOf(day)))];
 	const weekNumber = new Map(weeks.map((monday, index) => [monday, index]));
 	const inYear = (monday: number) => monday >= from - 6;
 	const byName = groupBy(all, ({ name }) => name);
 
-	let best: { name: string; weeks: number } | null = null;
+	let best: { name: string; weeks: number; last: number } | null = null;
 	for (const name of new Set(
 		items.filter(isTelling).map((item) => item.name),
 	)) {
@@ -90,13 +90,15 @@ export function streakCard(scope: Scope): About {
 				? Math.min(length, weeks.slice(0, week + 1).filter(inYear).length)
 				: length;
 			if (counts && size > 4 && size > (best?.weeks ?? 0)) {
-				best = { name, weeks: size };
+				best = { name, weeks: size, last: week };
 			}
 		}
 	}
 	if (!best) return NOTHING;
 
-	const { name, weeks: size } = best;
+	const { name, weeks: size, last } = best;
+	const start = weeks[last - size + 1];
+	const end = weeks[last] + 6;
 	const own = byName.get(name) ?? [];
 	const title = `${name}, ${size} weeks in a row`;
 	const made: Made = {
@@ -105,9 +107,7 @@ export function streakCard(scope: Scope): About {
 			"Weeks without any receipts are skipped.",
 			purchaseRows(
 				scope,
-				own.filter(({ day }) =>
-					isYear ? day >= from : until - day < size * 7 + 60,
-				),
+				own.filter(({ day }) => day >= start && day <= end),
 			),
 		),
 		card: {

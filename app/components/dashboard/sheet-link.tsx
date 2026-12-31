@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHydrated } from "~/components/use-hydrated";
 
@@ -12,13 +12,16 @@ import { useHydrated } from "~/components/use-hydrated";
  */
 const PREFIX = "#see-";
 
-/** How many sheets are open one over the other, kept with the history entry. */
+/** Kept with the history entry of an open sheet. */
 interface SheetState {
+	/** How many sheets are open one over the other, this one included. */
 	sheetDepth?: number;
+	/** The first of them was opened by its address, with no page under it. */
+	isStart?: boolean;
 }
 
-const depthOf = (state: unknown): number =>
-	(state as SheetState | null)?.sheetDepth ?? 0;
+const readState = (state: unknown): SheetState => (state as SheetState) ?? {};
+const isSheet = (hash: string): boolean => hash.startsWith(PREFIX);
 
 export function SheetLink({
 	sheet,
@@ -29,12 +32,18 @@ export function SheetLink({
 	"aria-label"?: string;
 	children?: ReactNode;
 }) {
-	const { search, state } = useLocation();
+	const { search, hash, state } = useLocation();
+	const { sheetDepth = 0, isStart = isSheet(hash) && sheetDepth === 0 } =
+		readState(state);
+	const next: SheetState = {
+		sheetDepth: (isStart ? Math.max(1, sheetDepth) : sheetDepth) + 1,
+		isStart,
+	};
 	return (
 		<Link
 			{...props}
 			to={{ search, hash: `${PREFIX}${sheet}` }}
-			state={{ sheetDepth: depthOf(state) + 1 } satisfies SheetState}
+			state={next}
 			preventScrollReset
 			aria-haspopup="dialog"
 		/>
@@ -48,16 +57,22 @@ export function useOpenSheet(): {
 	close: () => void;
 	back?: () => void;
 } {
-	const { hash, search, state } = useLocation();
+	const { hash, search, state, key } = useLocation();
 	const navigate = useNavigate();
 	const isHydrated = useHydrated();
-	const depth = depthOf(state);
+	const { sheetDepth: depth = 0, isStart = depth === 0 } = readState(state);
+	// Going back takes a moment, and a second tap would go back twice.
+	const isClosing = useRef(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page moved
+	useEffect(() => {
+		isClosing.current = false;
+	}, [key]);
 	return {
-		sheet:
-			isHydrated && hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : null,
+		sheet: isHydrated && isSheet(hash) ? hash.slice(PREFIX.length) : null,
 		close: () => {
-			if (depth > 0) navigate(-depth);
-			// Opened by its address, with no page before it to go back to.
+			if (isClosing.current) return;
+			isClosing.current = true;
+			if (!isStart) navigate(-depth);
 			else navigate({ search }, { replace: true, preventScrollReset: true });
 		},
 		back: depth > 1 ? () => navigate(-1) : undefined,
