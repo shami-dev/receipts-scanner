@@ -174,10 +174,16 @@ export function ForwardAutomatically({
 }
 
 export function ReplaceAddress({
+	onBusy,
 	onReplaced,
+	onUnsure,
 	onShow,
 }: {
+	/** Holds the menu open meanwhile, so the answer has somewhere to show. */
+	onBusy: (busy: boolean) => void;
 	onReplaced: (address: string) => void;
+	/** It may have worked with the answer lost, so the old one can't be shown. */
+	onUnsure: () => void;
 	onShow: (view: MenuView) => void;
 }) {
 	const [state, setState] = useState<"asking" | "replacing" | "failed">(
@@ -187,8 +193,11 @@ export function ReplaceAddress({
 
 	async function replace() {
 		setState("replacing");
+		onBusy(true);
 		const address = await replaceReceiptsAddress();
+		onBusy(false);
 		if (address === null) {
+			onUnsure();
 			setState("failed");
 			return;
 		}

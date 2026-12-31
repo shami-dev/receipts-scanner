@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useLocation, useNavigation } from "react-router";
 import {
 	type Account,
@@ -6,7 +6,7 @@ import {
 	accountLabel,
 	YourAccount,
 } from "~/components/shell/account-menu";
-import { AddMenu } from "~/components/shell/add-menu";
+import { AddMenu, FilePickers } from "~/components/shell/add-menu";
 import { AppHeader } from "~/components/shell/app-header";
 import { DeleteAccount } from "~/components/shell/delete-account";
 import {
@@ -49,6 +49,8 @@ export function AppFrame({
 	const { view, wide, show, close, toggle, hold, headerRef, frameRef } =
 		useAppMenu();
 	const [address, setAddress] = useState(NO_ADDRESS);
+	const cameraRef = useRef<HTMLInputElement>(null);
+	const filesRef = useRef<HTMLInputElement>(null);
 	const { pathname, search } = useLocation();
 	const loadingPath = pageChangeTarget(useNavigation(), pathname);
 	const { demo } = account;
@@ -67,15 +69,36 @@ export function AppFrame({
 	// Add comes out of the bottom bar on a phone, out of the header from 700px.
 	const fromTabs = addOpen && !wide;
 
+	const forgetAddress = useCallback(() => setAddress(NO_ADDRESS), []);
+
 	const views: Record<MenuView, () => ReactNode> = {
 		add: () => (
-			<AddMenu emailIntake={emailIntake} onShow={show} onClose={close} />
+			<AddMenu
+				onTakePhoto={() => cameraRef.current?.click()}
+				onChooseFiles={() => filesRef.current?.click()}
+				// Read anew each time: To review can replace the address too.
+				onForward={
+					emailIntake
+						? () => {
+								forgetAddress();
+								show("mail");
+							}
+						: undefined
+				}
+			/>
 		),
 		mail: () => (
 			<ForwardByEmail state={address} onState={setAddress} onShow={show} />
 		),
 		auto: () => <ForwardAutomatically onShow={show} />,
-		strange: () => <ReplaceAddress onReplaced={onReplaced} onShow={show} />,
+		strange: () => (
+			<ReplaceAddress
+				onBusy={hold}
+				onReplaced={onReplaced}
+				onUnsure={forgetAddress}
+				onShow={show}
+			/>
+		),
 		account: () => (
 			<AccountMenu account={account} onShow={show} onClose={close} />
 		),
@@ -95,6 +118,13 @@ export function AppFrame({
 			data-menu-open={isOpen || undefined}
 			className="min-h-dvh pb-(--room)"
 		>
+			{!demo && (
+				<FilePickers
+					cameraRef={cameraRef}
+					filesRef={filesRef}
+					onPicked={close}
+				/>
+			)}
 			{banner && <div inert={isOpen}>{banner}</div>}
 			<AppHeader
 				ref={headerRef}

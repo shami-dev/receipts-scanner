@@ -24,7 +24,7 @@ const PINNABLE = "(width < 64rem) and (min-height: 32rem)";
  */
 export function belowPinnedPhoto(previewUrl: string | null): string {
 	return previewUrl
-		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(25svh,10rem)+7.5rem+var(--head))]"
+		? "max-lg:[@media(min-height:32rem)]:[&_:is(input,select,textarea,button):not([data-save-bar]_*)]:scroll-mt-[calc(max(25svh,10rem)+7.5rem)]"
 		: "";
 }
 
@@ -35,8 +35,8 @@ export function belowPinnedPhoto(previewUrl: string | null): string {
  */
 export function clearOfPinnedPhoto(previewUrl: string | null): string {
 	return previewUrl
-		? "scroll-mt-4 wide:scroll-mt-20 max-lg:[@media(min-height:32rem)]:scroll-mt-[calc(max(25svh,10rem)+6rem+var(--head))]"
-		: "scroll-mt-4 wide:scroll-mt-20";
+		? "scroll-mt-4 max-lg:[@media(min-height:32rem)]:scroll-mt-[calc(max(25svh,10rem)+6rem)]"
+		: "scroll-mt-4";
 }
 
 /**

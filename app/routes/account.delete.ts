@@ -11,6 +11,7 @@ import { describeError } from "~/lib/describe-error";
 import { flashHeaders } from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
 import { dropAllKeptDrafts } from "~/lib/kept-draft";
+import { takePickedFiles } from "~/lib/picked-files";
 import { requireUser } from "~/lib/require-user.server";
 import { forgetAllUploadFiles } from "~/lib/saved-upload-files";
 
@@ -113,6 +114,7 @@ export async function clientAction({ serverAction }: Route.ClientActionArgs) {
 		) {
 			dropAllKeptDrafts();
 			void forgetAllUploadFiles();
+			takePickedFiles();
 		}
 		throw answer;
 	}

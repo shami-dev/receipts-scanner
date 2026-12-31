@@ -105,6 +105,11 @@ function ToastSlip({
 		const fuse = fuseRef.current;
 		if (!fuse) return;
 		const onEnd = () => dismiss.current();
+		// On a slow first load it can run out before this script is there to hear.
+		if (fuse.getAnimations().some((burn) => burn.playState === "finished")) {
+			onEnd();
+			return;
+		}
 		fuse.addEventListener("animationend", onEnd);
 		return () => fuse.removeEventListener("animationend", onEnd);
 	}, []);
