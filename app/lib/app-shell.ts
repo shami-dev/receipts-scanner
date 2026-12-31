@@ -95,3 +95,25 @@ export function pageChangeTarget(
 	const { pathname } = navigation.location;
 	return pathname === currentPathname ? null : pathname;
 }
+
+/**
+ * Whether only the `#…` changes: a sheet opening or closing over the page
+ * (`components/dashboard/sheet-link.tsx`). There is nothing new to load for
+ * it, but React Router reloads everything when a `#…` goes away.
+ */
+export function onlyHashChanges({
+	currentUrl,
+	nextUrl,
+	formMethod,
+}: {
+	currentUrl: URL;
+	nextUrl: URL;
+	formMethod?: string;
+}): boolean {
+	return (
+		formMethod === undefined &&
+		currentUrl.pathname === nextUrl.pathname &&
+		currentUrl.search === nextUrl.search &&
+		currentUrl.hash !== nextUrl.hash
+	);
+}

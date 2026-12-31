@@ -5,6 +5,7 @@ import {
 	endDemoCookie,
 	startDemoCookie,
 } from "~/lib/demo.server";
+import { seedDemo } from "~/lib/demo-data.server";
 
 import type { Route } from "./+types/demo";
 
@@ -13,7 +14,8 @@ import type { Route } from "./+types/demo";
  * picks the public sample account.
  *
  * A signed-in user keeps their own account. A deployment without the sample
- * account answers 404 rather than opening an empty app.
+ * account answers 404 rather than opening an empty app, except a preview, which
+ * loads the samples so a pull request can be looked at with receipts in it.
  *
  * `redirectDocument` because the client loader cache
  * is only emptied by non-GET requests (see the root `clientMiddleware`): a full
@@ -24,7 +26,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 	if (session) return redirectDocument("/dashboard");
 
 	if (!(await demoIsLoaded())) {
-		throw new Response("Not Found", { status: 404 });
+		// A preview has its own database, where nobody ran `demo:seed`.
+		if (process.env.VERCEL_ENV !== "preview") {
+			throw new Response("Not Found", { status: 404 });
+		}
+		await seedDemo();
 	}
 	return redirectDocument("/dashboard", {
 		headers: { "Set-Cookie": await startDemoCookie() },

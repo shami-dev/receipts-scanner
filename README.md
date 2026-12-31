@@ -34,8 +34,8 @@ flowchart LR
 
 Saved receipts feed three pages:
 
-- **Dashboard** — spending by category, subcategory, store and month for a chosen period,
-  compared with an equivalent one.
+- **Dashboard** — one month or year at a time: a paper receipt of what was spent, and cards about
+  the shopping behind it, such as prices, habits and stores. Each opens the receipts it counts.
 - **Receipts** — every saved receipt, searchable by store, item or category, and editable. A
   change to how an item is filed can be applied to the same item on other receipts too.
 - **Prices** — how the price of a product has moved, and what different stores charge for it per
@@ -87,8 +87,7 @@ erDiagram
 
 A raw line like `PAO TRIGO DA AVO` becomes a `products` row (the printed name) pointing at a
 `product_types` row (what was bought), which rolls up through `subcategories` to `categories`.
-That is what makes the dashboard's category and subcategory breakdowns, and the products under
-them, a single query shape at different depths.
+The dashboard adds up products across brands by their type, and groups them by subcategory.
 
 A `product_types` row is one of three kinds:
 
@@ -169,7 +168,7 @@ shared by the app, the Drizzle config and the scripts.
 ### The demo
 
 `/demo` opens a read-only account of invented receipts without signing in. It answers 404
-until the samples are loaded:
+until the samples are loaded, except on a Vercel preview, which loads them on the first visit:
 
 ```bash
 npm run demo:seed
@@ -177,8 +176,9 @@ npm run demo:seed
 
 That replaces everything in the demo account and nothing in any other. The stores,
 categories and products it uses are shared tables: stores are reused unchanged, listed
-products are brought in line with the list, and missing ones are added. It is safe to run again, and needs to be after a change to the samples
-in [`demo-receipts.server.ts`](app/lib/demo-receipts.server.ts).
+products are brought in line with the list, and missing ones are added. It is safe to run again. After
+samples are added to [`demo-receipts.server.ts`](app/lib/demo-receipts.server.ts) the first
+demo visit loads them by itself; after any other change to them, run it.
 
 The dates keep themselves current. The first demo visit of a week moves them forward by
 whole weeks, so nothing has to be run on a schedule. The receipt pictures are drawn from

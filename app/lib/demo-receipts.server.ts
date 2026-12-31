@@ -50,7 +50,7 @@ type Product = {
 const TAX_RATE_PERCENT = { A: 6, B: 13, C: 23 } as const;
 
 /** Before the first receipt, so a price from here on covers all of them. */
-const START = 300;
+const START = 460;
 
 const PRODUCTS = {
 	milk: {
@@ -95,7 +95,7 @@ const PRODUCTS = {
 		},
 	},
 	eggs: {
-		name: "FREE RANGE EGGS X12",
+		name: "FREE RANGE EGGS 12PCS",
 		product: "eggs",
 		prices: {
 			larkmoor: [
@@ -445,6 +445,232 @@ const PRODUCTS = {
 		tax: "C",
 		prices: { pennywren: [[START, 165]] },
 	},
+	thighs: {
+		name: "CHICKEN THIGHS 600G",
+		product: "chicken-legs-and-thighs",
+		prices: {
+			larkmoor: [
+				[START, 449],
+				[210, 479],
+				[75, 519],
+			],
+		},
+	},
+	hake: {
+		name: "HAKE FILLETS 400G",
+		product: "hake",
+		prices: {
+			larkmoor: [
+				[START, 649],
+				[160, 679],
+			],
+		},
+	},
+	sardines: {
+		name: "SARDINES IN TOMATO 125G",
+		product: "canned-sardines",
+		tax: "B",
+		prices: { pennywren: [[START, 115]] },
+	},
+	pork: {
+		name: "PORK CHOPS 500G",
+		product: "pork-chops",
+		prices: {
+			pennywren: [
+				[START, 429],
+				[140, 455],
+			],
+		},
+	},
+	peanuts: {
+		name: "SALTED PEANUTS 200G",
+		product: "peanuts",
+		tax: "C",
+		prices: { pennywren: [[START, 129]] },
+	},
+	peanutButter: {
+		name: "CRUNCHY PEANUT BUTTER 340G",
+		product: "peanut-butter",
+		prices: { larkmoor: [[START, 349]] },
+	},
+	almonds: {
+		name: "WHOLE ALMONDS 200G",
+		product: "almonds",
+		tax: "C",
+		prices: {
+			pennywren: [
+				[START, 329],
+				[150, 349],
+			],
+		},
+	},
+	walnuts: {
+		name: "WALNUT HALVES 150G",
+		product: "walnuts",
+		tax: "C",
+		prices: { larkmoor: [[START, 319]] },
+	},
+	cashews: {
+		name: "ROASTED CASHEWS 150G",
+		product: "cashews",
+		tax: "C",
+		prices: {
+			larkmoor: [
+				[START, 299],
+				[120, 329],
+			],
+		},
+	},
+	cola: {
+		name: "COLA 1.5L",
+		product: "cola",
+		tax: "C",
+		prices: { pennywren: [[START, 149]] },
+	},
+	kefir: {
+		name: "PLAIN KEFIR 500ML",
+		product: "kefir",
+		prices: {
+			larkmoor: [
+				[START, 159],
+				[130, 169],
+			],
+		},
+	},
+	herbalTea: {
+		name: "CAMOMILE TEA 20 BAGS",
+		product: "herbal-tea",
+		tax: "C",
+		prices: { pennywren: [[START, 139]] },
+	},
+	cookies: {
+		name: "OAT COOKIES 200G",
+		product: "cookies",
+		tax: "C",
+		prices: { larkmoor: [[START, 189]] },
+	},
+	peppers: {
+		name: "RED PEPPERS",
+		product: "peppers",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 299],
+				[100, 329],
+			],
+		},
+	},
+	courgettes: {
+		name: "COURGETTES",
+		product: "courgettes",
+		unit: "kg",
+		prices: { larkmoor: [[START, 189]] },
+	},
+	mushrooms: {
+		name: "WHITE MUSHROOMS 250G",
+		product: "mushrooms",
+		prices: { pennywren: [[START, 135]] },
+	},
+	spinach: {
+		name: "BABY SPINACH 200G",
+		product: "spinach",
+		prices: { larkmoor: [[START, 169]] },
+	},
+	broccoli: {
+		name: "BROCCOLI",
+		product: "broccoli",
+		unit: "kg",
+		prices: {
+			larkmoor: [
+				[START, 219],
+				[90, 239],
+			],
+		},
+	},
+	oranges: {
+		name: "ORANGES",
+		product: "oranges",
+		unit: "kg",
+		prices: {
+			pennywren: [
+				[START, 129],
+				[110, 139],
+			],
+		},
+	},
+	grapes: {
+		name: "RED GRAPES 500G",
+		product: "grapes",
+		prices: { larkmoor: [[START, 249]] },
+	},
+	lemons: {
+		name: "LEMONS",
+		product: "lemons",
+		unit: "kg",
+		prices: { pennywren: [[START, 179]] },
+	},
+	avocados: {
+		name: "RIPE AVOCADOS X2",
+		product: "avocados",
+		prices: {
+			larkmoor: [
+				[START, 199],
+				[80, 219],
+			],
+		},
+	},
+	hummus: {
+		name: "CLASSIC HUMMUS 200G",
+		product: "hummus",
+		prices: { pennywren: [[START, 145]] },
+	},
+	pizza: {
+		name: "MARGHERITA PIZZA 330G",
+		product: "frozen-pizza",
+		tax: "C",
+		prices: { pennywren: [[START, 259]] },
+	},
+	mozzarella: {
+		name: "MOZZARELLA 125G",
+		product: "mozzarella",
+		prices: { pennywren: [[START, 99]] },
+	},
+	kitchenRoll: {
+		name: "KITCHEN ROLL X4",
+		product: "paper-products",
+		tax: "C",
+		prices: { pennywren: [[START, 279]] },
+	},
+	mangoes: {
+		name: "MANGO",
+		product: "mangoes",
+		prices: { larkmoor: [[START, 179]] },
+	},
+	figs: {
+		name: "FRESH FIGS 250G",
+		product: "figs",
+		prices: { larkmoor: [[START, 299]] },
+	},
+	gnocchi: {
+		name: "POTATO GNOCCHI 500G",
+		product: "gnocchi",
+		prices: { larkmoor: [[START, 199]] },
+	},
+	halloumi: {
+		name: "HALLOUMI 225G",
+		product: "halloumi",
+		prices: { larkmoor: [[START, 329]] },
+	},
+	pomegranates: {
+		name: "POMEGRANATE",
+		product: "pomegranates",
+		prices: { larkmoor: [[START, 149]] },
+	},
+	persimmons: {
+		name: "PERSIMMONS 500G",
+		product: "persimmons",
+		prices: { larkmoor: [[START, 249]] },
+	},
 } as const satisfies Record<string, Product>;
 
 type ProductKey = keyof typeof PRODUCTS;
@@ -488,8 +714,7 @@ function receipt(
 	return { id, store, daysAgo, time, lines };
 }
 
-/** The saved receipts, oldest first. */
-export const SAMPLE_RECEIPTS: readonly SampleReceipt[] = [
+const SINGLE_RECEIPTS: readonly SampleReceipt[] = [
 	receipt(1, 240, "10:42", "larkmoor", [
 		["milk", 2],
 		["butter"],
@@ -831,6 +1056,138 @@ export const SAMPLE_RECEIPTS: readonly SampleReceipt[] = [
 	]),
 	receipt(45, 9, "09:24", "quillmere", [["sourdough"], ["croissant", 2]]),
 ];
+
+/* ---------- Weekly trips ---------- */
+
+/**
+ * Two trips every week for fourteen months, on top of the receipts above. The
+ * dashboard is about habits: what is bought week after week, what is new, what
+ * stopped. Those only show in more receipts than are worth writing by hand.
+ */
+type Habit = {
+	key: ProductKey;
+	/** Bought again on the first trip after this many days. */
+	every: number;
+	/** How many, or about how many kg. */
+	amount?: number;
+	/** The first and last time, in days before the anchor. */
+	from?: number;
+	until?: number;
+};
+
+const once = (key: ProductKey, daysAgo: number): Habit => ({
+	key,
+	every: START,
+	from: daysAgo,
+});
+
+const WEEKLY_TRIPS: readonly {
+	store: StoreKey;
+	/** Days before the anchor, in the week before it. */
+	weekday: number;
+	time: string;
+	habits: readonly Habit[];
+}[] = [
+	{
+		store: "larkmoor",
+		weekday: 4,
+		time: "18:20",
+		habits: [
+			{ key: "bananas", every: 7, amount: 1.1, from: 130 },
+			{ key: "eggs", every: 14 },
+			{ key: "kefir", every: 7, amount: 2, from: 73 },
+			{ key: "thighs", every: 14 },
+			{ key: "chicken", every: 21, amount: 0.62 },
+			{ key: "salmon", every: 21, amount: 2 },
+			{ key: "hake", every: 28 },
+			{ key: "apples", every: 14, amount: 0.9 },
+			{ key: "peppers", every: 14, amount: 0.55 },
+			{ key: "broccoli", every: 14, amount: 0.48 },
+			{ key: "courgettes", every: 21, amount: 0.6 },
+			{ key: "tomatoes", every: 14, amount: 0.7 },
+			{ key: "spinach", every: 21 },
+			{ key: "avocados", every: 14 },
+			{ key: "grapes", every: 28 },
+			{ key: "oatDrink", every: 14, amount: 2 },
+			{ key: "orangeJuice", every: 14 },
+			{ key: "coffee", every: 28 },
+			{ key: "walnuts", every: 28 },
+			{ key: "cashews", every: 28 },
+			{ key: "peanutButter", every: 28 },
+			{ key: "cookies", every: 14, until: 100 },
+			once("halloumi", 88),
+			once("figs", 67),
+			once("pomegranates", 60),
+			once("gnocchi", 39),
+			once("persimmons", 32),
+			once("mangoes", 11),
+		],
+	},
+	{
+		store: "pennywren",
+		weekday: 6,
+		time: "12:35",
+		habits: [
+			{ key: "milk", every: 7, amount: 2 },
+			{ key: "water", every: 14, amount: 6 },
+			{ key: "yogurt", every: 14, amount: 2 },
+			{ key: "mince", every: 28 },
+			{ key: "pork", every: 28 },
+			{ key: "tuna", every: 21, amount: 2 },
+			{ key: "sardines", every: 28 },
+			{ key: "oranges", every: 14, amount: 1.4 },
+			{ key: "lemons", every: 21, amount: 0.35 },
+			{ key: "mushrooms", every: 14 },
+			{ key: "potatoes", every: 21, amount: 1.8 },
+			{ key: "cola", every: 28, amount: 2 },
+			{ key: "herbalTea", every: 56 },
+			{ key: "almonds", every: 28 },
+			{ key: "peanuts", every: 28 },
+			{ key: "chocolate", every: 14 },
+			{ key: "hummus", every: 21 },
+			{ key: "pizza", every: 28 },
+			{ key: "mozzarella", every: 14 },
+			{ key: "kitchenRoll", every: 42 },
+		],
+	},
+];
+
+const OLDEST_WEEK = 62;
+/** Weeks over which the first purchases are spread, so no trip gets them all. */
+const SPREAD_WEEKS = 4;
+
+/** No two weights off a scale are the same, and none is a round number. */
+const weighed = (about: number, week: number): number =>
+	Math.round(about * (0.82 + ((week * 0.618) % 1) * 0.36) * 1000 + 0.5) / 1000;
+
+function weeklyReceipts(): SampleReceipt[] {
+	return WEEKLY_TRIPS.flatMap(({ store, weekday, time, habits }) => {
+		const last = new Map<ProductKey, number>();
+		const trips: SampleReceipt[] = [];
+		for (let week = OLDEST_WEEK; week >= 0; week--) {
+			const daysAgo = week * 7 + weekday;
+			const lines = habits.flatMap((habit, index): Line[] => {
+				const { key, every, amount = 1, until = 0 } = habit;
+				const spread = Math.min(index % SPREAD_WEEKS, every / 7 - 1);
+				const { from = (OLDEST_WEEK + 1 - spread) * 7 } = habit;
+				const isDue = (last.get(key) ?? daysAgo + every) - daysAgo >= every;
+				if (!isDue || daysAgo > from || daysAgo < until) return [];
+				last.set(key, daysAgo);
+				const { unit }: Product = PRODUCTS[key];
+				return [[key, unit ? weighed(amount, week) : amount]];
+			});
+			if (lines.length === 0) continue;
+			trips.push({ id: `demo-${store}-${week}`, store, daysAgo, time, lines });
+		}
+		return trips;
+	});
+}
+
+/** The saved receipts, oldest first. */
+export const SAMPLE_RECEIPTS: readonly SampleReceipt[] = [
+	...SINGLE_RECEIPTS,
+	...weeklyReceipts(),
+].sort((a, b) => b.daysAgo - a.daysAgo || a.time.localeCompare(b.time));
 
 /** What the scan got wrong. The picture always shows the receipt as printed. */
 type Misread =

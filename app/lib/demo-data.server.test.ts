@@ -184,7 +184,7 @@ describe("loading the demo", () => {
 	it("saves receipts whose items add up to their totals", async () => {
 		const { receipts, receipt_items: items } = await readTables();
 		const own = receipts.filter((r) => r.user_id === DEMO_ID);
-		expect(own).toHaveLength(45);
+		expect(own).toHaveLength(171);
 		for (const receipt of own) {
 			const total = items
 				.filter((item) => item.receipt_id === receipt.id)

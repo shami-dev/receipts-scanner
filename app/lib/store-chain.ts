@@ -1,6 +1,5 @@
 /**
- * "By store" — folding a period's store rows onto the retail chain behind each
- * one, and the trip economics that fall out of it.
+ * The retail chain behind a saved store name.
  *
  * The store name is a field the user confirms at review (`review-details-panel`),
  * so five LIDL branches are already five `stores` rows carrying one name and
@@ -15,9 +14,7 @@
  * reads the address too. See `CHAIN_OFFICES`.
  *
  * An unmatched name keeps *itself* rather than being thrown away: a name the map
- * does not know is still a real place the household shopped. Only the long tail
- * of small independents collapses into one muted "Independent / other" row, so
- * the list stays short without pretending a corner shop is a chain.
+ * does not know is still a real place the household shopped.
  */
 
 import { normalizeStoreName } from "~/lib/store-name";
@@ -185,141 +182,4 @@ export function chainKeyOf(storeName: string, address: string | null): string {
  *  single independent store's own confirmed name. */
 export function isKnownChain(name: string): boolean {
 	return KNOWN_CHAIN_SET.has(name);
-}
-
-export interface StoreSpendInput {
-	storeName: string;
-	storeAddress: string | null;
-	totalCents: number;
-	receiptCount: number;
-}
-
-export interface ChainRow {
-	/** A canonical chain name, a lone independent's own name, or the grouped
-	 *  "Independent / other" label. */
-	name: string;
-	totalCents: number;
-	receiptCount: number;
-	/** The muted, grouped tail row — dimmed and italic in the list. */
-	grouped: boolean;
-}
-
-export const INDEPENDENT_ROW_LABEL = "Independent / other";
-
-/**
- * A store worth at least this share of the period's spend keeps its own row even
- * when the map does not recognise it; everything smaller is tail. Recognised
- * chains are never collapsed, however small — shopping at Aldi once is a fact
- * worth a row.
- */
-const TAIL_SHARE_THRESHOLD = 0.05;
-
-/**
- * Folds store rows onto chains and collapses the independent long tail.
- *
- * Every input cent lands in exactly one output row — recognised chains, named
- * independents above the threshold, and the grouped tail together sum back to
- * the input total, so "By store" reconciles with the period's total spend.
- */
-export function buildChainBreakdown(inputs: StoreSpendInput[]): {
-	rows: ChainRow[];
-	totalCents: number;
-} {
-	const folded = new Map<
-		string,
-		{ totalCents: number; receiptCount: number; shops: Set<string> }
-	>();
-	for (const input of inputs) {
-		const key = chainOf(input.storeName, input.storeAddress);
-		const entry = folded.get(key) ?? {
-			totalCents: 0,
-			receiptCount: 0,
-			shops: new Set<string>(),
-		};
-		entry.totalCents += input.totalCents;
-		entry.receiptCount += input.receiptCount;
-		entry.shops.add(input.storeName);
-		folded.set(key, entry);
-	}
-
-	const totalCents = [...folded.values()].reduce(
-		(sum, e) => sum + e.totalCents,
-		0,
-	);
-
-	const kept: ChainRow[] = [];
-	const tail: {
-		totalCents: number;
-		receiptCount: number;
-		shops: Set<string>;
-	}[] = [];
-
-	for (const [name, entry] of folded) {
-		const share = totalCents > 0 ? entry.totalCents / totalCents : 0;
-		if (isKnownChain(name) || share >= TAIL_SHARE_THRESHOLD) {
-			kept.push({
-				name,
-				totalCents: entry.totalCents,
-				receiptCount: entry.receiptCount,
-				grouped: false,
-			});
-		} else {
-			tail.push(entry);
-		}
-	}
-
-	kept.sort((a, b) => b.totalCents - a.totalCents);
-
-	// One lone tail store stays itself — "keeps its own confirmed name rather
-	// than being discarded" — and only slots back into rank order; two or more
-	// become the grouped row, which always sits last.
-	if (tail.length === 1) {
-		const only = tail[0];
-		kept.push({
-			name: [...only.shops][0],
-			totalCents: only.totalCents,
-			receiptCount: only.receiptCount,
-			grouped: false,
-		});
-		kept.sort((a, b) => b.totalCents - a.totalCents);
-	} else if (tail.length >= 2) {
-		kept.push({
-			name: INDEPENDENT_ROW_LABEL,
-			totalCents: tail.reduce((sum, e) => sum + e.totalCents, 0),
-			receiptCount: tail.reduce((sum, e) => sum + e.receiptCount, 0),
-			grouped: true,
-		});
-	}
-
-	return { rows: kept, totalCents };
-}
-
-/** One row of the "By store" table: a folded chain plus its rank and share. */
-export interface StoreTableRow extends ChainRow {
-	/** 1-based rank by spend among the non-grouped rows; `null` for the grouped
-	 *  "Independent / other" row, which is a remainder rather than a rank. */
-	rank: number | null;
-	/** Share of the period's store spend, 0–100. */
-	sharePercent: number;
-}
-
-/**
- * `ChainRow → StoreTableRow` — the rank and share, shared by the real
- * dashboard loader and the `/dev/flow-c` gallery so the two cannot drift.
- *
- * Row order is `buildChainBreakdown`'s (spend, tail last) and is kept as-is.
- */
-export function buildStoreTableRows(breakdown: {
-	rows: ChainRow[];
-	totalCents: number;
-}): StoreTableRow[] {
-	let rank = 0;
-	return breakdown.rows.map((row) => ({
-		...row,
-		rank: row.grouped ? null : ++rank,
-		sharePercent:
-			breakdown.totalCents > 0
-				? (row.totalCents / breakdown.totalCents) * 100
-				: 0,
-	}));
 }

@@ -9,7 +9,7 @@ import { EmailArrivalNotice } from "~/components/email-arrival-notice";
 import { PageLoadingBar } from "~/components/page-loading-bar";
 import { AppFrame } from "~/components/shell/app-frame";
 import { useRefreshOnReturn } from "~/hooks/use-refresh-on-return";
-import { isTaskScreen, pagePathname } from "~/lib/app-shell";
+import { isTaskScreen, onlyHashChanges, pagePathname } from "~/lib/app-shell";
 import { requireUserMiddleware } from "~/lib/auth-middleware.server";
 import { userContext } from "~/lib/context";
 import { parseEmailSeen } from "~/lib/cookies.server";
@@ -100,6 +100,7 @@ export function shouldRevalidate({
 	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
+	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
 	// Going back to a page the client loader cache still holds: the page shows
 	// with no server request at all, as long as this loader doesn't make one.
 	// The nav badge and quota chip keep the values from the last load — every

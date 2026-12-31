@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
-import { DEMO_USER } from "~/lib/demo.server";
+import { DEMO_USER, demoIsLoaded } from "~/lib/demo.server";
 import { demoPicturePath } from "~/lib/demo-picture.server";
 import {
 	demoAnchor,
@@ -158,9 +158,12 @@ export async function refreshDemoDates(now: Date = new Date()): Promise<void> {
 		where: and(eq(receipts.id, newest.id), eq(receipts.userId, DEMO_USER.id)),
 	});
 	if (!stored) {
-		console.warn(
-			"The demo's samples are missing or out of date. Run demo:seed.",
-		);
+		// The samples in the code are newer than the ones in the database. The
+		// demo user isn't there at all where nobody ever loaded the demo, and a
+		// cookie from elsewhere is no reason to.
+		if (!(await demoIsLoaded())) return;
+		await seedDemo(now);
+		datedFrom = anchor.getTime();
 		return;
 	}
 

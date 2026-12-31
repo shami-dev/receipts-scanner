@@ -1,5 +1,8 @@
 # Flow C — Dashboard: design audit
 
+> The dashboard this describes was replaced at the end of 2026. The current one is in
+> [`docs/design-tokens.md`](./design-tokens.md) § "Dashboard". Kept as a record.
+
 What the design says, what the app does today, and what closing the gap costs.
 Written before any dashboard code changes, so the nine implementation branches
 review against one document instead of re-reading the canvas each time.
