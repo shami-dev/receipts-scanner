@@ -7,12 +7,16 @@ const share = vi.fn();
 const canShare = vi.fn();
 const link = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
 
-function onA(device: "phone" | "computer") {
+function onA(device: "phone" | "computer" | "phone preview in Chrome") {
 	vi.stubGlobal("window", {
-		matchMedia: () => ({ matches: device === "phone" }),
+		matchMedia: () => ({ matches: device !== "computer" }),
 		setTimeout: vi.fn(),
 	});
-	vi.stubGlobal("navigator", { share, canShare });
+	vi.stubGlobal("navigator", {
+		share,
+		canShare,
+		...(device === "phone preview in Chrome" && { userAgentData: {} }),
+	});
 	vi.stubGlobal("document", {
 		createElement: () => link,
 		body: { append: vi.fn() },
@@ -56,8 +60,11 @@ describe("handOver", () => {
 		expect(link.click).toHaveBeenCalledTimes(2);
 	});
 
-	it("downloads on a computer, under the file's name", async () => {
-		onA("computer");
+	it.each([
+		"computer",
+		"phone preview in Chrome",
+	] as const)("downloads on a %s, under the file's name", async (device) => {
+		onA(device);
 		await expect(handOver(FILE)).resolves.toBe(true);
 		expect(share).not.toHaveBeenCalled();
 		expect(link.download).toBe("receipts.csv");
