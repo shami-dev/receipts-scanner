@@ -498,8 +498,10 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
 `app/components/review/`, and both are styled in `app/styles/review.css`.
 
 - **One set of questions.** `app/lib/review-questions.ts` says what to ask about a receipt.
-  The page asks it, the ticket counts it, and "Save the 3 that match" takes the receipts
-  without any, so the three always agree. Only a date no receipt can have holds Save back.
+  The page asks it and the ticket counts it, so the two always agree. Only a date no receipt
+  can have holds Save back.
+- **Nothing is saved from the list.** Totals that match say nothing about the categories, and
+  a wrong one is used again for later receipts. So each receipt is opened before it is saved.
 - **Amber asks, red refuses.** A question sits where its answer goes, inside the item or
   under the receipt's head, and one tap answers it. "2 to check" in the bar goes to the next.
 - **Rows** are two lines tall and open in place, one at a time. The row that was pressed
