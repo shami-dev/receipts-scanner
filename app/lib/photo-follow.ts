@@ -15,6 +15,7 @@
  * `photo-follower.ts` measures the page and moves the photo.
  */
 
+import type { PrintedRow } from "~/lib/paper-bounds";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
@@ -28,6 +29,9 @@ export interface PrintHabit {
 	pitch: number;
 	/** Whether it has been measured, and isn't a guess. */
 	isKnown: boolean;
+	/** Where the prices of the items are, for a store whose lines can't be counted:
+	 * from side to side, and how far down they start at the earliest. */
+	prices?: { left: number; right: number; from: number };
 	/** The line last corrected, and how far down it was. */
 	last?: { line: number; down: number };
 }
@@ -37,6 +41,17 @@ const FIRST_GUESS: PrintHabit = { head: 1, pitch: 0.055, isKnown: false };
 /** Measured on photos, by chain (`chainKeyOf`). */
 const MEASURED: ReadonlyMap<string, PrintHabit> = new Map([
 	["mercadona", { head: 1.33, pitch: 0.0565, isKnown: true }],
+	// From the PDFs of its app. Each department has a heading, which the scan
+	// doesn't keep, and the top is a line longer in some stores.
+	[
+		"continente",
+		{
+			head: 0.5925,
+			pitch: 0.0331,
+			isKnown: false,
+			prices: { left: 0.9, right: 0.962, from: 0.55 },
+		},
+	],
 	// Made up, in the demo (`demo-picture.server.ts`). Its other stores are left
 	// out, to show a photo that stays where it is put.
 	["larkmoor market", { head: 1, pitch: 0.055, isKnown: true }],
@@ -80,6 +95,40 @@ export function printedLines(
 		line += tall;
 	}
 	return { items: places, total: line + (depositCents === 0 ? 0 : 1) + 0.1 };
+}
+
+/** The total is printed this much larger than the prices above it. */
+const TOTAL_TALLER = 1.25;
+/** From the subtotal down to the total, in lines. */
+const TOTALS = 5;
+
+/**
+ * The same as `printedLines`, from where the prices are on the paper
+ * (`findRows`): one for each item down to the subtotal, which is larger. Null
+ * when they aren't as many as the items, as then one is taken for another.
+ */
+export function linesAtPrices(
+	{ items }: PrintedLines,
+	rows: readonly PrintedRow[],
+	{ head, pitch, prices }: PrintHabit,
+): PrintedLines | null {
+	if (!prices || items.size === 0) return null;
+	const below = rows.filter(({ middle }) => middle >= prices.from);
+	if (below.length <= items.size) return null;
+	const usual = below[0].tall * TOTAL_TALLER;
+	const end = below.findIndex(({ tall }) => tall > usual);
+	if (end !== items.size) return null;
+	const lineAt = ({ middle }: PrintedRow) => (middle - head) / pitch;
+	const subtotal = lineAt(below[end]);
+	const total = below
+		.filter((row) => row.tall > usual && lineAt(row) - subtotal < TOTALS)
+		.at(-1);
+	return {
+		items: new Map(
+			[...items.keys()].map((id, index) => [id, lineAt(below[index])]),
+		),
+		total: total ? lineAt(total) : subtotal,
+	};
 }
 
 /* ---------- The paper ---------- */

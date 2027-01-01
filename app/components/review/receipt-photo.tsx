@@ -6,7 +6,7 @@ import {
 } from "~/components/review/photo-follower";
 import { findPaper, findPrint, type PaperBounds } from "~/lib/paper-bounds";
 import type { PrintedLines } from "~/lib/photo-follow";
-import { readPaperBounds } from "~/lib/read-paper-bounds";
+import { readPhoto } from "~/lib/read-paper-bounds";
 
 /** The long side of the copies the paper and the print are looked for on. They
  * are finer than for fitting a view: places are measured on one, and the other
@@ -21,8 +21,8 @@ const widthOf = ({ left, right }: PaperBounds): number => right - left;
 
 /** The paper on the photo, or only its print where that is all there is to go by. */
 function findReceipt(image: HTMLImageElement) {
-	const paper = readPaperBounds(image, { find: findPaper, size: PAPER_SCAN });
-	const print = readPaperBounds(image, { find: findPrint, size: PRINT_SCAN });
+	const paper = readPhoto(image, { find: findPaper, size: PAPER_SCAN });
+	const print = readPhoto(image, { find: findPrint, size: PRINT_SCAN });
 	return paper && !(print && widthOf(print) < MUCH_NARROWER * widthOf(paper))
 		? { paper, print: null }
 		: { paper: null, print };
@@ -139,7 +139,7 @@ export function ReceiptPhoto({
 						ref={imageRef}
 						src={previewUrl}
 						alt={`Receipt from ${storeName}`}
-						// Lets the paper be found on it (`readPaperBounds`).
+						// Lets the paper be found on it (`readPhoto`).
 						crossOrigin="anonymous"
 						draggable={false}
 						onLoad={(event) => onLoad(event.currentTarget)}

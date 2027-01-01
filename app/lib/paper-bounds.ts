@@ -224,3 +224,50 @@ export const findPrint: PaperFinder = (gray, width, height) => {
 };
 /** Narrower than this it is a logo, or the corner of something else. */
 const MIN_PRINT = 0.15;
+
+/** A line of the receipt that has print in a column, in shares of the paper's
+ * width: its middle from the top of the paper, and how tall the print is. */
+export interface PrintedRow {
+	middle: number;
+	tall: number;
+}
+
+/** Print is at least this tall, in shares of the paper's width. What is less is
+ * a rule across the paper, or dirt. */
+const LEAST_TALL = 0.012;
+
+/** The lines that have print between `left` and `right`, shares of the paper's
+ * width: where a store prints its prices. */
+export function findRows(
+	gray: ArrayLike<number>,
+	width: number,
+	height: number,
+	{ paper, left, right }: { paper: PaperBounds; left: number; right: number },
+): PrintedRow[] {
+	const paperWidth = (paper.right - paper.left) * width;
+	const from = Math.round(paper.left * width + left * paperWidth);
+	const to = Math.round(paper.left * width + right * paperWidth);
+	const top = Math.round(paper.top * height);
+	const end = Math.round(paper.bottom * height);
+	const column: number[] = [];
+	for (let y = top; y < end; y++) {
+		for (let x = from; x < to; x++) column.push(gray[y * width + x]);
+	}
+	const dark = otsuThreshold(column);
+	const rows: PrintedRow[] = [];
+	let start: number | null = null;
+	for (let y = top; y <= end; y++) {
+		let hasInk = false;
+		for (let x = from; x < to && y < end; x++) {
+			if (gray[y * width + x] <= dark) hasInk = true;
+		}
+		if (hasInk) start ??= y;
+		else if (start !== null) {
+			const tall = (y - start) / paperWidth;
+			const middle = ((start + y) / 2 - top) / paperWidth;
+			if (tall >= LEAST_TALL) rows.push({ middle, tall });
+			start = null;
+		}
+	}
+	return rows;
+}

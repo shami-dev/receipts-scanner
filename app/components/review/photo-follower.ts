@@ -1,5 +1,5 @@
 import { splitPhoto } from "~/components/review/photo-split";
-import type { PaperBounds } from "~/lib/paper-bounds";
+import { findRows, type PaperBounds } from "~/lib/paper-bounds";
 import {
 	afterDrag,
 	clamp,
@@ -8,12 +8,14 @@ import {
 	followAbove,
 	followBeside,
 	heightOfLines,
+	linesAtPrices,
 	type Paper,
 	type PrintedLines,
 	printHabitOf,
 	type Shift,
 	type Stop,
 } from "~/lib/photo-follow";
+import { readPhoto } from "~/lib/read-paper-bounds";
 
 /**
  * Moves the photo of a receipt along with the items, straight on the page: this
@@ -83,6 +85,8 @@ const LINES_ABOVE = 5;
 const MOST_ZOOM = 4;
 /** A pinch that ends this close to fitting the frame is put back to that. */
 const SNAPS_FROM = 1.08;
+/** The long side of the copy that prices are looked for on. */
+const PRICE_SCAN = 1600;
 /** A release can fire a click that belongs to the drag. */
 const NO_TAP_AFTER_DRAG_MS = 400;
 
@@ -94,7 +98,11 @@ export function followPhoto(
 ): PhotoFollower {
 	const { frame, film, image, light, corner, handle, rows, bench } = parts;
 	let settings = initial;
-	let habit = printHabitOf(settings.chainKey);
+	/** What is known of the store, and that as corrected on this photo. */
+	let measured = printHabitOf(settings.chainKey);
+	let habit = measured;
+	/** The lines of the items as they were found on the photo. */
+	let found: PrintedLines | null = null;
 
 	/** The receipt on the film, and what it was measured for. */
 	let paper: Paper | null = null;
@@ -127,10 +135,9 @@ export function followPhoto(
 	const rowOf = (line: string) =>
 		rows.querySelector<HTMLElement>(`[data-line="${CSS.escape(line)}"]`);
 
+	const lines = () => found ?? settings.lines;
 	const lineOf = (line: string): number | undefined =>
-		line === "total"
-			? settings.lines.total
-			: settings.lines.items.get(Number(line));
+		line === "total" ? lines().total : lines().items.get(Number(line));
 
 	/* ---------- Measuring ---------- */
 
@@ -177,13 +184,14 @@ export function followPhoto(
 		film.style.height = `${tall}px`;
 		const at = { top: top * height - from, width: paperWidth };
 		isSure =
-			isFound &&
-			habit.isKnown &&
-			fitsPaper(
-				settings.lines,
-				{ ...at, bottom: bottom * height - from },
-				habit,
-			);
+			found !== null ||
+			(isFound &&
+				measured.isKnown &&
+				fitsPaper(
+					settings.lines,
+					{ ...at, bottom: bottom * height - from },
+					habit,
+				));
 		return at;
 	}
 
@@ -203,29 +211,48 @@ export function followPhoto(
 		const lastFace = faces[faces.length - 1]?.getBoundingClientRect().bottom;
 		const itemsHeight = (lastFace ?? 0) - rows.getBoundingClientRect().top;
 		const room = window.innerHeight - BARS - handle.offsetHeight - itemsHeight;
-		const lines = heightOfLines(settings.lines, at, habit);
-		if (room >= lines) style.setProperty("--full", `${Math.min(tall, room)}px`);
-		else style.setProperty("--lines", `${Math.min(tall, lines)}px`);
+		const needed = heightOfLines(lines(), at, habit);
+		if (room >= needed)
+			style.setProperty("--full", `${Math.min(tall, room)}px`);
+		else style.setProperty("--lines", `${Math.min(tall, needed)}px`);
 	}
 
 	function measure(beside: boolean): Paper {
 		const wanted = [
-			settings.chainKey,
 			image.src,
 			frame.clientWidth,
 			settings.paper?.left,
 			settings.print?.left,
 			beside,
 		].join();
+		const isSamePhoto = wanted === measuredFor;
 		const isSameScreen = Math.abs(window.innerHeight - screenHeight) <= TOOLBAR;
-		if (paper && wanted === measuredFor && isSameScreen) return paper;
+		if (paper && isSamePhoto && (isSameScreen || pinched)) return paper;
 		measuredFor = wanted;
 		screenHeight = window.innerHeight;
-		pinched = null;
+		if (!isSamePhoto) {
+			// Where it was moved to means nothing at another size.
+			pinched = null;
+			hand = null;
+			found = findLines();
+		}
 		paper = develop(beside);
 		sizeFrame(paper, beside);
 		mode = "";
 		return paper;
+	}
+
+	/** Looks for the prices on the photo, at a store where that is needed. */
+	function findLines(): PrintedLines | null {
+		const { paper: bounds, lines: printed } = settings;
+		const { prices } = measured;
+		if (!bounds || !prices) return null;
+		const rows = readPhoto(image, {
+			find: (gray, width, height) =>
+				findRows(gray, width, height, { paper: bounds, ...prices }),
+			size: PRICE_SCAN,
+		});
+		return rows && linesAtPrices(printed, rows, measured);
 	}
 
 	/* ---------- Following ---------- */
@@ -288,7 +315,7 @@ export function followPhoto(
 			down:
 				key === "head"
 					? at.top + strip * 0.4
-					: down(lineOf(key) ?? settings.lines.total),
+					: down(lineOf(key) ?? lines().total),
 		});
 
 		let next: Shift;
@@ -483,6 +510,11 @@ export function followPhoto(
 	};
 	const onMove = (event: PointerEvent) => {
 		if (!fingers.has(event.pointerId)) return;
+		// Let go outside the photo, which then wasn't told.
+		if (event.pointerType === "mouse" && event.buttons === 0) {
+			onUp(event);
+			return;
+		}
 		fingers.set(event.pointerId, pointOf(event));
 		if (pinch) movePinch(pinch);
 		else drag(event);
@@ -520,6 +552,7 @@ export function followPhoto(
 		if (pinch) {
 			droppedAt = event.timeStamp;
 			if (fingers.size < 2) endPinch();
+			else startPinch();
 			return;
 		}
 		if (!grab || grab.pointer !== event.pointerId) return;
@@ -534,6 +567,7 @@ export function followPhoto(
 		if (hand === "kept" || !isSure) {
 			hand = "kept";
 			shift = { ...from, top: filmTop };
+			soon();
 			return;
 		}
 		const result = afterDrag(by, from, at, habit);
@@ -587,6 +621,7 @@ export function followPhoto(
 		// The finger that is left goes on moving it.
 		const [rest] = fingers;
 		if (rest) grabAt(rest[0], { ...rest[1] }, true);
+		soon();
 	}
 
 	/** Out as far as the whole width of the photo. */
@@ -665,9 +700,13 @@ export function followPhoto(
 
 	return {
 		update: (next) => {
-			const chainKey = next.chainKey ?? settings.chainKey;
-			if (chainKey !== settings.chainKey) habit = printHabitOf(chainKey);
 			settings = { ...settings, ...next };
+			const known = printHabitOf(settings.chainKey);
+			if (known !== measured) {
+				measured = known;
+				habit = known;
+				measuredFor = "";
+			}
 			soon();
 		},
 		reach,

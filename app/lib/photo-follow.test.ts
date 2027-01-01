@@ -7,6 +7,7 @@ import {
 	fitsPaper,
 	followAbove,
 	followBeside,
+	linesAtPrices,
 	type PrintHabit,
 	printedLines,
 	printHabitOf,
@@ -214,6 +215,33 @@ describe("afterDrag", () => {
 		expect(afterDrag(6 * LINE, at(3), PAPER, KNOWN)).toBe("look");
 		// At the top of the page nothing is being read yet.
 		expect(afterDrag(LINE, { ...at(0), now: null }, PAPER, KNOWN)).toBe("look");
+	});
+});
+
+describe("linesAtPrices", () => {
+	const habit = printHabitOf("continente");
+	const lines = printedLines(draftOf([item(), item(), item()]), "continente");
+	const ids = [...lines.items.keys()];
+	const row = (middle: number, tall = 0.022) => ({ middle, tall });
+	const head = row(0.47);
+	// A heading stands between the second item and the third.
+	const prices = [row(0.5925), row(0.6256), row(0.7149)];
+	const totals = [row(0.787, 0.034), row(0.83), row(0.876, 0.034)];
+
+	it("puts each item at its own price, whatever is printed in between", () => {
+		const found = linesAtPrices(lines, [head, ...prices, ...totals], habit);
+		expect(found?.items.get(ids[0])).toBeCloseTo(0);
+		expect(found?.items.get(ids[1])).toBeCloseTo(1);
+		expect(found?.items.get(ids[2])).toBeCloseTo(3.7, 1);
+		expect(found?.total).toBeCloseTo(8.6, 1);
+	});
+
+	it("finds nothing when there are more or fewer prices than items", () => {
+		const fewer = [head, ...prices.slice(1), ...totals];
+		const more = [head, ...prices, row(0.748), ...totals];
+		expect(linesAtPrices(lines, fewer, habit)).toBeNull();
+		expect(linesAtPrices(lines, more, habit)).toBeNull();
+		expect(linesAtPrices(lines, [], habit)).toBeNull();
 	});
 });
 

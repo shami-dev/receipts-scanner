@@ -223,7 +223,8 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
 - **The photo follows the list only where it is sure.** The scan doesn't say where an item is on
   the photo, so `app/lib/photo-follow.ts` works it out: the edges of the paper, how far down a
   store's first item is, and how many lines each item takes. The stores that were measured are in
-  `MEASURED`. For any other, or when the lines don't fit the paper, the photo stays where it is
+  `MEASURED`. A store that also prints headings between items has its prices looked up on the
+  picture instead (`findRows`), which has to come out at as many as there are items. For any other, or when the lines don't fit the paper, the photo stays where it is
   put, and so it does once someone moved it far or pinched it. `photo-follower.ts` moves the
   photo straight on the page, so nothing in React may set its place or size.
 - **The border under the photo** can be dragged on a phone (`review/photo-split.ts`). From then
@@ -234,11 +235,6 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
   the receipt: not counted, not a change, not saved (`withoutBlankItems`).
 - **Where an item is filed** is on its row, and with its category when it is open. It follows from
   the product, so only a product that isn't on the list has a field for it.
-- **The photo follows the list.** The scan doesn't say where an item is on the photo, so
-  `app/lib/photo-follow.ts` works it out: the edges of the paper, how far down a store's first
-  item is, and how many lines each item takes. Dragging the photo corrects it for that store,
-  on that device (`print-habits.ts`). `photo-follower.ts` moves the photo straight on the
-  page, so nothing in React may set its place or size.
 - **Undo.** A saved or discarded review stays in the database for a minute (`UNDO_MS`),
   marked as ended, and `/to-review/undo` brings it back. A discarded photo is deleted after
   that minute.

@@ -3,6 +3,7 @@ import {
 	detectPaperBounds,
 	findPaper,
 	findPrint,
+	findRows,
 	otsuThreshold,
 	toLuminance,
 } from "./paper-bounds";
@@ -176,5 +177,25 @@ describe("findPrint", () => {
 		expect(findPrint(printed(60, 140, 5), 200, 300)).toBeNull();
 		expect(findPrint(printed(4, 196), 200, 300)).toBeNull();
 		expect(findPrint(new Uint8Array(6e4).fill(LIGHT), 200, 300)).toBeNull();
+	});
+});
+
+describe("findRows", () => {
+	it("finds the lines with print in a column, and not a rule across", () => {
+		const gray = new Uint8Array(200 * 300).fill(LIGHT);
+		const ink = (y0: number, y1: number, x0: number, x1: number) => {
+			for (let y = y0; y < y1; y++) gray.fill(DARK, y * 200 + x0, y * 200 + x1);
+		};
+		ink(20, 30, 20, 190); // a price and its name
+		ink(40, 50, 20, 150); // a name alone
+		ink(60, 62, 0, 200); // a rule
+		ink(80, 96, 170, 190); // a total
+		const paper = { left: 0, right: 1, top: 0, bottom: 1 };
+		expect(
+			findRows(gray, 200, 300, { paper, left: 0.85, right: 0.95 }),
+		).toEqual([
+			{ middle: 0.125, tall: 0.05 },
+			{ middle: 0.44, tall: 0.08 },
+		]);
 	});
 });
