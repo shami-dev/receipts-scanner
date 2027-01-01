@@ -19,25 +19,32 @@ export function SlipSums({
 	sums: DraftReconciliation;
 }) {
 	const { items, excludedCents, totalPaidCents, totalPaidInput } = draft;
-	const lines: [string, number][] = [
-		[describeCount(items.length, "item"), linesTotalCents + discountCents],
+	const count = describeCount(items.length, "item");
+	const itemsCents = linesTotalCents + discountCents;
+	const extras: [string, number][] = [
 		["Discounts", -discountCents],
 		["Deposits", depositCents],
 		["Removed by you", excludedCents],
 	];
+	const added = extras.filter(([, cents]) => cents !== 0);
+	// Items that come to the total by themselves don't need a sum of their own.
+	const isOneSum = added.length === 0 && itemsCents === totalPaidCents;
+	const lines = isOneSum ? [] : [[count, itemsCents] as const, ...added];
 	return (
 		<dl data-line="total" className="slip-sums">
-			{lines.map(
-				([name, cents], index) =>
-					(index === 0 || cents !== 0) && (
-						<div key={name}>
-							<dt>{name}</dt>
-							<dd>{signed(cents)}</dd>
-						</div>
-					),
-			)}
+			{lines.map(([name, cents]) => (
+				<div key={name}>
+					<dt>{name}</dt>
+					<dd>{signed(cents)}</dd>
+				</div>
+			))}
 			<div data-face className="slip-paid">
-				<dt>Total paid</dt>
+				<dt>
+					Total paid
+					{isOneSum && (
+						<span className="font-medium text-base">{`, ${count}`}</span>
+					)}
+				</dt>
 				<dd>{totalPaidInput.trim() === "" ? "–" : signed(totalPaidCents)}</dd>
 			</div>
 		</dl>

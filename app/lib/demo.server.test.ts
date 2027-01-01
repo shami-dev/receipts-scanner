@@ -553,7 +553,7 @@ describe("what the demo pages load", () => {
 
 	it.each(appPages)("%s shows no control the demo refuses", async (file) => {
 		const html = await render(file);
-		expect(html).toContain("You&#x27;re viewing sample receipts");
+		expect(html).toContain("Sample receipts");
 		expect(html.match(REFUSED)).toBeNull();
 		// The account menu opens in the browser: `shell/account-menu.test.tsx`.
 		expect([...new Set(postTargets(html))]).toEqual(["/demo"]);
@@ -592,7 +592,7 @@ describe("what the demo pages load", () => {
 			]) {
 				const html = await render(file, other);
 				expect(html).toContain(label);
-				expect(html).not.toContain("viewing sample receipts");
+				expect(html).not.toContain('aria-label="Demo"');
 				expect(html).not.toContain("Exit demo");
 			}
 			const receipt = await render("routes/receipts.$id.tsx", other, {

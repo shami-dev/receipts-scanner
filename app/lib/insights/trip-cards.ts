@@ -54,7 +54,7 @@ export function tripsCard(scope: Scope): Made {
 				? `often ${WEEKDAYS[favourite]}s`
 				: !isYear && days.size < count - 2
 					? `on ${days.size} days`
-					: "no fixed day";
+					: "";
 	const said = `${tripCount(count)}${note && `, ${note}`}.`;
 	const sheet = listSheet(
 		tripCount(count),
@@ -228,7 +228,7 @@ export function storesCard({ here, isYear }: Scope): Made {
 	return {
 		sheet: {
 			title: `${stores.length} stores`,
-			note: "Sorted by what you spent. One receipt is one trip.",
+			note: "Sorted by what you spent.",
 			groups: isYear
 				? [{ rows }]
 				: stores.map(({ store, trips, cents }) => ({

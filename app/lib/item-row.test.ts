@@ -38,6 +38,16 @@ const rowOf = (overrides: Partial<ExtractedReceiptItem> = {}) =>
 	itemRow(draftOf(overrides).items[0]);
 
 describe("itemRow", () => {
+	it("says a name once that is printed, or filed, in the same words", () => {
+		expect(rowOf({ rawName: "KEFIR" })).toMatchObject({
+			name: "Kefir",
+			printedName: "",
+		});
+		expect(
+			rowOf({ productType: "Yogurt", rawName: "NATURAL YOGURT" }),
+		).toMatchObject({ printedName: "NATURAL YOGURT", place: "" });
+	});
+
 	it("says one of something in a name and a price", () => {
 		expect(rowOf()).toEqual({
 			name: "Kefir",

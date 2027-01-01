@@ -247,18 +247,13 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 			<FlashToast toast={toast} />
 			<BatchToasts {...batches} />
 			<section className="queue" aria-labelledby="to-review-title">
-				<div className="mb-4 flex items-baseline justify-between gap-4 px-1">
+				<div className="mb-4 px-1">
 					<Heading
 						id="to-review-title"
 						className="font-semibold text-2xl text-ink leading-9 tracking-tight"
 					>
 						To review
 					</Heading>
-					{tickets.length > 0 && (
-						<p className="font-medium">
-							{describeCount(tickets.length, "receipt")}
-						</p>
-					)}
 				</div>
 				{!isBare && (
 					<ul className="rail">
@@ -470,11 +465,6 @@ function BatchToasts({
 						discarded.length === 1
 							? "Receipt discarded"
 							: `${discarded.length} receipts discarded`
-					}
-					text={
-						discarded.length === 1
-							? "Nothing from it was saved."
-							: "Nothing from them was saved."
 					}
 					action={{
 						label: "Undo",

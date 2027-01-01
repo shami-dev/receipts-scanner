@@ -5,7 +5,6 @@ import { FoodPicture } from "~/components/food-picture";
 import {
 	BackLine,
 	BinLine,
-	CheckLine,
 	ExpandLine,
 	GoLine,
 	PencilLine,
@@ -177,12 +176,7 @@ export function SavedReceipt({
 							</ul>
 							<div aria-hidden className="paper-rule mx-1 my-2" />
 							<SlipSums draft={draft} sums={sums} />
-							{sums.matches ? (
-								<p className="mt-3 flex items-center justify-center gap-2 font-medium">
-									<CheckLine className="size-5" />
-									Totals match
-								</p>
-							) : (
+							{!sums.matches && (
 								<p className="trip-twice mx-auto mt-3 w-fit">
 									<span aria-hidden className="bang">
 										!

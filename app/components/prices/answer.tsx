@@ -65,7 +65,6 @@ export function Answer({
 					<header className="flex min-h-6 items-center justify-between gap-2 pb-1">
 						<h3 className="font-semibold text-ink">
 							{storesTitle(
-								answer,
 								pack,
 								stores.filter(({ isFaded }) => !isFaded).length,
 							)}

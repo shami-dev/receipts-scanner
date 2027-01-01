@@ -22,7 +22,7 @@ import type { FoodPicture as FoodPictureName } from "~/lib/foods";
 export function FirstReceipt() {
 	return (
 		<Counter title="Welcome">
-			<FirstReceiptPoster />
+			<FirstReceiptPoster text="What you spend, eat and buy most shows up here." />
 			<ul className="mt-4 grid grid-cols-2 gap-2 wide:grid-cols-3">
 				{CARDS_TO_COME.map(({ name, pictures }) => (
 					<li
@@ -46,15 +46,11 @@ export function FirstReceipt() {
 	);
 }
 
-/** No receipts at all, and the ways to add one. */
-export function FirstReceiptPoster() {
+/** No receipts at all, what the page is for then, and the ways to add one. */
+export function FirstReceiptPoster({ text }: { text: string }) {
 	const { addReceipts, forwardByEmail } = useShellActions();
 	return (
-		<Poster
-			scene="first-receipt"
-			title="No receipts yet"
-			text="Take a photo of your first one. Your shopping shows up here right away."
-		>
+		<Poster scene="first-receipt" title="No receipts yet" text={text}>
 			<button
 				type="button"
 				onClick={addReceipts}

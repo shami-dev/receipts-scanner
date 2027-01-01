@@ -92,17 +92,13 @@ export function periodName(key: string, today: number): string {
 	return period.year === yearOf(today) ? name : `${name} ${period.year}`;
 }
 
-/** What the period button says: "This month", "Last year", "Earlier". */
-export function periodAge(key: string, today: number): string {
+/** The same for a button: "2026", "December", or "Dec 2025". */
+export function shortPeriodName(key: string, today: number): string {
 	const period = readPeriod(key);
-	if (!period) return "";
-	const ago = period.isYear
-		? yearOf(today) - period.year
-		: (yearOf(today) - period.year) * 12 + monthOf(today) - period.month;
-	const unit = period.isYear ? "year" : "month";
-	if (ago === 0) return `This ${unit}`;
-	if (ago === 1) return `Last ${unit}`;
-	return ago > 0 ? "Earlier" : "Later";
+	if (!period || period.isYear || period.year === yearOf(today)) {
+		return periodName(key, today);
+	}
+	return `${shortMonth(period.month)} ${period.year}`;
 }
 
 export const yearsOf = (months: readonly string[]): string[] => [

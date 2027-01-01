@@ -29,7 +29,8 @@ export interface Account {
 }
 
 /** The name on the header's button, at every width. */
-export function accountLabel({ name, email }: Account): string {
+export function accountLabel({ name, email, demo }: Account): string {
+	if (demo) return "Demo";
 	return name || email || "Account";
 }
 
@@ -50,7 +51,7 @@ export function AccountMenu({
 
 	return (
 		<>
-			<PaperHeading>{demo ? "Demo" : accountLabel(account)}</PaperHeading>
+			<PaperHeading>{accountLabel(account)}</PaperHeading>
 			{!demo && (
 				<>
 					{name && email && (
@@ -121,21 +122,10 @@ function ScansLeft({ remaining, limit }: Account["quota"]) {
 	);
 }
 
-export function YourAccount({
-	account: { name, email },
-	onShow,
-}: {
-	account: Account;
-	onShow: (view: MenuView) => void;
-}) {
+export function YourAccount({ onShow }: { onShow: (view: MenuView) => void }) {
 	return (
 		<>
 			<PaperHeading onBack={() => onShow("account")}>Your account</PaperHeading>
-			<dl className="grid gap-3 px-2 pt-1">
-				{name && <Detail label="Name">{name}</Detail>}
-				{email && <Detail label="Email">{email}</Detail>}
-			</dl>
-			<PaperRule />
 			<button
 				type="button"
 				className={`cursor-pointer ${PAPER_ROW}`}
@@ -156,16 +146,5 @@ export function YourAccount({
 				</PaperRowContent>
 			</button>
 		</>
-	);
-}
-
-function Detail({ label, children }: { label: string; children: string }) {
-	return (
-		<div>
-			<dt className="text-sm">{label}</dt>
-			<dd className="font-medium text-ink [overflow-wrap:anywhere]">
-				{children}
-			</dd>
-		</div>
 	);
 }

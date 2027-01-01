@@ -178,8 +178,8 @@ A **field-level validation** message names the field and the fix in a fragment, 
 stop: "Enter a store name", "Password needs at least 8 characters".
 
 A **404** is one message, and every "not found" route uses it: "Page not found" plus "Check
-the address, or go back to your dashboard." Signed out, there is no dashboard to offer, so the
-public 404 says "go back to the home page." and its button is "Go to home page".
+the address and try again." The button says where it goes: "Go to dashboard", or "Go to home page"
+signed out.
 
 ### Empty state
 
@@ -223,9 +223,17 @@ Confirm what happened in one short line.
 
 | Do | Don't |
 | --- | --- |
-| Receipt saved. It counts towards your spending from now on. | Success! Your receipt has been saved successfully. |
+| Receipt saved | Success! Your receipt has been saved successfully. |
 | Changes saved | Changes saved successfully. |
 | Password reset. Sign in with your new password. | Password reset complete! Please log in. |
+
+### Say it once
+
+Before adding a line, look at what is already on the screen:
+- A sentence doesn't repeat its button, its heading or the picture beside it.
+- A count or a period is shown in one place, not in the heading and again under it.
+- Two names that are the same word are shown once ("Bananas", not "Bananas / BANANAS").
+- Nothing to say is left out, not said ("no fixed day").
 
 ### Badge
 

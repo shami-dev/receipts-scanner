@@ -19,9 +19,12 @@ export const toDecimalText = (value: string): string => value.replace(",", ".");
 
 export interface ItemRow {
 	name: string;
-	/** Empty for one added by hand, which isn't on the paper. */
+	/**
+	 * Empty for one added by hand, which isn't on the paper, and where it is
+	 * printed as the product is called: "BANANAS" under "Bananas" says nothing.
+	 */
 	printedName: string;
-	/** Where the product is filed, or empty while there is none. */
+	/** Where the product is filed. Empty while there is none, or it is called that too. */
 	place: string;
 	/** Without the currency, which the total above has. */
 	price: string;
@@ -38,14 +41,16 @@ export function itemRow(entry: ReceiptItemDraft): ItemRow {
 	const printedName = item.rawName.trim();
 	const missing = missingItemFields(entry);
 	const discountCents = lineDiscountCents(item);
+	const name =
+		product ?? (item.scanPick?.suggested?.name || printedName || "New item");
+	const place =
+		(product !== null &&
+			canonicalizeSubcategory(item.category, item.subcategory)) ||
+		"";
 	return {
-		name:
-			product ?? (item.scanPick?.suggested?.name || printedName || "New item"),
-		printedName: manual ? "" : printedName,
-		place:
-			(product !== null &&
-				canonicalizeSubcategory(item.category, item.subcategory)) ||
-			"",
+		name,
+		printedName: manual || isSameWords(printedName, name) ? "" : printedName,
+		place: isSameWords(place, name) ? "" : place,
 		price: priceText(entry, discountCents),
 		detail: [
 			amountText(item),
@@ -57,6 +62,9 @@ export function itemRow(entry: ReceiptItemDraft): ItemRow {
 		isFood: item.pantryRelevant !== false,
 	};
 }
+
+const isSameWords = (one: string, other: string): boolean =>
+	one.toLowerCase() === other.toLowerCase();
 
 const PRICE = /^\d+(\.\d{1,2})?$/;
 

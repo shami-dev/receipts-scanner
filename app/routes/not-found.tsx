@@ -29,11 +29,7 @@ export default function NotFound({ loaderData }: Route.ComponentProps) {
 					scene="lost"
 					heading="h1"
 					title="Page not found"
-					text={
-						signedIn
-							? "Check the address, or go back to your dashboard."
-							: "Check the address, or go back to the home page."
-					}
+					text="Check the address and try again."
 				>
 					<Link
 						to={signedIn ? "/dashboard" : "/"}

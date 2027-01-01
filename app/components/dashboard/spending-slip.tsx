@@ -28,7 +28,8 @@ export function SpendingSlip({
 					</span>
 				</p>
 				<p className="mt-1 text-center text-base-content text-sm">
-					{slip.span}, {slip.items}
+					{slip.span && `${slip.span}, `}
+					{slip.items}
 				</p>
 				<Tear />
 				{slip.note && (
