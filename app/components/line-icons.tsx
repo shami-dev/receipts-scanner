@@ -1,9 +1,7 @@
 import type { SVGProps } from "react";
 
 /**
- * The 2027 design's own line icons, for the menu and the pages redesigned after
- * it. Not in `icons.tsx`: that file is Phosphor's bold weight and nothing else,
- * which `icons.test.tsx` checks. Drawn on a 24px grid in the text's colour;
+ * The app's own line icons. Drawn on a 24px grid in the text's colour;
  * size them with a class, and thicken one with `strokeWidth`.
  */
 type LineIconProps = Omit<SVGProps<SVGSVGElement>, "children" | "d">;

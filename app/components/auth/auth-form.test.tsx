@@ -83,6 +83,13 @@ describe("AuthForm", () => {
 		expect(html).toMatch(/id="password-note"[^>]*>Use at least 8 characters/);
 	});
 
+	it("says a field's error in the alert as well", () => {
+		const html = render("forgot", {
+			answer: { fields: { email: "Enter your email" } },
+		});
+		expect(html).toMatch(/role="alert"><p class="sr-only">Enter your email</);
+	});
+
 	it("offers to sign in with an email that has an account", () => {
 		const html = render("register", {
 			answer: {

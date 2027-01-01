@@ -116,14 +116,19 @@ function LinkSent({ sentTo, error, isAgain }: Answer & { sentTo: string }) {
 			picture={letter}
 			hasBarcode={false}
 		>
-			<Form method="post">
+			<Form
+				method="post"
+				onSubmit={(event) => {
+					if (isPending) event.preventDefault();
+				}}
+			>
 				<input type="hidden" name="email" value={sentTo} />
 				<input type="hidden" name="again" value="1" />
 				<AuthAlert>{!isPending && error}</AuthAlert>
 				<button
 					type="submit"
-					disabled={isPending}
-					className="btn btn-block focus-ring mt-5 h-[50px] rounded-key border-rule bg-transparent font-semibold text-base text-ink"
+					aria-busy={isPending || undefined}
+					className={`btn btn-block focus-ring mt-5 h-[50px] rounded-key border-rule bg-transparent font-semibold text-base text-ink ${isPending ? "cursor-progress opacity-70" : ""}`}
 				>
 					{isPending ? "Sending…" : "Send it again"}
 				</button>

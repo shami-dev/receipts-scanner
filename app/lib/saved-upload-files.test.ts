@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	forgetOldUploadFiles,
 	loadUploadFiles,
 	SAVED_FILE_TTL_MS,
 	saveUploadFiles,
@@ -52,5 +53,6 @@ describe("without IndexedDB", () => {
 			saveUploadFiles("u1", [{ key: "a", file }]),
 		).resolves.toBeUndefined();
 		await expect(loadUploadFiles("u1")).resolves.toEqual([]);
+		await expect(forgetOldUploadFiles()).resolves.toBeUndefined();
 	});
 });

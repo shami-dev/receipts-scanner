@@ -43,6 +43,7 @@ import {
 	pageChangeTarget,
 } from "~/lib/app-shell";
 import { isFinding } from "~/lib/prices/find-link";
+import { forgetOldUploadFiles } from "~/lib/saved-upload-files";
 import { uploadQueue } from "~/lib/upload-queue";
 
 const NO_ADDRESS: AddressState = { address: null, failed: false };
@@ -106,6 +107,7 @@ export function AppFrame({
 		pickersRef.current[kind]?.click();
 	}, []);
 
+	useEffect(() => void forgetOldUploadFiles(), []);
 	const unsent = useUnsentPhotos(userId, view === "add" && !demo);
 
 	const actions = useMemo(

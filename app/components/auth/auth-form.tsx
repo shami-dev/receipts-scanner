@@ -57,7 +57,7 @@ function focusField(form: HTMLFormElement | null, field: AuthField | null) {
 /**
  * The form of an account page. It says what is missing before anything is
  * sent, and shows the action's answer: over the fields, or under the one it is
- * about. What was typed stays, and a field's error goes as it is corrected.
+ * about. What was typed stays while the page does, and a field's error goes as it is corrected.
  */
 export function AuthForm({
 	kind,
@@ -179,7 +179,13 @@ export function AuthForm({
 			onSubmit={submit}
 			onInput={input}
 		>
-			<AuthAlert>{!isPending && shown.error}</AuthAlert>
+			<AuthAlert
+				fieldError={AUTH_FIELDS[kind]
+					.map((field) => shown.fields?.[field])
+					.find(Boolean)}
+			>
+				{!isPending && shown.error}
+			</AuthAlert>
 			{token !== undefined && (
 				<input type="hidden" name="token" value={token} />
 			)}
@@ -200,11 +206,19 @@ export function AuthForm({
  * What is wrong with the attempt as a whole. The region stays when it is empty:
  * it has to exist before its text does, or some screen readers never say it.
  * Assertive, because focus moves to a field at the same moment and would cut a
- * polite one short.
+ * polite one short. A field's own error is under the field, and said here too:
+ * sent with Enter, the cursor is in that field already, and nothing would be.
  */
-export function AuthAlert({ children }: { children: ReactNode }) {
+export function AuthAlert({
+	fieldError,
+	children,
+}: {
+	fieldError?: string;
+	children: ReactNode;
+}) {
 	return (
 		<div role="alert">
+			{fieldError && <p className="sr-only">{fieldError}</p>}
 			{children && (
 				<p className="pass-alert">
 					<span aria-hidden className="bang">

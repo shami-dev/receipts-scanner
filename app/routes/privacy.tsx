@@ -233,10 +233,11 @@ export default function Privacy({ loaderData }: Route.ComponentProps) {
 								<strong>
 									Everything else stays until you delete your account:
 								</strong>{" "}
-								sign-in records, products you added, your own saved corrections
-								to product names, the record of emails you forwarded and any
-								file that was uploaded but never scanned, for example because
-								you’d reached the daily limit.
+								products you added, your own saved corrections to product names,
+								the record of emails you forwarded and any file that was
+								uploaded but never scanned, for example because you’d reached
+								the daily limit. Records of your sign-ins go when you sign out,
+								or with your account.
 							</p>
 							<p>
 								<strong>You can delete your account at any time</strong> from
@@ -254,11 +255,11 @@ export default function Privacy({ loaderData }: Route.ComponentProps) {
 							<p>
 								<strong>We only use cookies the app needs,</strong> to keep you
 								signed in and remember choices such as the theme. Files you’ve
-								chosen stay in your browser until they’ve been read, for up to 7
-								days, or until you remove them, sign out or delete your account.
-								Unsaved edits stay until you close the tab. The position you
-								give a store’s receipt photos is remembered until you clear your
-								browser’s data.
+								chosen stay in your browser until they’ve been read, or until
+								you remove them, sign out or delete your account. Any left after
+								7 days go the next time you open the app. Unsaved edits stay
+								until you close the tab. The position you give a store’s receipt
+								photos is remembered until you clear your browser’s data.
 							</p>
 						</Section>
 

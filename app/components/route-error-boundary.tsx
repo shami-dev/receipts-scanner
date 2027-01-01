@@ -39,18 +39,16 @@ export function RouteErrorBoundary({
 	let detail = description;
 	let stack: string | undefined;
 
-	if (isRouteErrorResponse(error)) {
-		detail = error.statusText || description;
-	} else if (import.meta.env.DEV && error instanceof Error) {
+	if (import.meta.env.DEV && error instanceof Error) {
 		detail = error.message;
 		stack = error.stack;
 	}
 
 	const poster = (
-		<div className="mx-auto max-w-lg">
+		<div className="mx-auto w-full max-w-lg">
 			<Poster
 				scene={isLost ? "lost" : "unplugged"}
-				heading={isPane ? "h2" : "h1"}
+				heading="h1"
 				title={isLost ? "Page not found" : title}
 				text={detail}
 			>

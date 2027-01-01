@@ -45,6 +45,9 @@ export type SavedUploadFile = SavedFileMark & {
 
 export type RestoredFile = SavedFileMark & { key: string; file: File };
 
+const isPastKeeping = (savedAt: number, now: number): boolean =>
+	now - savedAt >= SAVED_FILE_TTL_MS;
+
 /**
  * Splits what is stored into this user's files, in the order they were picked,
  * and what to delete: another account's files on a shared browser, and anything
@@ -58,7 +61,7 @@ export function sortSavedFiles<
 	now: number,
 ): { current: T[]; expired: string[] } {
 	const isCurrent = (record: T) =>
-		record.userId === userId && now - record.savedAt < SAVED_FILE_TTL_MS;
+		record.userId === userId && !isPastKeeping(record.savedAt, now);
 	return {
 		current: records.filter(isCurrent).sort((a, b) => a.savedAt - b.savedAt),
 		expired: records
@@ -160,6 +163,19 @@ export function loadUploadFiles(userId: string): Promise<RestoredFile[]> {
 			}),
 		);
 	}, []);
+}
+
+/**
+ * Deletes what is past {@link SAVED_FILE_TTL_MS}, whoever picked it. `/privacy`
+ * says so, and not everyone with a file left opens /upload again.
+ */
+export function forgetOldUploadFiles(): Promise<void> {
+	return enqueue(async () => {
+		const old = (await readAll())
+			.filter(({ savedAt }) => isPastKeeping(savedAt, Date.now()))
+			.map(({ key }) => key);
+		if (old.length > 0) await deleteKeys(old);
+	}, undefined);
 }
 
 /** The keys of the user's files that still wait to be uploaded. */

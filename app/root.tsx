@@ -144,9 +144,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 		: "Your receipts are safe — only this page failed to load. Try again in a moment.";
 	let stack: string | undefined;
 
-	if (isRouteErrorResponse(error)) {
-		if (!isLost) details = error.statusText || details;
-	} else if (import.meta.env.DEV && error && error instanceof Error) {
+	if (import.meta.env.DEV && error && error instanceof Error) {
 		details = error.message;
 		stack = error.stack;
 	}
