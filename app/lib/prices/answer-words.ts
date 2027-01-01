@@ -7,11 +7,11 @@ import {
 	type Offer,
 	type PackSize,
 	packKey,
-	type StoreOffers,
 	type Verdict,
 } from "~/lib/prices/answer";
 import {
 	between,
+	CLEARLY,
 	cents,
 	dayText,
 	PER_TEXT,
@@ -159,6 +159,8 @@ export interface OfferText {
 	rate: string;
 	price: string;
 	isBest: boolean;
+	/** Another pack than the one held. */
+	isFaded: boolean;
 }
 
 export interface StoreText {
@@ -168,34 +170,50 @@ export interface StoreText {
 	place: string;
 	address: string | null;
 	offers: OfferText[];
+	/** It doesn't have the pack that is held. */
+	isFaded: boolean;
 }
 
 const isHeld = (held: string | null) => (offer: Offer) =>
 	held === null || (!offer.isUnsure && packKey(offer) === held);
 
+/** Every store in its place, with what isn't the pack in hand faded. */
 export function storeTexts(
 	answer: Answer,
 	held: string | null,
 	today: number,
 ): StoreText[] {
-	const shown = answer.stores
-		.map((store) => ({ ...store, offers: store.offers.filter(isHeld(held)) }))
-		.filter(({ offers }) => offers.length > 0);
-	const least = ({ offers }: StoreOffers) =>
-		Math.min(...offers.map(({ price }) => price));
-	if (held !== null) shown.sort((a, b) => least(a) - least(b));
-	return shown.map(({ store, rank, last, offers }) => {
+	const best =
+		held === null ? answer.isClear && answer.best : bestOf(answer, held);
+	return answer.stores.map(({ store, rank, last, offers }) => {
 		const { address, day } = last.receipt;
+		const texts = offers.map((offer) => ({
+			...offerText(answer, offer, offers, today, day),
+			isBest: offer === best,
+			isFaded: !isHeld(held)(offer),
+		}));
 		return {
 			store,
 			rank,
 			address,
 			place: joined(address ?? "", unbroken(dayText(day, today))),
-			offers: offers.map((offer) =>
-				offerText(answer, offer, offers, today, day),
-			),
+			offers: texts,
+			isFaded: texts.every(({ isFaded }) => isFaded),
 		};
 	});
+}
+
+/** The cheapest of one pack, where it is clearly cheaper than elsewhere. */
+function bestOf({ counted, isMixed }: Answer, held: string): Offer | null {
+	const [first, ...others] = counted
+		.filter(isHeld(held))
+		.sort((a, b) => a.price - b.price);
+	const next = others.find(
+		({ article }) => article.store !== first.article.store,
+	);
+	return !isMixed && next && first.price <= next.price * (1 - CLEARLY)
+		? first
+		: null;
 }
 
 function offerText(
@@ -204,7 +222,7 @@ function offerText(
 	beside: readonly Offer[],
 	today: number,
 	storeDay: number,
-): OfferText {
+): Omit<OfferText, "isBest" | "isFaded"> {
 	const { article, purchases, isUnsure } = offer;
 	const { day } = purchases[0].receipt;
 	const loose = beside.filter((other) => other.article.isLoose).length;
@@ -224,7 +242,6 @@ function offerText(
 		// Loose, it is the price itself.
 		rate: article.isLoose && answer.packs.length < 2 ? "" : rateText(offer),
 		price: cents(offer.price),
-		isBest: answer.isClear && offer === answer.best,
 	};
 }
 

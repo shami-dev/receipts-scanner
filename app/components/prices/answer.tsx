@@ -9,6 +9,7 @@ import { vars } from "~/lib/css-vars";
 import type { FoodPicture as FoodPictureName } from "~/lib/foods";
 import { type Answer as AnswerOf, answerFor } from "~/lib/prices/answer";
 import {
+	type OfferText,
 	packText,
 	priceRange,
 	receiptCount,
@@ -49,44 +50,25 @@ export function Answer({
 	const pack = answer.packs.find(({ key }) => key === held);
 	const key = pack?.key ?? null;
 	const stores = storeTexts(answer, key, book.today);
-	const count = receiptCount(answer, key);
 	const hasShelf = answer.packs.length > 1;
 	return (
 		<article className={isInSheet ? "answer price-sheet" : "answer"}>
 			<div>
 				<div className="price-window">
-					<Window
+					<Headline
 						answer={answer}
 						isNamed={!isInSheet}
 						isPictured={!isInSheet && !hasShelf}
 					/>
-					{hasShelf && (
-						<Shelf
-							answer={answer}
-							picture={thing.picture}
-							held={key}
-							onHold={setHeld}
-						/>
-					)}
 				</div>
-				<PriceHere answer={answer} held={pack} today={book.today} />
-				{!isInSheet && (
-					<Proof
-						count={count}
-						sheet={sheetId({
-							kind: "bought",
-							key: thing.key,
-							pack: key ?? undefined,
-						})}
-						className="mt-3 max-wide:hidden"
-					/>
-				)}
-			</div>
-			<div>
 				<Roll label="Stores">
 					<header className="flex min-h-6 items-center justify-between gap-2 pb-1">
 						<h3 className="font-semibold text-ink">
-							{storesTitle(answer, pack, stores.length)}
+							{storesTitle(
+								answer,
+								pack,
+								stores.filter(({ isFaded }) => !isFaded).length,
+							)}
 						</h3>
 						{pack && (
 							<button
@@ -104,14 +86,24 @@ export function Answer({
 						))}
 					</ul>
 				</Roll>
+			</div>
+			<div>
+				{hasShelf && (
+					<Shelf
+						answer={answer}
+						picture={thing.picture}
+						held={key}
+						onHold={setHeld}
+					/>
+				)}
+				<PriceHere answer={answer} held={pack} today={book.today} />
 				<Proof
-					count={count}
+					count={receiptCount(answer, key)}
 					sheet={sheetId({
 						kind: "bought",
 						key: thing.key,
 						pack: key ?? undefined,
 					})}
-					className={isInSheet ? "price-proof" : "wide:hidden"}
 				/>
 			</div>
 		</article>
@@ -125,7 +117,8 @@ function heldIn(openSheet: string | null, { key }: Thing): string | null {
 		: null;
 }
 
-function Window({
+/** What it costs and where, in two lines. */
+function Headline({
 	answer,
 	isNamed,
 	isPictured,
@@ -169,7 +162,11 @@ function Window({
 	);
 }
 
-/** One of each pack on a shelf. Taking one in hand leaves only its prices. */
+/**
+ * One of each pack on a shelf. Taking one in hand fades the prices of the
+ * others. They stay, because on a phone they are above it: without them it
+ * would move away from under the finger.
+ */
 function Shelf({
 	answer: { packs },
 	picture,
@@ -249,14 +246,14 @@ const FOOT: Partial<Record<FoodPictureName, number>> = {
 const footOf = (picture: FoodPictureName): number => FOOT[picture] ?? 0.06;
 
 function StoreRow({
-	store: { store, rank, place, address, offers },
+	store: { store, rank, place, address, offers, isFaded },
 }: {
 	store: StoreText;
 }) {
 	// The demo's stores are made up, and no map has them.
 	const isDemo = useIsDemo();
 	return (
-		<li className="price-store">
+		<li className="price-store" data-faded={isFaded || undefined}>
 			<span aria-hidden className="price-booth" data-rank={rank % 6} />
 			<p className="min-w-0 wrap-anywhere font-semibold text-ink leading-5">
 				{store}
@@ -277,29 +274,36 @@ function StoreRow({
 					<PinLine className="size-5" />
 				</a>
 			)}
-			{offers.map(({ size, printed, day, rate, price, isBest }, index) => (
+			{offers.map((offer, index) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: two brands can read the same, and they never reorder
-				<div key={index} className="price-offer">
-					<span className="min-w-0">
-						{size}
-						{day && (
-							<small className="ml-2 text-base-content text-sm">{day}</small>
-						)}
-					</span>
-					<span className="price-rate" data-best={isBest || undefined}>
-						{rate}
-					</span>
-					<strong>{price}</strong>
-					{printed && (
-						<small className="wrap-anywhere col-span-full font-mono text-base-content text-sm leading-4.5 tracking-tight">
-							{printed}
-						</small>
-					)}
-				</div>
+				<OfferRow key={index} offer={offer} />
 			))}
 		</li>
 	);
 }
+
+const OfferRow = ({
+	offer: { size, printed, day, rate, price, isBest, isFaded },
+}: {
+	offer: OfferText;
+}) => (
+	<div className="price-offer" data-faded={isFaded || undefined}>
+		<span className="min-w-0">
+			{isFaded && <span className="sr-only">Other size: </span>}
+			{size}
+			{day && <small className="ml-2 text-base-content text-sm">{day}</small>}
+		</span>
+		<span className="price-rate" data-best={isBest || undefined}>
+			{rate}
+		</span>
+		<strong>{price}</strong>
+		{printed && (
+			<small className="wrap-anywhere col-span-full font-mono text-base-content text-sm leading-4.5 tracking-tight">
+				{printed}
+			</small>
+		)}
+	</div>
+);
 
 /** A search for the store and its address: no place has to be known for it. */
 const mapHref = (store: string, address: string | null): string =>
@@ -308,18 +312,10 @@ const mapHref = (store: string, address: string | null): string =>
 		query: address ? `${store}, ${address}` : store,
 	})}`;
 
-const Proof = ({
-	count,
-	sheet,
-	className,
-}: {
-	count: number;
-	sheet: string;
-	className: string;
-}) => (
+const Proof = ({ count, sheet }: { count: number; sheet: string }) => (
 	<SheetLink
 		sheet={sheet}
-		className={`focus-ring flex min-h-12 items-center justify-center rounded-key border border-rule/55 bg-card px-4 font-semibold text-ink hover:border-rule ${className}`}
+		className="price-proof focus-ring flex min-h-12 items-center justify-center rounded-key border border-rule/55 bg-card px-4 font-semibold text-ink hover:border-rule"
 	>
 		{count === 1 ? "Show the receipt" : `Show ${count} receipts`}
 	</SheetLink>
