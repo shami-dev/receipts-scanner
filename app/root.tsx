@@ -15,7 +15,7 @@ import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
 import { takePickedFiles } from "./lib/picked-files";
-import { forgetAllUploadFiles } from "./lib/saved-upload-files";
+import { uploadQueue } from "./lib/upload-queue";
 
 export function meta(_: Route.MetaArgs) {
 	return [{ title: "Receipts Scanner" }];
@@ -57,7 +57,7 @@ export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
 		clearLoaderCache();
 		if (new URL(request.url).pathname === "/logout") {
 			dropAllKeptDrafts();
-			void forgetAllUploadFiles();
+			uploadQueue.close();
 			takePickedFiles();
 		}
 	},

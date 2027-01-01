@@ -45,7 +45,7 @@ export async function readReceiptFile(
 const GENERIC_ERROR = "Couldn't check this receipt. Try again.";
 
 /** A failure worded for the person, so its message can go on the page. */
-class UploadError extends Error {}
+export class UploadError extends Error {}
 
 /**
  * What a row says when checking or uploading its file fails. Anything this
@@ -127,6 +127,7 @@ export async function preflightReceipt(
 export async function uploadToCloudinary(
 	file: File,
 	ticket: ReceiptUploadTicket,
+	signal?: AbortSignal,
 ): Promise<string> {
 	const { CloudinaryUploadResponseSchema } = await loadUploadSchemas();
 	const form = new FormData();
@@ -135,7 +136,11 @@ export async function uploadToCloudinary(
 	}
 	form.append("file", file);
 
-	const response = await fetch(ticket.url, { method: "POST", body: form });
+	const response = await fetch(ticket.url, {
+		method: "POST",
+		body: form,
+		signal,
+	});
 	if (!response.ok) {
 		// The image host's own wording is the only thing that says *why* a file
 		// was refused — a rejected format, a stale ticket, a misconfigured key.

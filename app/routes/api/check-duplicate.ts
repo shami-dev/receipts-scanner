@@ -2,7 +2,6 @@ import { z } from "zod";
 import { auth } from "~/lib/auth.server";
 import {
 	receiptStoredPublicId,
-	receiptThumbnailUrl,
 	signReceiptUpload,
 } from "~/lib/cloudinary.server";
 import { describeError } from "~/lib/describe-error";
@@ -77,15 +76,11 @@ export async function action({ request }: Route.ActionArgs) {
 	try {
 		const verdict = await classifyReceiptFile(userId, publicId);
 
-		// A stored file can be shown; one the browser has not uploaded yet
-		// cannot, so the thumbnail rides along only on the two verdicts that
-		// mean the bytes are already there.
 		if (verdict.kind === "saved") {
 			return json(
 				{
 					publicId,
 					duplicate: true,
-					thumbnailUrl: receiptThumbnailUrl(publicId, fileType),
 					matchedReceipt: verdict.receipt,
 				},
 				200,
@@ -95,14 +90,13 @@ export async function action({ request }: Route.ActionArgs) {
 		if (verdict.kind === "pending") {
 			// A file whose review is still open is not a duplicate: it is in
 			// Cloudinary only because the upload stores it before the review.
-			// The client turns this into an explicit resume-or-start-over
+			// The client turns this into an explicit check-or-read-again
 			// choice rather than silently reopening a stale draft.
 			return json(
 				{
 					publicId,
 					duplicate: false,
-					resumable: { token: verdict.token, filename: verdict.filename },
-					thumbnailUrl: receiptThumbnailUrl(publicId, fileType),
+					resumable: { token: verdict.token },
 				},
 				200,
 			);

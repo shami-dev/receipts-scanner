@@ -355,6 +355,7 @@ describe("the demo is read-only", () => {
 			"routes/api/check-duplicate.ts", // needs a session, tested below
 			"routes/api/inbound-email-continue.ts", // needs a one-time key
 			"routes/api/inbound-email.ts", // needs the webhook's signature
+			"routes/api/scan-receipt.ts", // needs a session
 			"routes/auth/forgot-password.tsx", // the guest auth pages
 			"routes/auth/login.tsx",
 			"routes/auth/register.tsx",

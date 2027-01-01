@@ -422,11 +422,9 @@ describe("what the browser is not trusted about", () => {
 		expect(extractReceiptFromFile).not.toHaveBeenCalled();
 	});
 
-	// Ingestion does not touch the quota at all any more: several of these run
-	// at once and the cap is claimed for the whole batch, atomically, by the
-	// caller before the first extraction starts. Asserted here so a per-file
-	// charge cannot creep back in and quietly double-count a batch.
-	it("charges no upload slot — the batch caller claims them", async () => {
+	// The caller claims the slot before the scan starts. Asserted here so that a
+	// second charge can't creep in and count a photo twice.
+	it("charges no upload slot — the caller claims it", async () => {
 		const { hash } = await upload(TEXT, "jpeg");
 
 		await ingestOf(hash, "jpeg");
@@ -668,6 +666,7 @@ describe("classifying a stored file", () => {
 		).resolves.toEqual({
 			kind: "saved",
 			receipt: {
+				id: expect.any(String),
 				store: extracted.store.name.toUpperCase(),
 				transactionDate: new Date(
 					extracted.receipt.transactionDate,
@@ -833,7 +832,7 @@ describe("an extraction that never comes back", () => {
 		vi.useRealTimers();
 	});
 
-	it("gives up on the file instead of holding the batch open", async () => {
+	it("gives up on the file instead of holding the scan open", async () => {
 		const { hash, fileType } = await upload(JPEG, "jpeg");
 		// Never settles — the shape of a request that hangs rather than fails.
 		extractReceiptFromFile.mockReturnValue(new Promise(() => undefined));

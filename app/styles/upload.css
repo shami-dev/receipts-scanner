@@ -1,0 +1,536 @@
+/* -------------------------------------------------------------------------- */
+/* Upload: a machine that reads receipts. A photo goes in on top of its metal  */
+/* bar and sinks while it is read, and the receipt comes out below, on the     */
+/* same ticket that To review hangs up (`.ticket` in `review.css`).            */
+/* -------------------------------------------------------------------------- */
+@layer components {
+	.upload-page {
+		/* What a photographed receipt lies on. */
+		--desk: #55627a;
+		display: flex;
+		flex-direction: column;
+		min-height: calc(100dvh - var(--bars));
+		overflow-x: clip;
+		background: var(--role-band);
+
+		[data-theme="night"] & {
+			--desk: #45536d;
+		}
+		@media (prefers-color-scheme: dark) {
+			:root:not([data-theme]) & {
+				--desk: #45536d;
+			}
+		}
+	}
+
+	/* ---------- A photo ---------- */
+
+	/* Its size is the box's around it; the drawn ones scale along (`cqi`). */
+	.snap {
+		position: relative;
+		display: block;
+		aspect-ratio: 3 / 4;
+		container-type: inline-size;
+		overflow: hidden;
+		border-radius: 7px;
+		background: var(--desk, #45536d);
+
+		& > img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			object-position: top;
+		}
+		&[data-pdf] {
+			background: #ffffff;
+			box-shadow: inset 0 0 0 1px var(--role-rule);
+		}
+	}
+	.snap-paper {
+		display: block;
+		min-height: 100%;
+		margin: 11cqi 16cqi 0;
+		padding: 7cqi 6cqi;
+		rotate: -1.5deg;
+		background: linear-gradient(100deg, #e8e5de, #fbfaf6 35%, #f1eee8);
+		color: #34343a;
+		font: 500 5.6cqi / 8.4cqi var(--font-mono);
+		letter-spacing: -0.05em;
+
+		[data-pdf] > & {
+			margin: 0;
+			padding: 22cqi 10cqi 0;
+			rotate: none;
+			background: none;
+		}
+		& > b,
+		& > .snap-date {
+			display: block;
+			text-align: center;
+			white-space: nowrap;
+		}
+		& > b {
+			font-size: 6.4cqi;
+			font-weight: 600;
+		}
+		& > hr {
+			margin: 3cqi 0;
+			border: 0;
+			border-top: 1px dashed #8b8882;
+		}
+		/* What stands on a photo that can't be shown isn't known. */
+		& > i {
+			display: block;
+			height: 4cqi;
+			margin: 0 auto 6cqi 0;
+			border-radius: 1cqi;
+			background: #c9c6bf;
+		}
+		& > i:nth-child(-n + 2) {
+			margin-inline: auto;
+		}
+	}
+	.snap-item {
+		display: flex;
+		justify-content: space-between;
+		gap: 4cqi;
+		white-space: nowrap;
+
+		& > :first-child {
+			min-width: 0;
+			overflow: hidden;
+		}
+		&.snap-total {
+			font-size: 7.6cqi;
+			line-height: 11cqi;
+			font-weight: 600;
+		}
+	}
+	.snap-badge {
+		position: absolute;
+		top: 6cqi;
+		right: 6cqi;
+		padding: 1cqi 3cqi;
+		border-radius: 4px;
+		background: var(--role-danger);
+		color: #ffffff;
+		font: 600 9cqi / 11cqi var(--font-mono);
+	}
+	/* The one in a sheet. */
+	.sheet-snap {
+		width: min(190px, 28dvh);
+		margin: 16px auto 0;
+	}
+
+	/* ---------- Before anything is picked ---------- */
+
+	.upload-start {
+		display: grid;
+		padding: 14px 12px 28px;
+
+		@media (width >= 43.75rem) {
+			--out: clamp(300px, 40vw, 460px);
+			grid-template:
+				"head feed" auto
+				"act feed" minmax(212px, auto)
+				"bar bar" auto
+				"ways out" auto / minmax(0, 1fr) var(--out);
+			column-gap: 40px;
+			width: 100%;
+			max-width: 1080px;
+			margin: 0 auto;
+			padding: 40px 32px 48px;
+		}
+		@media (width >= 62.5rem) {
+			grid-template-rows: auto minmax(248px, auto) auto auto;
+			padding-top: 56px;
+		}
+	}
+	.start-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: 44px;
+		margin-bottom: 8px;
+		padding: 0 4px;
+
+		@media (width >= 43.75rem) {
+			grid-area: head;
+			flex-wrap: wrap;
+			align-items: baseline;
+			justify-content: flex-start;
+			gap: 4px 20px;
+			padding: 0;
+		}
+	}
+	/* The photos stand in the bar: one on a phone, three where there is room. */
+	.start-feed {
+		position: relative;
+		height: 104px;
+		clip-path: inset(0 -100vw 0);
+
+		& > .snap {
+			position: absolute;
+			top: 0;
+			left: calc(50% - 52px);
+			width: 104px;
+		}
+		& > .snap:not(:last-child) {
+			display: none;
+		}
+		@media (width >= 43.75rem) {
+			grid-area: feed;
+			height: auto;
+			min-height: 270px;
+
+			& > .snap {
+				--at: 0px;
+				top: auto;
+				bottom: 0;
+				left: calc(50% - 84px);
+				width: 168px;
+				translate: var(--at) var(--deep);
+				--deep: 14px;
+			}
+			& > .snap:not(:last-child) {
+				display: block;
+			}
+			& > .snap:nth-child(1) {
+				--at: -96px;
+				--deep: 34px;
+				rotate: -9deg;
+			}
+			& > .snap:nth-child(2) {
+				--at: 96px;
+				--deep: 30px;
+				rotate: 8deg;
+			}
+		}
+		@media (width >= 62.5rem) {
+			min-height: 316px;
+
+			& > .snap {
+				left: calc(50% - 98px);
+				width: 196px;
+			}
+			& > .snap:nth-child(1) {
+				--at: -124px;
+			}
+			& > .snap:nth-child(2) {
+				--at: 124px;
+			}
+		}
+	}
+	.start-bar {
+		position: relative;
+		z-index: 1;
+		height: 14px;
+		margin: 0 -100vw;
+		background: linear-gradient(
+			var(--metal-light) 0 3px,
+			var(--metal) 3px 11px,
+			var(--metal-dark) 11px
+		);
+
+		@media (width >= 43.75rem) {
+			grid-area: bar;
+		}
+	}
+	.start-slip {
+		width: 212px;
+		margin: -3px auto 0;
+		filter: drop-shadow(0 5px 7px var(--paper-shadow));
+
+		& > .ticket {
+			min-height: 0;
+			padding: 16px 14px 20px;
+		}
+		@media (width < 43.75rem) {
+			& .start-item:nth-child(n + 3) {
+				display: none;
+			}
+		}
+		@media (width >= 43.75rem) {
+			grid-area: out;
+			width: 268px;
+
+			& > .ticket {
+				padding: 22px 20px 28px;
+			}
+		}
+		@media (width >= 62.5rem) {
+			width: 316px;
+		}
+	}
+	.start-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		height: 34px;
+
+		& > svg {
+			width: 28px;
+			height: 28px;
+		}
+		& > i {
+			height: 8px;
+			border-radius: 2px;
+			background: var(--role-quiet);
+		}
+		& > i:last-child {
+			width: 30px;
+			margin-left: auto;
+		}
+		@media (width >= 43.75rem) {
+			height: 46px;
+
+			& > svg {
+				width: 34px;
+				height: 34px;
+			}
+		}
+	}
+	/* A barcode in the colours of the food groups. */
+	.start-code {
+		height: 30px;
+		margin-top: 8px;
+		background: linear-gradient(
+			90deg,
+			var(--role-food-meat) 0 22%,
+			var(--role-food-dairy) 22% 40%,
+			var(--role-food-drinks) 40% 57%,
+			var(--role-food-fruit) 57% 73%,
+			var(--role-food-bread) 73% 85%,
+			var(--role-food-snacks) 85% 94%,
+			var(--role-ink) 94%
+		);
+		mask: repeating-linear-gradient(
+			90deg,
+			#000 0 3px,
+			transparent 3px 5px,
+			#000 5px 6px,
+			transparent 6px 8px,
+			#000 8px 10px,
+			transparent 10px 11px,
+			#000 11px 12px,
+			transparent 12px 14px
+		);
+
+		@media (width >= 43.75rem) {
+			height: 52px;
+			margin-top: 12px;
+		}
+	}
+	.start-act {
+		padding-top: 18px;
+
+		@media (width >= 43.75rem) {
+			grid-area: act;
+			padding: 6px 0 28px;
+		}
+	}
+	.start-lead {
+		margin-bottom: 18px;
+		font-size: 1.125rem;
+		line-height: 1.5rem;
+	}
+	.start-ways {
+		display: grid;
+		align-self: start;
+		margin-top: 20px;
+		padding: 4px;
+		border-radius: 16px;
+		background: var(--role-card);
+
+		@media (width >= 43.75rem) {
+			grid-area: ways;
+			max-width: 340px;
+			margin-top: 28px;
+		}
+	}
+
+	/* ---------- With photos in it ---------- */
+
+	.machine-page {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		/* The heading's edge: the page's, or a middle column on a wide screen. */
+		--edge: 16px;
+		padding-top: 14px;
+
+		@media (width >= 43.75rem) {
+			--edge: max(32px, 50% - 564px);
+			padding: 28px 0 40px;
+		}
+	}
+	.machine-head {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: 44px;
+		padding: 0 var(--edge);
+
+		@media (width >= 43.75rem) {
+			gap: 16px;
+			min-height: 48px;
+		}
+	}
+	.machine-status {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		margin: 6px var(--edge) 0;
+		padding: 8px 0;
+		border-radius: 12px;
+		color: var(--role-ink);
+		font-weight: 500;
+		line-height: 1.25rem;
+
+		&[data-look] {
+			margin-inline: 12px;
+			padding-inline: 12px;
+			background: var(--look);
+		}
+		@media (width >= 43.75rem) {
+			&[data-look] {
+				width: fit-content;
+				margin-inline: var(--edge);
+			}
+		}
+	}
+	.machine {
+		/* How much of a photo stands above the bar, and how wide it is. */
+		--intake: 114px;
+		--photo: 104px;
+		--widest: 216px;
+		/* What a ticket keeps in the bar while only its foot shows: its lines. */
+		--tucked: -105px;
+		--moving: 0.5s;
+		/* About as long as a receipt takes, and slowest at the end, so it is
+		 * still going when one takes longer. */
+		--reading: 26s;
+		display: grid;
+		grid-template-columns: repeat(var(--c2), minmax(0, var(--widest)));
+		justify-content: center;
+		gap: 22px 12px;
+		margin-top: 14px;
+		padding: 0 16px 28px;
+
+		@media (width >= 35rem) {
+			grid-template-columns: repeat(var(--c3), minmax(0, var(--widest)));
+		}
+		@media (width >= 43.75rem) {
+			--intake: 150px;
+			--photo: 132px;
+			grid-template-columns: repeat(var(--c4), minmax(0, var(--widest)));
+			column-gap: 16px;
+			padding-inline: 32px;
+		}
+		@media (width >= 62.5rem) {
+			grid-template-columns: repeat(var(--c5), minmax(0, var(--widest)));
+		}
+		&[data-alone] {
+			--intake: 168px;
+			--photo: 148px;
+			--widest: 224px;
+		}
+		&[data-fed] {
+			--intake: 12px;
+		}
+		@media (prefers-reduced-motion: reduce) {
+			--moving: 0s;
+			--reading: 0s;
+		}
+	}
+	/* One photo, its piece of the bar and its ticket. The bar is as wide as the
+	 * page from wherever in the row, like the rail's on To review. */
+	.feeder {
+		position: relative;
+		min-width: 0;
+
+		&::before {
+			content: "";
+			position: absolute;
+			z-index: 1;
+			top: var(--intake);
+			left: -100vw;
+			width: 300vw;
+			height: 14px;
+			background: linear-gradient(
+				var(--metal-light) 0 3px,
+				var(--metal) 3px 11px,
+				var(--metal-dark) 11px
+			);
+			transition: top var(--moving);
+			pointer-events: none;
+		}
+	}
+	.feed {
+		height: var(--intake);
+		overflow: hidden;
+		transition: height var(--moving);
+
+		& > button {
+			display: block;
+			width: var(--photo);
+			margin: 0 auto;
+			transition: translate var(--moving);
+		}
+		[data-stage="ready"] > & > button {
+			translate: 0 110%;
+			visibility: hidden;
+			transition:
+				translate var(--moving),
+				visibility 0s var(--moving);
+		}
+		[data-stage="reading"] > & > button {
+			translate: 0 calc(var(--intake) * 0.8);
+			transition: translate var(--reading) cubic-bezier(0.2, 0.6, 0.4, 1);
+		}
+	}
+	.outlet {
+		margin-top: 11px;
+		clip-path: inset(0 -14px -24px);
+	}
+	.printout {
+		filter: drop-shadow(0 5px 7px var(--paper-shadow));
+		transition: translate var(--moving);
+
+		[data-stage] > .outlet > & {
+			translate: 0 var(--tucked);
+		}
+		[data-stage="failed"] > .outlet > &,
+		[data-stage="twin"] > .outlet > &,
+		[data-stage="ready"] > .outlet > & {
+			translate: none;
+		}
+		[data-stage="reading"] > .outlet > & {
+			translate: 0 -16px;
+			transition: translate var(--reading) cubic-bezier(0.2, 0.6, 0.4, 1);
+		}
+		/* A new piece of paper comes out of the bar. */
+		[data-stage="ready"] > .outlet > &,
+		[data-stage="twin"] > .outlet > & {
+			animation: printout-out var(--moving) cubic-bezier(0.2, 0.8, 0.3, 1);
+		}
+	}
+	/* The phone's own buttons, over the menu's bar. */
+	.machine-bar {
+		position: sticky;
+		bottom: var(--foot);
+		z-index: 2;
+		display: flex;
+		gap: 8px;
+		margin-top: auto;
+		padding: 10px 12px;
+		border-top: 1px solid var(--role-quiet);
+		background: var(--role-card);
+	}
+}
+@keyframes printout-out {
+	from {
+		translate: 0 -90%;
+	}
+}

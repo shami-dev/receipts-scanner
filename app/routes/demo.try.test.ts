@@ -77,4 +77,17 @@ describe("/demo/try", () => {
 		expect(addSampleReceipts).toHaveBeenCalledWith("new");
 		expect(addSampleReviews).not.toHaveBeenCalled();
 	});
+
+	it("opens Upload with an empty account when asked to", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers(),
+			response: { user: { id: "new" } },
+		});
+		const response = await open("?page=upload");
+		expect(response.headers.get("Location")).toBe("/upload");
+		expect(addSampleReceipts).not.toHaveBeenCalled();
+		expect(addSampleReviews).not.toHaveBeenCalled();
+	});
 });
