@@ -22,6 +22,7 @@ import {
 	countPendingReceipts,
 	summarizeEmailedReceiptsSince,
 } from "~/lib/pending-receipt.server";
+import { isFinding, onlyFindChanges } from "~/lib/prices/find-link";
 import { peekDailyQuota } from "~/lib/rate-limit.server";
 
 import type { Route } from "./+types/layout";
@@ -101,6 +102,7 @@ export function shouldRevalidate({
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
 	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
+	if (onlyFindChanges({ currentUrl, nextUrl, formMethod })) return false;
 	// Going back to a page the client loader cache still holds: the page shows
 	// with no server request at all, as long as this loader doesn't make one.
 	// The nav badge and quota chip keep the values from the last load — every
@@ -131,7 +133,10 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 		markEmailSeenAt,
 	} = loaderData;
 	const { pathname, search } = useLocation();
-	const taskScreen = isTaskScreen(pathname, search);
+	// A price being looked up is a task too, in a store with little signal as
+	// often as not: a refresh that fails would take the answer away.
+	const taskScreen =
+		isTaskScreen(pathname, search) || isFinding(pathname, search);
 	useRefreshOnReturn(!taskScreen);
 	// See `markEmailSeenAt` in the loader. A failed post only means the notice
 	// shows these arrivals once more.

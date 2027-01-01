@@ -28,6 +28,7 @@ import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import { loadChunk } from "~/lib/load-chunk";
 import { clearLoaderCache } from "~/lib/loader-cache";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { onlyFindChanges } from "~/lib/prices/find-link";
 import { receiptContext } from "~/lib/receipt-context";
 import { deleteReceipt } from "~/lib/receipt-removal.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
@@ -102,7 +103,11 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 /** A sheet over the page is part of its address, and nothing to load for. */
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
-	return !onlyHashChanges(args) && args.defaultShouldRevalidate;
+	return (
+		!onlyHashChanges(args) &&
+		!onlyFindChanges(args) &&
+		args.defaultShouldRevalidate
+	);
 }
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {

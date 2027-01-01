@@ -83,6 +83,9 @@ export const PicturesLine = lineIcon(
 	"M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M14.3 9.2a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0",
 	1.9,
 );
+export const PinLine = lineIcon(
+	"M12 21c4.5-5 7-8.5 7-12a7 7 0 0 0-14 0c0 3.5 2.5 7 7 12zM9.7 9a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0",
+);
 export const PlusLine = lineIcon("M12 5v14M5 12h14", 2.4);
 export const PriceLine = lineIcon("M4 4v16h16M7 14l4-4 3.5 3.5L20 8");
 export const ReceiptLine = lineIcon(

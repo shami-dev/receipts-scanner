@@ -1400,277 +1400,6 @@ describe("getTypedPackSizesForUser", () => {
 	});
 });
 
-describe("getPriceHistoryPurchasesForUser", () => {
-	it("excludes a kg line with no printed weight, but keeps a pieces line with no printed count", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Tomate",
-					productType: "Tomato",
-					unit: "kg",
-					quantity: null,
-					totalPriceCents: 150,
-				}),
-				line({
-					rawName: "Iogurte",
-					productType: "Yoghurt",
-					unit: "pieces",
-					quantity: null,
-					totalPriceCents: 89,
-				}),
-			]),
-		);
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases.map((r) => r.productName)).toEqual(["Iogurte"]);
-		expect(purchases[0]).toMatchObject({ unit: "pieces", quantity: 1 });
-		expect(omittedForNoPrintedAmount.size).toBe(1);
-		expect([...omittedForNoPrintedAmount.values()]).toEqual([1]);
-	});
-
-	it("excludes and counts an l line with no printed volume, the way it does kg", async () => {
-		await confirm(
-			receipt("Galp", [
-				line({
-					rawName: "Gasoleo",
-					productType: "Diesel",
-					unit: "l",
-					quantity: null,
-					totalPriceCents: 4200,
-				}),
-			]),
-		);
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toEqual([]);
-		expect([...omittedForNoPrintedAmount.values()]).toEqual([1]);
-	});
-
-	it("leaves out packs sold as 1 kg at changing prices, uncounted", async () => {
-		for (const [day, cents] of [
-			["2026-01-10", 542],
-			["2026-02-10", 621],
-		] as const) {
-			const bought = receipt("Froiz", [
-				line({
-					rawName: "Bife peru emb. kg",
-					productType: "Turkey steak",
-					unit: "kg",
-					quantity: 1,
-					unitPriceCents: cents,
-					grossPriceCents: cents,
-					totalPriceCents: cents,
-				}),
-				line({
-					rawName: "Cenoura kg",
-					productType: "Carrot",
-					unit: "kg",
-					quantity: 1,
-					unitPriceCents: 119,
-					grossPriceCents: 119,
-					totalPriceCents: 119,
-				}),
-			]);
-			bought.receipt.transactionDate = `${day}T12:00:00.000Z`;
-			await confirm(bought);
-		}
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases.map((p) => [p.productName, p.unit, p.quantity])).toEqual([
-			["Cenoura kg", "kg", 1],
-			["Cenoura kg", "kg", 1],
-		]);
-		expect(omittedForNoPrintedAmount.size).toBe(0);
-	});
-
-	it("leaves a negative line out of price history, uncounted", async () => {
-		await confirm(
-			receipt("Pingo Doce", [
-				line({
-					rawName: "Agua",
-					productType: "Water",
-					totalPriceCents: 60,
-				}),
-				line({
-					rawName: "Vale Reembolso Depositos",
-					productType: "Deposit",
-					unitPriceCents: -10,
-					grossPriceCents: -10,
-					totalPriceCents: -10,
-				}),
-			]),
-		);
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases.map((r) => r.productName)).toEqual(["Agua"]);
-		expect(omittedForNoPrintedAmount.size).toBe(0);
-	});
-
-	it("counts purchases omitted for an unprinted weight, per product", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Tomate",
-					productType: "Tomato",
-					unit: "kg",
-					quantity: null,
-					totalPriceCents: 150,
-				}),
-			]),
-			receipt(
-				"Lidl",
-				[
-					line({
-						rawName: "Tomate",
-						productType: "Tomato",
-						unit: "kg",
-						quantity: null,
-						totalPriceCents: 160,
-					}),
-				],
-				160,
-				"2026-08-21",
-			),
-		);
-		const [tomate] = await db
-			.select()
-			.from(schema.products)
-			.where(eq(schema.products.rawName, "Tomate"));
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toEqual([]);
-		expect(omittedForNoPrintedAmount.get(tomate.id)).toBe(2);
-	});
-
-	it("keeps a kg line whose weight was printed, dividing by it", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Tomate",
-					unit: "kg",
-					quantity: 0.5,
-					totalPriceCents: 150,
-				}),
-			]),
-		);
-
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toMatchObject([{ unit: "kg", quantity: 0.5 }]);
-	});
-
-	it("carries the printed price per kg, but not a discounted line's net one", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Pimento",
-					unit: "kg",
-					quantity: 0.328,
-					unitPriceCents: 299,
-					grossPriceCents: 98,
-					totalPriceCents: 98,
-				}),
-				line({
-					rawName: "Tomate",
-					unit: "kg",
-					quantity: 0.5,
-					unitPriceCents: 300,
-					grossPriceCents: 150,
-					discountCents: 30,
-					totalPriceCents: 120,
-				}),
-			]),
-		);
-
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(
-			Object.fromEntries(
-				purchases.map((p) => [p.productName, p.printedUnitPriceCents]),
-			),
-		).toEqual({ Pimento: 299, Tomate: null });
-	});
-
-	it("says what each purchase is, and which receipt it was on", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Coxas de frango",
-					productType: "Chicken Thighs",
-					category: "MEAT_SEAFOOD",
-					subcategory: "Fresh Poultry",
-				}),
-				line({ rawName: "Leite" }),
-			]),
-		);
-		const [saved] = await db.select().from(schema.receipts);
-
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toHaveLength(2);
-		expect(purchases.map((p) => p.receiptId)).toEqual([saved.id, saved.id]);
-		expect(
-			purchases.find((p) => p.productName === "Coxas de frango"),
-		).toMatchObject({
-			productTypeName: "Chicken Thighs",
-			subcategoryId: "MEAT_SEAFOOD:fresh-poultry",
-		});
-	});
-
-	it("keeps two pack sizes of the same product type as distinct products", async () => {
-		await confirm(
-			receipt("Lidl", [
-				line({
-					rawName: "Cafe 250G",
-					productType: "Coffee",
-					unit: "pieces",
-					totalPriceCents: 250,
-				}),
-				line({
-					rawName: "Cafe 1KG",
-					productType: "Coffee",
-					unit: "pieces",
-					totalPriceCents: 900,
-				}),
-			]),
-		);
-
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		const ids = new Set(purchases.map((p) => p.productId));
-		expect(ids.size).toBe(2);
-		expect(purchases.map((p) => p.productName).sort()).toEqual([
-			"Cafe 1KG",
-			"Cafe 250G",
-		]);
-	});
-
-	it("excludes a line saved before the breakdown columns existed", async () => {
-		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
-		await db
-			.update(schema.receiptItems)
-			.set({ grossPriceCents: null, unit: null, quantityPrinted: null });
-
-		const { purchases, omittedForNoPrintedAmount } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toEqual([]);
-		expect(omittedForNoPrintedAmount.size).toBe(0);
-	});
-
-	it("is scoped to the requesting user", async () => {
-		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
-
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser("someone-else");
-		expect(purchases).toEqual([]);
-	});
-});
-
 describe("getReceiptForUser", () => {
 	it("returns the receipt with its store name and lines", async () => {
 		await confirm(
@@ -2020,13 +1749,11 @@ describe("updateReceiptForUser", () => {
 		await receiptsServer.updateReceiptForUser(USER_ID, before.id, edited);
 		expect(await sizes()).toEqual([null, "180 g", "300 ml", null]);
 
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases.map((p) => p.packSize)).toEqual([
-			null,
-			"180 g",
-			"300 ml",
-			null,
+		const [{ items }] = await receiptsServer.getInsightReceiptsForUser(USER_ID);
+		expect(items.slice(0, 3).map(({ amount }) => amount)).toEqual([
+			{ unit: "g", value: 500 },
+			{ unit: "g", value: 180 },
+			{ unit: "ml", value: 300 },
 		]);
 	});
 
@@ -2039,6 +1766,7 @@ describe("updateReceiptForUser", () => {
 					quantity: 0.4,
 					unitPriceCents: 998,
 					totalPriceCents: 399,
+					grossPriceCents: 399,
 				}),
 			]),
 		);
@@ -2048,10 +1776,14 @@ describe("updateReceiptForUser", () => {
 		expect(
 			savedReceiptToExtraction(await saved()).receipt.items[0],
 		).toMatchObject({ unit: "pieces", quantity: 1, totalPriceCents: 399 });
-		const { purchases } =
-			await receiptsServer.getPriceHistoryPurchasesForUser(USER_ID);
-		expect(purchases).toMatchObject([
-			{ unit: "pieces", quantity: 1, printedUnitPriceCents: null },
+		const [{ items }] = await receiptsServer.getInsightReceiptsForUser(USER_ID);
+		expect(items).toMatchObject([
+			{
+				packs: 1,
+				isLoose: false,
+				amount: { unit: "g", value: 400 },
+				price: { fullCents: 399, printedRate: null },
+			},
 		]);
 	});
 

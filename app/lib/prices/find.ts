@@ -187,7 +187,7 @@ function ideasIn({ things, stores, today }: PriceBook): Ideas {
 	const trips = stores.reduce((all, store) => all + store.trips, 0);
 	const rareStores = new Set(
 		stores
-			.filter((store) => store.trips <= Math.max(1, trips * RARE))
+			.filter((store) => store.trips <= trips * RARE)
 			.map(({ name }) => name),
 	);
 	const byCount = things

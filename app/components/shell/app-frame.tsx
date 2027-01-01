@@ -41,6 +41,7 @@ import {
 	isTaskScreen,
 	pageChangeTarget,
 } from "~/lib/app-shell";
+import { isFinding } from "~/lib/prices/find-link";
 import { uploadQueue } from "~/lib/upload-queue";
 
 const NO_ADDRESS: AddressState = { address: null, failed: false };
@@ -77,6 +78,10 @@ export function AppFrame({
 	const { pathname, search } = useLocation();
 	const loadingPath = pageChangeTarget(useNavigation(), pathname);
 	const { demo } = account;
+	// Looking up a price takes all of a phone's screen: the answer has to fit
+	// over the keyboard.
+	const finding = isFinding(pathname, search);
+	const noTabBar = finding || hasOwnBar(pathname, search);
 
 	const onReplaced = useCallback(
 		(replaced: string) => {
@@ -156,8 +161,8 @@ export function AppFrame({
 	return (
 		<div
 			ref={frameRef}
-			data-app-shell={hasOwnBar(pathname, search) ? "own-bar" : "tabs"}
-			data-own-head={hasOwnHeader(pathname) || undefined}
+			data-app-shell={noTabBar ? "own-bar" : "tabs"}
+			data-own-head={finding || hasOwnHeader(pathname) || undefined}
 			data-menu-open={isOpen || undefined}
 			className="min-h-dvh pb-(--room)"
 		>
@@ -190,7 +195,7 @@ export function AppFrame({
 			<div inert={isOpen} className="px-3 pt-4 pb-4 sm:px-4">
 				<ShellActionsProvider value={actions}>{children}</ShellActionsProvider>
 			</div>
-			{!hasOwnBar(pathname, search) && (
+			{!noTabBar && (
 				<TabBar
 					waiting={waiting}
 					loadingPath={loadingPath}

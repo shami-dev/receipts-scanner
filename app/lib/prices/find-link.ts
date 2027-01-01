@@ -46,7 +46,10 @@ export const isFinding = (pathname: string, search: string): boolean =>
 	hasFinder(pathname) && new URLSearchParams(search).has(TEXT);
 
 /** The page an address loads, whatever is searched for on it. */
-export const loadedPage = ({ pathname, searchParams }: URL): string =>
+export const loadedPage = ({
+	pathname,
+	searchParams,
+}: Pick<URL, "pathname" | "searchParams">): string =>
 	`${pathname}${findSearch(searchParams, null)}`;
 
 /**

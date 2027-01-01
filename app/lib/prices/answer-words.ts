@@ -422,7 +422,7 @@ export function foundRow(
 						unbroken(dayText(first.last.receipt.day, book.today)),
 					)
 				: answer.isClear && answer.best
-					? `Cheapest at ${unbroken(answer.best.article.store)}`
+					? `Cheapest at ${answer.best.article.store}`
 					: describeCount(answer.stores.length, "store"),
 		price: priceRange(answer).range,
 		unit: shortUnit(answer),

@@ -1,41 +1,52 @@
-import { Link } from "react-router";
-import { PanelCard } from "~/components/dashboard/panel-card";
-import { PriceHistoryCard } from "~/components/prices/price-history-card";
-import { PriceRowPanel } from "~/components/prices/price-row-panel";
-import { StoreComparisonPanel } from "~/components/prices/store-comparison-panel";
-import { RouteErrorBoundary } from "~/components/route-error-boundary";
-import { userContext } from "~/lib/context";
-import { describeCount } from "~/lib/format";
-import { withLoaderCache } from "~/lib/loader-cache";
+import { useMemo } from "react";
+import type { ShouldRevalidateFunctionArgs } from "react-router";
 import {
-	buildPriceHistory,
-	rankPriceHistoryBySpend,
-} from "~/lib/price-history";
-import { buildPricesPage } from "~/lib/price-history-cards";
-import { getPriceHistoryPurchasesForUser } from "~/lib/receipts.server";
-import { buildStoreComparisons } from "~/lib/store-comparison";
+	FirstReceiptPoster,
+	PageFailed,
+} from "~/components/dashboard/dashboard-states";
+import { SheetLink } from "~/components/dashboard/sheet-link";
+import {
+	AllPrices,
+	PaperWaiting,
+	PriceList,
+} from "~/components/prices/all-prices";
+import { Changes } from "~/components/prices/changes";
+import { FindBox } from "~/components/prices/find-box";
+import { FindResults, FoundAnswer } from "~/components/prices/find-results";
+import { Market } from "~/components/prices/market";
+import { PriceSheets } from "~/components/prices/price-sheets";
+import { useFind } from "~/components/prices/use-find";
+import { usePriceFinder } from "~/components/prices/use-price-finder";
+import { useIsDesk } from "~/hooks/use-is-desk";
+import { onlyHashChanges } from "~/lib/app-shell";
+import { userContext } from "~/lib/context";
+import { dayOf } from "~/lib/insights/period";
+import { withLoaderCache } from "~/lib/loader-cache";
+import { compareStores, findChanges } from "~/lib/prices/compare";
+import { onlyFindChanges } from "~/lib/prices/find-link";
+import { buildPriceBook } from "~/lib/prices/price-book.server";
+import { sheetId } from "~/lib/prices/sheets";
+import type { PriceBook } from "~/lib/prices/types";
+import { getInsightReceiptsForUser } from "~/lib/receipts.server";
 
 import type { Route } from "./+types/prices";
 
+/**
+ * What everything cost, and where. The server sends the price book once and the
+ * browser does the rest: comparing, every sheet, and the search ("Find a
+ * price"), which is mostly used standing in a store.
+ */
 export async function loader({ context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
-	const { purchases, omittedForNoPrintedAmount } =
-		await getPriceHistoryPurchasesForUser(user.id);
-	const omitted = [...omittedForNoPrintedAmount.values()].reduce(
-		(sum, count) => sum + count,
-		0,
-	);
+	const receipts = await getInsightReceiptsForUser(user.id);
 	return {
-		...buildPricesPage(
-			rankPriceHistoryBySpend(buildPriceHistory(purchases)),
-			omitted,
-		),
-		compare: buildStoreComparisons(purchases, new Date()),
+		book:
+			receipts.length > 0 ? buildPriceBook(receipts, dayOf(new Date())) : null,
 	};
 }
 
 /**
- * Going back to the list shows the copy loaded moments ago rather than asking
+ * Going back to the page shows the copy loaded moments ago rather than asking
  * the server again; see `withLoaderCache`.
  */
 export async function clientLoader({
@@ -48,119 +59,109 @@ export async function clientLoader({
 // `serverLoader()` returns the server-rendered data there without a request.
 clientLoader.hydrate = true as const;
 
+export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
+	return (
+		!onlyHashChanges(args) &&
+		!onlyFindChanges(args) &&
+		args.defaultShouldRevalidate
+	);
+}
+
 export function meta() {
 	return [{ title: "Prices · Receipts Scanner" }];
 }
 
-/**
- * "Prices": first which store is cheapest for the kinds of product bought in
- * two or more ("Compare stores"), then every product bought in two or more
- * months, in four groups — price changes first, as full cards, then the
- * products with no change to show, as panels of rows that open into the same
- * chart. The last group, "Same price", is often the longest, so it starts
- * closed. Most spent first inside each group.
- */
-export default function Prices({ loaderData }: Route.ComponentProps) {
-	const {
-		compare,
-		productCount,
-		changed,
-		pack,
-		noComparison,
-		same,
-		omittedNote,
-	} = loaderData;
-	const hasCompare =
-		compare.comparisons.length > 0 || compare.missingSizes.length > 0;
-	/** "Same price" has the least to say, so it waits closed unless it's all there is. */
-	const collapseSame = Boolean(
-		hasCompare || changed.length > 0 || pack || noComparison,
-	);
+const HEADING =
+	"flex min-h-11 items-center pl-1 font-semibold text-2xl text-ink tracking-tight";
+
+export default function Prices({ loaderData: { book } }: Route.ComponentProps) {
+	return book ? <PricesPage book={book} /> : <FirstPrices />;
+}
+
+/** Nothing saved yet: no prices and nothing to find. */
+const FirstPrices = () => (
+	<main className="files-page -mx-3 -my-4 sm:-mx-4">
+		<div className="files">
+			<div className="mx-auto max-w-lg">
+				<h1 className={HEADING}>Prices</h1>
+				<FirstReceiptPoster />
+			</div>
+		</div>
+	</main>
+);
+
+function PricesPage({ book }: { book: PriceBook }) {
+	const find = useFind();
+	const isDesk = useIsDesk();
+	const isBeside = isDesk === true;
+	const view = usePriceFinder(book, find, isBeside);
+	const hit = view?.kind === "found" ? view.picked : null;
 	return (
-		<>
-			{/* Full-bleed rule, like the dashboard's header: the negative margins
-			 * undo the layout's inset so the border spans the viewport. */}
-			<header className="-mx-3 -mt-4 mb-4 border-hairline border-b px-3 sm:-mx-4 sm:px-4">
-				<div className="mx-auto max-w-7xl py-3">
-					<div className="flex items-baseline justify-between gap-x-4">
-						<h1 className="font-semibold text-xl tracking-tight">Prices</h1>
-						{productCount > 0 && (
-							<p className="shrink-0 text-base-content/70 text-sm">
-								{describeCount(productCount, "product")}
-							</p>
-						)}
-					</div>
-					<p className="mt-1 text-pretty text-base-content/70 text-sm">
-						Prices per kg, per litre or per item, as the store charged them.
-						Loyalty card discounts aren&apos;t included.
-					</p>
-					{omittedNote && (
-						<p className="mt-1 text-pretty text-base-content/70 text-sm">
-							{omittedNote}
-						</p>
+		<main
+			className="files-page -mx-3 -my-4 sm:-mx-4"
+			data-finding={find.isOpen || undefined}
+		>
+			<section className="files" aria-labelledby="prices-title">
+				<div className="files-head">
+					<h1
+						id="prices-title"
+						className={`mb-3 ${HEADING} ${find.isOpen ? "max-desk:sr-only" : ""}`}
+					>
+						Prices
+					</h1>
+					<FindBox find={find} />
+				</div>
+				{/* Until the browser says how wide it is, this is a phone's answer. */}
+				<div
+					className={`files-list ${view && isDesk === null ? "desk:invisible" : ""}`}
+				>
+					{view && (
+						<FindResults
+							view={view}
+							book={book}
+							find={find}
+							isBeside={isBeside}
+						/>
+					)}
+					{isDesk === null && !view && (
+						<PaperWaiting className="hidden desk:block" />
+					)}
+					{isBeside && (!view || view.kind === "ideas") && (
+						<PriceList book={book} />
 					)}
 				</div>
-			</header>
-
-			<main className="mx-auto flex max-w-7xl flex-col gap-5">
-				{hasCompare && <StoreComparisonPanel group={compare} />}
-				{productCount === 0 && !hasCompare ? (
-					<PanelCard>
-						<div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
-							<h2 className="font-medium text-base">Nothing to compare yet</h2>
-							<p className="text-pretty text-base-content/70 text-sm">
-								A product shows up here once you&apos;ve bought it in two
-								different months or in two stores.
-							</p>
-							<Link to="/upload" className="btn btn-primary btn-sm mt-2">
-								Upload receipts
-							</Link>
-						</div>
-					</PanelCard>
+			</section>
+			<div className={`pane ${find.isOpen ? "max-desk:hidden" : ""}`}>
+				{isBeside && hit ? (
+					<FoundAnswer hit={hit} book={book} />
 				) : (
-					<>
-						{changed.length > 0 && (
-							<section>
-								<div className="flex items-baseline justify-between gap-4">
-									<h2 className="font-medium text-base">Price changed</h2>
-									<p className="shrink-0 text-base-content/70 text-sm">
-										{describeCount(changed.length, "product")}
-									</p>
-								</div>
-								<div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-									{changed.map((card) => (
-										<PriceHistoryCard
-											key={`${card.productId}:${card.unitLabel}`}
-											card={card}
-										/>
-									))}
-								</div>
-							</section>
-						)}
-						{(pack || noComparison) && (
-							<div
-								className={`grid grid-cols-1 items-start gap-5 ${pack && noComparison ? "lg:grid-cols-2" : ""}`}
-							>
-								{pack && <PriceRowPanel group={pack} />}
-								{noComparison && <PriceRowPanel group={noComparison} />}
-							</div>
-						)}
-						{same && <PriceRowPanel group={same} collapsed={collapseSame} />}
-					</>
+					<Overview book={book} />
 				)}
-			</main>
-		</>
+			</div>
+			<PriceSheets book={book} hit={hit} />
+		</main>
 	);
 }
 
-export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+/** What the prices say by themselves, before anything is looked for. */
+function Overview({ book }: { book: PriceBook }) {
+	const comparisons = useMemo(() => compareStores(book), [book]);
+	const changes = useMemo(() => findChanges(book), [book]);
 	return (
-		<RouteErrorBoundary
-			error={error}
-			title="Couldn't load your prices"
-			description="Your receipts are safe — only this page failed to load. Try again in a moment."
-			to="/prices"
-			label="Reload prices"
-		/>
+		<div className="aisles">
+			<Market book={book} comparisons={comparisons} />
+			<Changes changes={changes} />
+			<AllPrices book={book} />
+			<SheetLink
+				sheet={sheetId({ kind: "rules" })}
+				className="price-rules press-ink flex min-h-12 items-center justify-self-center rounded-key px-4 font-medium text-ink"
+			>
+				How prices are compared
+			</SheetLink>
+		</div>
 	);
+}
+
+export function ErrorBoundary() {
+	return <PageFailed page="Prices" title="Couldn't load your prices" />;
 }

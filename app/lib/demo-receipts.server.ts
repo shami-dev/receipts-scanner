@@ -32,6 +32,8 @@ const STORES = {
 	pennywren: { name: "PENNYWREN", address: "85 Example Road" },
 	fennelbrook: { name: "FENNELBROOK FARM SHOP", address: "3 Sample Lane" },
 	quillmere: { name: "QUILLMERE BAKERY", address: "27 Example Square" },
+	lantern: { name: "LANTERN ASIAN MARKET", address: "14 Sample Wharf" },
+	saffron: { name: "SAFFRON CORNER", address: "7 Example Arcade" },
 } as const;
 
 type StoreKey = keyof typeof STORES;
@@ -198,6 +200,7 @@ const PRODUCTS = {
 		name: "STRAWBERRIES 400G",
 		product: "strawberries",
 		prices: {
+			larkmoor: [[START, 379]],
 			fennelbrook: [
 				[START, 390],
 				[180, 320],
@@ -244,6 +247,7 @@ const PRODUCTS = {
 		product: "carrots",
 		unit: "kg",
 		prices: {
+			larkmoor: [[START, 195]],
 			fennelbrook: [
 				[START, 145],
 				[120, 155],
@@ -358,7 +362,7 @@ const PRODUCTS = {
 	honey: {
 		name: "WILDFLOWER HONEY 340G",
 		product: "honey",
-		prices: { fennelbrook: [[START, 690]] },
+		prices: { fennelbrook: [[START, 690]], larkmoor: [[START, 795]] },
 	},
 	coffee: {
 		name: "GROUND COFFEE 250G",
@@ -558,6 +562,7 @@ const PRODUCTS = {
 		product: "peppers",
 		unit: "kg",
 		prices: {
+			pennywren: [[START, 399]],
 			larkmoor: [
 				[START, 299],
 				[100, 329],
@@ -585,6 +590,7 @@ const PRODUCTS = {
 		product: "broccoli",
 		unit: "kg",
 		prices: {
+			pennywren: [[START, 285]],
 			larkmoor: [
 				[START, 219],
 				[90, 239],
@@ -617,6 +623,7 @@ const PRODUCTS = {
 		name: "RIPE AVOCADOS X2",
 		product: "avocados",
 		prices: {
+			pennywren: [[START, 249]],
 			larkmoor: [
 				[START, 199],
 				[80, 219],
@@ -674,6 +681,90 @@ const PRODUCTS = {
 		name: "PERSIMMONS 500G",
 		product: "persimmons",
 		prices: { larkmoor: [[START, 249]] },
+	},
+	/* What one comes across now and then: for finding a price on Prices. */
+	coconutMilkSmall: {
+		name: "COCONUT MILK 250ML",
+		product: "coconut-milk",
+		tax: "C",
+		prices: { larkmoor: [[START, 159]], saffron: [[START, 145]] },
+	},
+	coconutMilk: {
+		name: "COCONUT MILK 400ML",
+		product: "coconut-milk",
+		tax: "C",
+		prices: { lantern: [[START, 199]], saffron: [[START, 179]] },
+	},
+	coconutMilkLarge: {
+		name: "COCONUT MILK 1L",
+		product: "coconut-milk",
+		tax: "C",
+		prices: {
+			lantern: [
+				[START, 359],
+				[60, 379],
+			],
+			pennywren: [[START, 449]],
+		},
+	},
+	coconutOil: {
+		name: "COCONUT OIL 300ML",
+		product: "coconut-oil",
+		prices: { saffron: [[START, 549]] },
+	},
+	coconuts: {
+		name: "COCONUT",
+		product: "coconuts",
+		prices: { lantern: [[START, 189]] },
+	},
+	eggWhites: {
+		name: "EGG WHITES 500G",
+		product: "egg-whites",
+		prices: { fennelbrook: [[START, 295]] },
+	},
+	eggWhitesSmall: {
+		name: "EGG WHITES 330G",
+		product: "egg-whites",
+		prices: { larkmoor: [[START, 279]] },
+	},
+	dates: {
+		name: "MEDJOOL DATES",
+		product: "dates",
+		unit: "kg",
+		prices: { saffron: [[START, 1290]] },
+	},
+	riceNoodles: {
+		name: "RICE NOODLES 400G",
+		product: "rice-noodles",
+		prices: { lantern: [[START, 195]] },
+	},
+	soySauce: {
+		name: "SOY SAUCE 500ML",
+		product: "soy-sauce",
+		tax: "C",
+		prices: { lantern: [[START, 319]] },
+	},
+	curryPaste: {
+		name: "RED CURRY PASTE 114G",
+		product: "curry-paste-and-sauce",
+		tax: "C",
+		prices: { lantern: [[START, 229]] },
+	},
+	tofu: {
+		name: "FIRM TOFU 400G",
+		product: "tofu",
+		prices: { lantern: [[START, 249]] },
+	},
+	matcha: {
+		name: "MATCHA 80G",
+		product: "matcha",
+		tax: "C",
+		prices: { saffron: [[START, 899]] },
+	},
+	tahini: {
+		name: "TAHINI 300G",
+		product: "tahini",
+		prices: { saffron: [[START, 429]] },
 	},
 } as const satisfies Record<string, Product>;
 
@@ -1059,6 +1150,54 @@ const SINGLE_RECEIPTS: readonly SampleReceipt[] = [
 		["wine"],
 	]),
 	receipt(45, 9, "09:24", "quillmere", [["sourdough"], ["croissant", 2]]),
+
+	// Stores gone to now and then, and what else there was of the same.
+	receipt(46, 107, "15:20", "lantern", [
+		["coconutMilkLarge"],
+		["riceNoodles", 2],
+		["curryPaste"],
+		["tofu"],
+	]),
+	receipt(47, 88, "17:45", "saffron", [
+		["coconutMilk", 2],
+		["coconutOil"],
+		["dates", 0.412],
+		["tahini"],
+	]),
+	receipt(48, 74, "11:48", "larkmoor", [
+		["eggWhitesSmall"],
+		["carrots", 0.64],
+		["honey"],
+		["strawberries"],
+	]),
+	receipt(49, 66, "15:05", "lantern", [
+		["coconutMilk", 2, { offer: 60 }],
+		["soySauce"],
+		["coconuts"],
+		["tofu"],
+	]),
+	receipt(50, 53, "18:52", "pennywren", [
+		["coconutMilkLarge"],
+		["peppers", 0.48],
+		["broccoli", 0.52],
+		["avocados"],
+	]),
+	receipt(51, 39, "10:12", "fennelbrook", [
+		["eggWhites", 3],
+		["eggs"],
+		["tomatoes", 0.74],
+	]),
+	receipt(52, 32, "17:30", "larkmoor", [["coconutMilkSmall"], ["spinach"]]),
+	receipt(53, 23, "15:40", "lantern", [
+		["coconutMilkLarge", 2],
+		["riceNoodles"],
+		["soySauce"],
+	]),
+	receipt(54, 12, "17:55", "saffron", [
+		["coconutMilkSmall"],
+		["dates", 0.388],
+		["matcha"],
+	]),
 ];
 
 /* ---------- Weekly trips ---------- */

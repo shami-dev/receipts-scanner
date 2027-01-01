@@ -58,11 +58,12 @@ export const between = (low: number, high: number): string =>
 export const unbroken = (text: string): string =>
 	text.replaceAll(" ", "\u00a0");
 
-/** "28 Oct", and "28 Oct 2025" of another year. */
+/** In January, "28 Oct" can only be the last one. */
+const PLAIN_DAYS = 300;
+
+/** "28 Oct", and "28 Oct 2025" of one before that. */
 export const dayText = (day: number, today: number): string =>
-	yearOf(day) === yearOf(today)
-		? dayMonth(day)
-		: `${dayMonth(day)} ${yearOf(day)}`;
+	today - day <= PLAIN_DAYS ? dayMonth(day) : `${dayMonth(day)} ${yearOf(day)}`;
 
 /** "400 ml", "1.5 l", "0.5 kg" stays "500 g", "12 pieces". */
 export function sizeText(size: number, unit: Article["unit"]): string {

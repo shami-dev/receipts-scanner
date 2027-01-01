@@ -29,11 +29,13 @@ const SCOPE = [
 	"routes/app/layout.tsx",
 	"routes/upload.tsx",
 	"routes/receipts.tsx",
+	"routes/prices.tsx",
 	"components/theme-picker.tsx",
 	"components/shell/",
 	"components/dashboard/",
 	"components/upload/",
 	"components/receipts/",
+	"components/prices/",
 	"components/review/",
 	"components/to-review/",
 	"components/ui/",
@@ -110,7 +112,7 @@ describe("findOffScale", () => {
 	});
 });
 
-describe("dashboard, nav, upload and review classes", () => {
+describe("dashboard, nav, upload, prices and review classes", () => {
 	it("stay on the 4px grid and off text-2xs", () => {
 		const files = readdirSync(APP_DIR, { recursive: true, encoding: "utf8" })
 			.filter(
@@ -126,7 +128,7 @@ describe("dashboard, nav, upload and review classes", () => {
 
 		// The scope must actually match files, or the guard passes vacuously.
 		expect(files).toContain("routes/dashboard.tsx");
-		expect(files).toContain("components/dashboard/panel-card.tsx");
+		expect(files).toContain("components/prices/find-box.tsx");
 		expect(files).toContain("routes/upload.tsx");
 		expect(files).toContain("components/review/slip-item.tsx");
 

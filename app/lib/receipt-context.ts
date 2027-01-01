@@ -1,6 +1,6 @@
 /**
  * What the list knows about one receipt: the ones before and after it, whether
- * it is a copy of another, which of its items were searched for, and when else each
+ * it is a copy of another, which of its items were asked for, and when else each
  * of them was bought. No markup in here.
  */
 
@@ -10,7 +10,7 @@ import { repeatsIn } from "~/lib/insights/scope";
 import {
 	type Code,
 	findReceipts,
-	isSearch,
+	isNarrowed,
 	type ListedReceipt,
 	type ListRequest,
 	stripesOf,
@@ -41,14 +41,14 @@ export interface OtherTimes {
 export interface ReceiptContext {
 	/** The month of the list it is on. */
 	month: string;
-	/** As the list has them: in a search, the next ones it found. */
+	/** As the list has them: of one product, the next ones with it. */
 	older: Neighbour | null;
 	newer: Neighbour | null;
 	/** The receipt this one is a copy of. Only that one is counted. */
 	copyOf: string | null;
 	/** Its food groups, as a barcode. */
 	stripes: Code["stripes"];
-	/** The places of the items that were searched for. */
+	/** The places of the product that was asked for. */
 	found: number[];
 	/** In the order of the items. */
 	times: OtherTimes[];
@@ -60,14 +60,14 @@ const MAX_TIMES = 4;
 export function receiptContext(
 	receipts: readonly ListedReceipt[],
 	id: string,
-	request: Pick<ListRequest, "search" | "store">,
+	request: Pick<ListRequest, "product" | "store">,
 ): ReceiptContext | null {
 	const receipt = receipts.find((other) => other.id === id);
 	if (!receipt) return null;
 
-	const hits = isSearch(request) ? findReceipts(receipts, request) : [];
+	const hits = isNarrowed(request) ? findReceipts(receipts, request) : [];
 	const hit = hits.find((found) => found.receipt.id === id);
-	// Opened by its address, with a search it isn't in: the whole list, then.
+	// Opened by its address, with a product it hasn't: the whole list, then.
 	const list = hit ? hits.map((found) => found.receipt) : receipts;
 	const at = list.indexOf(receipt);
 

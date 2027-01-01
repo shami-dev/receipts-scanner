@@ -21,6 +21,8 @@ export default [
 	// Data-only endpoint (no page): the menu's "Forward by email" reads and
 	// replaces the receipts address here.
 	route("resources/receipts-address", "routes/resources.receipts-address.ts"),
+	// Data-only endpoint (no page): what the price search on `/receipts` reads.
+	route("resources/prices", "routes/resources.prices.ts"),
 	// Action-only (no page): a toast's Undo posts here, after a save or discard.
 	route("to-review/undo", "routes/to-review.undo.ts"),
 	// Action-only (no page): the same after deleting a saved receipt.

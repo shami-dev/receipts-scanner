@@ -1,3 +1,5 @@
+import { loadedPage } from "~/lib/prices/find-link";
+
 /**
  * A short-lived, in-memory copy of a page's loader data, so going back (or
  * following a link) to a page seen a moment ago shows it at once instead of
@@ -5,8 +7,9 @@
  *
  * Browser-only and per tab: a module-level `Map` that lives as long as the
  * page does. Entries are keyed by pathname + search — the exact URL the data
- * was loaded for — and expire after `TTL_MS`, which bounds how stale another
- * tab or device's changes can look here.
+ * was loaded for, less the price search, which no loader reads — and expire
+ * after `TTL_MS`, which bounds how stale another tab or device's changes can
+ * look here.
  *
  * Anything this tab changes goes through an action, and the root
  * `clientMiddleware` calls `clearLoaderCache()` on every non-GET request, so a
@@ -18,7 +21,7 @@
 
 const TTL_MS = 60_000;
 
-/** Every `?q=` keystroke and "Load more" is its own entry; keep the newest. */
+/** Every month and "Show more" is its own entry; keep the newest. */
 const MAX_ENTRIES = 30;
 
 type Entry = { data: unknown; storedAt: number };
@@ -31,9 +34,7 @@ const entries = new Map<string, Entry>();
  */
 let generation = 0;
 
-function keyOf(url: URL): string {
-	return `${url.pathname}${url.search}`;
-}
+const keyOf = loadedPage;
 
 /** Drop every entry — called before any action runs. */
 export function clearLoaderCache(): void {
@@ -113,7 +114,7 @@ export async function withLoaderCache<T>(
 	const data = await load();
 	if (startedIn === generation) {
 		const storedAt = now();
-		// One-off URLs (a search, a "Load more") are rarely asked for again, so
+		// One-off URLs (a "Show more") are rarely asked for again, so
 		// expired entries are swept here rather than left to the cap.
 		for (const [cached, entry] of entries) {
 			if (storedAt - entry.storedAt >= TTL_MS) entries.delete(cached);
