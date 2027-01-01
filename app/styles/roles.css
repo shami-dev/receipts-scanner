@@ -1,10 +1,9 @@
 /* -------------------------------------------------------------------------- */
 /* Colour roles of the 2027 design — see docs/design-tokens.md § "Roles".      */
 /*                                                                            */
-/* Every colour has a job, and each theme gives the job its own value. New     */
-/* pages use these; pages from before keep the daisyUI roles and the hairline  */
-/* tokens until their turn. `ink` is headings and figures, `base-content` the  */
-/* text around them. Measured on `card` / `paper`, winter then night:          */
+/* Every colour has a job, and each theme gives the job its own value. `ink`   */
+/* is headings and figures, `base-content` the text around them.               */
+/* Measured on `card` / `paper`, winter then night:                            */
 /*   ink          17.9 / 17.9    12.9 / 11.0                                   */
 /*   primary-ink   6.5 / 6.5      6.8 / 5.8   (a link; `primary` is 4.7)       */
 /*   danger-ink    6.5 / 6.5      7.2 / 6.1                                    */

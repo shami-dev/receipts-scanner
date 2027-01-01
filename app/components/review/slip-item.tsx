@@ -321,7 +321,6 @@ function ItemFields({
 			onKeyDown={(event: KeyboardEvent) => enterCloses(event, onDone)}
 		>
 			<ProductInput
-				isCell
 				entry={entry}
 				index={index}
 				product={product}
@@ -333,7 +332,6 @@ function ItemFields({
 					<Cell label="Category" htmlFor={field("category")} isWide>
 						<CategorySelect
 							id={field("category")}
-							isCell
 							place={item}
 							onChange={(next) => actions.setItemPlace(id, next)}
 							describedBy={movesProduct ? field("category-note") : undefined}
@@ -572,7 +570,6 @@ function Size({
 			<Cell label="Size" htmlFor={id} isFigures>
 				<SizeInput
 					id={id}
-					className="cell-input"
 					placeholder="None"
 					value={value}
 					suggestions={sizeSuggestions(value, item)}

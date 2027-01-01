@@ -12,7 +12,7 @@ export function DemoBar() {
 	return (
 		<aside
 			aria-label="Demo"
-			className="border-hairline border-b bg-wash px-3 py-2 sm:px-4"
+			className="border-quiet border-b bg-band px-3 py-2 sm:px-4"
 		>
 			<div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1">
 				{/* Balanced, so a phone breaks it into two even rows; the buttons

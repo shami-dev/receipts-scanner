@@ -1,6 +1,11 @@
 import { useId, useRef } from "react";
-import { XIcon } from "~/components/icons";
-import { ModalDialog } from "~/components/ui/modal-dialog";
+import { CrossLine } from "~/components/line-icons";
+import {
+	DIALOG_DANGER,
+	DIALOG_PRIMARY,
+	DIALOG_QUIET,
+	ModalDialog,
+} from "~/components/ui/modal-dialog";
 
 interface UnsavedChangesDialogProps {
 	open: boolean;
@@ -53,14 +58,14 @@ export function UnsavedChangesDialog({
 					<>
 						<button
 							type="button"
-							className="btn btn-ghost btn-sm mr-auto text-error"
+							className={`${DIALOG_QUIET} mr-auto cursor-pointer text-danger-ink`}
 							onClick={onLeave}
 						>
 							Don&apos;t keep
 						</button>
 						<button
 							type="button"
-							className="btn btn-primary btn-sm"
+							className={`${DIALOG_PRIMARY} cursor-pointer`}
 							onClick={onKeep}
 						>
 							Keep changes
@@ -72,22 +77,16 @@ export function UnsavedChangesDialog({
 				<button
 					ref={stayButtonRef}
 					type="button"
-					className="btn btn-square btn-ghost btn-sm absolute top-4 right-4"
+					className="press-ink absolute top-3 right-3 grid size-11 cursor-pointer place-items-center rounded-key text-ink"
 					onClick={onStay}
 					aria-label="Close"
 				>
-					<XIcon aria-hidden className="h-4 w-4" />
+					<CrossLine className="size-5" />
 				</button>
-				<h2
-					id={headingId}
-					className="pr-8 text-lg font-semibold tracking-tight"
-				>
+				<h2 id={headingId} className="pr-10 font-semibold text-ink text-xl">
 					Keep your changes?
 				</h2>
-				<p
-					id={descriptionId}
-					className="text-pretty text-sm text-base-content/80"
-				>
+				<p id={descriptionId} className="text-pretty">
 					This receipt isn&apos;t saved yet. Keep your changes to finish it
 					later from To review.
 				</p>
@@ -109,14 +108,14 @@ export function UnsavedChangesDialog({
 					<button
 						ref={stayButtonRef}
 						type="button"
-						className="btn btn-outline btn-sm"
+						className={`${DIALOG_QUIET} cursor-pointer`}
 						onClick={onStay}
 					>
 						Keep editing
 					</button>
 					<button
 						type="button"
-						className="btn btn-error btn-sm"
+						className={`${DIALOG_DANGER} cursor-pointer`}
 						onClick={onLeave}
 					>
 						Leave
@@ -124,13 +123,10 @@ export function UnsavedChangesDialog({
 				</>
 			}
 		>
-			<h2 id={headingId} className="text-lg font-semibold tracking-tight">
+			<h2 id={headingId} className="font-semibold text-ink text-xl">
 				Leave without saving?
 			</h2>
-			<p
-				id={descriptionId}
-				className="text-pretty text-sm text-base-content/80"
-			>
+			<p id={descriptionId} className="text-pretty">
 				Your changes to this receipt haven't been saved. Leaving now will lose
 				them.
 			</p>

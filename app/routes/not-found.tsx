@@ -1,4 +1,7 @@
 import { Link } from "react-router";
+import { SiteFooter } from "~/components/site/site-footer";
+import { SignInLink, SiteHeader } from "~/components/site/site-header";
+import { POSTER_BUTTON_PRIMARY, Poster } from "~/components/ui/poster";
 import { isSignedIn } from "~/lib/is-signed-in.server";
 import type { Route } from "./+types/not-found";
 
@@ -17,16 +20,30 @@ export async function loader({ request }: Route.LoaderArgs) {
 export default function NotFound({ loaderData }: Route.ComponentProps) {
 	const { signedIn } = loaderData;
 	return (
-		<main className="min-h-screen flex flex-col items-center justify-center px-4 text-center">
-			<h1 className="text-4xl font-bold mb-4">Page not found</h1>
-			<p className="text-muted-foreground mb-6">
-				{signedIn
-					? "Check the address, or go back to your dashboard."
-					: "Check the address, or go back to the home page."}
-			</p>
-			<Link to={signedIn ? "/dashboard" : "/"} className="btn btn-primary">
-				{signedIn ? "Go to dashboard" : "Go to home page"}
-			</Link>
-		</main>
+		<div className="site bg-band">
+			<SiteHeader>
+				<SignInLink isSignedIn={signedIn} />
+			</SiteHeader>
+			<main className="mx-auto w-full max-w-lg grow px-3 py-8">
+				<Poster
+					scene="lost"
+					heading="h1"
+					title="Page not found"
+					text={
+						signedIn
+							? "Check the address, or go back to your dashboard."
+							: "Check the address, or go back to the home page."
+					}
+				>
+					<Link
+						to={signedIn ? "/dashboard" : "/"}
+						className={`btn ${POSTER_BUTTON_PRIMARY}`}
+					>
+						{signedIn ? "Go to dashboard" : "Go to home page"}
+					</Link>
+				</Poster>
+			</main>
+			<SiteFooter />
+		</div>
 	);
 }

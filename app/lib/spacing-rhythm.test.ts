@@ -30,6 +30,10 @@ const SCOPE = [
 	"routes/upload.tsx",
 	"routes/receipts.tsx",
 	"routes/prices.tsx",
+	"routes/marketing.tsx",
+	"routes/privacy.tsx",
+	"routes/not-found.tsx",
+	"routes/auth/",
 	"components/theme-picker.tsx",
 	"components/shell/",
 	"components/dashboard/",
@@ -39,16 +43,17 @@ const SCOPE = [
 	"components/review/",
 	"components/to-review/",
 	"components/ui/",
+	"components/site/",
+	"components/auth/",
+	"components/marketing/",
+	"components/privacy/",
 ];
 
 /**
  * The `0.5` utilities and the `text-2xs` uses allowed, per file — each a
  * documented exception, not layout.
  */
-const NUDGES: Record<string, readonly string[]> = {
-	// The Banner icon's top edge against the first line of its title.
-	"components/ui/banner.tsx": ["mt-0.5"],
-};
+const NUDGES: Record<string, readonly string[]> = {};
 
 const SPACING_PREFIX =
 	"[pm][xytblrse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|size|(?:min-|max-)?[hw]";

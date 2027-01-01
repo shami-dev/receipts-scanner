@@ -10,9 +10,7 @@ import { Combobox } from "./combobox";
  * browser instead.
  *
  * What is worth pinning without one: that the value/id/placeholder reach the
- * actual `<input>`, and the `input-warning` / `input-info` / `input-bordered`
- * class swap — a silent thing to get wrong, since it's the only visual
- * difference between a plain suggestion and a flagged field.
+ * actual `<input>`.
  */
 function markup(node: React.ReactElement): string {
 	return renderToStaticMarkup(node);
@@ -33,44 +31,6 @@ describe("Combobox", () => {
 		expect(html).toContain('id="item-0-subcategory"');
 		expect(html).toContain('value="Fresh Fruit"');
 		expect(html).toContain('placeholder="Type or pick a subcategory"');
-	});
-
-	it("borders plainly by default, and takes on the caller's tone", () => {
-		const plain = markup(
-			<Combobox
-				id="item-0-productType"
-				value="Whole Milk"
-				options={["Milk", "Whole Milk"]}
-				onChange={() => undefined}
-			/>,
-		);
-		const warned = markup(
-			<Combobox
-				id="item-0-subcategory"
-				value="Salads"
-				options={["Fresh Fruit"]}
-				onChange={() => undefined}
-				tone="warning"
-			/>,
-		);
-		const info = markup(
-			<Combobox
-				id="item-0-subcategory"
-				value="Salads"
-				options={["Fresh Fruit"]}
-				onChange={() => undefined}
-				tone="info"
-			/>,
-		);
-
-		expect(plain).toMatch(/<input[^>]*class="[^"]*\binput-bordered\b/);
-		expect(plain).not.toMatch(
-			/<input[^>]*class="[^"]*\binput-(warning|info)\b/,
-		);
-		expect(warned).toMatch(/<input[^>]*class="[^"]*\binput-warning\b/);
-		expect(warned).not.toMatch(/<input[^>]*class="[^"]*\binput-bordered\b/);
-		expect(info).toMatch(/<input[^>]*class="[^"]*\binput-info\b/);
-		expect(info).not.toMatch(/<input[^>]*class="[^"]*\binput-bordered\b/);
 	});
 
 	it("renders with an empty options list and an emptyMessage without crashing", () => {

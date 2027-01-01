@@ -302,7 +302,8 @@ describe("who a request acts as", () => {
 		const reset = await post("routes/auth/forgot-password.tsx", {
 			email: typed,
 		});
-		expect(reset).toMatchObject({ status: 302 });
+		// Answered like any other address.
+		expect(reset).toMatchObject({ data: { sentTo: typed } });
 		expect(sendResetEmail).not.toHaveBeenCalled();
 
 		const signUp = await post("routes/auth/register.tsx", {

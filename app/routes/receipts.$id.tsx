@@ -401,6 +401,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 				description="Check your connection and try again."
 				to="/receipts"
 				label="Back to receipts"
+				isPane
 			/>
 		</div>
 	);

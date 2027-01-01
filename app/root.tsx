@@ -1,14 +1,19 @@
 import {
 	isRouteErrorResponse,
+	Link,
 	Links,
 	Meta,
 	Outlet,
 	Scripts,
 	ScrollRestoration,
 	type ShouldRevalidateFunctionArgs,
+	useLocation,
 	useRouteLoaderData,
 } from "react-router";
 
+import { ErrorStack } from "~/components/route-error-boundary";
+import { SiteHeader } from "~/components/site/site-header";
+import { POSTER_BUTTON_PRIMARY, Poster } from "~/components/ui/poster";
 import type { Route } from "./+types/root";
 import { onlyHashChanges } from "./lib/app-shell";
 import { parseTheme } from "./lib/cookies.server";
@@ -132,31 +137,41 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-	let message = "Error";
-	let details =
-		"Your receipts are safe — only this page failed to load. Try again in a moment.";
+	const { pathname, search } = useLocation();
+	const isLost = isRouteErrorResponse(error) && error.status === 404;
+	let details = isLost
+		? "Check the address, or go back to your dashboard."
+		: "Your receipts are safe — only this page failed to load. Try again in a moment.";
 	let stack: string | undefined;
 
 	if (isRouteErrorResponse(error)) {
-		message = error.status === 404 ? "Page not found" : "Error";
-		details =
-			error.status === 404
-				? "Check the address, or go back to your dashboard."
-				: error.statusText || details;
+		if (!isLost) details = error.statusText || details;
 	} else if (import.meta.env.DEV && error && error instanceof Error) {
 		details = error.message;
 		stack = error.stack;
 	}
 
+	// Whole new pages: whatever broke, the next one starts from nothing.
 	return (
-		<main className="pt-16 p-4 container mx-auto">
-			<h1>{message}</h1>
-			<p>{details}</p>
-			{stack && (
-				<pre className="w-full p-4 overflow-x-auto">
-					<code>{stack}</code>
-				</pre>
-			)}
-		</main>
+		<div className="site bg-band">
+			<SiteHeader />
+			<main className="mx-auto w-full max-w-lg grow px-3 py-8">
+				<Poster
+					scene={isLost ? "lost" : "unplugged"}
+					heading="h1"
+					title={isLost ? "Page not found" : "Couldn't load this page"}
+					text={details}
+				>
+					<Link
+						to={isLost ? "/dashboard" : { pathname, search }}
+						reloadDocument
+						className={`btn ${POSTER_BUTTON_PRIMARY}`}
+					>
+						{isLost ? "Go to dashboard" : "Try again"}
+					</Link>
+				</Poster>
+				{stack && <ErrorStack stack={stack} />}
+			</main>
+		</div>
 	);
 }

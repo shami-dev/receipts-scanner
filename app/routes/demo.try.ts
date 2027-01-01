@@ -3,6 +3,7 @@ import { redirectDocument } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { withDemoEnded } from "~/lib/demo.server";
 import { addSampleReceipts, addSampleReviews } from "~/lib/demo-data.server";
+import { resetPasswordLink } from "~/lib/reset-link";
 import { isForTrying, tryingEmail } from "~/lib/trying.server";
 
 import type { Route } from "./+types/demo.try";
@@ -13,7 +14,8 @@ import type { Route } from "./+types/demo.try";
  * `?page=receipts` they are saved ones on `/receipts`, to edit and delete, and
  * with `?page=prices` the same on `/prices`. With `?page=export` both kinds are
  * there, and the export is in the menu, under "Your account". With `?page=upload` it is an empty
- * one on `/upload`, which has the same receipts there as photos to be read.
+ * one on `/upload`, which has the same receipts there as photos to be read. With `?page=password`
+ * it signs out and opens the link from the reset email, which a preview can't send.
  */
 export async function loader({ request }: Route.LoaderArgs) {
 	if (!isForTrying()) {
@@ -29,7 +31,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 		returnHeaders: true,
 	});
 	const { id } = response.user;
-	let page = new URL(request.url).searchParams.get("page");
+	const url = new URL(request.url);
+	let page = url.searchParams.get("page");
+	if (page === "password") {
+		// Signed in, the page would only send them on to the dashboard.
+		const signedOut = await auth.api.signOut({
+			headers: request.headers,
+			returnHeaders: true,
+		});
+		return redirectDocument(await resetLinkFor(id, url.origin), {
+			headers: await withDemoEnded(signedOut.headers),
+		});
+	}
 	if (page === "receipts" || page === "prices") await addSampleReceipts(id);
 	else if (page === "export") {
 		page = "receipts";
@@ -42,4 +55,16 @@ export async function loader({ request }: Route.LoaderArgs) {
 	return redirectDocument(`/${page}`, {
 		headers: await withDemoEnded(headers),
 	});
+}
+
+/** The link that the email to this person would have, good for an hour too. */
+async function resetLinkFor(userId: string, origin: string): Promise<string> {
+	const token = randomUUID();
+	const { internalAdapter } = await auth.$context;
+	await internalAdapter.createVerificationValue({
+		identifier: `reset-password:${token}`,
+		value: userId,
+		expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+	});
+	return resetPasswordLink(origin, token);
 }

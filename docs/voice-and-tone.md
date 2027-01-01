@@ -71,7 +71,7 @@ we are, and it adjusts to the moment.
 | Confirm dialog | Question plus one sentence | Neutral | None | Name the object and the consequence |
 | Toast | One short sentence or fragment | Neutral, quiet for neutral outcomes | None | Confirm what happened |
 | Inline hint or cue | One sentence | Neutral | Low | Point at the field and what to check |
-| Marketing page | Short paragraphs | Warm, confident | Low (the "Under the hood" strip can go high) | Show the item-level result, not the AI |
+| Marketing page | Short paragraphs | Warm, confident | Low ("How it’s built" can go high) | Show the item-level result, not the AI |
 | Email | Two or three sentences | Neutral | None | One purpose per email, and the link |
 
 ## Lexicon
@@ -110,7 +110,7 @@ must not open a dialog titled "Discard 3 receipts?".
 - Never name a vendor in user-facing copy: OpenAI, Cloudinary, Turso, Resend or Vercel. Say
   what happened to the receipt ("We couldn't read this receipt"), not which service did it.
   Log the detail with `console.error`.
-- There are two exceptions. The "Under the hood" strip on the marketing page is written for
+- There are two exceptions. "How it’s built" on the marketing page is written for
   engineers, and it names the stack on purpose. The privacy page (`app/routes/privacy.tsx`)
   names every service that handles someone's data, because they have a right to know.
 

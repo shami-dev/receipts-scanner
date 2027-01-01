@@ -1,5 +1,12 @@
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 
+const DIALOG_BUTTON = "btn h-12 rounded-key px-4 text-base";
+
+/** The buttons under a question. */
+export const DIALOG_PRIMARY = `${DIALOG_BUTTON} btn-primary font-semibold`;
+export const DIALOG_DANGER = `${DIALOG_BUTTON} border-danger bg-danger font-semibold text-white`;
+export const DIALOG_QUIET = `${DIALOG_BUTTON} btn-ghost text-ink`;
+
 interface ModalDialogProps {
 	open: boolean;
 	headingId: string;
@@ -74,9 +81,9 @@ export function ModalDialog({
 				dismiss();
 			}}
 		>
-			<div className="modal-box max-w-md p-0">
+			<div className="modal-box max-w-md rounded-2xl bg-card p-0">
 				<div className={bodyClassName}>{children}</div>
-				<div className="flex items-center justify-end gap-2 border-t border-hairline bg-base-200/60 px-6 py-4">
+				<div className="flex items-center justify-end gap-2 px-6 pb-6">
 					{footer}
 				</div>
 			</div>

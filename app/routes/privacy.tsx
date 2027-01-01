@@ -256,8 +256,8 @@ export default function Privacy({ loaderData }: Route.ComponentProps) {
 								signed in and remember choices such as the theme. Files you’ve
 								chosen stay in your browser until they’ve been read, for up to 7
 								days, or until you remove them, sign out or delete your account.
-								Unsaved edits stay until you close the tab. How you line up a
-								store’s receipt photos is remembered until you clear your
+								Unsaved edits stay until you close the tab. The position you
+								give a store’s receipt photos is remembered until you clear your
 								browser’s data.
 							</p>
 						</Section>
