@@ -591,7 +591,7 @@ files are made in `app/lib/export/`, the view is `shell/export-receipts.tsx`.
 
 - **The browser makes the file**, from all receipts at once (`/resources/export`). A phone opens its
   share sheet only right at the tap, so nothing may be waited for between the tap and
-  `navigator.share`. Phones and tablets share, everything else downloads (`hand-over.ts`).
+  `navigator.share`. iPhones and iPads share, everything else downloads (`hand-over.ts`).
 - **CSV and Excel have one row per item** (`table.ts`), JSON one entry per receipt. Deposits,
   discounts on a whole receipt and money no item accounts for get rows of their own, so that "Price
   paid" adds up to what the dashboard says. Excel has a second sheet with one row per receipt.
