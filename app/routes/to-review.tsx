@@ -7,7 +7,7 @@ import {
 	useNavigation,
 	useOutlet,
 } from "react-router";
-import { CheckLine, EnvelopeLine, PlusLine } from "~/components/line-icons";
+import { EnvelopeLine, PlusLine } from "~/components/line-icons";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { useShellActions } from "~/components/shell/shell-actions";
 import { DiscardSelectedDialog } from "~/components/to-review/discard-selected-dialog";
@@ -43,11 +43,7 @@ import {
 	openReviews,
 	reviewFacts,
 } from "~/lib/review-opening.server";
-import {
-	discardReviews,
-	purgeLater,
-	saveReadyReviews,
-} from "~/lib/review-outcome.server";
+import { discardReviews, purgeLater } from "~/lib/review-outcome.server";
 import {
 	mapInboundEmailToFailedRow,
 	mapInboundEmailToScanningRow,
@@ -61,10 +57,7 @@ const LIST = "/to-review";
 const OPEN_RECEIPT = "/to-review/receipt";
 
 /** What an action did, by the ids it did it to where that can be undone. */
-type Outcome =
-	| { saved: string[]; heldBack: number }
-	| { discarded: string[] }
-	| { ok: true };
+type Outcome = { discarded: string[] } | { ok: true };
 
 /** The other one: something went wrong, and nothing was changed. */
 function actionError(status: number) {
@@ -163,12 +156,6 @@ export async function action({
 
 	const formData = await readFormData(request);
 	switch (formData.get("intent")) {
-		case "saveReady": {
-			const tokens = readIds(formData, "token");
-			if (!tokens) return actionError(400);
-			const saved = await saveReadyReviews(tokens, user.id);
-			return { saved, heldBack: tokens.length - saved.length };
-		}
 		case "discardSelected": {
 			const tokens = readIds(formData, "token");
 			if (!tokens) return actionError(400);
@@ -356,7 +343,7 @@ function usePickedToken(): string | null {
 function ListActions({
 	tickets,
 	failedEmails,
-	batches: { saving, discarding, dismissing },
+	batches: { discarding, dismissing },
 	selected,
 	onSelect,
 }: {
@@ -367,12 +354,8 @@ function ListActions({
 	onSelect: (selected: ReadonlySet<string> | null) => void;
 }) {
 	const [isAsking, setIsAsking] = useState(false);
-	const isBusy = saving.isSending || discarding.isSending;
 
 	const tokens = tickets.map(({ token }) => token);
-	const ready = tickets.flatMap(({ token, status }) =>
-		status.kind === "ready" ? token : [],
-	);
 	// Only what is still here: another tab may have saved some.
 	const picked = selected ? tokens.filter((token) => selected.has(token)) : [];
 	const discard = () => {
@@ -414,23 +397,10 @@ function ListActions({
 				</div>
 			) : (
 				<div className="mt-6 grid gap-2">
-					{ready.length > 1 && (
-						<button
-							type="button"
-							disabled={isBusy}
-							className={`${PLAIN} cursor-pointer`}
-							onClick={() => saving.send(ready)}
-						>
-							<CheckLine className="size-5" />
-							{saving.isSending
-								? `Saving ${describeCount(ready.length, "receipt")}…`
-								: `Save the ${ready.length} that match`}
-						</button>
-					)}
 					{tickets.length > 1 && (
 						<button
 							type="button"
-							disabled={isBusy}
+							disabled={discarding.isSending}
 							className={`${QUIET} cursor-pointer`}
 							onClick={() => onSelect(new Set())}
 						>
@@ -479,7 +449,6 @@ function useBatch(intent: string, field: string) {
 type Batch = ReturnType<typeof useBatch>;
 
 const useBatches = () => ({
-	saving: useBatch("saveReady", "token"),
 	discarding: useBatch("discardSelected", "token"),
 	dismissing: useBatch("dismissAllEmails", "emailId"),
 	undoing: useUndo(),
@@ -492,7 +461,6 @@ type Batches = ReturnType<typeof useBatches>;
  * receipt is opened right after.
  */
 function BatchToasts({
-	saving,
 	discarding,
 	dismissing,
 	undoing: { undo, failed },
@@ -504,13 +472,6 @@ function BatchToasts({
 	return (
 		<>
 			{failed && <UndoFailedToast failed={failed} />}
-			{saving.answer && "saved" in saving.answer && (
-				<SavedToast
-					{...saving.answer}
-					onUndo={undo}
-					onDismiss={saving.dismiss}
-				/>
-			)}
 			{discarded.length > 0 && (
 				<Toast
 					tone="neutral"
@@ -525,15 +486,10 @@ function BatchToasts({
 							? "Nothing from it was saved."
 							: "Nothing from them was saved."
 					}
-					action={undoAction(undo, discarded)}
+					action={{ label: "Undo", onClick: () => undo(discarded) }}
 					onDismiss={discarding.dismiss}
 				/>
 			)}
-			<BatchFailed
-				batch={saving}
-				title="Couldn't save the receipts"
-				text="Any that weren't saved are still here."
-			/>
 			<BatchFailed
 				batch={discarding}
 				title="Couldn't discard the receipts"
@@ -545,55 +501,6 @@ function BatchToasts({
 				text="Check your connection."
 			/>
 		</>
-	);
-}
-
-const undoAction = (
-	undo: (tokens: readonly string[]) => void,
-	tokens: readonly string[],
-) => ({ label: "Undo", onClick: () => undo(tokens) });
-
-function SavedToast({
-	saved,
-	heldBack,
-	onUndo,
-	onDismiss,
-}: {
-	saved: string[];
-	/** How many turned out to need a look after all. */
-	heldBack: number;
-	onUndo: (tokens: readonly string[]) => void;
-	onDismiss: () => void;
-}) {
-	const { length } = saved;
-	if (length === 0) {
-		return (
-			<Toast
-				tone="warning"
-				picture="unsure"
-				title="Nothing was saved"
-				text="These receipts need a look first."
-				onDismiss={onDismiss}
-			/>
-		);
-	}
-	const counts =
-		length === 1
-			? "It counts towards your spending."
-			: "They count towards your spending.";
-	return (
-		<Toast
-			tone="success"
-			picture="saved"
-			title={length === 1 ? "Receipt saved" : `${length} receipts saved`}
-			text={
-				heldBack > 0
-					? `${heldBack} more ${heldBack === 1 ? "needs" : "need"} a look first.`
-					: counts
-			}
-			action={undoAction(onUndo, saved)}
-			onDismiss={onDismiss}
-		/>
 	);
 }
 

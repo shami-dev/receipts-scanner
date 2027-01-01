@@ -133,57 +133,6 @@ describe("discardReviews", () => {
 	});
 });
 
-describe("saveReadyReviews", () => {
-	/** `extracted` from another store, so no two of them look like copies. */
-	const fromStore = (name: string, totalPaidCents = 179): ExtractedReceipt => ({
-		store: { ...extracted.store, name },
-		receipt: { ...extracted.receipt, totalPaidCents },
-	});
-
-	it("saves the ones with nothing to check, and leaves the rest waiting", async () => {
-		const ready = await waiting("ready.jpg", USER_ID, fromStore("Quillmere"));
-		const gap = await waiting("gap.jpg", USER_ID, fromStore("Pennywren", 500));
-		const parked = await waiting("parked.jpg", USER_ID, fromStore("Corner"));
-		await pendingReceipts.savePendingReceiptDraft(
-			parked.id,
-			USER_ID,
-			createReceiptDraft(parked.extracted),
-		);
-		const notAsked = await waiting("other.jpg", USER_ID, fromStore("Fennel"));
-
-		const asked = [ready.id, gap.id, parked.id];
-		expect(await outcome.saveReadyReviews(asked, USER_ID)).toEqual([ready.id]);
-		expect(new Set(await listed())).toEqual(
-			new Set([gap.id, parked.id, notAsked.id]),
-		);
-		expect(await rowsOf()).toEqual({ receipts: 1, items: 1 });
-
-		// All of it can be undone at once.
-		await outcome.undoReviews([ready.id], USER_ID);
-		expect(await listed()).toHaveLength(4);
-		expect(await rowsOf()).toEqual({ receipts: 0, items: 0 });
-	});
-
-	it("saves one of two photos of the same receipt", async () => {
-		const [first, second] = [await waiting("a.jpg"), await waiting("b.jpg")];
-		const saved = await outcome.saveReadyReviews(
-			[first.id, second.id],
-			USER_ID,
-		);
-		expect(saved).toHaveLength(1);
-		expect(await listed()).toHaveLength(1);
-		expect(await rowsOf()).toEqual({ receipts: 1, items: 1 });
-	});
-
-	it("won't save another user's", async () => {
-		const review = await waiting("a.jpg");
-		expect(await outcome.saveReadyReviews([review.id], OTHER_USER_ID)).toEqual(
-			[],
-		);
-		expect(await listed()).toEqual([review.id]);
-	});
-});
-
 describe("undoReviews", () => {
 	it("takes a saved receipt back to the review it came from", async () => {
 		const review = await waiting("a.jpg");

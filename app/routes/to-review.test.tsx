@@ -79,10 +79,9 @@ describe("the receipts that wait", () => {
 		);
 	});
 
-	it("offers to save the ones that match, once there are several", () => {
-		const some = [ticket("a"), ticket("b"), ticket("c", LOOK)];
-		expect(render({ tickets: some })).toContain("Save the 2 that match");
-		expect(render({ tickets: some.slice(1) })).not.toContain("that match");
+	it("saves none from here, as matching totals don't make the categories right", () => {
+		const html = render({ tickets: [ticket("a"), ticket("b")] });
+		expect(textOf(html)).not.toContain("Save");
 	});
 
 	it("offers to discard several, but not the only one", () => {
@@ -92,14 +91,14 @@ describe("the receipts that wait", () => {
 		expect(render({ tickets: [ticket("a")] })).not.toContain("Discard");
 	});
 
-	it("still opens them in the demo, with nothing to save or discard", () => {
+	it("still opens them in the demo, with nothing to discard or dismiss", () => {
 		demo.on = true;
 		const html = render({
 			tickets: [ticket("a"), ticket("b")],
 			failedEmails: [email("e1"), email("e2")],
 		});
 		expect(html).toContain('href="/to-review/receipt?token=a"');
-		expect(html).not.toMatch(/that match|Discard|Dismiss/);
+		expect(html).not.toMatch(/Discard|Dismiss/);
 	});
 });
 
