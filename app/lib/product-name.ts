@@ -267,6 +267,32 @@ const READABLE_SIZE = new RegExp(
 const GLUED_SIZE =
 	/(?<=\p{L})(?<!\d\s*X)(\d{2,4})\s*(GRS|GR|G|ML|CL)(?![\p{L}\p{N}])/gu;
 
+const LARGE_UNIT = String.raw`\s*(?:KGS?|LTS?|L)(?![\p{L}\p{N}])`;
+
+/**
+ * A zero read as the letter: `AGUA O,5L`, `AGUA M.O.50L`. In kilos and litres
+ * only, and after a full stop only before two digits or three: `E.V.O.75CL` and
+ * `E.V.O.5L` are olive oils.
+ */
+const LETTER_FOR_ZERO = new RegExp(
+	String.raw`(?<=^|\s)O(?=[.,]\d+${LARGE_UNIT})|(?<![\p{L}\p{N}])O(?=[.,]\d{2,3}${LARGE_UNIT})`,
+	"gu",
+);
+
+/** An uppercase name with the zeros of its size as digits. */
+export const withZeros = (name: string): string =>
+	name.replace(LETTER_FOR_ZERO, "0");
+
+/**
+ * What may be the end of a decimal, run into the word before it: the `.50L` of
+ * `AGUA PET.50L` is half a litre, and not fifty. Only amounts that packs come
+ * in when they are read so: `ARROZ EMB.10KG` is ten kilos.
+ */
+const DECIMAL_TAIL = new RegExp(
+	String.raw`\p{L}[.,](?:5|[2357]5|33|[57]0|\d{3})${LARGE_UNIT}`,
+	"u",
+);
+
 /** A multipack's sign printed as `*` or `×`; a promo marker (`1L*`) has no digit after it. */
 const MULTIPLIER_SIGN = /(?<=\d\s*)[*×](?=\s*\d)/gu;
 
@@ -376,6 +402,8 @@ function pieceCountOf(count: number): PackSize {
  * - Two sizes, or anything beside the size that puts it in doubt
  *   (`DOUBTFUL_REST`), read as `null`.
  * - A count of pieces is one only where the name is clear (`readPieceCount`).
+ * - `O.50L`, a zero read as the letter, is half a litre (`LETTER_FOR_ZERO`),
+ *   and `PET.50L` may be (`DECIMAL_TAIL`).
  */
 export function readPackSize(rawName: string): PackSize | null {
 	const folded = foldName(rawName);
@@ -384,7 +412,7 @@ export function readPackSize(rawName: string): PackSize | null {
 	const pieces = readPieceCount(name);
 	if (pieces !== null) return pieces;
 	const found = findPackSize(name);
-	if (found === null) return null;
+	if (found === null || DECIMAL_TAIL.test(name)) return null;
 	return DOUBTFUL_REST.some((pattern) => pattern.test(found.rest))
 		? null
 		: found.size;
@@ -425,11 +453,13 @@ export function readTypedPackSize(text: string): PackSize | null {
 
 /** Uppercase, unaccented, every multiplier sign an `X`, for the patterns here. */
 const foldName = (text: string) =>
-	text
-		.normalize("NFD")
-		.replace(/\p{Diacritic}/gu, "")
-		.normalize("NFC")
-		.toUpperCase()
+	withZeros(
+		text
+			.normalize("NFD")
+			.replace(/\p{Diacritic}/gu, "")
+			.normalize("NFC")
+			.toUpperCase(),
+	)
 		.replace(MULTIPLIER_SIGN, "X")
 		.replace(/\s+/g, " ")
 		.trim();

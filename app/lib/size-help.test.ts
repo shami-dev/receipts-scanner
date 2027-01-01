@@ -68,6 +68,15 @@ describe("unlikelySize", () => {
 		);
 	});
 
+	it("points at more than one pack holds, whatever it costs", () => {
+		const oil = { subcategory: "Sauces, Oils & Vinegar", totalPriceCents: 899 };
+		expect(check("75 l", oil)?.suggestion).toBe("75 cl");
+		expect(check("5 l", { ...oil, totalPriceCents: 4000 })).toBeNull();
+		// A bin bag holds that, and isn't food.
+		const bags = { category: "OTHER" as const, subcategory: "Not Food" };
+		expect(check("50 l", bags)).toBeNull();
+	});
+
 	it("points at a unit a thousand times too small", () => {
 		expect(check("1 ml", water)).toEqual({
 			message: "€2,000.00 per l is high",

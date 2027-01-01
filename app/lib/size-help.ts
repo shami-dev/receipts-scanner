@@ -5,7 +5,13 @@
 
 import { formatCurrency } from "~/lib/format";
 import type { ExtractedReceiptItem } from "~/lib/openai.server";
-import { amountBought, linePackSize, measureLabel } from "~/lib/pack-size";
+import {
+	amountBought,
+	isTooMuch,
+	linePackSize,
+	measureLabel,
+	TOO_LOW_CENTS,
+} from "~/lib/pack-size";
 import {
 	BASE_UNITS_PER,
 	pricePerMeasureCents,
@@ -61,12 +67,7 @@ export function sizeSuggestions(text: string, item: PlacedLine): string[] {
 		.filter((size) => readTypedPackSize(size) !== null);
 }
 
-/**
- * Where a price per kg or l stops being believable, in cents. Bottled water and
- * salt cost more than the first even in the largest pack; past the second is
- * where `1.5 ml` lands when 1.5 l was meant.
- */
-const TOO_LOW_CENTS = 5;
+/** In cents per kg or l: where `1.5 ml` lands when 1.5 l was meant. */
 const TOO_HIGH_CENTS = 20_000;
 
 /** Food that can really cost more than that: saffron, vitamins. */
@@ -84,8 +85,8 @@ export interface UnlikelySize {
 }
 
 /**
- * Says so when a size makes the price per kg or l absurd and the same number in
- * the next unit makes it ordinary: 180 kg of cheese for €1.40. Judged on the
+ * Says so when a size is absurd, or makes the price per kg or l so, and the same
+ * number in the next unit is ordinary: 180 kg of cheese for €1.40. Judged on the
  * price before any discount, so a bargain isn't taken for a slip.
  */
 export function unlikelySize(
@@ -99,14 +100,12 @@ export function unlikelySize(
 	const perUnit =
 		(item.grossPriceCents * BASE_UNITS_PER[bought.per]) /
 		bought.totalInBaseUnit;
-	const tooLow = perUnit < TOO_LOW_CENTS;
+	const size = item.unit === "pieces" ? linePackSize(item) : null;
+	const tooLow = isTooMuch(bought, size, item.grossPriceCents);
 	const tooHigh = perUnit > TOO_HIGH_CENTS && !DEAR_FOOD.has(item.subcategory);
 	if (!tooLow && !tooHigh) return null;
 
-	const label =
-		item.unit === "pieces"
-			? linePackSize(item)?.label
-			: `${item.quantity} ${item.unit}`;
+	const label = size?.label ?? `${item.quantity} ${item.unit}`;
 	const suggestion = label && otherUnit(label, tooLow);
 	const meant = suggestion ? readTypedPackSize(suggestion) : null;
 	if (!suggestion || meant === null) return null;

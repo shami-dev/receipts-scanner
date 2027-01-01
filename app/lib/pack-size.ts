@@ -272,6 +272,36 @@ export function amountOf(
 		: null;
 }
 
+/**
+ * Where a price per kg or l stops being believable, in cents. Bottled water and
+ * salt cost more than this even in the largest pack.
+ */
+export const TOO_LOW_CENTS = 5;
+
+/** The most kilos or litres one pack of food holds. */
+const LARGEST_PACK = 25;
+
+/**
+ * Whether an amount is more than `cents` can have bought, or than a pack can
+ * hold: 50 l of water for €0.23, or 75 l of olive oil. Then a unit or a decimal
+ * point was misread or mistyped. `size` is the pack's, where there is one.
+ */
+export function isTooMuch(
+	bought: AmountBought,
+	size: PackSize | null,
+	cents: number,
+): boolean {
+	if (bought.per === "piece") return false;
+	const one = BASE_UNITS_PER[bought.per];
+	const each = size
+		? size.totalInBaseUnit / size.count
+		: bought.totalInBaseUnit;
+	return (
+		each > LARGEST_PACK * one ||
+		(cents > 0 && (cents * one) / bought.totalInBaseUnit < TOO_LOW_CENTS)
+	);
+}
+
 /** `amountOf` for a line, with the size it has on record or in its name. */
 export function amountBought(
 	item: PackedLine & Pick<ExtractedReceiptItem, "quantity">,

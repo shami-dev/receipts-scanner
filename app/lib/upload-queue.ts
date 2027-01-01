@@ -395,6 +395,13 @@ export function createUploadQueue() {
 		snapshot: () => photos,
 
 		/**
+		 * Whether loading the site anew would cut off an upload, or, with the page
+		 * open, take the photos off it that are done.
+		 */
+		wouldMiss: (isOnPage: boolean): boolean =>
+			isOnPage ? photos.length > 0 : count("line", "sending") > 0,
+
+		/**
 		 * The page opens. What is ready waits on To review and starts nothing here
 		 * any more, and what an earlier visit left in this browser comes back.
 		 */

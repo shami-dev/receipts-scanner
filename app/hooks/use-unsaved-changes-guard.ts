@@ -14,6 +14,11 @@ interface UnsavedChangesGuard {
 	destination: string | null;
 }
 
+let dirtyForms = 0;
+
+/** Whether leaving the site now would ask first. */
+export const hasUnsavedChanges = (): boolean => dirtyForms > 0;
+
 /** Looking up a price beside the editor leaves the draft where it is. */
 const pageOf = ({ pathname, search }: Location): string =>
 	loadedPage({ pathname, searchParams: new URLSearchParams(search) });
@@ -47,7 +52,11 @@ export function useUnsavedChangesGuard(isDirty: boolean): UnsavedChangesGuard {
 			e.preventDefault();
 		}
 		window.addEventListener("beforeunload", handleBeforeUnload);
-		return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+		dirtyForms += 1;
+		return () => {
+			window.removeEventListener("beforeunload", handleBeforeUnload);
+			dirtyForms -= 1;
+		};
 	}, [isDirty]);
 
 	return {

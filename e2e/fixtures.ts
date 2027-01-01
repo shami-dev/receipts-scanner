@@ -26,6 +26,28 @@ export class App {
 		await this.page.waitForLoadState("networkidle");
 	}
 
+	/**
+	 * Opens a page as it stays open across an update: the same code under an
+	 * older version's name. Gives the pages loaded anew from then on.
+	 */
+	async openOlder(path: string): Promise<string[]> {
+		const scripts = "**/assets/*.js";
+		await this.page.route(scripts, async (route) => {
+			const response = await route.fetch();
+			const code = await response.text();
+			const body = code.replaceAll("built-locally", "an-older-build");
+			await route.fulfill({ response, body });
+		});
+		await this.open(path);
+		await this.page.unroute(scripts);
+		const loaded: string[] = [];
+		this.page.on("request", (request) => {
+			if (!request.isNavigationRequest()) return;
+			loaded.push(new URL(request.url()).pathname);
+		});
+		return loaded;
+	}
+
 	async register() {
 		await this.open("/register");
 		await this.page.getByLabel("Name").fill("Sam");
