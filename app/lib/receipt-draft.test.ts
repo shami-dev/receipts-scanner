@@ -1062,6 +1062,7 @@ describe("withoutBlankItems", () => {
 			updateItemPriceInput(added, id, "total", "1"),
 			updateItemQuantityInput(added, id, "2"),
 			updateItemPackSizeInput(added, id, "500 g"),
+			commitItemPackSize(updateItemPackSizeInput(added, id, "0.514 kg"), id),
 			setItemProduct(added, id, BANANAS),
 		]) {
 			expect(withoutBlankItems(typed)).toBe(typed);

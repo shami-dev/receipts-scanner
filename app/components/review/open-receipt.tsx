@@ -120,6 +120,8 @@ export function OpenReceipt({
 	const [newItem, setNewItem] = useState<{
 		id: number;
 		isAsked: boolean;
+		/** The items there were before it. */
+		before: ReceiptDraft["items"];
 	} | null>(null);
 	const adding = newItem?.id === openRow ? newItem : null;
 	const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -199,7 +201,7 @@ export function OpenReceipt({
 		leave();
 		flushSync(() => {
 			actions.addItem();
-			setNewItem({ id: draft.nextItemId, isAsked: false });
+			setNewItem({ id: draft.nextItemId, isAsked: false, before: items });
 		});
 		openAt(draft.nextItemId, productFieldId(items.length));
 	};
@@ -216,7 +218,7 @@ export function OpenReceipt({
 				? "total"
 				: (missing ?? (isPackSizeReadable(entry.item) ? null : "size"));
 		if (field === null) return false;
-		flushSync(() => setNewItem({ id, isAsked: true }));
+		flushSync(() => setNewItem((now) => now && { ...now, isAsked: true }));
 		document.getElementById(`item-${index}-${field}`)?.focus();
 		return true;
 	};
@@ -227,7 +229,18 @@ export function OpenReceipt({
 	};
 	const cancelAdding = (id: number) => {
 		const before = faceOf(id)?.getBoundingClientRect().top;
+		// A category chosen in the form moved the same product in other rows too.
+		const moved = adding?.before.find((was) =>
+			items.some(
+				(now) =>
+					now.id === was.id &&
+					now.item.productType === was.item.productType &&
+					(now.item.category !== was.item.category ||
+						now.item.subcategory !== was.item.subcategory),
+			),
+		);
 		flushSync(() => {
+			if (moved) actions.setItemPlace(moved.id, moved.item);
 			setNewItem(null);
 			setOpenRow(null);
 			actions.removeItem(id);

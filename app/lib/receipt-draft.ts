@@ -1152,6 +1152,8 @@ export function isBlankItem({
 }: ReceiptItemDraft): boolean {
 	return (
 		manual === true &&
+		// A weight typed as its size is in the unit and quantity.
+		item.unit === "pieces" &&
 		[item.rawName, item.productType, item.packSize ?? "", totalInput].every(
 			(text) => text.trim() === "",
 		) &&
