@@ -6,7 +6,7 @@ import type { ExtractedReceiptItem } from "~/lib/openai.server";
 import { productOf } from "~/lib/product-filing";
 import type { ReceiptItemDraft } from "~/lib/receipt-draft";
 import { listMissing, missingItemFields } from "~/lib/receipt-draft-validation";
-import { canonicalizeSubcategory } from "~/lib/receipt-taxonomy";
+import { canonicalizeSubcategory, placePath } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
 /**
@@ -26,6 +26,8 @@ export interface ItemRow {
 	printedName: string;
 	/** Where the product is filed. Empty while there is none, or it is called that too. */
 	place: string;
+	/** The same with its category: "Dairy & Eggs → Cheese". Empty while there is no product. */
+	path: string;
 	/** Without the currency, which the total above has. */
 	price: string;
 	/** What makes the price up: "612 g", "2 × 1.05, 0.40 off". */
@@ -51,6 +53,7 @@ export function itemRow(entry: ReceiptItemDraft): ItemRow {
 		name,
 		printedName: manual || isSameWords(printedName, name) ? "" : printedName,
 		place: isSameWords(place, name) ? "" : place,
+		path: product === null ? "" : placePath(item),
 		price: priceText(entry, discountCents),
 		detail: [
 			amountText(item),
