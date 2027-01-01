@@ -1,4 +1,11 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useLocation, useNavigation } from "react-router";
 import {
 	type Account,
@@ -13,6 +20,7 @@ import {
 } from "~/components/shell/add-menu";
 import { AppHeader } from "~/components/shell/app-header";
 import { DeleteAccount } from "~/components/shell/delete-account";
+import { DropFiles } from "~/components/shell/drop-files";
 import {
 	type AddressState,
 	ForwardAutomatically,
@@ -20,7 +28,10 @@ import {
 	ReplaceAddress,
 } from "~/components/shell/forward-by-email";
 import { PaperMenu } from "~/components/shell/paper";
-import { ShellActionsProvider } from "~/components/shell/shell-actions";
+import {
+	type PickKind,
+	ShellActionsProvider,
+} from "~/components/shell/shell-actions";
 import { TabBar } from "~/components/shell/tab-bar";
 import { useAppMenu } from "~/components/shell/use-app-menu";
 import { type MenuView, menuOf, menuTitle } from "~/lib/app-menu";
@@ -30,6 +41,7 @@ import {
 	isTaskScreen,
 	pageChangeTarget,
 } from "~/lib/app-shell";
+import { uploadQueue } from "~/lib/upload-queue";
 
 const NO_ADDRESS: AddressState = { address: null, failed: false };
 
@@ -43,12 +55,14 @@ const NO_ADDRESS: AddressState = { address: null, failed: false };
  * A modal dialog is in the browser's top layer, over all of it.
  */
 export function AppFrame({
+	userId,
 	account,
 	waiting,
 	emailIntake,
 	banner,
 	children,
 }: {
+	userId: string;
 	account: Account;
 	waiting: number;
 	emailIntake: boolean;
@@ -80,12 +94,21 @@ export function AppFrame({
 
 	const forgetAddress = useCallback(() => setAddress(NO_ADDRESS), []);
 
+	const pick = useCallback((kind: PickKind) => {
+		// Unless the page says so right after, it takes no other photo's place.
+		uploadQueue.replaceWithNext(null);
+		pickersRef.current[kind]?.click();
+	}, []);
+
+	const unsent = useUnsentPhotos(userId, view === "add" && !demo);
+
 	const actions = useMemo(
 		() =>
 			demo
 				? {}
 				: {
 						addReceipts: () => show("add"),
+						pick,
 						forwardByEmail: emailIntake
 							? () => {
 									forgetAddress();
@@ -93,13 +116,15 @@ export function AppFrame({
 								}
 							: undefined,
 					},
-		[demo, emailIntake, forgetAddress, show],
+		[demo, emailIntake, forgetAddress, pick, show],
 	);
 
 	const views: Record<MenuView, () => ReactNode> = {
 		add: () => (
 			<AddMenu
-				onPick={(kind) => pickersRef.current[kind]?.click()}
+				unsent={pathname === "/upload" ? 0 : unsent}
+				onPick={pick}
+				onClose={close}
 				// Read anew each time: To review can replace the address too.
 				onForward={actions.forwardByEmail}
 			/>
@@ -136,7 +161,12 @@ export function AppFrame({
 			data-menu-open={isOpen || undefined}
 			className="min-h-dvh pb-(--room)"
 		>
-			{!demo && <FilePickers inputs={pickersRef} onPicked={close} />}
+			{!demo && (
+				<>
+					<FilePickers inputs={pickersRef} onPicked={close} />
+					<DropFiles isRefusing={hasOwnBar(pathname, search)} />
+				</>
+			)}
 			{banner && <div inert={isOpen}>{banner}</div>}
 			<AppHeader
 				ref={headerRef}
@@ -186,4 +216,20 @@ export function AppFrame({
 			)}
 		</div>
 	);
+}
+
+/** Looked up when the Add menu opens, which is where they can be found again. */
+function useUnsentPhotos(userId: string, isAsking: boolean): number {
+	const [count, setCount] = useState(0);
+	useEffect(() => {
+		if (!isAsking) return;
+		let isCurrent = true;
+		void uploadQueue.countLeft(userId).then((left) => {
+			if (isCurrent) setCount(left);
+		});
+		return () => {
+			isCurrent = false;
+		};
+	}, [userId, isAsking]);
+	return count;
 }

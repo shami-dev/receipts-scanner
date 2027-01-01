@@ -1,20 +1,12 @@
-/** A file handed to a scan, as far as counting it is concerned. */
-export type ScanProgressFile = {
-	hash: string;
-	/** "Start over": the review that was open before this scan replaces it. */
-	replacesToken?: string;
-};
+import type { FailedScan } from "~/lib/scan-log.server";
+import type { ReviewTicket } from "~/lib/to-review-rows";
 
-/**
- * How many of a running scan's files have been read so far.
- *
- * A file that is being read again still has its old review until the scan gets
- * round to dropping it, so that one is not this scan's work and is left out.
- */
-export function countScanned(
-	files: readonly ScanProgressFile[],
-	tokens: readonly string[],
-): number {
-	const replaced = new Set(files.map((file) => file.replacesToken));
-	return tokens.filter((token) => !replaced.has(token)).length;
+/** How many files `/resources/scan-progress` can be asked about at once. */
+export const MAX_ASKED = 20;
+
+/** What it answers with, each file by its hash. */
+export interface ScanProgress {
+	read: { hash: string; ticket: ReviewTicket }[];
+	running: string[];
+	failed: FailedScan[];
 }

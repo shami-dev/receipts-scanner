@@ -90,7 +90,8 @@ const purchaseKey = (draft: ReceiptDraft): string =>
 		draft.currency,
 	].join("|");
 
-function ticketDay(isoDate: string, now: Date): string {
+/** "30 Dec", with the year once it isn't this one. */
+export function ticketDay(isoDate: string, now: Date): string {
 	const isThisYear = isoDate.startsWith(`${now.getUTCFullYear()}-`);
 	return formatReceiptDate(isoDate, {
 		weekday: undefined,

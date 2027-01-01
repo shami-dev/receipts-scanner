@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { PrefetchPageLinks, useLocation, useNavigate } from "react-router";
+import { Link, PrefetchPageLinks } from "react-router";
 import cameraPicture from "~/assets/pictures/camera.svg";
 import envelopePicture from "~/assets/pictures/envelope.svg";
 import pdfPicture from "~/assets/pictures/pdf.svg";
@@ -10,7 +10,9 @@ import {
 	PaperHeading,
 	PaperRowContent,
 } from "~/components/shell/paper";
-import { leavePickedFiles } from "~/lib/picked-files";
+import type { PickKind } from "~/components/shell/shell-actions";
+import { useAddFiles } from "~/hooks/use-add-files";
+import { describeCount } from "~/lib/format";
 import { ACCEPTED_MIME_TYPES } from "~/lib/receipt-upload";
 
 /**
@@ -45,9 +47,10 @@ const PICKS = {
 		accept: ACCEPTED_MIME_TYPES.join(","),
 		where: "max-wide:hidden",
 	},
-} as const;
-
-type PickKind = keyof typeof PICKS;
+} as const satisfies Record<
+	PickKind,
+	{ label: string; picture: string; accept: string; where: string }
+>;
 
 const PICK_KINDS: readonly PickKind[] = ["camera", "photos", "pdfs", "files"];
 
@@ -55,12 +58,17 @@ export type PickerInputs = Partial<Record<PickKind, HTMLInputElement | null>>;
 
 /** The Add menu's first view. A computer has one row for all files. */
 export function AddMenu({
+	unsent,
 	onPick,
 	onForward,
+	onClose,
 }: {
+	/** Photos from an earlier visit that never got uploaded. */
+	unsent: number;
 	onPick: (kind: PickKind) => void;
 	/** Unset where this deployment takes no email. */
 	onForward?: () => void;
+	onClose: () => void;
 }) {
 	return (
 		<>
@@ -79,6 +87,13 @@ export function AddMenu({
 						</PaperRowContent>
 					</button>
 				))}
+				{unsent > 0 && (
+					<Link to="/upload" className={PAPER_ROW} onClick={onClose}>
+						<PaperRowContent picture={photosPicture} more>
+							{describeCount(unsent, "photo")} not uploaded
+						</PaperRowContent>
+					</Link>
+				)}
 				{onForward && (
 					<button
 						type="button"
@@ -91,6 +106,9 @@ export function AddMenu({
 					</button>
 				)}
 			</div>
+			<p className="px-2 pt-3 max-wide:hidden">
+				Or drop them anywhere on the page
+			</p>
 		</>
 	);
 }
@@ -107,19 +125,15 @@ export function FilePickers({
 	inputs: RefObject<PickerInputs>;
 	onPicked: () => void;
 }) {
-	const navigate = useNavigate();
-	const { pathname } = useLocation();
+	const addFiles = useAddFiles();
 
 	function take(input: HTMLInputElement) {
 		const files = Array.from(input.files ?? []);
 		// Emptied, so picking the same file again still counts as a change.
 		input.value = "";
 		if (files.length === 0) return;
-		leavePickedFiles(files);
 		onPicked();
-		// Already there, the page hears of them by itself, and going there again
-		// would cut off a scan that is running.
-		if (pathname !== "/upload") void navigate("/upload");
+		addFiles(files);
 	}
 
 	return PICK_KINDS.map((kind) => (

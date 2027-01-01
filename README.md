@@ -19,7 +19,7 @@ point in your spending history.
 
 ```mermaid
 flowchart LR
-    A["Up to 5 files:<br/>PDF, JPEG, PNG, HEIC"] --> B{"Duplicate?"}
+    A["Any number of files:<br/>PDF, JPEG, PNG, HEIC"] --> B{"Duplicate?"}
     B -- yes --> A2["Rejected before<br/>any API spend"]
     B -- no --> B1["Browser uploads<br/>straight to Cloudinary"]
     B1 --> A1{"Daily cap left?<br/>Magic bytes match?"}
@@ -186,7 +186,9 @@ the same samples; no file is stored anywhere.
 
 `/demo/try` is for what the demo can't show, as nothing can be saved there. On a preview or
 the dev server it signs you in to a new account with the demo's waiting receipts, photos
-included, to save, discard and undo. In production it answers 404.
+included, to save, discard and undo. In production it answers 404. `/demo/try?page=upload`
+opens Upload instead, with the same receipts as photos to read. That needs the keys below, and
+each one counts as a real scan.
 
 To go further you need keys, and each one gates exactly one thing:
 
@@ -355,8 +357,9 @@ opt-in is required — `USE_REMOTE_DB` is a development-only escape hatch.
 
 ## Known limitations
 
-- **Five files per upload, 10 MB each** ([`receipt-upload.ts`](app/lib/receipt-upload.ts)).
-  Each receipt is still reviewed on its own.
+- **Five files are read at a time, 10 MB each** ([`receipt-upload.ts`](app/lib/receipt-upload.ts)).
+  More can be picked, and wait in the browser until there is room, so the page has to stay open
+  until the last one is uploaded.
 - **Euros only.** A receipt in another currency is refused, because the totals add up as euros.
 - **The daily caps are constants, not configuration** ([`rate-limit.server.ts`](app/lib/rate-limit.server.ts)).
   There are no plans or per-user overrides, because there are no plans.
