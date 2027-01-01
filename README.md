@@ -36,11 +36,12 @@ Saved receipts feed three pages:
 
 - **Dashboard** — one month or year at a time: a paper receipt of what was spent, and cards about
   the shopping behind it, such as prices, habits and stores. Each opens the receipts it counts.
-- **Receipts** — every saved receipt, searchable by store, item or category, and editable. A
-  change to how an item is filed can be applied to the same item on other receipts too.
-- **Prices** — how the price of a product has moved, and what different stores charge for it per
-  kg, litre or piece. Item sizes are read from the name or typed on review or edit; a "1 kg"
-  that is really a pack nobody weighed is left out.
+- **Receipts** — every saved receipt, by month, store or product, and editable. A change to how
+  an item is filed can be applied to the same item on other receipts too.
+- **Prices** — "Find a price" says what a product costs per pack and per kg or litre, and in
+  which store, for a quick check in front of the shelf. Below it: where things cost less, and
+  what changed. Item sizes are read from the name or typed on review or edit; a "1 kg" that is
+  really a pack nobody weighed is never compared.
 
 Extraction is two passes: the first reads only what is printed on the file, the second picks
 a product for each item name (text only) from one built-in list,

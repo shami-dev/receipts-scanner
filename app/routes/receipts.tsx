@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import {
 	data,
+	Link,
 	type ShouldRevalidateFunctionArgs,
 	useLocation,
 	useNavigate,
@@ -17,28 +18,35 @@ import {
 import { PeriodSheet } from "~/components/dashboard/period-sheet";
 import { useOpenSheet } from "~/components/dashboard/sheet-link";
 import { FoodPicture } from "~/components/food-picture";
+import { FindBox } from "~/components/prices/find-box";
 import {
-	CategoryPicks,
-	SearchBox,
-	SearchIdeas,
-	useFind,
-} from "~/components/receipts/find-receipts";
+	FindResults,
+	FindWaiting,
+	FoundAnswer,
+} from "~/components/prices/find-results";
+import { PriceSheets } from "~/components/prices/price-sheets";
+import { useFind } from "~/components/prices/use-find";
+import { usePriceBook } from "~/components/prices/use-price-book";
+import { usePriceFinder } from "~/components/prices/use-price-finder";
 import {
 	PaperSlip,
 	ShowNext,
 	YearSlip,
 } from "~/components/receipts/paper-slip";
 import { FlashToast } from "~/components/ui/flash-toast";
+import { isDeskNow, useIsDesk } from "~/hooks/use-is-desk";
 import { onlyHashChanges, pagePathname } from "~/lib/app-shell";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
 import { dayOf, periodAge, periodName } from "~/lib/insights/period";
 import { withLoaderCache } from "~/lib/loader-cache";
+import { onlyFindChanges } from "~/lib/prices/find-link";
 import { getInsightReceiptsForUser } from "~/lib/receipts.server";
 import {
 	isSameList,
 	moreHref,
+	narrowedHref,
 	openReceiptId,
 	readListRequest,
 	receiptHref,
@@ -48,21 +56,19 @@ import {
 	buildReceiptsList,
 	type ListView,
 	monthsOf,
-	searchIdeas,
-	searchLabel,
+	narrowedLabel,
 } from "~/lib/receipts-list";
 import { purgeLater } from "~/lib/review-outcome.server";
 
 import type { Route } from "./+types/receipts";
 
 const LIST = "/receipts";
-/** From here the list and a receipt lie beside each other (`desk`). */
-const SIDE_BY_SIDE = "(width >= 62.5rem)";
 
 /**
  * Every receipt, a month at a time (`?period=2026-12`), a year as its months,
- * or what a search finds. One receipt opens over it on a phone and beside it
- * from 1000px (`receipts.$id.tsx`).
+ * or all there is of one store or product. One receipt opens over it on a phone
+ * and beside it from 1000px (`receipts.$id.tsx`). Its search is the one on
+ * Prices.
  */
 export async function loader({ request, context, params }: Route.LoaderArgs) {
 	const user = context.get(userContext);
@@ -88,11 +94,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 			),
 			months: monthsOf(receipts),
 			today,
-			/** What the search box says. */
-			searched:
-				searchLabel(receipts, asked) ??
-				(asked.search ? (searchParams.get("q")?.trim() ?? "") : ""),
-			ideas: searchIdeas(receipts),
+			/** The store or product the list is of, if it isn't all of it. */
+			narrowedTo: narrowedLabel(receipts, asked) ?? "",
 			toast: flash?.toast ?? null,
 		},
 		{ headers: flash?.headers },
@@ -128,7 +131,12 @@ export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
 		currentUrl.pathname.startsWith(LIST) &&
 		currentUrl.href !== nextUrl.href &&
 		isSameList(currentUrl, nextUrl);
-	return !isOpening && !onlyHashChanges(args) && args.defaultShouldRevalidate;
+	return (
+		!isOpening &&
+		!onlyHashChanges(args) &&
+		!onlyFindChanges(args) &&
+		args.defaultShouldRevalidate
+	);
 }
 
 /** Forward the loader's `Set-Cookie` on the document response too. */
@@ -176,34 +184,44 @@ function Files({
 	view,
 	months,
 	today,
-	searched,
-	ideas,
+	narrowedTo,
 	openReceipt,
 }: Omit<Route.ComponentProps["loaderData"], "view" | "toast"> & {
 	view: ListView;
 	openReceipt: React.ReactElement | null;
 }) {
-	const find = useFind(searched);
+	const find = useFind();
 	const { sheet, close } = useOpenSheet();
+	const [params] = useSearchParams();
+	const navigate = useNavigate();
 	const isLoading = useIsAnotherList();
-	useFirstOpen(openReceipt === null && !find.isOffering ? view.first : null);
-	const isSearching = view.kind === "search" || find.isOffering;
-	const period = view.kind === "search" ? null : view.period;
+	const isDesk = useIsDesk();
+	const prices = usePriceBook(find.isOpen);
+	// An edit stays in view, and the answer goes where a phone has it.
+	const isBeside = isDesk === true && !params.has("edit");
+	const found = usePriceFinder(prices.book, find, isBeside);
+	const hit = found?.kind === "found" ? found.picked : null;
+	const isAnswerBeside = isBeside && hit !== null;
+	useFirstOpen(openReceipt === null && !find.isOpen ? view.first : null);
+	const period = view.kind === "narrowed" ? null : view.period;
 	const age = period && periodAge(period, today);
 	const Heading = openReceipt ? "h2" : "h1";
 	return (
 		<div
 			className="files-page -mx-3 -my-4 sm:-mx-4"
-			data-open={openReceipt !== null || undefined}
+			data-finding={find.isOpen || undefined}
+			data-open={(openReceipt !== null && !find.isOpen) || undefined}
 			data-beside={view.first !== null || undefined}
 		>
 			<section className="files" aria-labelledby="receipts-title">
 				<div className="files-head">
-					<div className="mb-3 flex min-h-11 items-center justify-between gap-2">
+					<div
+						className={`mb-3 flex min-h-11 items-center justify-between gap-2 ${find.isOpen ? "max-desk:sr-only" : ""}`}
+					>
 						<Heading id="receipts-title" className={HEADING}>
 							Receipts
 						</Heading>
-						{period && !isSearching && (
+						{period && !find.isOpen && (
 							<PeriodButton>
 								{age === "Earlier" || age === "Later" || !age
 									? periodName(period, today)
@@ -211,17 +229,52 @@ function Files({
 							</PeriodButton>
 						)}
 					</div>
-					<SearchBox find={find} />
+					<FindBox
+						find={find}
+						label={narrowedTo}
+						onForget={() => navigate(narrowedHref(params))}
+					/>
 				</div>
-				<div aria-busy={isLoading} className="files-list">
-					{find.isOffering ? (
-						<SearchIdeas ideas={ideas} />
-					) : (
-						<List view={view} today={today} searched={searched} />
-					)}
-				</div>
+				{find.isOpen ? (
+					<div className="files-list">
+						{prices.book && found ? (
+							<FindResults
+								view={found}
+								book={prices.book}
+								find={find}
+								isBeside={isBeside}
+							/>
+						) : (
+							<FindWaiting
+								hasFailed={prices.hasFailed}
+								onTryAgain={prices.retry}
+							/>
+						)}
+					</div>
+				) : (
+					<div aria-busy={isLoading} className="files-list">
+						<List view={view} today={today} narrowedTo={narrowedTo} />
+					</div>
+				)}
 			</section>
-			{openReceipt ?? <div className="files-blank" aria-hidden />}
+			{prices.book && hit && isAnswerBeside && (
+				<div className="pane">
+					<FoundAnswer hit={hit} book={prices.book} />
+				</div>
+			)}
+			{/* Out of sight and not gone: closing the search has it as it was. */}
+			<div
+				className={
+					isAnswerBeside
+						? "hidden"
+						: `contents ${find.isOpen ? "max-desk:hidden" : ""}`
+				}
+			>
+				{openReceipt ?? <div className="files-blank" aria-hidden />}
+			</div>
+			{prices.book && find.isOpen && (
+				<PriceSheets book={prices.book} hit={hit} />
+			)}
 			{sheet === "period" && (
 				<PeriodSheet
 					current={period ?? ""}
@@ -238,11 +291,11 @@ function Files({
 function List({
 	view,
 	today,
-	searched,
+	narrowedTo,
 }: {
 	view: ListView;
 	today: number;
-	searched: string;
+	narrowedTo: string;
 }) {
 	const [params] = useSearchParams();
 	const { pathname } = useLocation();
@@ -260,12 +313,12 @@ function List({
 		);
 	}
 	const { tally } = view;
+	const isNarrowed = view.kind === "narrowed";
 	const next = "next" in view ? view.next : null;
 	return (
 		<>
-			{view.kind === "search" && <CategoryPicks picks={view.picks} />}
-			{view.kind === "search" && view.slips.length === 0 ? (
-				<NothingFound searched={searched} hasPicks={view.picks.length > 0} />
+			{isNarrowed && view.slips.length === 0 ? (
+				<NothingLeft narrowedTo={narrowedTo} />
 			) : (
 				<>
 					<p className="flex justify-between gap-2 px-1 py-3 font-medium">
@@ -282,7 +335,7 @@ function List({
 				</>
 			)}
 			{next && <ShowNext next={next} to={moreHref(pathname, params)} />}
-			{view.kind !== "search" && !next && (
+			{view.kind !== "narrowed" && !next && (
 				<Pager
 					prev={view.prevPeriod}
 					next={view.nextPeriod}
@@ -294,29 +347,25 @@ function List({
 	);
 }
 
-function NothingFound({
-	searched,
-	hasPicks,
-}: {
-	searched: string;
-	hasPicks: boolean;
-}) {
-	return (
-		<div className="px-3 py-10 text-center">
-			<FoodPicture name="bag" className="mx-auto mb-3 size-16" />
-			<h2 className="wrap-anywhere text-balance font-semibold text-ink text-xl">
-				{`No “${searched}” on your receipts`}
-			</h2>
-			<p className="mx-auto mt-1 max-w-80 text-balance">
-				{hasPicks
-					? "No store or product has that name. Pick a category above to see what's in it."
-					: "Check the spelling, or try a shorter word."}
-			</p>
-		</div>
-	);
-}
+/** A link to a store or product whose last receipt has been deleted since. */
+const NothingLeft = ({ narrowedTo }: { narrowedTo: string }) => (
+	<div className="px-3 py-10 text-center">
+		<FoodPicture name="bag" className="mx-auto mb-3 size-16" />
+		<h2 className="wrap-anywhere text-balance font-semibold text-ink text-xl">
+			{narrowedTo
+				? `No receipts for “${narrowedTo}”`
+				: "No receipts with this product"}
+		</h2>
+		<Link
+			to={narrowedHref(new URLSearchParams())}
+			className="press-ink mt-2 inline-flex min-h-12 items-center rounded-key px-4 font-medium text-ink"
+		>
+			See all receipts
+		</Link>
+	</div>
+);
 
-/** Whether another month or search is on its way: this one stays, dimmed. */
+/** Whether another list is on its way: this one stays, dimmed. */
 function useIsAnotherList(): boolean {
 	const { state, location: next } = useNavigation();
 	const { search } = useLocation();
@@ -339,16 +388,14 @@ function useFirstOpen(id: string | null) {
 	const navigate = useNavigate();
 	const [params] = useSearchParams();
 	const isIdle = useNavigation().state === "idle";
-	const { hash, state } = useLocation();
+	const { hash } = useLocation();
 	useEffect(() => {
-		if (!id || !isIdle || hash || !matchMedia(SIDE_BY_SIDE).matches) return;
-		// `state` tells the search box that this came of its own search.
+		if (!id || !isIdle || hash || !isDeskNow()) return;
 		navigate(receiptHref(id, params), {
 			replace: true,
-			state,
 			preventScrollReset: true,
 		});
-	}, [id, isIdle, hash, state, params, navigate]);
+	}, [id, isIdle, hash, params, navigate]);
 }
 
 export function ErrorBoundary() {

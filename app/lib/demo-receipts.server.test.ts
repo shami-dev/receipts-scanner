@@ -6,17 +6,26 @@ import {
 } from "~/lib/demo-picture.server";
 import {
 	demoAnchor,
+	type PrintedReceipt,
 	printedSample,
 	SAMPLE_RECEIPTS,
 	SAMPLE_REVIEWS,
 	savedSamples,
 	scannedSamples,
 } from "~/lib/demo-receipts.server";
-import { buildPriceHistory } from "~/lib/price-history";
-import { buildPricesPage } from "~/lib/price-history-cards";
+import { dayOf } from "~/lib/insights/period";
+import { readItem, readShelfPrice } from "~/lib/insights/read-item";
+import { answerFor } from "~/lib/prices/answer";
+import { compareStores, findChanges, isClear } from "~/lib/prices/compare";
+import { finderFor } from "~/lib/prices/find";
+import { buildPriceBook } from "~/lib/prices/price-book.server";
 import { listedProductNamed } from "~/lib/product-list";
 import { createReceiptDraft } from "~/lib/receipt-draft";
-import { canonicalizeSubcategory, isNotFood } from "~/lib/receipt-taxonomy";
+import {
+	canonicalizeSubcategory,
+	isNotFood,
+	subcategoryIdFor,
+} from "~/lib/receipt-taxonomy";
 import {
 	checkTransactionDatePlausibility,
 	checkTransactionYear,
@@ -48,9 +57,9 @@ describe("the sample receipts", () => {
 		...SAMPLE_REVIEWS.map(({ id }) => review(id, ANCHORS[0]).printed),
 	];
 
-	it("cover fourteen months at four stores", () => {
+	it("cover fourteen months at four usual stores and two rare ones", () => {
 		expect(samples.length).toBeGreaterThanOrEqual(45);
-		expect(new Set(samples.map(({ store }) => store.name)).size).toBe(4);
+		expect(new Set(samples.map(({ store }) => store.name)).size).toBe(6);
 		const days = SAMPLE_RECEIPTS.map(({ daysAgo }) => daysAgo);
 		expect(days).toEqual([...days].sort((a, b) => b - a));
 		expect(days[0]).toBe(440);
@@ -94,41 +103,62 @@ describe("the sample receipts", () => {
 		}
 	});
 
-	it("give Prices something in every group, whichever week it is", () => {
+	it("give Prices something in every part, whichever week it is", () => {
 		for (const anchor of ANCHORS.slice(0, 60)) {
-			const histories = buildPriceHistory(
-				savedSamples(anchor).flatMap(({ id, store, date, items }) =>
-					items.map((item) => ({
-						productId: item.rawName,
-						productName: item.rawName,
-						productTypeName: item.productType,
-						subcategoryId: item.subcategory,
-						receiptId: id,
-						storeName: store.name,
-						storeAddress: store.address,
-						transactionDate: date,
-						unit: item.unit,
-						quantity: item.quantity ?? 1,
-						packSize: null,
-						printedUnitPriceCents:
-							item.discountCents > 0 ? null : item.unitPriceCents,
-						grossPriceCents: item.grossPriceCents,
-						discountCents: item.discountCents,
-						loyaltyDiscountCents: item.loyaltyDiscountCents ?? 0,
-					})),
-				),
+			const book = buildPriceBook(
+				savedSamples(anchor).map(asListed),
+				dayOf(anchor),
 			);
-			const page = buildPricesPage(histories, 0);
-			expect(page.changed.length).toBeGreaterThan(15);
-			const directions = page.changed.map((card) => card.change?.direction);
-			expect(directions).toContain("up");
-			expect(directions).toContain("down");
-			expect(page.changed.some((card) => card.series.length > 1)).toBe(true);
-			expect(page.noComparison).not.toBeNull();
-			expect(page.same).not.toBeNull();
+			const comparisons = compareStores(book);
+			expect(comparisons.filter(isClear).length).toBeGreaterThan(5);
+			expect(comparisons.every(isClear)).toBe(false);
+			const changes = findChanges(book).map(({ by }) => by);
+			expect(changes.some((by) => by > 0)).toBe(true);
+			expect(changes.some((by) => by < 0)).toBe(true);
+
+			const { find, ideas } = finderFor(book);
+			expect(ideas.title).toBe("From stores you rarely visit");
+			const [milk] = find("coconut milk").hits;
+			expect(answerFor(book, milk.thing)).toMatchObject({
+				isClear: true,
+				packs: [{ size: 250 }, { size: 400 }, { size: 1000 }],
+			});
+			const [whites] = find("egg whites").hits;
+			expect(answerFor(book, whites.thing).packs).toHaveLength(2);
 		}
 	});
 });
+
+/** A sample as the pages read it once it is saved. */
+function asListed({ id, store, date, items, totalPaidCents }: PrintedReceipt) {
+	return {
+		id,
+		day: dayOf(date),
+		at: date.getTime(),
+		store: store.name,
+		storeName: store.name,
+		storeAddress: store.address,
+		paidCents: totalPaidCents,
+		depositCents: 0,
+		items: items.map((item) => {
+			const line = {
+				...item,
+				productName: item.productType,
+				subcategoryId: subcategoryIdFor(item.category, item.subcategory),
+				isFood: !isNotFood(item),
+				quantity: item.quantity ?? 1,
+				quantityPrinted: item.quantity,
+				packSize: null,
+				unitPriceCents: item.unitPriceCents ?? item.totalPriceCents,
+			};
+			return {
+				...readItem(line),
+				productTypeId: listedProductNamed(item.productType)?.id ?? "",
+				price: readShelfPrice(line),
+			};
+		}),
+	};
+}
 
 describe("the anchor day", () => {
 	it("is the latest Monday, all week", () => {

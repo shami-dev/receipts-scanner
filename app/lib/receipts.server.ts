@@ -15,13 +15,9 @@ import {
 	sql,
 } from "drizzle-orm";
 import { dayOf } from "~/lib/insights/period";
-import { readItem } from "~/lib/insights/read-item";
+import { readItem, readShelfPrice } from "~/lib/insights/read-item";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { asPacksSold, storedPackSize } from "~/lib/pack-size";
-import {
-	type PriceHistoryPurchase,
-	withoutUnweighedPacks,
-} from "~/lib/price-history";
+import { storedPackSize } from "~/lib/pack-size";
 import {
 	type AddedNames,
 	addedProductKey,
@@ -55,7 +51,7 @@ import {
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import type { ListedItem, ListedReceipt } from "~/lib/receipts-list";
-import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
+import type { ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
 import type { ItemElsewhere } from "~/lib/same-item";
@@ -274,137 +270,6 @@ export async function listExistingReceiptIds(
 	return rows.map(({ id }) => id);
 }
 
-export interface PriceHistoryPurchases {
-	purchases: PriceHistoryPurchase[];
-	/**
-	 * Per `productId`, how many of that product's purchases were left out
-	 * because a `kg` or `l` line's receipt printed no weight or volume — the
-	 * count behind "N purchases aren't shown because their receipts don't
-	 * include the weight or volume." Only that one reason is counted here; a
-	 * row excluded for predating the breakdown columns is a different,
-	 * unstated case.
-	 */
-	omittedForNoPrintedAmount: Map<string, number>;
-}
-
-/**
- * Every purchase line this user's "Price history" ([[price-history-plan]])
- * can plot — the raw material `buildPriceHistory` (`price-history.ts`) folds
- * into monthly per-store points, across every product in one round trip
- * rather than one query per `/prices` card.
- *
- * Excludes what that module could not price correctly:
- * - **No printed breakdown.** `grossPriceCents`/`unit` are null on a row saved
- *   before those columns existed (or, for `unit`, briefly between the two
- *   migrations that added them) — old rows are left out, not backfilled, same
- *   as the breakdown columns already are elsewhere.
- * - **A `kg` or `l` line with no printed amount.** `quantityPrinted` null there
- *   means the receipt gave no weight or volume to divide by; the net
- *   `quantity` column defaults a missing amount to `1`, which would plot a
- *   fabricated €/kg or €/l. A `pieces` line with no printed count has no such
- *   problem — `quantity`'s default of `1` is the correct reading of "the
- *   receipt didn't say, so it was one" — so only measured lines are checked.
- *   Counted, not just dropped — see `omittedForNoPrintedAmount`.
- * - **A pack sold as 1 kg that nobody weighed** (`withoutUnweighedPacks`). Not
- *   counted: a missing weight is normal for these, and nothing to act on.
- *
- * A pack whose size was read as a weight sold is counted as a pack
- * (`asPacksSold`), so its product has one history and not one of each kind.
- *
- * Not scoped to `pantryRelevant`: a household's price history is about what
- * it actually bought and paid for, food or not, the same reading the spend
- * breakdowns take before a food-only filter is layered on top.
- */
-export async function getPriceHistoryPurchasesForUser(
-	userId: string,
-): Promise<PriceHistoryPurchases> {
-	const rows = await db
-		.select({
-			productId: products.id,
-			productName: products.rawName,
-			productTypeName: productTypes.name,
-			subcategoryId: productTypes.subcategoryId,
-			receiptId: receipts.id,
-			storeName: stores.name,
-			storeAddress: stores.address,
-			transactionDate: receipts.transactionDate,
-			unit: receiptItems.unit,
-			quantity: receiptItems.quantity,
-			quantityPrinted: receiptItems.quantityPrinted,
-			packSize: receiptItems.packSize,
-			unitPriceCents: receiptItems.unitPriceCents,
-			grossPriceCents: receiptItems.grossPriceCents,
-			discountCents: receiptItems.discountCents,
-			loyaltyDiscountCents: receiptItems.loyaltyDiscountCents,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.innerJoin(stores, eq(receipts.storeId, stores.id))
-		.where(
-			and(
-				eq(receipts.userId, userId),
-				isNotNull(receiptItems.grossPriceCents),
-				isNotNull(receiptItems.unit),
-			),
-		);
-
-	const purchases: PriceHistoryPurchase[] = [];
-	const omittedForNoPrintedAmount = new Map<string, number>();
-	for (const row of rows) {
-		// Narrowed by the `where` above; re-checked because Drizzle's column
-		// types stay nullable regardless of the SQL filter.
-		if (row.grossPriceCents === null || row.unit === null) continue;
-		if (isMeasuredUnit(row.unit) && row.quantityPrinted === null) {
-			omittedForNoPrintedAmount.set(
-				row.productId,
-				(omittedForNoPrintedAmount.get(row.productId) ?? 0) + 1,
-			);
-			continue;
-		}
-		// Defends the division in `price-history.ts` the same way `toNetLine`
-		// guards it: a non-positive quantity is not a real amount to divide by,
-		// whatever a bad extraction printed.
-		if (row.quantity <= 0) continue;
-		// A negative line — a deposit refund voucher, say — is money back, not
-		// a price paid for something, and has no place on a price chart.
-		if (row.grossPriceCents < 0) continue;
-
-		// Net once anything came off the line (`toNetLine`), so it's the
-		// printed price only when nothing did.
-		const printedUnitPriceCents = row.discountCents ? null : row.unitPriceCents;
-		const sold = asPacksSold({
-			rawName: row.productName,
-			unit: row.unit,
-			quantity: row.quantity,
-			unitPriceCents: printedUnitPriceCents,
-			grossPriceCents: row.grossPriceCents,
-		});
-		purchases.push({
-			productId: row.productId,
-			productName: row.productName,
-			productTypeName: row.productTypeName,
-			subcategoryId: row.subcategoryId,
-			receiptId: row.receiptId,
-			storeName: row.storeName,
-			storeAddress: row.storeAddress,
-			transactionDate: row.transactionDate,
-			unit: sold.unit,
-			quantity: sold.quantity ?? row.quantity,
-			packSize: row.packSize,
-			printedUnitPriceCents: sold.unitPriceCents,
-			grossPriceCents: row.grossPriceCents,
-			discountCents: row.discountCents ?? 0,
-			loyaltyDiscountCents: row.loyaltyDiscountCents ?? 0,
-		});
-	}
-	return {
-		purchases: withoutUnweighedPacks(purchases),
-		omittedForNoPrintedAmount,
-	};
-}
-
 /**
  * Every receipt of this user with its items, oldest first: for the dashboard's
  * cards (`lib/insights`) and the Receipts pages (`lib/receipts-list.ts`). All of
@@ -458,7 +323,11 @@ export async function getInsightReceiptsForUser(
 		receiptRows.map(({ id }) => [id, []]),
 	);
 	for (const { receiptId, productTypeId, ...line } of itemRows) {
-		itemsByReceipt.get(receiptId)?.push({ ...readItem(line), productTypeId });
+		itemsByReceipt.get(receiptId)?.push({
+			...readItem(line),
+			productTypeId,
+			price: readShelfPrice(line),
+		});
 	}
 	return receiptRows.map(({ transactionDate, ...row }) => ({
 		...row,

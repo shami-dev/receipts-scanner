@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { useBlocker } from "react-router";
+import { type Location, useBlocker } from "react-router";
+import { loadedPage } from "~/lib/prices/find-link";
 
 interface UnsavedChangesGuard {
 	open: boolean;
@@ -12,6 +13,10 @@ interface UnsavedChangesGuard {
 	 */
 	destination: string | null;
 }
+
+/** Looking up a price beside the editor leaves the draft where it is. */
+const pageOf = ({ pathname, search }: Location): string =>
+	loadedPage({ pathname, searchParams: new URLSearchParams(search) });
 
 /**
  * Blocks in-app navigation away from a dirty draft — a nav `<Link>`, Back or
@@ -31,9 +36,7 @@ interface UnsavedChangesGuard {
 export function useUnsavedChangesGuard(isDirty: boolean): UnsavedChangesGuard {
 	const blocker = useBlocker(
 		({ currentLocation, nextLocation }) =>
-			isDirty &&
-			currentLocation.pathname + currentLocation.search !==
-				nextLocation.pathname + nextLocation.search,
+			isDirty && pageOf(currentLocation) !== pageOf(nextLocation),
 	);
 
 	// Only attached while dirty: an unconditional `beforeunload` listener would

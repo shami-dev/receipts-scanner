@@ -10,7 +10,7 @@ import { lineDiscountCents } from "~/lib/line-discount";
 import { linePackSize, pricePerMeasureText } from "~/lib/pack-size";
 import type { OtherTimes } from "~/lib/receipt-context";
 import type { ReceiptItemDraft } from "~/lib/receipt-draft";
-import { receiptHref, searchHref } from "~/lib/receipts-link";
+import { narrowedHref, receiptHref } from "~/lib/receipts-link";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
 const LINE =
@@ -75,7 +75,9 @@ export function ItemSheet({
 						))}
 					</ul>
 					{count > latest.length + 1 && (
-						<SheetExit to={searchHref(params, { productType: productTypeId })}>
+						<SheetExit
+							to={narrowedHref(params, { productType: productTypeId })}
+						>
 							<span className="flex-1 font-medium text-ink">
 								{`See all ${describeCount(count, "receipt")}`}
 							</span>

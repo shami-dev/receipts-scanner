@@ -8,10 +8,8 @@ import {
 	type ListedReceipt,
 	type ListRequest,
 	type ListView,
-	searchIdeas,
-	searchLabel,
+	narrowedLabel,
 } from "~/lib/receipts-list";
-import { readReceiptsSearch } from "~/lib/receipts-search";
 
 const day = (iso: string) => dayOf(new Date(`${iso}T00:00:00Z`));
 const TODAY = day("2026-12-31");
@@ -57,13 +55,11 @@ function receipt(
 
 const ASKED: ListRequest = {
 	period: null,
-	search: null,
+	product: null,
 	store: null,
 	more: 0,
 	openId: null,
 };
-const searchFor = (query: string) =>
-	readReceiptsSearch(new URLSearchParams(query));
 
 function list(
 	receipts: ListedReceipt[],
@@ -226,14 +222,14 @@ describe("a receipt saved twice", () => {
 		);
 	});
 
-	it("is counted once by a search too", () => {
-		expect(list(twice(), { search: searchFor("q=bread") })).toMatchObject({
+	it("is counted once for one product too", () => {
+		expect(list(twice(), { product: "pt-bread" })).toMatchObject({
 			tally: { receipts: "1 receipt", total: "€1.50" },
 		});
 	});
 });
 
-describe("searching", () => {
+describe("one store or product", () => {
 	const receipts = [
 		receipt("2026-07-05", { items: [item({ cents: 99 }), bread] }),
 		receipt("2026-12-01", { items: [bread], store: "Larkmoor" }),
@@ -242,13 +238,13 @@ describe("searching", () => {
 		}),
 	];
 
-	it("adds up the items found, by month, whatever the period", () => {
+	it("adds up the product alone, by month, whatever the period", () => {
 		const view = list(receipts, {
-			search: searchFor("q=milk"),
+			product: "pt-milk",
 			period: "2026-11",
 		});
 		expect(view).toMatchObject({
-			kind: "search",
+			kind: "narrowed",
 			first: receipts[2].id,
 			tally: { receipts: "2 receipts", total: "€2.99" },
 		});
@@ -260,26 +256,24 @@ describe("searching", () => {
 		expect(trip.hits.map(({ price }) => price)).toEqual(["1.20", "0.80"]);
 	});
 
-	it("adds up whole receipts when a store was found", () => {
-		const view = list(receipts, { search: searchFor("q=larkmoor") });
-		expect(view.kind === "search" && view.tally.total).toBe("€1.50");
+	it("adds up whole receipts for a store, however it is written", () => {
+		const view = list(receipts, { store: "larkmoor" });
+		expect(view.kind === "narrowed" && view.tally.total).toBe("€1.50");
 		expect(slipsOf(view)[0].days[0].trips[0].hits).toEqual([]);
-		expect(idsOf(list(receipts, { store: "larkmoor" }))).toEqual([
-			receipts[1].id,
-		]);
+		expect(idsOf(view)).toEqual([receipts[1].id]);
 	});
 
 	it("says how many more it found than it shows", () => {
 		const many = receipt("2026-12-20", {
 			items: Array.from({ length: 7 }, () => item()),
 		});
-		const view = list([many], { search: searchFor("q=milk") });
+		const view = list([many], { product: "pt-milk" });
 		const [trip] = slipsOf(view)[0].days[0].trips;
 		expect([trip.hits.length, trip.moreHits]).toEqual([5, 2]);
 	});
 
-	it("finds nothing without failing", () => {
-		expect(list(receipts, { search: searchFor("q=zzz") })).toMatchObject({
+	it("has nothing for a product that is gone, without failing", () => {
+		expect(list(receipts, { product: "gone" })).toMatchObject({
 			first: null,
 			slips: [],
 			next: null,
@@ -288,32 +282,18 @@ describe("searching", () => {
 	});
 
 	it("points at the items it found", () => {
-		const found = findReceipts(receipts, {
-			search: searchFor("productType=pt-milk"),
-			store: null,
-		});
+		const found = findReceipts(receipts, { product: "pt-milk", store: null });
 		expect(found.map(({ items }) => items)).toEqual([[0], [1, 2]]);
 	});
 
-	it("offers the stores and products found on most receipts", () => {
-		const ideas = searchIdeas(receipts);
-		expect(ideas.stores).toEqual([
-			{ name: "Pennywren", count: 2 },
-			{ name: "Larkmoor", count: 1 },
-		]);
-		expect(ideas.products.map(({ id, count }) => [id, count])).toEqual([
-			["pt-bread", 3],
-			["pt-milk", 2],
-		]);
-	});
-
-	it("names what was picked instead of typed", () => {
-		const label = (query: string, store: string | null = null) =>
-			searchLabel(receipts, { search: searchFor(query), store });
-		expect(label("", "LARKMOOR")).toBe("Larkmoor");
-		expect(label("productType=pt-bread")).toBe("Bread");
-		expect(label("productType=gone")).toBeNull();
-		expect(label("q=milk")).toBeNull();
+	it("has a name", () => {
+		const label = (to: Partial<ListRequest>) =>
+			narrowedLabel(receipts, { ...ASKED, ...to });
+		expect(label({ store: "LARKMOOR" })).toBe("Larkmoor");
+		expect(label({ store: "Gone" })).toBe("Gone");
+		expect(label({ product: "pt-bread" })).toBe("Bread");
+		expect(label({ product: "gone" })).toBeNull();
+		expect(label({})).toBeNull();
 	});
 });
 
@@ -324,8 +304,8 @@ describe("one receipt among the others", () => {
 		receipt("2026-12-20", { items: [bread, item()] }),
 		receipt("2026-12-24"),
 	];
-	const around = (id: string, query = "") =>
-		receiptContext(receipts, id, { search: searchFor(query), store: null });
+	const around = (id: string, product: string | null = null) =>
+		receiptContext(receipts, id, { product, store: null });
 
 	it("knows the ones before and after it", () => {
 		expect(around(receipts[2].id)).toMatchObject({
@@ -342,18 +322,18 @@ describe("one receipt among the others", () => {
 		const copy = { ...receipts[2], id: "copy" };
 		const all = [...receipts.slice(0, 3), copy, ...receipts.slice(3)];
 		const copyOf = (id: string) =>
-			receiptContext(all, id, { search: null, store: null })?.copyOf;
+			receiptContext(all, id, { product: null, store: null })?.copyOf;
 		expect(copyOf("copy")).toBe(receipts[2].id);
 		expect(copyOf(receipts[2].id)).toBeNull();
 	});
 
-	it("goes from one found to the next in a search", () => {
-		expect(around(receipts[2].id, "q=milk")).toMatchObject({
+	it("goes from one with the product to the next", () => {
+		expect(around(receipts[2].id, "pt-milk")).toMatchObject({
 			older: { id: receipts[0].id, day: "20 Dec 2025" },
 			found: [1],
 		});
-		// Not one of those found: the neighbours are everyone's.
-		expect(around(receipts[1].id, "q=milk")).toMatchObject({
+		// Not one of those: the neighbours are everyone's.
+		expect(around(receipts[1].id, "pt-milk")).toMatchObject({
 			older: { id: receipts[0].id },
 			newer: { id: receipts[2].id },
 		});

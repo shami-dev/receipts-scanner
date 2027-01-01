@@ -105,11 +105,11 @@ describe("withLoaderCache", () => {
 	it("drops the oldest entry past the cap", async () => {
 		const load = vi.fn(async (): Promise<Page> => ({ rows: 1, toast: null }));
 		for (let i = 0; i <= 30; i++) {
-			await withLoaderCache(request(`/receipts?q=${i}`), load);
+			await withLoaderCache(request(`/receipts?more=${i}`), load);
 		}
-		await withLoaderCache(request("/receipts?q=30"), load);
+		await withLoaderCache(request("/receipts?more=30"), load);
 		expect(load).toHaveBeenCalledTimes(31);
-		await withLoaderCache(request("/receipts?q=0"), load);
+		await withLoaderCache(request("/receipts?more=0"), load);
 		expect(load).toHaveBeenCalledTimes(32);
 	});
 });

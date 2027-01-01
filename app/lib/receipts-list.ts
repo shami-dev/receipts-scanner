@@ -1,6 +1,7 @@
 /**
  * What the Receipts list shows: a month as one slip of paper a week, a year as
- * one with a row a month, and a search as one slip a month. No markup in here.
+ * one with a row a month, and all there is of one store or product as one slip
+ * a month. No markup in here.
  *
  * Whole weeks come at once, so a slip always adds up to what it says, and the
  * month's own total is there from the start.
@@ -29,6 +30,7 @@ import {
 	yearOf,
 	yearsOf,
 } from "~/lib/insights/period";
+import type { ShelfPrice } from "~/lib/insights/read-item";
 import {
 	groupOf,
 	pictureOf,
@@ -37,28 +39,18 @@ import {
 } from "~/lib/insights/scope";
 import { barcode } from "~/lib/insights/slip";
 import type { InsightItem, InsightReceipt } from "~/lib/insights/types";
-import {
-	CATEGORY_DISPLAY_NAMES,
-	subcategoryById,
-} from "~/lib/receipt-taxonomy";
-import {
-	type CategoryPick,
-	categoryPicks,
-	type ReceiptsSearch,
-	receiptsMatcher,
-	type SearchableItem,
-	subcategoryName,
-} from "~/lib/receipts-search";
 import { normalizeStoreName } from "~/lib/store-name";
 
 /* ---------- What goes in ---------- */
 
 export interface ListedItem extends InsightItem {
 	productTypeId: string;
+	/** What it says about the price on the shelf, for the Prices page. */
+	price: ShelfPrice;
 }
 
 export interface ListedReceipt extends InsightReceipt {
-	/** The store as saved, which a search reads beside its chain. */
+	/** The store as saved. */
 	storeName: string;
 	storeAddress: string | null;
 	items: ListedItem[];
@@ -67,10 +59,11 @@ export interface ListedReceipt extends InsightReceipt {
 export interface ListRequest {
 	/** A month or year, or null for the one it opens on. */
 	period: string | null;
-	search: ReceiptsSearch | null;
+	/** Only what this product is on, by its id. */
+	product: string | null;
 	/** Only this store's, by the name the list shows. */
 	store: string | null;
-	/** How many more weeks (or months of a search) were asked for. */
+	/** How many more weeks (or months, of a product) were asked for. */
 	more: number;
 	/** The receipt that is open, which is always among the ones shown. */
 	openId: string | null;
@@ -87,7 +80,7 @@ export interface Code {
 	stripes: { width: number; color: string }[];
 }
 
-/** An item that a search found on a receipt. */
+/** The product that was asked for, on a receipt. */
 export interface Hit {
 	picture: FoodPicture;
 	name: string;
@@ -123,7 +116,7 @@ export interface PaperSlip {
 	key: string;
 	title: string;
 	total: string;
-	/** None on a search's: what it found is beside the point of colours. */
+	/** None for one product or store: its groups are beside the point. */
 	code: Code | null;
 	days: TripDay[];
 }
@@ -164,11 +157,10 @@ export type ListView = {
 	  }
 	| { kind: "closed"; period: string; nearest: string }
 	| {
-			kind: "search";
+			kind: "narrowed";
 			tally: Tally;
 			slips: PaperSlip[];
 			next: NextSlip | null;
-			picks: CategoryPick[];
 	  }
 );
 
@@ -176,12 +168,6 @@ export type ListView = {
 export interface NextSlip {
 	title: string;
 	receipts: string;
-}
-
-/** What to offer before anything is typed. */
-export interface Ideas {
-	stores: { name: string; count: number }[];
-	products: { id: string; name: string; picture: FoodPicture; count: number }[];
 }
 
 /* ---------- Putting it together ---------- */
@@ -206,8 +192,8 @@ export function buildReceiptsList(
 ): ListView | null {
 	if (receipts.length === 0) return null;
 	const repeats = repeatsIn(receipts);
-	if (request.search || request.store !== null) {
-		return searchView(receipts, request, repeats, today);
+	if (isNarrowed(request)) {
+		return narrowedView(receipts, request, repeats, today);
 	}
 
 	const months = monthsOf(receipts);
@@ -440,63 +426,47 @@ function monthRows(
 	}));
 }
 
-/* ---------- Searching ---------- */
-
-/** What the search reads of an item (`receipts-search.ts`). */
-const searchable = (item: ListedItem): SearchableItem => ({
-	rawName: item.printed,
-	productTypeId: item.productTypeId,
-	productTypeName: item.name,
-	subcategoryId: item.subcategoryId,
-	categoryId: subcategoryById(item.subcategoryId)?.category ?? "OTHER",
-});
+/* ---------- One store or product ---------- */
 
 export interface Found {
 	receipt: ListedReceipt;
-	/** The places of the items found on it. None when its store was. */
+	/** The places of the product on it. None when it is there for its store. */
 	items: number[];
 }
 
-/** Whether what was asked for is a list of its own, whatever the period. */
-export const isSearch = ({
-	search,
-	store,
-}: Pick<ListRequest, "search" | "store">): boolean =>
-	search !== null || store !== null;
+/** What a list is narrowed to, by a link or from the price search. */
+type Narrowed = Pick<ListRequest, "product" | "store">;
 
-/** What a search finds, in the order the receipts come in. */
+/** Whether what was asked for is a list of its own, whatever the period. */
+export const isNarrowed = ({ product, store }: Narrowed): boolean =>
+	product !== null || store !== null;
+
+/** What is on that list, in the order the receipts come in. */
 export function findReceipts(
 	receipts: readonly ListedReceipt[],
-	{ search, store }: Pick<ListRequest, "search" | "store">,
+	{ product, store }: Narrowed,
 ): Found[] {
-	const match = search && receiptsMatcher(search);
 	const storeKey = store === null ? null : normalizeStoreName(store);
 	return receipts.flatMap((receipt): Found[] => {
 		if (storeKey !== null && normalizeStoreName(receipt.store) !== storeKey) {
 			return [];
 		}
-		if (!match) return [{ receipt, items: [] }];
-		const matches = receipt.items.map((item) =>
-			match(receipt, searchable(item)),
+		if (product === null) return [{ receipt, items: [] }];
+		const items = receipt.items.flatMap(({ productTypeId }, at) =>
+			productTypeId === product ? [at] : [],
 		);
-		const items = matches.flatMap(({ item }, at) => (item ? [at] : []));
-		const isFound = items.length > 0 || matches.some((found) => found.store);
-		return isFound ? [{ receipt, items }] : [];
+		return items.length > 0 ? [{ receipt, items }] : [];
 	});
 }
 
-/**
- * One slip a month. Adds up the items found, and whole receipts as soon as one
- * was found by its store: that one has no items to count.
- */
-function searchView(
+/** One slip a month. Adds up the product alone, and else the whole receipts. */
+function narrowedView(
 	receipts: readonly ListedReceipt[],
 	request: ListRequest,
 	repeats: Repeats,
 	today: number,
 ): ListView {
 	const found = findReceipts(receipts, request);
-	const byStore = found.some(({ items }) => items.length === 0);
 	const itemsOf = new Map(
 		found.map(({ receipt, items }) => [
 			receipt.id,
@@ -504,7 +474,7 @@ function searchView(
 		]),
 	);
 	const cents = (own: readonly ListedReceipt[]) =>
-		byStore
+		request.product === null
 			? paid(own, repeats)
 			: sum(own, ({ id }) =>
 					repeats.has(id)
@@ -530,51 +500,17 @@ function searchView(
 		};
 	});
 	return {
-		kind: "search",
+		kind: "narrowed",
 		first: all.at(-1)?.id ?? null,
 		tally: tallyOf(all, repeats, cents(all)),
 		...shownSlips(sheaves, request, ENOUGH_FOUND),
-		picks: request.search
-			? categoryPicks(
-					request.search,
-					receipts.flatMap(({ items }) => items.map(searchable)),
-				)
-			: [],
 	};
 }
 
-/** The stores gone to and the products bought most, by how many receipts. */
-export function searchIdeas(receipts: readonly ListedReceipt[]): Ideas {
-	const stores = new Map<string, number>();
-	const products = new Map<string, { item: ListedItem; count: number }>();
-	for (const { store, items } of receipts) {
-		stores.set(store, (stores.get(store) ?? 0) + 1);
-		const own = new Map(items.map((item) => [item.productTypeId, item]));
-		for (const [id, item] of own) {
-			products.set(id, { item, count: (products.get(id)?.count ?? 0) + 1 });
-		}
-	}
-	return {
-		stores: [...stores]
-			.sort(([, a], [, b]) => b - a)
-			.slice(0, 6)
-			.map(([name, count]) => ({ name, count })),
-		products: [...products]
-			.sort(([, a], [, b]) => b.count - a.count)
-			.slice(0, 8)
-			.map(([id, { item, count }]) => ({
-				id,
-				name: item.name,
-				picture: pictureOf(item),
-				count,
-			})),
-	};
-}
-
-/** What the search box says for a search that was picked and not typed. */
-export function searchLabel(
+/** What the list is narrowed to, in words. Null for what isn't there. */
+export function narrowedLabel(
 	receipts: readonly ListedReceipt[],
-	{ search, store }: Pick<ListRequest, "search" | "store">,
+	{ product, store }: Narrowed,
 ): string | null {
 	if (store !== null) {
 		const key = normalizeStoreName(store);
@@ -583,13 +519,9 @@ export function searchLabel(
 				?.store ?? store
 		);
 	}
-	if (search?.productTypeId !== undefined) {
-		const product = receipts
+	return (
+		receipts
 			.flatMap(({ items }) => items)
-			.find(({ productTypeId }) => productTypeId === search.productTypeId);
-		return product?.name ?? null;
-	}
-	return search?.categoryId
-		? CATEGORY_DISPLAY_NAMES[search.categoryId]
-		: subcategoryName(search?.subcategoryId);
+			.find(({ productTypeId }) => productTypeId === product)?.name ?? null
+	);
 }

@@ -32,7 +32,7 @@
 		}
 		@media (width >= 62.5rem) {
 			/* It scrolls by itself, and the open receipt stays in view. */
-			.files-page:has(.files-blank, .desk) & {
+			.files-page:has(.files-blank, .desk, .pane) & {
 				display: block;
 				position: sticky;
 				top: var(--head);
@@ -43,7 +43,7 @@
 				scrollbar-width: thin;
 				scrollbar-color: var(--role-rule) transparent;
 			}
-			.files-page:not(:has(.files-blank, .desk)) & {
+			.files-page:not(:has(.files-blank, .desk, .pane)) & {
 				grid-column: span 2;
 			}
 		}

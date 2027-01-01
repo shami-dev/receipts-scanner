@@ -45,6 +45,7 @@ export function SheetLink({
 	sheet: string;
 	className?: string;
 	"aria-label"?: string;
+	"data-cheaper"?: true;
 	children?: ReactNode;
 }) {
 	const { to, state } = useSheetTarget()(sheet);

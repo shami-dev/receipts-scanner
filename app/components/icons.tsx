@@ -33,7 +33,6 @@ import type {
 	IconProps,
 	Icon as PhosphorIcon,
 } from "@phosphor-icons/react/dist/lib/types";
-import { ArrowDown } from "@phosphor-icons/react/dist/ssr/ArrowDown";
 import { ArrowUp } from "@phosphor-icons/react/dist/ssr/ArrowUp";
 import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
 import { Camera } from "@phosphor-icons/react/dist/ssr/Camera";
@@ -43,7 +42,6 @@ import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { Copy } from "@phosphor-icons/react/dist/ssr/Copy";
 import { Envelope } from "@phosphor-icons/react/dist/ssr/Envelope";
-import { Equals } from "@phosphor-icons/react/dist/ssr/Equals";
 import { ExclamationMark } from "@phosphor-icons/react/dist/ssr/ExclamationMark";
 import { File } from "@phosphor-icons/react/dist/ssr/File";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
@@ -72,7 +70,6 @@ function boldOnly(Base: PhosphorIcon): Icon {
 	);
 }
 
-export const ArrowDownIcon = boldOnly(ArrowDown);
 export const ArrowUpIcon = boldOnly(ArrowUp);
 export const CalendarBlankIcon = boldOnly(CalendarBlank);
 export const CameraIcon = boldOnly(Camera);
@@ -82,7 +79,6 @@ export const CaretRightIcon = boldOnly(CaretRight);
 export const CheckIcon = boldOnly(Check);
 export const CopyIcon = boldOnly(Copy);
 export const EnvelopeIcon = boldOnly(Envelope);
-export const EqualsIcon = boldOnly(Equals);
 export const ExclamationMarkIcon = boldOnly(ExclamationMark);
 export const FileIcon = boldOnly(File);
 export const MagnifyingGlassIcon = boldOnly(MagnifyingGlass);

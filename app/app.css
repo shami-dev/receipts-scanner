@@ -8,6 +8,7 @@
 @import "./styles/review.css";
 @import "./styles/upload.css";
 @import "./styles/receipts.css";
+@import "./styles/prices.css";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./**/*.server.ts";

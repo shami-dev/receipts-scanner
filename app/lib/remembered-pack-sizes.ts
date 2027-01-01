@@ -11,13 +11,37 @@
 
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { takesPackSize } from "~/lib/pack-size";
-import { VARYING_PACK_SUBCATEGORY_IDS } from "~/lib/price-history";
 import { normalizeProductName } from "~/lib/product-name";
 import {
+	type CategoryId,
 	canonicalizeSubcategory,
+	type SUBCATEGORIES_BY_CATEGORY,
 	subcategoryIdFor,
 } from "~/lib/receipt-taxonomy";
 import { chainKeyOf } from "~/lib/store-chain";
+
+/** `subcategories` ids for a category's names — a misspelt name fails to compile. */
+const subcategoryIds = <C extends CategoryId>(
+	category: C,
+	names: readonly (typeof SUBCATEGORIES_BY_CATEGORY)[C][number][],
+) => names.map((name) => subcategoryIdFor(category, name));
+
+/**
+ * Fresh food that stores pack by weight and price by the pack. A `kg` line
+ * already carries its weight; it's the same food sold per piece that hides it.
+ */
+export const VARYING_PACK_SUBCATEGORY_IDS: ReadonlySet<string> = new Set([
+	...subcategoryIds("MEAT_SEAFOOD", [
+		"Fresh Meat",
+		"Fresh Poultry",
+		"Fresh Fish & Seafood",
+		"Smoked & Salted Fish",
+		"Cured & Smoked Meat",
+	]),
+	...subcategoryIds("PRODUCE", ["Fresh Fruit", "Fresh Vegetables"]),
+	...subcategoryIds("DAIRY", ["Cheese"]),
+	...subcategoryIds("DELI", ["Sliced Meats & Cheeses"]),
+]);
 
 /** A saved item whose size someone typed, or cleared (`""`). */
 export interface TypedPackSize {

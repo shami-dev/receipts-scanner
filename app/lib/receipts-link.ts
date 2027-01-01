@@ -1,24 +1,16 @@
 import { readPeriod } from "~/lib/insights/period";
-import type { ListRequest } from "~/lib/receipts-list";
-import { readReceiptsSearch } from "~/lib/receipts-search";
+import { isNarrowed, type ListRequest } from "~/lib/receipts-list";
 
 /**
  * The addresses of `/receipts`. The whole state of the list is in its query, and
- * a receipt's own address carries it along (`/receipts/:id?q=milk`), so that one
- * reads the same opened beside the list, reloaded, or gone back to.
+ * a receipt's own address carries it along (`/receipts/:id?chain=Lidl`), so that
+ * one reads the same opened beside the list, reloaded, or gone back to. The price
+ * search isn't part of it (`prices/find-link.ts`).
  */
 const PATH = "/receipts";
 
 /** What the list is asked for by, and nothing else that is in an address. */
-const LIST_PARAMS = [
-	"period",
-	"q",
-	"category",
-	"subcategory",
-	"productType",
-	"chain",
-	"more",
-] as const;
+const LIST_PARAMS = ["period", "productType", "chain", "more"] as const;
 type ListParam = (typeof LIST_PARAMS)[number];
 
 /**
@@ -30,11 +22,11 @@ const MAX_MORE = 120;
 /** The list a query asks for. Anything missing or misspelt is left out. */
 export function readListRequest(
 	params: URLSearchParams,
-): Pick<ListRequest, "period" | "search" | "store" | "more"> {
+): Pick<ListRequest, "period" | "product" | "store" | "more"> {
 	const more = Number.parseInt(params.get("more") ?? "", 10);
 	return {
 		period: readPeriod(params.get("period"))?.key ?? null,
-		search: readReceiptsSearch(params),
+		product: params.get("productType")?.trim() || null,
 		store: params.get("chain")?.trim() || null,
 		more: more > 0 ? Math.min(more, MAX_MORE) : 0,
 	};
@@ -75,8 +67,8 @@ export function listHref(
 	params: URLSearchParams,
 	{ period }: { period?: string } = {},
 ): string {
-	const { period: named, search, store } = readListRequest(params);
-	const isNamed = named !== null || search !== null || store !== null;
+	const request = readListRequest(params);
+	const isNamed = request.period !== null || isNarrowed(request);
 	return `${PATH}${listQuery(params, isNamed ? {} : { period })}`;
 }
 
@@ -85,16 +77,24 @@ export const moreHref = (pathname: string, params: URLSearchParams): string =>
 	`${pathname}${listQuery(params, { more: String(readListRequest(params).more + 1) })}`;
 
 /**
- * A search, or none any more. It looks at every receipt, and keeps the period
- * only to go back to it.
+ * All there is of one store or product, or no longer. It looks at every
+ * receipt, and keeps the period only to go back to it.
  */
-export function searchHref(
+export function narrowedHref(
 	params: URLSearchParams,
-	search: Partial<Record<Exclude<ListParam, "period" | "more">, string>> = {},
+	to: Partial<Record<Exclude<ListParam, "period" | "more">, string>> = {},
 ): string {
 	const period = params.get("period");
-	return `${PATH}${listQuery(new URLSearchParams(period ? { period } : {}), search)}`;
+	return `${PATH}${listQuery(new URLSearchParams(period ? { period } : {}), to)}`;
 }
+
+/** Every receipt of one store. */
+export const storeListHref = (store: string): string =>
+	narrowedHref(new URLSearchParams(), { chain: store });
+
+/** A receipt on the list of all that have one product on them. */
+export const productReceiptHref = (id: string, productTypeId: string): string =>
+	receiptHref(id, new URLSearchParams({ productType: productTypeId }));
 
 /** A month or year of the list, for the parts it shares with the dashboard. */
 export const receiptsPeriodHref = (period: string): string =>

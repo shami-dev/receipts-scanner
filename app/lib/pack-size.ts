@@ -241,7 +241,7 @@ export function asPacksSold<Line extends MeasuredLine>(line: Line): Line {
  * that says six of a `6X1.5L` could be charging for six bottles or six packs,
  * and nothing on it says which.
  */
-export function mayCountSingles(size: PackSize, quantity: number): boolean {
+function mayCountSingles(size: PackSize, quantity: number): boolean {
 	return size.count > 1 && quantity % size.count === 0;
 }
 

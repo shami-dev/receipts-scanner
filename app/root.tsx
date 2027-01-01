@@ -15,6 +15,7 @@ import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
 import { takePickedFiles } from "./lib/picked-files";
+import { onlyFindChanges } from "./lib/prices/find-link";
 import { uploadQueue } from "./lib/upload-queue";
 
 export function meta(_: Route.MetaArgs) {
@@ -76,6 +77,7 @@ export function shouldRevalidate({
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
 	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
+	if (onlyFindChanges({ currentUrl, nextUrl, formMethod })) return false;
 	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) return false;
 	return defaultShouldRevalidate;
 }
