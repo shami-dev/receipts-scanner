@@ -7,25 +7,18 @@ import {
 	endPendingReceipts,
 	listEndedReceipts,
 	listOpenReceipts,
-	listPendingReceipts,
 	type PendingReceiptEntry,
 	pendingReceiptReopening,
 	pendingReceiptSaving,
 	purgeEndedReceipts,
 	UNDO_MS,
 } from "~/lib/pending-receipt.server";
-import { type ReceiptDraft, toExtractedReceipt } from "~/lib/receipt-draft";
+import type { ReceiptDraft } from "~/lib/receipt-draft";
 import {
 	listExistingReceiptIds,
 	persistExtractedReceipts,
 	receiptDeletion,
 } from "~/lib/receipts.server";
-import {
-	openingDraft,
-	openReview,
-	reviewFacts,
-} from "~/lib/review-opening.server";
-import { reviewState } from "~/lib/review-questions";
 import { wasStopped, writeAtomically } from "~/lib/write-atomically.server";
 import { db } from "../../db";
 
@@ -72,40 +65,6 @@ export async function saveReview(
 		if (wasStopped(error)) return false;
 		throw error;
 	}
-}
-
-/**
- * Saves the ones of these that have nothing to check, as they are, and leaves
- * the rest waiting. Returns the saved ones.
- *
- * One after the other, and each looked at again: two photos of one receipt both
- * look fine until the first of them is saved. One parked part-way is somebody's
- * to finish, however good it looks.
- */
-export async function saveReadyReviews(
-	tokens: readonly string[],
-	userId: string,
-): Promise<string[]> {
-	const waiting = await listPendingReceipts(userId);
-	const saved: string[] = [];
-	for (const entry of waiting) {
-		if (!tokens.includes(entry.id) || entry.draft) continue;
-		const review = await openReview(entry, userId);
-		const draft = openingDraft(review);
-		if (!reviewState(draft, reviewFacts(review)).isReady) continue;
-		try {
-			const isSaved = await saveReview(
-				entry,
-				userId,
-				toExtractedReceipt(draft),
-				null,
-			);
-			if (isSaved) saved.push(entry.id);
-		} catch (error) {
-			console.error(`Couldn't save a ready review: ${describeError(error)}`);
-		}
-	}
-	return saved;
 }
 
 /**

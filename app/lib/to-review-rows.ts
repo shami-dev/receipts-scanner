@@ -51,8 +51,7 @@ const MAX_PICTURES = 16;
 
 /**
  * The tickets of the To review page, in its order. Each one's status is what
- * its own page asks, so the two always agree, and "ready" is exactly what can
- * be saved without opening it.
+ * its own page asks, so the two always agree.
  */
 export function reviewTickets(
 	waiting: readonly WaitingReview[],

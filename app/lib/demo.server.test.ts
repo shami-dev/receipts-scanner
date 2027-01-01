@@ -543,7 +543,7 @@ describe("what the demo pages load", () => {
 	}
 
 	const REFUSED =
-		/>(?:Edit|Delete|Discard|Discard receipt|Discard several|Save|Save the \d+ that match|Save changes|Later|Dismiss \d+ emails|Dismiss email|Try again|Replace address|Sign out)<|Discard this receipt/g;
+		/>(?:Edit|Delete|Discard|Discard receipt|Discard several|Save|Save changes|Later|Dismiss \d+ emails|Dismiss email|Try again|Replace address|Sign out)<|Discard this receipt/g;
 
 	it.each(appPages)("%s shows no control the demo refuses", async (file) => {
 		const html = await render(file);
