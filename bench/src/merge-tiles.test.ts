@@ -147,12 +147,14 @@ describe("mergeTiledReceipts", () => {
 		const t2 = receipt([line()], {
 			totalSavingsCents: 10,
 			cardBalanceUsedCents: 80,
+			amountDueCents: 420,
 		});
 		const t3 = receipt([line()], { totalSavingsCents: undefined });
 
 		const merged = mergeTiledReceipts([t1, t2, t3], convention);
 		expect(merged.totalSavingsCents).toBe(10);
 		expect(merged.cardBalanceUsedCents).toBe(80);
+		expect(merged.amountDueCents).toBe(420);
 	});
 
 	it("merges lines across all tiles in order, deduped", () => {

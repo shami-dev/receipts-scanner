@@ -42,6 +42,7 @@ const MISREAD = {
 	reportedSavingsCents: null,
 	basketDiscountCents: null,
 	cardBalanceUsedCents: 80,
+	amountDueCents: 520,
 	items: [line("TAMARAS", 400, 120), line("SOPA", 200)],
 };
 

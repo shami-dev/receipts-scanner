@@ -20,6 +20,7 @@ const receiptJson = {
 	reportedSavingsCents: null,
 	basketDiscountCents: null,
 	cardBalanceUsedCents: null,
+	amountDueCents: null,
 	items: [
 		{
 			rawName: "PRODUTO ALFA",

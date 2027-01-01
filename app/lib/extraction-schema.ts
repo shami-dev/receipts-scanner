@@ -83,12 +83,17 @@ export const canonicalReceiptSchema = z
 		reportedSavingsCents: centsSchema.optional(),
 		basketDiscountCents: centsSchema.optional(),
 		/**
-		 * Loyalty- or gift-card balance spent on this receipt. Read as a way of
-		 * paying: `totalPaidCents` is the amount before it came off, and no
-		 * oracle reads it. The app then takes it off as a discount, since it
-		 * isn't the user's own money (`receipt-settlement.ts`).
+		 * Loyalty-card balance printed as coming off before the total to pay.
+		 * `totalPaidCents` is the amount before it, and no oracle reads it. The
+		 * app then takes it off as a discount, since it isn't the user's own
+		 * money (`receipt-settlement.ts`).
 		 */
 		cardBalanceUsedCents: centsSchema.optional(),
+		/**
+		 * The printed total to pay, after card balance and before any payment.
+		 * It proves whether the balance came off, or was the way of paying.
+		 */
+		amountDueCents: centsSchema.optional(),
 		lineRoundingDeltaCents: centsSchema.optional(),
 		items: z.array(canonicalLineSchema).min(1),
 	})

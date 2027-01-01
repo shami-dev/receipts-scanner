@@ -11,16 +11,16 @@
  * disk (`bench/src/prompt.ts`), and both send the request text that goes with
  * it — so going back to v1 is a one-line change that takes both with it.
  *
- * The switch picks the words, not the JSON schema. The fields v2 and v3 added
- * to the shared contract (`isDeposit`, the `l` unit, `cardBalanceUsedCents`)
- * stay either way: an older version just never tells the model about them, so
+ * The switch picks the words, not the JSON schema. The fields v2 to v4 added
+ * to the shared contract (`isDeposit`, the `l` unit, `cardBalanceUsedCents`,
+ * `amountDueCents`) stay either way: an older version just never tells the model about them, so
  * it answers them unprompted.
  *
  * Plain TS with no imports: the bench runs under `tsx` and cannot load the
  * app's `?raw` imports, so this is the part of the choice both can share.
  */
 
-export const EXTRACTION_PROMPT_VERSIONS = ["v1", "v2", "v3"] as const;
+export const EXTRACTION_PROMPT_VERSIONS = ["v1", "v2", "v3", "v4"] as const;
 
 export type ExtractionPromptVersion =
 	(typeof EXTRACTION_PROMPT_VERSIONS)[number];
@@ -28,10 +28,11 @@ export type ExtractionPromptVersion =
 /**
  * v2 added the date, unit (`l`) and deposit rules. v3 stops assuming that a
  * discount printed under an item comes off its price — the receipt's own sum
- * decides — and reads spent card balance as payment. Neither has been through
- * a bench run yet; v1 is the version every stored run was scored under.
+ * decides — and reads spent card balance as payment. v4 tells that balance from
+ * a store card the total was paid with, and copies the printed total to pay.
+ * None of them has been through a bench run yet; v1 is the version every stored run was scored under.
  */
-export const EXTRACTION_PROMPT_VERSION: ExtractionPromptVersion = "v3";
+export const EXTRACTION_PROMPT_VERSION: ExtractionPromptVersion = "v4";
 
 /** Repo-relative — what every bench manifest records as its `promptFile`. */
 export function extractionPromptFile(version: ExtractionPromptVersion): string {

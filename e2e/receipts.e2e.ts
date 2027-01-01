@@ -124,6 +124,19 @@ test("counts money given back on a store card as a discount", async ({
 	await expect(page.getByRole("main")).toContainText("€4.25");
 });
 
+test("counts money loaded onto a store card as spending", async ({
+	app,
+	page,
+}) => {
+	await app.register();
+	await app.scan(receiptFrom("Lantern Market", 20, { paidWithCard: true }));
+	await app.openReview("Lantern Market");
+	await expect(page.locator(".slip-paid")).toContainText("5.31");
+	await app.save();
+	await app.open("/dashboard");
+	await expect(page.getByRole("main")).toContainText("€5.31");
+});
+
 test("says the same on every page", async ({ app, page }) => {
 	await app.register();
 	await app.scan(
