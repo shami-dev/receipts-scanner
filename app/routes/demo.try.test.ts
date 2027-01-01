@@ -1,0 +1,63 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/** Accounts to try things out in are for previews: never for the real app. */
+
+const { signUpEmail } = vi.hoisted(() => ({ signUpEmail: vi.fn() }));
+vi.mock("~/lib/auth.server", () => ({ auth: { api: { signUpEmail } } }));
+vi.mock("~/lib/demo.server", () => ({
+	withDemoEnded: async (headers: Headers) => headers,
+}));
+const { addSampleReviews } = vi.hoisted(() => ({
+	addSampleReviews: vi.fn(async () => undefined),
+}));
+vi.mock("~/lib/demo-data.server", () => ({ addSampleReviews }));
+const { database } = vi.hoisted(() => ({ database: { isRemote: false } }));
+vi.mock("../../db/config", () => ({ resolveDbConfig: () => database }));
+
+import { loader } from "./demo.try";
+
+type LoaderArgs = Parameters<typeof loader>[0];
+
+const open = () =>
+	loader({
+		request: new Request("http://localhost/demo/try"),
+	} as Partial<LoaderArgs> as LoaderArgs);
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.clearAllMocks();
+});
+
+describe("/demo/try", () => {
+	it.each([
+		"production",
+		"development",
+		undefined,
+	])("isn't there on a %s deployment", async (target) => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", target);
+		await expect(open()).rejects.toMatchObject({ status: 404 });
+		expect(signUpEmail).not.toHaveBeenCalled();
+	});
+
+	it("isn't there on a dev server that uses the real database", async () => {
+		vi.stubEnv("DEV", true);
+		vi.stubEnv("VERCEL_ENV", undefined);
+		database.isRemote = true;
+		await expect(open()).rejects.toMatchObject({ status: 404 });
+		expect(signUpEmail).not.toHaveBeenCalled();
+	});
+
+	it("signs a preview's visitor in to an account with receipts to review", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers({ "Set-Cookie": "session=1" }),
+			response: { user: { id: "new" } },
+		});
+		const response = await open();
+		expect(response.headers.get("Location")).toBe("/to-review");
+		expect(response.headers.get("Set-Cookie")).toBe("session=1");
+		expect(addSampleReviews).toHaveBeenCalledWith("new");
+	});
+});

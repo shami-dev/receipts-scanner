@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, eq, gt, inArray, max } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, max, not, sql } from "drizzle-orm";
 import { deleteReceiptFile } from "~/lib/cloudinary.server";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { parseReceiptDraft } from "~/lib/receipt-draft-schema";
+import { stopIf, type WriteStatement } from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
 
 const { pendingReceipts } = schema;
@@ -54,9 +55,40 @@ export type PendingReceiptEntry = {
  * its Cloudinary blob until then: discarding deletes both, so a rejected file
  * does not reserve its content hash, while a saved receipt keeps the blob as
  * its dedupe record.
+ *
+ * Ending a review doesn't delete the row at once, so that it can be undone. The
+ * row is marked as ended instead ({@link endedDraft}), which hides it
+ * from everything here, and goes a minute later ({@link purgeEndedReceipts}).
  */
 
 type PendingRow = typeof pendingReceipts.$inferSelect;
+
+/**
+ * The mark of an ended review, around the draft it had. It lives in the `draft`
+ * column rather than in one of its own: it lasts a minute, and this way a
+ * database needs no migration before the code that writes it runs. Code from
+ * before it existed reads it as a draft it can't parse, and shows the review as
+ * a fresh one.
+ */
+type EndedMark = {
+	/** When it ended, in Unix milliseconds. */
+	at: number;
+	/** The receipt it was saved as. Absent on a discarded one. */
+	receiptId?: string;
+};
+
+const endedAt = sql<
+	number | null
+>`json_extract(${pendingReceipts.draft}, '$.ended.at')`;
+const savedAs = sql<
+	string | null
+>`json_extract(${pendingReceipts.draft}, '$.ended.receiptId')`;
+
+/** Whether a review is still waiting, and not one that ended a moment ago. */
+export const isOpenReview = sql`${endedAt} is null`;
+
+/** How long a review can be undone after it ended. Longer than its toast is up. */
+export const UNDO_MS = 60_000;
 
 function toEntry(row: PendingRow): PendingReceiptEntry {
 	return {
@@ -144,6 +176,7 @@ export async function getPendingReceipt(
 		where: and(
 			eq(pendingReceipts.id, token),
 			eq(pendingReceipts.userId, userId),
+			isOpenReview,
 		),
 	});
 	return row ? toEntry(row) : undefined;
@@ -164,7 +197,11 @@ export async function savePendingReceiptDraft(
 		.update(pendingReceipts)
 		.set({ draft })
 		.where(
-			and(eq(pendingReceipts.id, token), eq(pendingReceipts.userId, userId)),
+			and(
+				eq(pendingReceipts.id, token),
+				eq(pendingReceipts.userId, userId),
+				isOpenReview,
+			),
 		);
 }
 
@@ -180,6 +217,7 @@ export async function findPendingReceiptByPublicId(
 		where: and(
 			eq(pendingReceipts.userId, userId),
 			eq(pendingReceipts.cloudinaryPublicId, cloudinaryPublicId),
+			isOpenReview,
 		),
 	});
 	return row ? toEntry(row) : undefined;
@@ -200,6 +238,7 @@ export async function listPendingReceiptIdsByPublicId(
 			and(
 				eq(pendingReceipts.userId, userId),
 				inArray(pendingReceipts.cloudinaryPublicId, [...cloudinaryPublicIds]),
+				isOpenReview,
 			),
 		);
 	return rows.map((row) => row.id);
@@ -209,7 +248,7 @@ async function fetchPendingReceipts(
 	userId: string,
 ): Promise<PendingReceiptEntry[]> {
 	const rows = await db.query.pendingReceipts.findMany({
-		where: eq(pendingReceipts.userId, userId),
+		where: and(eq(pendingReceipts.userId, userId), isOpenReview),
 		// `createdAt` has whole-second precision, and a batch's rows are created
 		// concurrently, so ties are common. `id` breaks them — arbitrarily, but
 		// the same way on every read, so the review page's "2 of 5" and the
@@ -250,7 +289,7 @@ export async function listPendingReceiptIds(userId: string): Promise<string[]> {
 	const rows = await db
 		.select({ id: pendingReceipts.id })
 		.from(pendingReceipts)
-		.where(eq(pendingReceipts.userId, userId))
+		.where(and(eq(pendingReceipts.userId, userId), isOpenReview))
 		.orderBy(asc(pendingReceipts.createdAt), asc(pendingReceipts.id));
 	return rows.map((row) => row.id);
 }
@@ -261,7 +300,7 @@ export async function countPendingReceipts(userId: string): Promise<number> {
 	const [row] = await db
 		.select({ value: count() })
 		.from(pendingReceipts)
-		.where(eq(pendingReceipts.userId, userId));
+		.where(and(eq(pendingReceipts.userId, userId), isOpenReview));
 	return row?.value ?? 0;
 }
 
@@ -281,6 +320,7 @@ export async function summarizeEmailedReceiptsSince(
 			and(
 				eq(pendingReceipts.userId, userId),
 				eq(pendingReceipts.source, "email"),
+				isOpenReview,
 				since ? gt(pendingReceipts.createdAt, since) : undefined,
 			),
 		);
@@ -288,13 +328,10 @@ export async function summarizeEmailedReceiptsSince(
 }
 
 /**
- * Ends a review without touching Cloudinary.
- *
- * Called once the receipt is saved, where the blob must outlive the row as the
- * record that dedupes re-uploads — and when a user with a live review chooses
- * "start over", where the blob is not stale at all: it is content-addressed,
- * so the file the browser just re-uploaded is the very same file, and deleting
- * it would delete the bytes the fresh extraction is about to read.
+ * Drops a review without touching Cloudinary, for a user with a live review who
+ * chooses "start over". The blob is not stale: it is content-addressed, so the
+ * file the browser just re-uploaded is the very same file, and deleting it would
+ * delete the bytes the fresh extraction is about to read.
  */
 export async function deletePendingReceipt(
 	token: string,
@@ -308,46 +345,176 @@ export async function deletePendingReceipt(
 }
 
 /**
- * Ends a review and reclaims the file with it — the "this is not a receipt I
- * want" choice on the review screen.
- *
- * The blob goes because nothing else will ever reference it: a pending row is
- * by construction not a saved receipt (the ingest pre-flight resolves an
- * already-saved file to `saved` and never opens a second review for it), so
- * the row is the blob's only owner. Leaving it would reserve that file's
- * content hash as a false duplicate for good.
- *
- * The delete is best-effort: a surviving blob costs storage, while failing the
- * request would cost the user their choice.
+ * The mark of a review ending now, for its `draft` column. Without a draft of
+ * its own it keeps the one the review was parked with.
  */
-export async function discardPendingReceipt(
-	token: string,
-	userId: string,
-): Promise<void> {
-	await discardPendingReceipts([token], userId);
+function endedDraft(receiptId?: string, draft: ReceiptDraft | null = null) {
+	const mark: EndedMark = { at: Date.now(), receiptId };
+	const kept = draft
+		? sql`json(${JSON.stringify(draft)})`
+		: sql`json(${pendingReceipts.draft})`;
+	return sql`json_object('ended', json(${JSON.stringify(mark)}), 'draft', ${kept})`;
 }
 
 /**
- * The To review list's "Discard selected": {@link discardPendingReceipt} for
- * several reviews in one statement. A token that is gone or someone else's is
- * skipped, not an error — the rest still go.
+ * Discards reviews: they leave the To review list now and the database a minute
+ * later, which is how long they can be brought back. Returns the ones it did. A
+ * token that is gone, ended already or someone else's is skipped, not an error.
  */
-export async function discardPendingReceipts(
+export async function endPendingReceipts(
 	tokens: readonly string[],
 	userId: string,
-): Promise<void> {
-	if (tokens.length === 0) return;
-	const deleted = await db
-		.delete(pendingReceipts)
+): Promise<string[]> {
+	if (tokens.length === 0) return [];
+	const ended = await db
+		.update(pendingReceipts)
+		.set({ draft: endedDraft() })
 		.where(
 			and(
 				inArray(pendingReceipts.id, [...tokens]),
 				eq(pendingReceipts.userId, userId),
+				isOpenReview,
 			),
 		)
-		.returning();
+		.returning({ id: pendingReceipts.id });
+	return ended.map(({ id }) => id);
+}
 
-	await Promise.all(
-		deleted.map((row) => deleteBlobBestEffort(row.cloudinaryPublicId)),
+/**
+ * The statements that end a review as it is saved, to go first in the batch
+ * that saves it. They stop that batch when the review isn't waiting any more:
+ * one saved in another tab would be saved twice, and the photo of a discarded
+ * one is about to be deleted.
+ *
+ * `draft` is the form as it was when Save was pressed, for the review to reopen
+ * with.
+ */
+export function pendingReceiptSaving(
+	token: string,
+	userId: string,
+	saved: { receiptId: string; draft: ReceiptDraft | null },
+): WriteStatement[] {
+	return [
+		db
+			.update(pendingReceipts)
+			.set({ draft: endedDraft(saved.receiptId, saved.draft) })
+			.where(
+				and(
+					eq(pendingReceipts.id, token),
+					eq(pendingReceipts.userId, userId),
+					isOpenReview,
+				),
+			),
+		// The id is new, so only the update above can have put it there.
+		stopIf(
+			sql`not exists (select 1 from ${pendingReceipts} where ${pendingReceipts.id} = ${token} and ${savedAs} = ${saved.receiptId})`,
+		),
+	];
+}
+
+/** A review that ended a moment ago, and the receipt it was saved as, if any. */
+export type EndedReceipt = { token: string; receiptId: string | null };
+
+/** Which of these reviews ended and can still be brought back. */
+export async function listEndedReceipts(
+	tokens: readonly string[],
+	userId: string,
+): Promise<EndedReceipt[]> {
+	return db
+		.select({ token: pendingReceipts.id, receiptId: savedAs })
+		.from(pendingReceipts)
+		.where(
+			and(
+				inArray(pendingReceipts.id, [...tokens]),
+				eq(pendingReceipts.userId, userId),
+				not(isOpenReview),
+			),
+		);
+}
+
+/**
+ * The statements that put ended reviews back in To review, each with the draft
+ * it had. They go first in a batch, as a saved one's receipt has to go with it,
+ * and stop it when one of these is gone by now: its receipt would be all that is
+ * left of it.
+ */
+export function pendingReceiptReopening(
+	tokens: readonly string[],
+	userId: string,
+): WriteStatement[] {
+	const own = and(
+		inArray(pendingReceipts.id, [...tokens]),
+		eq(pendingReceipts.userId, userId),
 	);
+	return [
+		db
+			.update(pendingReceipts)
+			.set({ draft: sql`json_extract(${pendingReceipts.draft}, '$.draft')` })
+			.where(and(own, not(isOpenReview))),
+		stopIf(
+			sql`(select count(*) from ${pendingReceipts} where ${and(own, isOpenReview)}) <> ${tokens.length}`,
+		),
+	];
+}
+
+/** Which of these reviews are waiting, in To review order. */
+export async function listOpenReceipts(
+	tokens: readonly string[],
+	userId: string,
+): Promise<string[]> {
+	const waiting = await listPendingReceiptIds(userId);
+	return waiting.filter((id) => tokens.includes(id));
+}
+
+/**
+ * Deletes the reviews that can't be undone any more, and the files of the
+ * discarded ones. A saved receipt keeps its file.
+ *
+ * The blob of a discarded one goes because nothing else will ever reference it:
+ * a pending row is by construction not a saved receipt (the ingest pre-flight
+ * resolves an already-saved file to `saved` and never opens a second review for
+ * it), so the row is the blob's only owner. Leaving it would reserve that
+ * file's content hash as a false duplicate for good.
+ */
+export async function purgeEndedReceipts(
+	userId: string,
+	now = Date.now(),
+): Promise<void> {
+	const gone = await db
+		.delete(pendingReceipts)
+		.where(
+			and(
+				eq(pendingReceipts.userId, userId),
+				sql`${endedAt} <= ${now - UNDO_MS}`,
+			),
+		)
+		.returning({
+			publicId: pendingReceipts.cloudinaryPublicId,
+			receiptId: savedAs,
+		});
+	await Promise.all(
+		gone
+			.filter(({ receiptId }) => receiptId === null)
+			.map(({ publicId }) => deleteBlobBestEffort(publicId)),
+	);
+}
+
+/**
+ * Forgets an ended review of a file that is being read again. Its row would
+ * stand in the way of the new review's, and its purge would take the file that
+ * review is about.
+ */
+export async function forgetEndedReceipt(
+	userId: string,
+	cloudinaryPublicId: string,
+): Promise<void> {
+	await db
+		.delete(pendingReceipts)
+		.where(
+			and(
+				eq(pendingReceipts.userId, userId),
+				eq(pendingReceipts.cloudinaryPublicId, cloudinaryPublicId),
+				not(isOpenReview),
+			),
+		);
 }

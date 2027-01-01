@@ -217,15 +217,28 @@ describe("loading the demo", () => {
 		const { listPendingReceipts } = await import(
 			"~/lib/pending-receipt.server"
 		);
-		const { mapPendingReceiptToToReviewRow } = await import(
-			"~/lib/to-review-rows"
+		const { openReviews, openingDraft, reviewFacts } = await import(
+			"~/lib/review-opening.server"
 		);
+		const { reviewTickets } = await import("~/lib/to-review-rows");
 		const { findPossibleDuplicateReceipt } = await import(
 			"~/lib/receipts.server"
 		);
 		const entries = await listPendingReceipts(DEMO_ID);
-		const rows = entries.map(mapPendingReceiptToToReviewRow);
-		expect(rows.map((row) => row.totalsMismatch)).toEqual([false, true, false]);
+		const tickets = reviewTickets(
+			(await openReviews(entries, DEMO_ID)).map(({ entry, review }) => ({
+				entry,
+				draft: openingDraft(review),
+				facts: reviewFacts(review),
+			})),
+		);
+		expect(tickets.map(({ status }) => status.label)).toEqual([
+			"2 to check",
+			"Totals match",
+			"€5.00 missing",
+			"1 to check",
+			"Totals match",
+		]);
 		for (const { extracted, id } of entries) {
 			const duplicate = await findPossibleDuplicateReceipt(DEMO_ID, {
 				storeName: extracted.store.name,

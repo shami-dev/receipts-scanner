@@ -1,105 +1,136 @@
+import type { FoodPicture } from "~/lib/foods";
+import { formatCurrency, formatReceiptDate } from "~/lib/format";
+import { itemLook } from "~/lib/item-look";
+import { type ReceiptDraft, toDateInputValue } from "~/lib/receipt-draft";
+import { type ReviewFacts, reviewState } from "~/lib/review-questions";
+import { displayStoreName, normalizeStoreName } from "~/lib/store-name";
 import type {
 	FailedInboundEmail,
 	InboundAttachmentFailure,
 	ScanningInboundEmail,
 } from "./inbound-email.server";
 import type { PendingReceiptEntry } from "./pending-receipt.server";
-import { splitDepositLines } from "./receipt-deposits";
-import { reconcileDraft } from "./review-reconciliation";
 
-export interface ToReviewRow {
+/** What a ticket says about its receipt, at its foot. */
+export type TicketStatus =
+	| { kind: "ready"; label: string }
+	/** Parked part-way with "Later". */
+	| { kind: "parked"; label: string }
+	/** Something to check, and what. */
+	| { kind: "look"; label: string };
+
+/** A waiting receipt, as the To review page hangs it up. */
+export interface ReviewTicket {
 	token: string;
-	filename: string;
-	previewUrl: string | null;
-	/** Short extension label for `FileThumb`'s fallback tile, e.g. "PDF". */
-	fileLabel: string;
-	/** Falls back to "Unknown store" — the extraction schema requires a name, but a row written before that held is still readable. */
+	/** As it is printed for reading: "Larkmoor Market". */
 	store: string;
-	totalCents: number;
-	currency: string;
-	itemCount: number;
-	/** The reconciliation checks failed — items, subtotal and total paid disagree. */
-	totalsMismatch: boolean;
-	/** Parked part-way with "Review later": the row shows the edits, not the scan. */
-	inProgress: boolean;
-	/** ISO 8601, from the pending row's `transactionDate`. */
+	/** ISO 8601, for a question that names the receipt. */
 	transactionDate: string;
-	/** ISO 8601, when the scan happened. */
-	createdAt: string;
-	/** How this row came to exist. */
-	source: "upload" | "email";
-	/** The sender's address, for an `"email"`-sourced row. */
-	sourceFrom: string | null;
-	/** The email's subject line, for an `"email"`-sourced row. */
-	sourceSubject: string | null;
+	/** "30 Dec", with the year once it isn't this one. */
+	day: string;
+	total: string;
+	itemCount: number;
+	/** What was bought, in the receipt's order, as far as there is room. */
+	pictures: FoodPicture[];
+	/** How many more there are. */
+	morePictures: number;
+	status: TicketStatus;
+	/** Who sent it, for one that came by email. */
+	emailedFrom: string | null;
 }
 
-/** The short label on the tile that stands in for an unrenderable format. */
-function fileLabel(name: string): string {
-	const dot = name.lastIndexOf(".");
-	const ext = dot > 0 ? name.slice(dot + 1).toUpperCase() : "FILE";
-	return ext.slice(0, 4);
+/** A waiting receipt with the form it opens to, and what is known about it. */
+export interface WaitingReview {
+	entry: PendingReceiptEntry;
+	draft: ReceiptDraft;
+	facts: ReviewFacts;
 }
 
-export function mapPendingReceiptToToReviewRow(
-	entry: PendingReceiptEntry,
-): ToReviewRow {
-	const { draft } = entry;
-	if (draft) {
+/** Four rows of four, on the narrowest ticket. */
+const MAX_PICTURES = 16;
+
+/**
+ * The tickets of the To review page, in its order. Each one's status is what
+ * its own page asks, so the two always agree.
+ */
+export function reviewTickets(
+	waiting: readonly WaitingReview[],
+	now: Date = new Date(),
+): ReviewTicket[] {
+	const seen = new Set<string>();
+	return waiting.map(({ entry, draft, facts }) => {
+		const key = purchaseKey(draft);
+		const isRepeat = seen.has(key);
+		seen.add(key);
+		const { items } = draft;
+		const shown = items.length > MAX_PICTURES ? MAX_PICTURES - 1 : items.length;
 		return {
-			...rowBase(entry),
-			store: draft.store.name.trim() || "Unknown store",
-			totalCents: draft.totalPaidCents,
-			currency: draft.currency,
-			itemCount: draft.items.length,
-			// The review page's own live check, over the edits — the scan's
-			// stored verdict says nothing about lines the user has since fixed.
-			totalsMismatch: !reconcileDraft(draft).matches,
-			inProgress: true,
+			token: entry.id,
+			store: displayStoreName(draft.store.name.trim()) || "Unknown store",
 			transactionDate: draft.transactionDate,
+			day: ticketDay(draft.transactionDate, now),
+			total: formatCurrency(draft.totalPaidCents, draft.currency),
+			itemCount: items.length,
+			pictures: items.slice(0, shown).map(({ item }) => itemLook(item).picture),
+			morePictures: items.length - shown,
+			status: entry.draft
+				? { kind: "parked", label: "In progress" }
+				: ticketStatus(draft, facts, isRepeat),
+			emailedFrom: entry.source === "email" ? entry.sourceFrom : null,
 		};
-	}
-	return {
-		...rowBase(entry),
-		store: entry.extracted.store.name.trim() || "Unknown store",
-		totalCents: entry.extracted.receipt.totalPaidCents,
-		currency: entry.extracted.receipt.currency,
-		// Without deposit lines, which a row scanned before they were kept
-		// apart still has among its items — the count review will show.
-		itemCount: splitDepositLines(entry.extracted.receipt.items).items.length,
-		totalsMismatch:
-			(entry.extracted.receipt.reconciliation?.failures.length ?? 0) > 0,
-		inProgress: false,
-		transactionDate: entry.extracted.receipt.transactionDate,
-	};
+	});
 }
 
-/** The fields a row takes from the pending row itself, parked or not. */
-function rowBase(entry: PendingReceiptEntry) {
-	return {
-		token: entry.id,
-		filename: entry.filename,
-		previewUrl: entry.previewUrl,
-		fileLabel: fileLabel(entry.filename),
-		createdAt: entry.createdAt.toISOString(),
-		source: entry.source,
-		sourceFrom: entry.sourceFrom,
-		sourceSubject: entry.sourceSubject,
-	};
+/** Two waiting receipts with the same one are probably two photos of a receipt. */
+const purchaseKey = (draft: ReceiptDraft): string =>
+	[
+		normalizeStoreName(draft.store.name),
+		toDateInputValue(draft.transactionDate),
+		draft.totalPaidCents,
+		draft.currency,
+	].join("|");
+
+function ticketDay(isoDate: string, now: Date): string {
+	const isThisYear = isoDate.startsWith(`${now.getUTCFullYear()}-`);
+	return formatReceiptDate(isoDate, {
+		weekday: undefined,
+		month: "short",
+		year: isThisYear ? undefined : "numeric",
+	});
 }
+
+function ticketStatus(
+	draft: ReceiptDraft,
+	facts: ReviewFacts,
+	isRepeat: boolean,
+): TicketStatus {
+	const { toCheck, questions, isReady } = reviewState(draft, facts);
+	const look = (label: string): TicketStatus => ({ kind: "look", label });
+	if (questions.some(({ kind }) => kind === "duplicate")) {
+		return look("Saved twice?");
+	}
+	if (isRepeat) return look("Waiting twice?");
+	if (isReady) return { kind: "ready", label: "Totals match" };
+	const [first] = questions;
+	return toCheck === 1 && first?.kind === "total"
+		? look(gapLabel(first.gapCents, draft.currency))
+		: look(`${Math.max(toCheck, 1)} to check`);
+}
+
+/** "€2.45 missing", or "€2.45 too much" when the items cost more than was paid. */
+export const gapLabel = (gapCents: number, currency: string): string =>
+	`${formatCurrency(Math.abs(gapCents), currency)} ${gapCents > 0 ? "missing" : "too much"}`;
 
 /** One `/to-review` row for an email that produced no review. */
 export interface FailedEmailRow {
 	id: string;
 	from: string;
 	subject: string | null;
-	/**
-	 * Some attachments became reviews; the rest need a look. True for an
-	 * email a Retry left failed, too, when an earlier run had scanned some.
-	 */
-	partial: boolean;
-	/** The email had no attachment to scan at all. */
-	nothingToScan: boolean;
+	/** When it came: "30 Dec". */
+	day: string;
+	/** What became of it, and whether anything came of it at all. */
+	label: string;
+	isLost: boolean;
 	/** A plain-text excerpt of the message, when the email had nothing to scan. */
 	preview: string | null;
 	/** A Retry could turn something up — see `FailedInboundEmail.retryable`. */
@@ -185,23 +216,32 @@ function failureReason(entry: FailedInboundEmail): string[] {
 		case "no-attachment":
 			return ["This email had no receipt attached."];
 		case "quota":
-			return ["You reached today's scan limit. Retry tomorrow."];
+			return ["You reached today's scan limit. Try again tomorrow."];
 		case "transient":
 			return [
-				"Couldn't finish reading this email. Retry, or forward it again.",
+				"Couldn't finish reading this email. Try once more, or forward it again.",
 			];
 	}
 }
 
 export function mapInboundEmailToFailedRow(
 	entry: FailedInboundEmail,
+	now: Date = new Date(),
 ): FailedEmailRow {
+	// Some attachments became reviews. True for an email a Retry left failed,
+	// too, when an earlier run had scanned some.
+	const isPartial = entry.failure === "partial" || entry.scanned > 0;
 	return {
 		id: entry.id,
 		from: entry.from,
 		subject: entry.subject,
-		partial: entry.failure === "partial" || entry.scanned > 0,
-		nothingToScan: entry.failure === "no-attachment",
+		day: ticketDay(entry.receivedAt.toISOString(), now),
+		label: isPartial
+			? "Partly read"
+			: entry.failure === "no-attachment"
+				? "Nothing on it"
+				: "Not scanned",
+		isLost: !isPartial,
 		retryable: entry.retryable,
 		preview: entry.preview,
 		reason: failureReason(entry),
@@ -212,7 +252,7 @@ export function mapInboundEmailToFailedRow(
 export interface ScanningEmailRow {
 	id: string;
 	from: string;
-	subject: string | null;
+	day: string;
 	/**
 	 * "7 of 12 attachments still to scan", or null when none are waiting on a
 	 * later run — the first run hasn't counted them yet, or a Retry is going.
@@ -222,11 +262,12 @@ export interface ScanningEmailRow {
 
 export function mapInboundEmailToScanningRow(
 	entry: ScanningInboundEmail,
+	now: Date = new Date(),
 ): ScanningEmailRow {
 	return {
 		id: entry.id,
 		from: entry.from,
-		subject: entry.subject,
+		day: ticketDay(entry.receivedAt.toISOString(), now),
 		progress:
 			entry.waiting > 0
 				? `${entry.waiting} of ${entry.total} attachments still to scan`

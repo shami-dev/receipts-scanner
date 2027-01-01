@@ -277,11 +277,9 @@ export function ReceiptEditForm({
 										? "Change any field above, then save."
 										: changes.join(" · ")
 							}
-							saveLabel="Save changes"
-							discardLabel="Cancel"
 							saveDisabled={changeCount === 0 || waiting !== null}
 							isSaving={isSaving}
-							discardHref={viewHref}
+							cancelHref={viewHref}
 						/>
 					</div>
 				</div>

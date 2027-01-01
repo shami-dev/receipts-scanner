@@ -29,8 +29,11 @@ export type FlashToast = {
 	picture: ToastPicture;
 	title: string;
 	text?: string;
-	/** Only a page to open: a cookie can't carry something to run. */
-	action?: { label: string; to: string };
+	/**
+	 * A page to open, or the ended review to bring back (`/to-review/undo`): a
+	 * cookie can't carry anything else to run.
+	 */
+	action?: { label: string; to: string } | { label: string; undo: string };
 };
 
 type FlashData = { toast: FlashToast };
@@ -114,17 +117,17 @@ function isFlashToast(value: unknown): value is FlashToast {
 		isToastPicture(picture) &&
 		typeof title === "string" &&
 		(text === undefined || typeof text === "string") &&
-		(action === undefined || isPageAction(action))
+		(action === undefined || isFlashAction(action))
 	);
 }
 
-function isPageAction(value: unknown): boolean {
+function isFlashAction(value: unknown): boolean {
 	return (
 		typeof value === "object" &&
 		value !== null &&
 		"label" in value &&
 		typeof value.label === "string" &&
-		"to" in value &&
-		typeof value.to === "string"
+		(("to" in value && typeof value.to === "string") ||
+			("undo" in value && typeof value.undo === "string"))
 	);
 }

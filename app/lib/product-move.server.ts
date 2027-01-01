@@ -193,7 +193,14 @@ async function readSaved(): Promise<Saved> {
 				draft: sql<string | null>`${pendingReceipts.draft}`,
 			})
 			.from(pendingReceipts)
-			.where(ne(pendingReceipts.userId, DEMO_USER.id)),
+			.where(
+				and(
+					ne(pendingReceipts.userId, DEMO_USER.id),
+					// Not one that ended a moment ago (`isOpenReview`, whose module
+					// needs settings this command runs without).
+					sql`json_extract(${pendingReceipts.draft}, '$.ended.at') is null`,
+				),
+			),
 		db
 			.select({
 				categoryId: subcategories.categoryId,

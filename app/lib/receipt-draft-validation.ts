@@ -83,49 +83,73 @@ function isStorableLine(item: ExtractedReceiptItem): boolean {
 	);
 }
 
+/** What stops a save, and where on the page it is put right. */
+export interface DraftProblem {
+	message: string;
+	/** An item's id, or null for the store, the date and the amounts. */
+	itemId: number | null;
+}
+
 /** Returns the first problem with the draft, or `null` if it is submittable. */
-export function validateDraft(draft: ReceiptDraft): string | null {
-	if (!draft.store.name.trim()) return "Enter a store name";
-	if (draft.items.length === 0) return "Add at least 1 item";
-	const unfinished = describeUnfinished(draft);
-	if (unfinished) return unfinished;
-	const unreadableSize = draft.items.findIndex(
+export function firstProblem(draft: ReceiptDraft): DraftProblem | null {
+	const onReceipt = (message: string) => ({ message, itemId: null });
+	const { items } = draft;
+	if (!draft.store.name.trim()) return onReceipt("Enter a store name");
+	if (items.length === 0) return onReceipt("Add at least 1 item");
+	const unfinished = items.find((entry) => missingItemFields(entry).length > 0);
+	if (unfinished) {
+		return { message: describeUnfinished(draft) ?? "", itemId: unfinished.id };
+	}
+	const unreadableSize = items.findIndex(
 		(entry) => !isPackSizeReadable(entry.item),
 	);
 	if (unreadableSize !== -1) {
-		return `Enter the size of item ${unreadableSize + 1} as a weight, volume or count, like 500 g or 12 pieces`;
+		return {
+			message: `Enter the size of item ${unreadableSize + 1} as a weight, volume or count, like 500 g or 12 pieces`,
+			itemId: items[unreadableSize].id,
+		};
 	}
-	const tooLarge = draft.items.findIndex(({ item }) => !isStorableLine(item));
+	const tooLarge = items.findIndex(({ item }) => !isStorableLine(item));
 	if (tooLarge !== -1) {
 		// Something sold by weight has its weight in Size.
-		const { unit, quantity } = draft.items[tooLarge].item;
-		if (isMeasuredUnit(unit) && !isStorableQuantity(quantity ?? 0)) {
-			return `Check the size of item ${tooLarge + 1}`;
-		}
-		return `Check the quantity and price of item ${tooLarge + 1}`;
+		const { id, item } = items[tooLarge];
+		return {
+			message:
+				isMeasuredUnit(item.unit) && !isStorableQuantity(item.quantity ?? 0)
+					? `Check the size of item ${tooLarge + 1}`
+					: `Check the quantity and price of item ${tooLarge + 1}`,
+			itemId: id,
+		};
 	}
-	if (draft.totalPaidCents < 0) return "Enter a total paid of 0 or more";
+	if (draft.totalPaidCents < 0) {
+		return onReceipt("Enter a total paid of 0 or more");
+	}
 	if (!isStorableCents(draft.totalPaidCents)) {
-		return "Enter a total paid under 10,000,000";
+		return onReceipt("Enter a total paid under 10,000,000");
 	}
 	if (!VALID_DEPOSIT_INPUT.test(draft.depositInput.trim())) {
-		return "Enter deposits as an amount, like 0.30 or -0.10";
+		return onReceipt("Enter deposits as an amount, like 0.30 or -0.10");
 	}
 	if (!isStorableCents(draft.depositCents)) {
-		return "Enter deposits under 10,000,000";
+		return onReceipt("Enter deposits under 10,000,000");
 	}
 	if (!VALID_DISCOUNT_INPUT.test((draft.basketDiscountInput ?? "").trim())) {
-		return "Enter the receipt discount as an amount, like 0.50";
+		return onReceipt("Enter the receipt discount as an amount, like 0.50");
 	}
 	if (!isStorableCents(draft.basketDiscountCents ?? 0)) {
-		return "Enter a receipt discount under 10,000,000";
+		return onReceipt("Enter a receipt discount under 10,000,000");
 	}
 	// A garbled extracted date (month 26, say) that the date field couldn't
 	// render and the user never corrected. An implausible-but-real date still
 	// saves — that stays advisory (`review-date-plausibility.ts`) — but one
 	// that won't parse can't be stored at all.
 	if (Number.isNaN(new Date(draft.transactionDate).getTime())) {
-		return "Enter a transaction date";
+		return onReceipt("Enter a transaction date");
 	}
 	return null;
+}
+
+/** The message of {@link firstProblem}, or `null` if the draft is submittable. */
+export function validateDraft(draft: ReceiptDraft): string | null {
+	return firstProblem(draft)?.message ?? null;
 }

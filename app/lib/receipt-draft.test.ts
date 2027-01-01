@@ -39,6 +39,7 @@ import {
 } from "~/lib/receipt-draft";
 import {
 	describeUnfinished,
+	firstProblem,
 	isToCheck,
 	listMissing,
 	missingItemFields,
@@ -1082,6 +1083,15 @@ describe("addItem / removeItem", () => {
 		expect(draft.excludedCents).toBe(852);
 	});
 
+	it("leaves the totals alone when the one item too much is removed", () => {
+		const extracted = makeExtracted();
+		// Bread was read onto a receipt for Milk alone.
+		extracted.receipt.totalPaidCents = 398;
+		const draft = removeItem(createReceiptDraft(extracted), 1);
+		expect(draft.excludedCents).toBe(0);
+		expect(draft.totalPaidCents).toBe(398);
+	});
+
 	it("accumulates excludedCents across more than one removal", () => {
 		// Milk (398) then Bread (852).
 		let draft = createReceiptDraft(makeExtracted());
@@ -1134,6 +1144,20 @@ describe("commitTotalPaid", () => {
 
 		draft = commitTotalPaid(updateTotalPaidInput(draft, "3.98"));
 		expect(draft.excludedCents).toBe(0);
+	});
+});
+
+describe("firstProblem", () => {
+	it("says which item stops a save, or that it is the receipt", () => {
+		const draft = createReceiptDraft(makeExtracted());
+		expect(firstProblem(draft)).toBeNull();
+		expect(firstProblem(updateStore(draft, "name", ""))).toEqual({
+			message: "Enter a store name",
+			itemId: null,
+		});
+		expect(firstProblem(addItem(draft))).toMatchObject({ itemId: 2 });
+		const tooMany = updateItemPriceInput(draft, 1, "total", "99999999");
+		expect(firstProblem(tooMany)).toMatchObject({ itemId: 1 });
 	});
 });
 

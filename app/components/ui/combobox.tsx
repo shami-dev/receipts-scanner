@@ -1,6 +1,7 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import type { ComponentProps } from "react";
 import { CaretDownIcon, XIcon } from "~/components/icons";
+import { CrossLine } from "~/components/line-icons";
 
 interface ComboboxProps {
 	id: string;
@@ -15,6 +16,8 @@ interface ComboboxProps {
 	/** Shown in the panel when nothing matches what's typed. */
 	emptyMessage?: string;
 	required?: boolean;
+	/** Inside a `Cell`: see {@link ComboboxInput}. */
+	isCell?: boolean;
 }
 
 /** The list and one line of it. How tall each gets is the caller's to say. */
@@ -26,17 +29,35 @@ export const COMBOBOX_OPTION =
 /**
  * The text field with its Clear and caret buttons, inside an
  * `Autocomplete.Root`. Shared with `ProductInput`, whose list is its own.
+ *
+ * `isCell` gives it the look of a field with its label inside (`Cell`), which
+ * has no caret: the list comes up with the first tap on it anyway.
  */
 export function ComboboxInput({
 	toneClass = "input-bordered",
 	clearLabel = "Clear",
 	triggerLabel = "Show suggestions",
+	isCell = false,
 	...props
 }: Omit<ComponentProps<typeof Autocomplete.Input>, "className"> & {
 	toneClass?: string;
 	clearLabel?: string;
 	triggerLabel?: string;
+	isCell?: boolean;
 }) {
+	if (isCell) {
+		return (
+			<>
+				<Autocomplete.Input {...props} className="cell-input pr-11" />
+				<Autocomplete.Clear
+					aria-label={clearLabel}
+					className="press-ink absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-key"
+				>
+					<CrossLine className="size-4 opacity-60" />
+				</Autocomplete.Clear>
+			</>
+		);
+	}
 	return (
 		<Autocomplete.InputGroup className="relative">
 			<Autocomplete.Input
@@ -88,6 +109,7 @@ export function Combobox({
 	tone,
 	emptyMessage,
 	required,
+	isCell,
 }: ComboboxProps) {
 	return (
 		<Autocomplete.Root
@@ -98,6 +120,7 @@ export function Combobox({
 		>
 			<ComboboxInput
 				id={id}
+				isCell={isCell}
 				placeholder={placeholder}
 				required={required}
 				aria-required={required}

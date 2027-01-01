@@ -33,6 +33,7 @@ const SCOPE = [
 	"components/dashboard/",
 	"components/upload/",
 	"components/review/",
+	"components/to-review/",
 	"components/ui/",
 ];
 
@@ -41,8 +42,6 @@ const SCOPE = [
  * documented exception, not layout.
  */
 const NUDGES: Record<string, readonly string[]> = {
-	// The checkbox's top edge against the first line of its multi-line label.
-	"components/review/discard-dialog.tsx": ["mt-0.5"],
 	// The "Proposed" badge's top edge against the first line of its paragraph.
 	"components/review/review-item-row.tsx": ["mt-0.5"],
 	// The Banner icon's top edge against the first line of its title.

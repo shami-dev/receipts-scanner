@@ -67,6 +67,7 @@ export function AppHeader({
 	return (
 		<header
 			ref={ref}
+			data-app-header
 			inert={inert}
 			className={`relative flex h-14 items-center border-hairline border-b bg-card px-1 wide:sticky wide:top-0 wide:h-16 wide:px-3 desk:pr-5 ${accountOpen || addOpen ? "z-60" : "z-40"}`}
 		>

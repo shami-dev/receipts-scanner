@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("~/lib/flash.server", () => ({}));
 vi.mock("~/lib/pending-receipt.server", () => ({}));
 vi.mock("~/lib/receipts.server", () => ({}));
+vi.mock("~/lib/review-opening.server", () => ({}));
+vi.mock("~/lib/review-outcome.server", () => ({}));
 
 const { clientAction } = await import("./to-review.receipt");
 
@@ -37,8 +39,7 @@ function args(
 	} as Partial<ClientActionArgs> as ClientActionArgs;
 }
 
-// What each button submits: Save sends the draft with no `intent`.
-const SAVE = { token: "t", payload: "{}" };
+const SAVE = { intent: "save", token: "t", draft: "{}" };
 const DISCARD = { intent: "discard", token: "t" };
 
 function dropped() {
@@ -48,18 +49,16 @@ function dropped() {
 }
 
 describe("review clientAction", () => {
-	it("reports an unconfirmed save when the save's request fails", async () => {
-		const result = await clientAction(args(SAVE, dropped()));
-		expect(result).toEqual({ unconfirmed: "save" });
-	});
-
-	it("reports an unconfirmed discard when the discard's request fails", async () => {
-		const result = await clientAction(args(DISCARD, dropped()));
-		expect(result).toEqual({ unconfirmed: "discard" });
+	it.each([
+		["save", SAVE],
+		["discard", DISCARD],
+	])("reports an unconfirmed %s when its request fails", async (_, fields) => {
+		const result = await clientAction(args(fields, dropped()));
+		expect(result).toEqual({ unconfirmed: true });
 	});
 
 	it("passes the server's answer through", async () => {
-		const answer = { error: "That didn't go through. Nothing was saved." };
+		const answer = { failed: true };
 		const result = await clientAction(args(SAVE, async () => answer));
 		expect(result).toBe(answer);
 	});
@@ -76,7 +75,7 @@ describe("review clientAction", () => {
 	});
 
 	it("rethrows a thrown data() response", async () => {
-		const thrown = data({ error: "no" }, { status: 400 });
+		const thrown = data({ failed: true }, { status: 400 });
 		await expect(
 			clientAction(
 				args(SAVE, async () => {

@@ -15,7 +15,11 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { createReceiptDraft, updateStore } from "~/lib/receipt-draft";
+import {
+	createReceiptDraft,
+	type ReceiptDraft,
+	updateStore,
+} from "~/lib/receipt-draft";
 
 /**
  * These run against a real (temporary, local) libSQL database rather than a
@@ -43,6 +47,7 @@ type PendingReceiptModule = typeof import("~/lib/pending-receipt.server");
 type DbModule = typeof import("../../db");
 
 let pendingReceipts: PendingReceiptModule;
+let writes: typeof import("~/lib/write-atomically.server");
 let db: DbModule["db"];
 let schema: DbModule["schema"];
 
@@ -82,6 +87,7 @@ beforeAll(async () => {
 	client.close();
 
 	pendingReceipts = await import("~/lib/pending-receipt.server");
+	writes = await import("~/lib/write-atomically.server");
 	({ db, schema } = await import("../../db"));
 
 	await db.insert(schema.user).values([
@@ -264,7 +270,7 @@ describe("pending receipts", () => {
 		expect(parked?.draft).toEqual(draft);
 	});
 
-	it("keeps the stored PDF when a review ends in a saved receipt", async () => {
+	it("keeps the stored PDF when a review starts over", async () => {
 		const token = await pendingReceipts.setPendingReceipt({
 			userId: USER_ID,
 			filename: "receipt.pdf",
@@ -281,44 +287,7 @@ describe("pending receipts", () => {
 		).resolves.toBeUndefined();
 	});
 
-	it("takes the stored file with it when a review is discarded", async () => {
-		// The opposite of the case above: nothing will ever reference this blob
-		// again, and leaving it would reserve that file's content hash as a
-		// false duplicate for the rest of the TTL.
-		const token = await pendingReceipts.setPendingReceipt({
-			userId: USER_ID,
-			filename: "burger-king.jpg",
-			cloudinaryPublicId: "receipts/user-1/bk.jpg",
-			contentType: "image/jpeg",
-			extracted,
-		});
-
-		await pendingReceipts.discardPendingReceipt(token, USER_ID);
-
-		expect(deleteReceiptFile).toHaveBeenCalledWith("receipts/user-1/bk.jpg");
-		await expect(
-			pendingReceipts.getPendingReceipt(token, USER_ID),
-		).resolves.toBeUndefined();
-	});
-
-	it("will not let one user discard another's review or file", async () => {
-		const token = await pendingReceipts.setPendingReceipt({
-			userId: USER_ID,
-			filename: "receipt.pdf",
-			cloudinaryPublicId: "receipts/user-1/abc.pdf",
-			contentType: "application/pdf",
-			extracted,
-		});
-
-		await pendingReceipts.discardPendingReceipt(token, OTHER_USER_ID);
-
-		expect(deleteReceiptFile).not.toHaveBeenCalled();
-		await expect(
-			pendingReceipts.getPendingReceipt(token, USER_ID),
-		).resolves.toBeDefined();
-	});
-
-	it("discards several reviews and their files at once, skipping another user's", async () => {
+	describe("one that ended", () => {
 		const upload = (userId: string, name: string) =>
 			pendingReceipts.setPendingReceipt({
 				userId,
@@ -326,26 +295,161 @@ describe("pending receipts", () => {
 				cloudinaryPublicId: `receipts/${userId}/${name}`,
 				contentType: "image/jpeg",
 				extracted,
+				source: "email",
 			});
-		const first = await upload(USER_ID, "a.jpg");
-		const second = await upload(USER_ID, "b.jpg");
-		const kept = await upload(USER_ID, "c.jpg");
-		const notMine = await upload(OTHER_USER_ID, "d.jpg");
+		const afterUndo = () => Date.now() + pendingReceipts.UNDO_MS + 1;
+		const rowsLeft = async () =>
+			(await db.select().from(schema.pendingReceipts)).map(({ id }) => id);
 
-		await pendingReceipts.discardPendingReceipts(
-			[first, second, notMine, "already-gone"],
-			USER_ID,
-		);
+		it("is gone from everywhere at once, with its row and file still there", async () => {
+			const token = await upload(USER_ID, "a.jpg");
+			const other = await upload(USER_ID, "b.jpg");
+			await pendingReceipts.endPendingReceipts([token], USER_ID);
 
-		expect(deleteReceiptFile.mock.calls.map(([id]) => id).sort()).toEqual([
-			"receipts/user-1/a.jpg",
-			"receipts/user-1/b.jpg",
-		]);
-		const left = await pendingReceipts.listPendingReceipts(USER_ID);
-		expect(left.map((entry) => entry.id)).toEqual([kept]);
-		await expect(
-			pendingReceipts.getPendingReceipt(notMine, OTHER_USER_ID),
-		).resolves.toBeDefined();
+			const { getPendingReceipt, findPendingReceiptByPublicId } =
+				pendingReceipts;
+			expect(await getPendingReceipt(token, USER_ID)).toBeUndefined();
+			const file = "receipts/user-1/a.jpg";
+			expect(await findPendingReceiptByPublicId(USER_ID, file)).toBeUndefined();
+			expect(
+				await pendingReceipts.listPendingReceiptIdsByPublicId(USER_ID, [file]),
+			).toEqual([]);
+			expect(
+				(await pendingReceipts.listPendingReceipts(USER_ID)).map(
+					({ id }) => id,
+				),
+			).toEqual([other]);
+			expect(await pendingReceipts.listPendingReceiptIds(USER_ID)).toEqual([
+				other,
+			]);
+			expect(await pendingReceipts.countPendingReceipts(USER_ID)).toBe(1);
+			expect(
+				(await pendingReceipts.summarizeEmailedReceiptsSince(USER_ID, null))
+					.count,
+			).toBe(1);
+
+			expect(await rowsLeft()).toHaveLength(2);
+			expect(deleteReceiptFile).not.toHaveBeenCalled();
+		});
+
+		/** What saving and Undo write beside the receipt itself. */
+		const endSaved = (
+			token: string,
+			draft: ReceiptDraft | null = null,
+			receiptId = "receipt-1",
+		) =>
+			writes.writeAtomically(
+				pendingReceipts.pendingReceiptSaving(token, USER_ID, {
+					receiptId,
+					draft,
+				}),
+			);
+		const reopen = (tokens: string[], userId: string) =>
+			writes.writeAtomically(
+				pendingReceipts.pendingReceiptReopening(tokens, userId),
+			);
+
+		it("ends once: a second save, or one after a discard, is stopped", async () => {
+			const [saved, discarded] = [
+				await upload(USER_ID, "a.jpg"),
+				await upload(USER_ID, "b.jpg"),
+			];
+			await endSaved(saved);
+			expect(
+				await pendingReceipts.endPendingReceipts([saved, discarded], USER_ID),
+			).toEqual([discarded]);
+			for (const token of [saved, discarded, "already-gone"]) {
+				const error = await endSaved(token, null, "receipt-2").catch(
+					(reason) => reason,
+				);
+				expect(writes.wasStopped(error), token).toBe(true);
+			}
+		});
+
+		it("comes back with the draft it had", async () => {
+			const token = await upload(USER_ID, "a.jpg");
+			const parked = updateStore(createReceiptDraft(extracted), "name", "LIDL");
+			await pendingReceipts.savePendingReceiptDraft(token, USER_ID, parked);
+			const draftNow = async () =>
+				(await pendingReceipts.getPendingReceipt(token, USER_ID))?.draft;
+
+			await pendingReceipts.endPendingReceipts([token], USER_ID);
+			await reopen([token], USER_ID);
+			expect(await draftNow()).toEqual(parked);
+
+			// Saved with later changes than it was parked with.
+			const left = updateStore(parked, "name", 'O\'Brien "Deli"');
+			await endSaved(token, left);
+			expect(await pendingReceipts.listEndedReceipts([token], USER_ID)).toEqual(
+				[{ token, receiptId: "receipt-1" }],
+			);
+			await reopen([token], USER_ID);
+			expect(await draftNow()).toEqual(left);
+		});
+
+		it("comes back without a draft when it had none", async () => {
+			const token = await upload(USER_ID, "a.jpg");
+			await pendingReceipts.endPendingReceipts([token], USER_ID);
+			await reopen([token], USER_ID);
+			expect(
+				await pendingReceipts.getPendingReceipt(token, USER_ID),
+			).toMatchObject({ draft: null });
+		});
+
+		it("goes for good a minute later, a discarded one with its file", async () => {
+			const discarded = await upload(USER_ID, "discarded.jpg");
+			const saved = await upload(USER_ID, "saved.jpg");
+			const waiting = await upload(USER_ID, "waiting.jpg");
+			await pendingReceipts.endPendingReceipts([discarded], USER_ID);
+			await endSaved(saved);
+
+			await pendingReceipts.purgeEndedReceipts(USER_ID);
+			expect(await rowsLeft()).toHaveLength(3);
+
+			await pendingReceipts.purgeEndedReceipts(USER_ID, afterUndo());
+			expect(await rowsLeft()).toEqual([waiting]);
+			expect(deleteReceiptFile.mock.calls).toEqual([
+				["receipts/user-1/discarded.jpg"],
+			]);
+		});
+
+		it("is only ever the user's own", async () => {
+			const mine = await upload(USER_ID, "a.jpg");
+			const notMine = await upload(OTHER_USER_ID, "b.jpg");
+			const tokens = [mine, notMine, "already-gone"];
+
+			await pendingReceipts.endPendingReceipts(tokens, USER_ID);
+			expect(
+				await pendingReceipts.listPendingReceiptIds(OTHER_USER_ID),
+			).toEqual([notMine]);
+
+			expect(
+				await pendingReceipts.listEndedReceipts(tokens, OTHER_USER_ID),
+			).toEqual([]);
+			await expect(reopen(tokens, OTHER_USER_ID)).rejects.toThrow();
+			await pendingReceipts.purgeEndedReceipts(OTHER_USER_ID, afterUndo());
+			await pendingReceipts.forgetEndedReceipt(
+				OTHER_USER_ID,
+				"receipts/user-1/a.jpg",
+			);
+			expect(await pendingReceipts.listEndedReceipts(tokens, USER_ID)).toEqual([
+				{ token: mine, receiptId: null },
+			]);
+			expect(deleteReceiptFile).not.toHaveBeenCalled();
+		});
+
+		it("makes way for the same file read again, and leaves it the file", async () => {
+			const token = await upload(USER_ID, "a.jpg");
+			await pendingReceipts.endPendingReceipts([token], USER_ID);
+			await pendingReceipts.forgetEndedReceipt(
+				USER_ID,
+				"receipts/user-1/a.jpg",
+			);
+			const again = await upload(USER_ID, "a.jpg");
+			await pendingReceipts.purgeEndedReceipts(USER_ID, afterUndo());
+			expect(await rowsLeft()).toEqual([again]);
+			expect(deleteReceiptFile).not.toHaveBeenCalled();
+		});
 	});
 
 	it("leaves another user's review alone when deleting by token", async () => {

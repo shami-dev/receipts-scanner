@@ -45,6 +45,19 @@ describe("flash toasts", () => {
 		expect(toast).toMatchObject(sent);
 	});
 
+	it("carries the review an Undo would bring back", async () => {
+		const sent = {
+			tone: "success",
+			picture: "saved",
+			title: "Receipt saved",
+			action: { label: "Undo", undo: "token-1" },
+		} as const;
+		const { toast } = await readFlash(
+			requestWithCookies(await flashHeaders(sent)),
+		);
+		expect(toast).toMatchObject(sent);
+	});
+
 	it("gives each flash its own id", async () => {
 		const a = await readFlash(
 			requestWithCookies(

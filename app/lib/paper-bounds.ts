@@ -76,17 +76,35 @@ export function otsuThreshold(gray: ArrayLike<number>): number {
 	return best;
 }
 
-/**
- * The receipt's box inside a photo, from its 8-bit luminance (row-major,
- * `width × height`), or `null` when there is no clear paper to fit to. Meant
- * for a small downscaled copy — a hundred or so pixels a side is plenty, and
- * the work is linear in the pixel count.
- */
-export function detectPaperBounds(
+/** Finds the paper in a photo's 8-bit luminance, row-major, `width × height`. */
+export type PaperFinder = (
 	gray: ArrayLike<number>,
 	width: number,
 	height: number,
-): PaperBounds | null {
+) => PaperBounds | null;
+
+/**
+ * The receipt's box inside a photo with a little room around it, to fit a view
+ * to, or `null` when there is no clear paper or fitting to it gains nothing.
+ * Meant for a small downscaled copy — a hundred or so pixels a side is plenty,
+ * and the work is linear in the pixel count.
+ */
+export const detectPaperBounds: PaperFinder = (gray, width, height) => {
+	const paper = findPaper(gray, width, height);
+	if (!paper || paper.right - paper.left >= MAX_WIDTH) return null;
+	return {
+		left: Math.max(0, paper.left - PAD),
+		right: Math.min(1, paper.right + PAD),
+		top: Math.max(0, paper.top - PAD),
+		bottom: Math.min(1, paper.bottom + PAD),
+	};
+};
+
+/**
+ * The edges of the paper themselves, however much of the photo it fills, to
+ * measure on it. `null` when there is no clear paper.
+ */
+export const findPaper: PaperFinder = (gray, width, height) => {
 	const count = width * height;
 	if (width <= 0 || height <= 0 || gray.length < count) return null;
 
@@ -149,13 +167,10 @@ export function detectPaperBounds(
 	}
 
 	if (bestArea < MIN_AREA * count) return null;
-	const boxWidth = (best.maxX + 1 - best.minX) / width;
-	if (boxWidth >= MAX_WIDTH) return null;
-
 	return {
-		left: Math.max(0, best.minX / width - PAD),
-		right: Math.min(1, (best.maxX + 1) / width + PAD),
-		top: Math.max(0, best.minY / height - PAD),
-		bottom: Math.min(1, (best.maxY + 1) / height + PAD),
+		left: best.minX / width,
+		right: (best.maxX + 1) / width,
+		top: best.minY / height,
+		bottom: (best.maxY + 1) / height,
 	};
-}
+};

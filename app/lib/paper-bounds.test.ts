@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { detectPaperBounds, otsuThreshold, toLuminance } from "./paper-bounds";
+import {
+	detectPaperBounds,
+	findPaper,
+	otsuThreshold,
+	toLuminance,
+} from "./paper-bounds";
 
 const DARK = 40;
 const LIGHT = 220;
@@ -125,5 +130,23 @@ describe("detectPaperBounds", () => {
 			detectPaperBounds(new Uint8Array(100).fill(LIGHT), 10, 10),
 		).toBeNull();
 		expect(detectPaperBounds(new Uint8Array(10), 10, 10)).toBeNull();
+	});
+});
+
+describe("findPaper", () => {
+	it("gives the edges themselves, of paper that fills the photo too", () => {
+		const bounds = findPaper(
+			photo(100, 100, { x0: 5, x1: 95, y0: 10, y1: 90 }),
+			100,
+			100,
+		);
+		expect(bounds?.left).toBeCloseTo(0.05);
+		expect(bounds?.right).toBeCloseTo(0.95);
+		expect(bounds?.top).toBeCloseTo(0.1);
+		expect(bounds?.bottom).toBeCloseTo(0.9);
+	});
+
+	it("gives up on low contrast as well", () => {
+		expect(findPaper(new Uint8Array(10_000).fill(LIGHT), 100, 100)).toBeNull();
 	});
 });

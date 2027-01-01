@@ -1,4 +1,7 @@
-import { db } from "../../db";
+import { type SQL, sql } from "drizzle-orm";
+import { db, schema } from "../../db";
+
+const { categories } = schema;
 
 /**
  * One statement of a save's write batch — see `writeAtomically`.
@@ -34,4 +37,21 @@ export async function writeAtomically(
 	const [first, ...rest] = statements;
 	if (first === undefined) return;
 	await db.batch([first, ...rest]);
+}
+
+/** What `stopIf` breaks on purpose, by the name the database reports it under. */
+const STOPPED = "categories.name";
+
+/** Fails the batch, and with it everything in it, when the condition holds. */
+export const stopIf = (condition: SQL): WriteStatement =>
+	db.run(
+		sql`insert into ${categories} (id, name) select 'stop', null where ${condition}`,
+	);
+
+/** Whether a batch failed because of its `stopIf`, and not for a reason of its own. */
+export function wasStopped(error: unknown): boolean {
+	for (let at = error; at instanceof Error; at = at.cause) {
+		if (at.message.includes(STOPPED)) return true;
+	}
+	return false;
 }

@@ -1,8 +1,9 @@
-import { type CSSProperties, Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { SheetLink } from "~/components/dashboard/sheet-link";
 import { FoodPicture } from "~/components/food-picture";
 import { GoLine } from "~/components/line-icons";
+import { vars } from "~/lib/css-vars";
 import type { FoodPicture as FoodPictureName } from "~/lib/foods";
 import type {
 	BiggestCard,
@@ -64,11 +65,6 @@ export function InsightCard({ card }: { card: Card }) {
 		</section>
 	);
 }
-
-/** Custom properties, which React's style type doesn't know. */
-export const vars = (
-	properties: Record<`--${string}`, string | number | undefined>,
-): CSSProperties => properties as CSSProperties;
 
 function lookOf(card: Card): {
 	background: string;

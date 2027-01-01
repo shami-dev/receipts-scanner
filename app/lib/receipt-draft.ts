@@ -22,6 +22,7 @@ import {
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
 import { isMeasuredUnit } from "~/lib/reconciliation";
+import { reconcileDraft } from "~/lib/review-reconciliation";
 import { chainKeyOf } from "~/lib/store-chain";
 import { canonicalStoreName } from "~/lib/store-name";
 
@@ -1133,6 +1134,12 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 	};
 }
 
+/** Whether the items cost exactly this much more than was paid. */
+function isTooMuchBy(draft: ReceiptDraft, cents: number): boolean {
+	const { matches, gapCents } = reconcileDraft(draft);
+	return cents > 0 && !matches && gapCents === -cents;
+}
+
 /**
  * Removing a scanned line always drops the total out of step with the items,
  * but not always for the same reason, so the fix differs:
@@ -1152,14 +1159,17 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
  *   out of the gap without asserting the total itself changed.
  *
  * A **hand-added line** is neither: the printed total never counted it and
- * the scan never read it, so removing it just undoes adding it.
+ * the scan never read it, so removing it just undoes adding it. The same goes
+ * for a line that costs exactly what the items were too much.
  */
 export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 	const removed = draft.items.find((entry) => entry.id === id);
 	const removedCents = removed?.item.totalPriceCents ?? 0;
 	const items = draft.items.filter((entry) => entry.id !== id);
 
-	if (removed?.manual) return { ...draft, items };
+	if (removed?.manual || isTooMuchBy(draft, removedCents)) {
+		return { ...draft, items };
+	}
 
 	if (removed?.item.pantryRelevant === false) {
 		const totalPaidCents = draft.totalPaidCents - removedCents;

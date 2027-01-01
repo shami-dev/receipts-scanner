@@ -15,3 +15,15 @@ export async function readFormData(request: Request): Promise<FormData> {
 		throw error;
 	}
 }
+
+/**
+ * Every value of a repeated field, or null when any is missing or not text.
+ * Capped well above a real To review list, so one post can't name an unbounded
+ * one.
+ */
+export function readIds(formData: FormData, name: string): string[] | null {
+	const values = formData.getAll(name);
+	if (values.length === 0 || values.length > 500) return null;
+	const ids = values.filter((value) => typeof value === "string");
+	return ids.length === values.length ? ids : null;
+}

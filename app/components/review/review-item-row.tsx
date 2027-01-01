@@ -21,6 +21,7 @@ import {
 import { SizeInput } from "~/components/review/size-input";
 import { Badge } from "~/components/ui/badge";
 import { describeCount } from "~/lib/format";
+import { toDecimalText } from "~/lib/item-row";
 import {
 	formatLinePrice,
 	lineDiscountCents,
@@ -99,17 +100,6 @@ interface ReviewItemRowProps {
 
 const VALID_QUANTITY = /^\d+(\.\d{1,3})?$/;
 const VALID_PRICE = /^\d+(\.\d{1,2})?$/;
-
-/**
- * Money and quantity are typed as text, not `type="number"`: a number input
- * renders its value in the browser's own locale — `3,00` on a Portuguese
- * machine — beside a summary that says `€3.00`, and nudges the value on a
- * stray scroll. `inputMode="decimal"` still brings up the numeric keypad, and
- * a typed comma is read as the decimal point it was meant as.
- */
-function toDecimalText(value: string): string {
-	return value.replace(",", ".");
-}
 
 /**
  * One item, as a row in a `divide-y` list rather than a card — the density that

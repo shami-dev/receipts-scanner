@@ -15,8 +15,7 @@ import type { Route } from "./+types/dev.flow-a";
  * A dev-only gallery of every Flow A state, built from the shared components and
  * hard-coded props. There is no component test harness in this repo, so this is
  * the only way to review the visual work without spending OpenAI or Cloudinary
- * quota — and Flow B, the Dashboard and the Demo get somewhere to land their
- * own states later.
+ * quota.
  *
  * The live route (`upload.tsx`) renders the same components with real data.
  */

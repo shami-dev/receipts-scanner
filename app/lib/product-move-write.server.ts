@@ -18,7 +18,9 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Filing, taxonomyInserts } from "~/lib/product-rows.server";
 import {
+	stopIf,
 	type WriteStatement,
+	wasStopped,
 	writeAtomically,
 } from "~/lib/write-atomically.server";
 import { db, schema } from "../../db";
@@ -229,15 +231,6 @@ const rewriteReview = ({
 			),
 		);
 
-/** What `stopIf` breaks on purpose, by the name the database reports it under. */
-const STOPPED = "categories.name";
-
-/** Fails the batch, and with it everything in it, when the condition holds. */
-const stopIf = (condition: SQL): WriteStatement =>
-	db.run(
-		sql`insert into ${categories} (id, name) select 'stop', null where ${condition}`,
-	);
-
 /* ---------- Moving ---------- */
 
 /**
@@ -298,12 +291,7 @@ export async function applyMove({
 }
 
 /** Whether a move failed because something was saved while it was being made. */
-export function wasOvertaken(error: unknown): boolean {
-	for (let at = error; at instanceof Error; at = at.cause) {
-		if (at.message.includes(STOPPED)) return true;
-	}
-	return false;
-}
+export const wasOvertaken = wasStopped;
 
 /* ---------- Where things stand ---------- */
 

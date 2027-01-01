@@ -8,10 +8,12 @@ import {
 	updateStore,
 	updateTotalPaidInput,
 } from "./receipt-draft";
+import type { ReviewFacts } from "./review-questions";
 import {
 	mapInboundEmailToFailedRow,
 	mapInboundEmailToScanningRow,
-	mapPendingReceiptToToReviewRow,
+	reviewTickets,
+	type WaitingReview,
 } from "./to-review-rows";
 
 const NOW = new Date("2026-09-16T12:00:00.000Z");
@@ -27,8 +29,8 @@ const ITEM: ExtractedReceiptItem = {
 	taxClass: "reduced",
 	taxRatePercent: 6,
 	category: "DAIRY",
-	subcategory: "Milk",
-	productType: "Milk",
+	subcategory: "Milk & Cream",
+	productType: "Whole milk",
 	pantryRelevant: true,
 };
 
@@ -60,106 +62,124 @@ function entry(
 	};
 }
 
-describe("mapPendingReceiptToToReviewRow", () => {
-	it("reads store, total and item count off the extraction", () => {
-		const row = mapPendingReceiptToToReviewRow(entry());
-		expect(row.store).toBe("Continente");
-		expect(row.totalCents).toBe(4599);
-		expect(row.currency).toBe("EUR");
-		expect(row.itemCount).toBe(1);
+const NOTHING_ELSE: ReviewFacts = {
+	duplicate: null,
+	dateSwap: null,
+	isPurchase: true,
+};
+
+function waiting(
+	overrides: Partial<PendingReceiptEntry> = {},
+	facts: Partial<ReviewFacts> = {},
+): WaitingReview {
+	const row = entry(overrides);
+	return {
+		entry: row,
+		draft: row.draft ?? createReceiptDraft(row.extracted),
+		facts: { ...NOTHING_ELSE, ...facts },
+	};
+}
+
+/** A waiting receipt with this total and these items, on a day of its own. */
+function scanned(
+	totalPaidCents: number,
+	items: ExtractedReceiptItem[] = [ITEM],
+	store = "LARKMOOR MARKET",
+): Partial<PendingReceiptEntry> {
+	const { receipt } = entry().extracted;
+	return {
+		extracted: {
+			store: { name: store, address: null },
+			receipt: { ...receipt, totalPaidCents, items },
+		},
+	};
+}
+
+const ticketOf = (...args: Parameters<typeof waiting>) =>
+	reviewTickets([waiting(...args)], NOW)[0];
+
+describe("reviewTickets", () => {
+	it("says where, when, how much and what was bought", () => {
+		expect(ticketOf(scanned(99))).toEqual({
+			token: "token-1",
+			store: "Larkmoor Market",
+			transactionDate: "2026-09-15T08:30:00",
+			day: "15 Sept",
+			total: "€0.99",
+			itemCount: 1,
+			pictures: ["milk"],
+			morePictures: 0,
+			status: { kind: "ready", label: "Totals match" },
+			emailedFrom: null,
+		});
 	});
 
 	it("falls back to 'Unknown store' for a blank store name", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({
-				extracted: {
-					store: { name: "   ", address: null },
-					receipt: entry().extracted.receipt,
-				},
-			}),
+		expect(ticketOf(scanned(99, [ITEM], "  ")).store).toBe("Unknown store");
+	});
+
+	it("names the year of a receipt from another one", () => {
+		const later = new Date("2027-01-02T12:00:00.000Z");
+		expect(reviewTickets([waiting()], later)[0].day).toBe("15 Sept 2026");
+	});
+
+	it("counts what doesn't fit instead of drawing it", () => {
+		const items = (count: number) => Array.from({ length: count }, () => ITEM);
+		const full = ticketOf(scanned(99 * 16, items(16)));
+		expect([full.pictures.length, full.morePictures]).toEqual([16, 0]);
+		const over = ticketOf(scanned(99 * 18, items(18)));
+		expect([over.pictures.length, over.morePictures]).toEqual([15, 3]);
+	});
+
+	it("carries who emailed it", () => {
+		expect(
+			ticketOf({ source: "email", sourceFrom: "store@example.com" })
+				.emailedFrom,
+		).toBe("store@example.com");
+	});
+
+	it.each([
+		["what is missing", 344, "€2.45 missing"],
+		["what is too much", 49, "€0.50 too much"],
+	])("says %s when that is all there is to check", (_, total, label) => {
+		expect(ticketOf(scanned(total)).status).toEqual({ kind: "look", label });
+	});
+
+	it("counts when there is more to check", () => {
+		const unsure = { ...ITEM, scanPick: { productId: null } };
+		expect(ticketOf(scanned(99, [unsure])).status.label).toBe("1 to check");
+		expect(ticketOf(scanned(344, [unsure])).status.label).toBe("2 to check");
+	});
+
+	it("asks about a second copy, saved already or waiting as well", () => {
+		const twin = { id: "r1", transactionDate: NOW };
+		expect(ticketOf(scanned(99), { duplicate: twin }).status.label).toBe(
+			"Saved twice?",
 		);
-		expect(row.store).toBe("Unknown store");
-	});
-
-	it("carries a zero total through rather than treating it as missing", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({
-				extracted: {
-					store: entry().extracted.store,
-					receipt: { ...entry().extracted.receipt, totalPaidCents: 0 },
-				},
-			}),
+		// Only the later one: saving the first is fine.
+		const twice = reviewTickets(
+			[waiting(scanned(99)), waiting(scanned(99))],
+			NOW,
 		);
-		expect(row.totalCents).toBe(0);
+		expect(twice.map(({ status }) => status.label)).toEqual([
+			"Totals match",
+			"Waiting twice?",
+		]);
 	});
 
-	it("flags a totals mismatch when reconciliation failed", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({
-				extracted: {
-					store: entry().extracted.store,
-					receipt: {
-						...entry().extracted.receipt,
-						reconciliation: {
-							ok: false,
-							failures: [{ oracle: "total", message: "doesn't add up" }],
-						},
-					},
-				},
-			}),
-		);
-		expect(row.totalsMismatch).toBe(true);
-	});
-
-	it("reports no totals mismatch with no reconciliation snapshot", () => {
-		const row = mapPendingReceiptToToReviewRow(entry());
-		expect(row.totalsMismatch).toBe(false);
-	});
-
-	it("carries the source fields through for an email-sourced row", () => {
-		const row = mapPendingReceiptToToReviewRow(
-			entry({
-				source: "email",
-				sourceFrom: "shop@example.com",
-				sourceSubject: "Your receipt",
-			}),
-		);
-		expect(row.source).toBe("email");
-		expect(row.sourceFrom).toBe("shop@example.com");
-		expect(row.sourceSubject).toBe("Your receipt");
-	});
-
-	it("is not in progress until it has been parked", () => {
-		expect(mapPendingReceiptToToReviewRow(entry()).inProgress).toBe(false);
-	});
-
-	it("shows a parked review's edits rather than the scan", () => {
-		const base = entry();
-		// The scan's total was misread; the parked draft corrects it to what
-		// the one line adds up to, and renames the store.
+	it("shows a parked review's edits, and that it was begun", () => {
+		const { extracted } = entry(scanned(4599));
 		const draft = commitTotalPaid(
 			updateTotalPaidInput(
-				updateStore(createReceiptDraft(base.extracted), "name", "Pingo Doce"),
+				updateStore(createReceiptDraft(extracted), "name", "Quillmere"),
 				"0.99",
 			),
 		);
-		const row = mapPendingReceiptToToReviewRow({ ...base, draft });
-		expect(row.inProgress).toBe(true);
-		expect(row.store).toBe("Pingo Doce");
-		expect(row.totalCents).toBe(99);
-		expect(row.itemCount).toBe(1);
-		expect(row.totalsMismatch).toBe(false);
-		expect(row.token).toBe("token-1");
-	});
-
-	it("flags a parked review whose items still don't add up", () => {
-		const base = entry();
-		const row = mapPendingReceiptToToReviewRow({
-			...base,
-			draft: createReceiptDraft(base.extracted),
+		expect(ticketOf({ extracted, draft })).toMatchObject({
+			store: "Quillmere",
+			total: "€0.99",
+			status: { kind: "parked", label: "In progress" },
 		});
-		// 4599 paid against one 99 line.
-		expect(row.totalsMismatch).toBe(true);
 	});
 });
 
@@ -191,15 +211,15 @@ describe("mapInboundEmailToFailedRow", () => {
 		expect(reasonOf({})).toEqual(["This email had no receipt attached."]);
 	});
 
-	it("names the daily limit, with Retry as the next step", () => {
+	it("names the daily limit, and when to try again", () => {
 		expect(
 			reasonOf({ failure: "quota", total: 1, reasons: { quota: 1 } }),
-		).toEqual(["You reached today's scan limit. Retry tomorrow."]);
+		).toEqual(["You reached today's scan limit. Try again tomorrow."]);
 	});
 
 	it("names a run that stopped partway, with both ways forward", () => {
 		expect(reasonOf({ failure: "transient" })).toEqual([
-			"Couldn't finish reading this email. Retry, or forward it again.",
+			"Couldn't finish reading this email. Try once more, or forward it again.",
 		]);
 	});
 
@@ -293,21 +313,22 @@ describe("mapInboundEmailToFailedRow", () => {
 		]);
 	});
 
-	it("picks the badge from what happened", () => {
+	it("says what became of the email", () => {
 		const row = (overrides: Partial<FailedInboundEmail>) =>
 			mapInboundEmailToFailedRow(failedEmail(overrides));
-		expect(row({})).toMatchObject({ partial: false, nothingToScan: true });
+		expect(row({})).toMatchObject({ label: "Nothing on it", isLost: true });
 		expect(row({ failure: "quota" })).toMatchObject({
-			partial: false,
-			nothingToScan: false,
+			label: "Not scanned",
+			isLost: true,
 		});
 		expect(row({ failure: "partial", scanned: 1 })).toMatchObject({
-			partial: true,
+			label: "Partly read",
+			isLost: false,
 		});
 		// A Retry that couldn't list the email leaves it failed, but the
 		// reviews an earlier run made still exist.
 		expect(row({ failure: "transient", total: 3, scanned: 1 })).toMatchObject({
-			partial: true,
+			label: "Partly read",
 		});
 	});
 
@@ -329,11 +350,11 @@ describe("mapInboundEmailToScanningRow", () => {
 
 	it("says how many attachments are still to scan", () => {
 		expect(
-			mapInboundEmailToScanningRow({ ...scanning, total: 12, waiting: 7 }),
+			mapInboundEmailToScanningRow({ ...scanning, total: 12, waiting: 7 }, NOW),
 		).toEqual({
 			id: "email-1",
 			from: "shop@example.com",
-			subject: "Your receipts",
+			day: "29 Sept",
 			progress: "7 of 12 attachments still to scan",
 		});
 	});

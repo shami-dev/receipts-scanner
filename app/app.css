@@ -5,6 +5,7 @@
 @import "./styles/roles.css";
 @import "./styles/shell.css";
 @import "./styles/dashboard.css";
+@import "./styles/review.css";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./**/*.server.ts";

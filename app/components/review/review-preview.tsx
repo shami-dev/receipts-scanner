@@ -1,9 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-	detectPaperBounds,
-	type PaperBounds,
-	toLuminance,
-} from "~/lib/paper-bounds";
+import type { PaperBounds } from "~/lib/paper-bounds";
+import { readPaperBounds } from "~/lib/read-paper-bounds";
 
 interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
@@ -13,6 +10,10 @@ interface ReviewPreviewProps {
 	 * screen at rest, a quarter once pinned to its top, so the fields keep room
 	 * beneath it. Left out, the panel is its plain `45vh`. */
 	pinned?: PinnedSize;
+	/** Fills its box, for a viewer over the page: opens on the whole receipt, a
+	 * tap goes in to where it can be read and back out, and there is no row
+	 * under it. */
+	isViewer?: boolean;
 }
 
 /** See `ReviewPreviewProps.pinned`. */
@@ -51,10 +52,6 @@ const SNAP_RATIO = 1.05;
 /** A two-finger release can fire a stray `click` on some mobile browsers; a
  * click that lands this soon after a pinch ends is ignored. */
 const PINCH_CLICK_GUARD_MS = 400;
-/** The long side, in px, of the downscaled copy the paper is found in —
- * tuned against the bench corpus, where it takes well under a millisecond. */
-const PAPER_SCAN_SIZE = 128;
-
 /** The image point that should stay under the same screen position across a
  * zoom-level change, expressed both as a fraction of the image (for after the
  * resize) and as the viewport coordinate it must land back on. */
@@ -182,31 +179,6 @@ export function heldZoom(
 }
 
 /**
- * Where the receipt sits inside the loaded photo, read off a small downscaled
- * copy — see `detectPaperBounds`. `null` when there is no clear paper to fit
- * to, or when the canvas can't be read (a photo served without CORS taints
- * it); either way the view falls back to fitting the whole photo.
- */
-function readPaperBounds(img: HTMLImageElement): PaperBounds | null {
-	const scale =
-		PAPER_SCAN_SIZE / Math.max(img.naturalWidth, img.naturalHeight, 1);
-	const width = Math.max(1, Math.round(img.naturalWidth * scale));
-	const height = Math.max(1, Math.round(img.naturalHeight * scale));
-	const canvas = document.createElement("canvas");
-	canvas.width = width;
-	canvas.height = height;
-	const context = canvas.getContext("2d", { willReadFrequently: true });
-	if (!context) return null;
-	try {
-		context.drawImage(img, 0, 0, width, height);
-		const { data } = context.getImageData(0, 0, width, height);
-		return detectPaperBounds(toLuminance(data), width, height);
-	} catch {
-		return null;
-	}
-}
-
-/**
  * The touches that started on `panel`. An event's own `touches` lists every
  * finger on the screen, so a thumb resting on the fields below would otherwise
  * count as half of a pinch.
@@ -264,6 +236,7 @@ export function ReviewPreview({
 	previewUrl,
 	filename,
 	pinned,
+	isViewer = false,
 }: ReviewPreviewProps) {
 	if (!previewUrl) {
 		return (
@@ -286,6 +259,7 @@ export function ReviewPreview({
 			previewUrl={previewUrl}
 			filename={filename}
 			pinned={pinned}
+			isViewer={isViewer}
 		/>
 	);
 }
@@ -294,14 +268,18 @@ function ZoomablePreview({
 	previewUrl,
 	filename,
 	pinned,
+	isViewer,
 }: {
 	previewUrl: string;
 	filename: string;
 	pinned: PinnedSize | undefined;
+	isViewer: boolean;
 }) {
 	// `null` is "fit width" — the default — kept symbolic rather than as a
 	// number so it follows the panel through a rotation or resize.
-	const [zoomSetting, setZoomSetting] = useState<number | null>(null);
+	const [zoomSetting, setZoomSetting] = useState<number | null>(
+		isViewer ? WHOLE : null,
+	);
 	const [status, setStatus] = useState<LoadStatus>("loading");
 	const [geometry, setGeometry] = useState<Geometry | null>(null);
 	const [paper, setPaper] = useState<PaperBounds | null>(null);
@@ -588,6 +566,8 @@ function ZoomablePreview({
 	// Shown while loading too (most receipts are tall), then dropped for a
 	// photo whose whole and fit-width views would look the same.
 	const showToggle = !geometry || fillWidth >= TOGGLE_MIN_FILL;
+	// In a viewer the first tap is to read it, where the whole of it is small.
+	const zoomsOut = isViewer ? zoom > WHOLE + 0.5 : zoomedIn;
 
 	return (
 		// `contain-inline-size`: under `lg` the page grid's single column is
@@ -596,18 +576,28 @@ function ZoomablePreview({
 		// otherwise feed back into the panel it's measured against on every
 		// zoom step, and a long filename (a PDF's often is), which `truncate`
 		// clips but still counts at its full width.
-		<div className="flex flex-col gap-3 contain-inline-size">
-			<div className="relative">
+		<div
+			className={`flex flex-col gap-3 contain-inline-size ${isViewer ? "h-full" : ""}`}
+		>
+			<div className={`relative ${isViewer ? "min-h-0 flex-1" : ""}`}>
 				<div
 					ref={containerRef}
-					className={`${PANEL_HEIGHT[pinned ?? "plain"]} min-h-40 touch-pan-x touch-pan-y overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-box border border-hairline bg-base-100 lg:h-[75vh]`}
+					className={`touch-pan-x touch-pan-y overflow-auto overscroll-contain ${
+						isViewer
+							? "h-full"
+							: `${PANEL_HEIGHT[pinned ?? "plain"]} min-h-40 rounded-box border border-hairline bg-base-100 [scrollbar-gutter:stable] lg:h-[75vh]`
+					}`}
 				>
 					<button
 						type="button"
 						disabled={!ready}
-						className={`flex min-h-full w-full ${zoomedIn ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+						className={`flex min-h-full w-full ${zoomsOut ? "cursor-zoom-out" : "cursor-zoom-in"}`}
 						aria-label={
-							zoomedIn ? "Zoom out to fit width" : `Zoom in on ${filename}`
+							!zoomsOut
+								? `Zoom in on ${filename}`
+								: isViewer
+									? "Zoom out to the whole receipt"
+									: "Zoom out to fit width"
 						}
 						onClick={(e) => {
 							if (
@@ -616,8 +606,8 @@ function ZoomablePreview({
 							) {
 								return;
 							}
-							if (zoomedIn) {
-								zoomTo(null);
+							if (zoomsOut) {
+								zoomTo(isViewer ? WHOLE : null);
 								return;
 							}
 							// A keyboard- or AT-triggered click carries `detail: 0`
@@ -627,7 +617,7 @@ function ZoomablePreview({
 							// preserving a sensible position, so fall back to the
 							// same center-anchor the toggle uses.
 							zoomTo(
-								TAP_PANEL_WIDTHS * fillWidth,
+								isViewer && showToggle ? null : TAP_PANEL_WIDTHS * fillWidth,
 								e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
 							);
 						}}
@@ -672,48 +662,50 @@ function ZoomablePreview({
 				)}
 			</div>
 
-			<div className="flex items-center justify-between gap-3">
-				<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
-					{filename}
-				</span>
-				{/* Unsized (40px) buttons under `lg`, stretched to a 44px touch
-				    target; the compact `btn-xs` only where the side-by-side
-				    desktop layout is. */}
-				<div className="join shrink-0">
-					{showToggle && (
-						<button
-							type="button"
+			{!isViewer && (
+				<div className="flex items-center justify-between gap-3">
+					<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
+						{filename}
+					</span>
+					{/* Unsized (40px) buttons under `lg`, stretched to a 44px touch
+					    target; the compact `btn-xs` only where the side-by-side
+					    desktop layout is. */}
+					<div className="join shrink-0">
+						{showToggle && (
+							<button
+								type="button"
+								className="btn join-item max-lg:h-11 lg:btn-xs"
+								disabled={!ready}
+								onClick={() => zoomTo(showingWhole ? null : WHOLE)}
+							>
+								{/* Both labels share one grid cell, the idle one
+								    invisible, so the button keeps the longer label's
+								    width and "Open" beside it never shifts. */}
+								<span className="grid">
+									<span
+										className={`col-start-1 row-start-1 ${showingWhole ? "invisible" : ""}`}
+									>
+										Whole receipt
+									</span>
+									<span
+										className={`col-start-1 row-start-1 ${showingWhole ? "" : "invisible"}`}
+									>
+										Fit width
+									</span>
+								</span>
+							</button>
+						)}
+						<a
 							className="btn join-item max-lg:h-11 lg:btn-xs"
-							disabled={!ready}
-							onClick={() => zoomTo(showingWhole ? null : WHOLE)}
+							href={previewUrl}
+							target="_blank"
+							rel="noreferrer"
 						>
-							{/* Both labels share one grid cell, the idle one
-							    invisible, so the button keeps the longer label's
-							    width and "Open" beside it never shifts. */}
-							<span className="grid">
-								<span
-									className={`col-start-1 row-start-1 ${showingWhole ? "invisible" : ""}`}
-								>
-									Whole receipt
-								</span>
-								<span
-									className={`col-start-1 row-start-1 ${showingWhole ? "" : "invisible"}`}
-								>
-									Fit width
-								</span>
-							</span>
-						</button>
-					)}
-					<a
-						className="btn join-item max-lg:h-11 lg:btn-xs"
-						href={previewUrl}
-						target="_blank"
-						rel="noreferrer"
-					>
-						Open
-					</a>
+							Open
+						</a>
+					</div>
 				</div>
-			</div>
+			)}
 		</div>
 	);
 }
