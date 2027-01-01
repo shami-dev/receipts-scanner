@@ -338,6 +338,15 @@ describe("one receipt among the others", () => {
 		expect(around("gone")).toBeNull();
 	});
 
+	it("leads from a copy to the receipt that is counted", () => {
+		const copy = { ...receipts[2], id: "copy" };
+		const all = [...receipts.slice(0, 3), copy, ...receipts.slice(3)];
+		const copyOf = (id: string) =>
+			receiptContext(all, id, { search: null, store: null })?.copyOf;
+		expect(copyOf("copy")).toBe(receipts[2].id);
+		expect(copyOf(receipts[2].id)).toBeNull();
+	});
+
 	it("goes from one found to the next in a search", () => {
 		expect(around(receipts[2].id, "q=milk")).toMatchObject({
 			older: { id: receipts[0].id, day: "20 Dec 2025" },

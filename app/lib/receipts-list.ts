@@ -29,7 +29,12 @@ import {
 	yearOf,
 	yearsOf,
 } from "~/lib/insights/period";
-import { groupOf, pictureOf, repeatsIn } from "~/lib/insights/scope";
+import {
+	groupOf,
+	pictureOf,
+	type Repeats,
+	repeatsIn,
+} from "~/lib/insights/scope";
 import { barcode } from "~/lib/insights/slip";
 import type { InsightItem, InsightReceipt } from "~/lib/insights/types";
 import {
@@ -295,7 +300,7 @@ function shownSlips(
 function weeksOf(
 	here: readonly ListedReceipt[],
 	{ from, to }: Period,
-	repeats: ReadonlySet<string>,
+	repeats: Repeats,
 ): Sheaf[] {
 	const weeks = [
 		...groupBy(here, ({ day }) => Math.max(from, day - weekdayOf(day))),
@@ -368,16 +373,13 @@ function picturesOf(items: readonly ListedItem[]): FoodPicture[] {
 	return [...once, ...again].slice(0, MAX_PICTURES);
 }
 
-const paid = (
-	receipts: readonly ListedReceipt[],
-	repeats: ReadonlySet<string>,
-): number =>
+const paid = (receipts: readonly ListedReceipt[], repeats: Repeats): number =>
 	sum(receipts, ({ id, paidCents }) => (repeats.has(id) ? 0 : paidCents));
 
 /** Counted as the dashboard counts them: one saved twice is one. */
 const tallyOf = (
 	receipts: readonly ListedReceipt[],
-	repeats: ReadonlySet<string>,
+	repeats: Repeats,
 	cents = paid(receipts, repeats),
 ): Tally => ({
 	receipts: receiptCount(receipts.filter(({ id }) => !repeats.has(id)).length),
@@ -386,7 +388,7 @@ const tallyOf = (
 
 function codeOf(
 	receipts: readonly ListedReceipt[],
-	repeats: ReadonlySet<string>,
+	repeats: Repeats,
 	dearest: number,
 ): Code {
 	const length = Math.min(
@@ -426,7 +428,7 @@ export function stripesOf(
 /** The year's months with receipts, the latest first. */
 function monthRows(
 	here: readonly ListedReceipt[],
-	repeats: ReadonlySet<string>,
+	repeats: Repeats,
 ): MonthRow[] {
 	const months = [...groupBy(here, ({ day }) => monthKeyOf(day))].reverse();
 	const dearest = Math.max(...months.map(([, own]) => paid(own, repeats)));
@@ -490,7 +492,7 @@ export function findReceipts(
 function searchView(
 	receipts: readonly ListedReceipt[],
 	request: ListRequest,
-	repeats: ReadonlySet<string>,
+	repeats: Repeats,
 	today: number,
 ): ListView {
 	const found = findReceipts(receipts, request);

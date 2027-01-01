@@ -141,7 +141,7 @@ function TripRow({ trip, isPicked }: { trip: Trip; isPicked: boolean }) {
 					<span aria-hidden className="bang">
 						!
 					</span>
-					Saved twice, counted once
+					Looks like a copy
 				</span>
 			)}
 		</Link>

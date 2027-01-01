@@ -1,6 +1,6 @@
 /**
  * What the list knows about one receipt: the ones before and after it, whether
- * it was saved twice, which of its items were searched for, and when else each
+ * it is a copy of another, which of its items were searched for, and when else each
  * of them was bought. No markup in here.
  */
 
@@ -44,7 +44,8 @@ export interface ReceiptContext {
 	/** As the list has them: in a search, the next ones it found. */
 	older: Neighbour | null;
 	newer: Neighbour | null;
-	isRepeat: boolean;
+	/** The receipt this one is a copy of. Only that one is counted. */
+	copyOf: string | null;
 	/** Its food groups, as a barcode. */
 	stripes: Code["stripes"];
 	/** The places of the items that were searched for. */
@@ -78,7 +79,7 @@ export function receiptContext(
 		month: monthKeyOf(receipt.day),
 		older: neighbour(list[at - 1]),
 		newer: neighbour(list[at + 1]),
-		isRepeat: repeatsIn(receipts).has(id),
+		copyOf: repeatsIn(receipts).get(id) ?? null,
 		stripes: stripesOf(receipt.items, 1),
 		found: hit?.items ?? [],
 		times: receipt.items.map(({ productTypeId }) =>

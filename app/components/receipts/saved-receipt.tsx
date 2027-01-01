@@ -12,6 +12,7 @@ import {
 } from "~/components/line-icons";
 import { ItemSheet } from "~/components/receipts/item-sheet";
 import { FROM_LIST, Stripes } from "~/components/receipts/paper-slip";
+import { Note, Pick as PickButton } from "~/components/review/slip-note";
 import { SlipSums } from "~/components/review/slip-sums";
 import { WholeReceipt } from "~/components/review/whole-receipt";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
@@ -59,7 +60,7 @@ export function SavedReceipt({
 	const sums = useMemo(() => reconcileDraft(draft), [draft]);
 	const { receipt, store } = extracted;
 	const { currency } = receipt;
-	const { found, isRepeat, stripes, times } = context;
+	const { found, copyOf, stripes, times } = context;
 	useScrollToFound(found[0]);
 
 	const total = formatCurrency(receipt.totalPaidCents, currency);
@@ -124,15 +125,8 @@ export function SavedReceipt({
 										{store.address}
 									</p>
 								)}
-								{isRepeat && (
-									<p className="trip-twice mx-auto mt-3 w-fit">
-										<span aria-hidden className="bang">
-											!
-										</span>
-										Saved twice, counted once
-									</p>
-								)}
 							</header>
+							{copyOf && <CopyNote of={copyOf} manage={manage} />}
 							<div aria-hidden className="paper-rule mx-1 my-2" />
 							<ul>
 								{draft.items.map((entry, index) => {
@@ -233,6 +227,38 @@ export function SavedReceipt({
 				/>
 			)}
 		</section>
+	);
+}
+
+/**
+ * For a second photo of a receipt that was saved before, whether it was kept on
+ * purpose or from before reviews asked about it.
+ */
+function CopyNote({
+	of,
+	manage,
+}: { of: string } & Pick<SavedReceiptProps, "manage">) {
+	const [params] = useSearchParams();
+	const { state } = useLocation();
+	return (
+		<Note
+			title="Looks like a copy"
+			text="You have another receipt with the same store, date, items and total. Only one of them is counted."
+		>
+			<Link
+				to={receiptHref(of, params)}
+				replace
+				state={isFromList(state) ? FROM_LIST : undefined}
+				className="slip-pick flex min-h-11 items-center rounded-key bg-card px-3 font-semibold text-base text-ink leading-5"
+			>
+				Open the other one
+			</Link>
+			{manage && (
+				<PickButton isDisabled={manage.isDeleting} onPick={manage.onDelete}>
+					Delete this one
+				</PickButton>
+			)}
+		</Note>
 	);
 }
 

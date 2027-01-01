@@ -529,8 +529,9 @@ styled in `app/styles/receipts.css`.
 - **What the list says** is worked out in `app/lib/receipts-list.ts`, with no markup in it: a
   month by weeks, a year by months, a search by months over every receipt. Weeks are shown
   until there are about eight receipts, then "Show 1–6 December".
-- **A receipt saved twice** is listed twice, marked, and added up once (`repeatsIn`), so the
-  sums agree with the dashboard.
+- **A copy** (a second photo of a receipt, kept at its review) is listed too, marked "Looks like
+  a copy", and not added up (`repeatsIn`), so the sums agree with the dashboard. Opened, it
+  leads to the other one and can be deleted.
 - **From `desk` the latest receipt is open** without being asked for. The browser goes there
   once it knows how wide the screen is, so a phone never loads it.
 - **The editor is the open review** (`OpenReceipt`) with another bar. What only makes sense
