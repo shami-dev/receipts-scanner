@@ -36,7 +36,7 @@ import {
 	NonPurchaseError,
 	shouldRefuseAsNonPurchase,
 } from "./receipt-purchase-check";
-import { settleReceipt } from "./receipt-settlement";
+import { chargedCents, settleReceipt } from "./receipt-settlement";
 import {
 	CATEGORY_IDS,
 	type CategoryId,
@@ -635,10 +635,10 @@ async function readAgain(
 	firstMs: number,
 ): Promise<ReceiptRead | undefined> {
 	if (addsUp(first)) return undefined;
-	// Nothing paid is what a coupon looks like, and is what gets it refused
+	// Nothing charged is what a coupon looks like, and is what gets it refused
 	// (`receipt-purchase-check.ts`). A second try at one could only make up a
 	// total that fits its made-up items, and get it past that check.
-	if (first.receipt.totalPaidCents <= 0) return undefined;
+	if (chargedCents(first.receipt) <= 0) return undefined;
 
 	const seconds = (ms: number) => `${Math.round(ms / 1000)}s`;
 	if (firstMs > SECOND_READ_MAX_FIRST_MS) {
@@ -890,7 +890,7 @@ export async function extractReceiptFromFile(
 		);
 
 		// A coupon or information slip forced through Pass 1's `.min(1)` items
-		// array, corroborated by nothing having been paid. Refused here the same
+		// array, corroborated by nothing having been charged. Refused here the same
 		// way a non-EUR receipt is a few lines up in `extractOneReceipt` — the
 		// throw becomes a "replace the file" failure in `ingestReceiptFile`.
 		// An `isPurchase: false` that *did* have a total paid is left to reach
@@ -898,7 +898,7 @@ export async function extractReceiptFromFile(
 		if (
 			shouldRefuseAsNonPurchase({
 				isPurchase: classification.isPurchase,
-				totalPaidCents: extraction.totalPaidCents,
+				chargedCents: chargedCents(extraction),
 			})
 		) {
 			throw new NonPurchaseError();

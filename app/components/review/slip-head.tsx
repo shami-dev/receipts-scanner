@@ -180,7 +180,7 @@ function HeadFields({
 			 * iPhone's has no minus. */}
 			<TextCell
 				id="deposit"
-				label={`Deposits, ${sign}`}
+				label={`Bottle deposits, ${sign}`}
 				isFigures
 				isWide={!hasDiscount}
 				placeholder="None"
@@ -195,7 +195,7 @@ function HeadFields({
 				onBlur={actions.commitDepositInput}
 			/>
 			{/* Only on receipts the scan read one from, so a misread one can be
-			 * corrected or cleared: as often as not it was money on the store card. */}
+			 * corrected or cleared. */}
 			{hasDiscount && (
 				<>
 					<TextCell
@@ -216,8 +216,8 @@ function HeadFields({
 						onBlur={actions.commitBasketDiscountInput}
 					/>
 					<CellNote id="receipt-discount-note">
-						Money on a store card isn't a discount. If you paid with it, clear
-						the discount.
+						Money a store gave back on its card counts as a discount. Money you
+						loaded onto it doesn't.
 					</CellNote>
 				</>
 			)}

@@ -23,7 +23,7 @@ export function SlipSums({
 	const itemsCents = linesTotalCents + discountCents;
 	const extras: [string, number][] = [
 		["Discounts", -discountCents],
-		["Deposits", depositCents],
+		["Bottle deposits", depositCents],
 		["Removed by you", excludedCents],
 	];
 	const added = extras.filter(([, cents]) => cents !== 0);

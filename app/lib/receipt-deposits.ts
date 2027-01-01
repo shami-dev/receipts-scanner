@@ -38,7 +38,7 @@ export function splitDepositLines<Line extends MaybeDepositLine>(
 
 /**
  * "+€0.30" for a charge, "−€0.10" for a refund — the sign always printed, so
- * the Deposits row reads as added to or taken off the items.
+ * the Bottle deposits row reads as added to or taken off the items.
  */
 export function formatDeposit(cents: number, currency: string): string {
 	const sign = cents < 0 ? "−" : "+";

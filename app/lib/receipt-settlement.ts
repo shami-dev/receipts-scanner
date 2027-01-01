@@ -8,21 +8,22 @@
  *   only reports the saving (`DESCONTO DIRETO`, `POUPANCA`), so taking it off
  *   again makes the item too cheap.
  * - **An amount between the subtotal and the total.** A discount on the whole
- *   receipt lowers what was spent. Card balance (`Desconto Cartao Utilizado`)
- *   is a way of paying, so what was spent is the amount before it.
+ *   receipt, or card balance (`Desconto Cartao Utilizado`). The model reads
+ *   balance as payment, with the total before it. Here it ends up a discount
+ *   as well: see {@link lessBalance}.
  *
  * The prompt asks the model to tell them apart (`extract.v3.md`, "Discounts"
  * and "Card balance"). This is the check behind it. A reading that adds up
- * keeps its money, unless one amount was filed as both card balance and a
- * discount. One that doesn't is tried again with the amounts in doubt left
+ * is kept, unless one amount was filed as both card balance and a discount,
+ * and only then is the balance taken off. One that doesn't is tried again with the amounts in doubt left
  * out, and the first version that adds up replaces it. No store is named: a
  * real discount, read correctly, only adds up with it taken off.
  *
  * Adding up is strong evidence, not proof, and it fails in two known ways:
  *
- * - Card balance filed only as `basketDiscountCents`, with the total after it,
- *   balances perfectly. Just the printed label says otherwise, which is why
- *   the model has a field of its own to put it in.
+ * - Card balance filed only as `basketDiscountCents`, with the total before it,
+ *   loses its discount: it reads like a savings summary. The model has a field
+ *   of its own to put it in, which prevents that.
  * - A second misreading of exactly the discount's size — the total read from a
  *   subtotal above the discounts, or a missed line — makes a real discount
  *   look like one never taken off, and review then shows no gap. None of the
@@ -104,9 +105,9 @@ function clearUntakenDiscount(line: CanonicalLine): CanonicalLine {
 /**
  * The versions of a reading worth trying, the likeliest first — which is the
  * reading as it stands, except when one printed amount was filed twice, as
- * both card balance and a basket discount.
+ * both card balance and a discount.
  *
- * Line discounts are the last thing given up. A savings total also filed as a
+ * Otherwise line discounts are the last thing given up. A savings total also filed as a
  * basket discount leaves two ways to add up, and the one to believe is the one
  * that keeps what was read under each item.
  */
@@ -124,6 +125,7 @@ function* readings(receipt: CanonicalReceipt): Generator<CanonicalReceipt> {
 	const lines = [receipt.items];
 	if (receipt.items.some((item) => item.discountCents !== 0)) {
 		lines.push(receipt.items.map(atPrintedPrice));
+		if (balance > 0 && lineDiscounts(receipt) === balance) lines.reverse();
 	}
 
 	for (const items of lines) {
@@ -153,6 +155,31 @@ function fileSavings(
 }
 
 /**
+ * Takes card balance off the total, as a discount on the whole receipt.
+ *
+ * What a store gives back on its card was never the user's own money, so
+ * spending it isn't spending. Money they loaded onto the card is, and isn't in
+ * here: the till prints that below the total, as the way it was paid.
+ */
+function lessBalance(receipt: CanonicalReceipt): CanonicalReceipt {
+	const balance = Math.abs(receipt.cardBalanceUsedCents ?? 0);
+	// More than the total is a misreading, and review shows the receipt as it is.
+	if (balance === 0 || balance > receipt.totalPaidCents) return receipt;
+	return {
+		...receipt,
+		totalPaidCents: receipt.totalPaidCents - balance,
+		basketDiscountCents: (receipt.basketDiscountCents ?? 0) + balance,
+	};
+}
+
+/**
+ * What a settled receipt charged, however it was paid. 0 is a coupon or a
+ * basket that was given away, and not one that card balance covered.
+ */
+export const chargedCents = (receipt: CanonicalReceipt): number =>
+	receipt.totalPaidCents + Math.abs(receipt.cardBalanceUsedCents ?? 0);
+
+/**
  * The reading that adds up, or the receipt untouched when none does — a gap
  * nothing here explains is for review to show, not for this to guess at.
  */
@@ -160,10 +187,12 @@ export function settleReceipt(read: CanonicalReceipt): CanonicalReceipt {
 	const receipt = { ...read, items: read.items.map(withoutStrayCardDiscount) };
 	for (const reading of readings(receipt)) {
 		if (!addsUp(reading)) continue;
-		return fileSavings(
-			{ ...reading, items: reading.items.map(clearUntakenDiscount) },
-			lineDiscounts(receipt),
+		return lessBalance(
+			fileSavings(
+				{ ...reading, items: reading.items.map(clearUntakenDiscount) },
+				lineDiscounts(receipt),
+			),
 		);
 	}
-	return receipt;
+	return lessBalance(receipt);
 }

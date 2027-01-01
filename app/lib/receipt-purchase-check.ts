@@ -62,7 +62,7 @@ export class NonPurchaseError extends Error {
  * Whether a scan should be refused outright rather than turned into a review.
  *
  * Only when Pass 2's "not a purchase" verdict is corroborated by nothing having
- * been paid: a promotional or informational slip prints no total, so Pass 1
+ * been charged, card balance included: a promotional or informational slip prints no total, so Pass 1
  * reads `totalPaidCents: 0`. A real receipt with a real amount paid is never
  * refused here — if Pass 2 is wrong about one, it still reaches review, where
  * the cue is dismissible. The two ways this can be wrong are not symmetric:
@@ -75,7 +75,7 @@ export class NonPurchaseError extends Error {
  */
 export function shouldRefuseAsNonPurchase(args: {
 	isPurchase: boolean;
-	totalPaidCents: number;
+	chargedCents: number;
 }): boolean {
-	return !args.isPurchase && args.totalPaidCents === 0;
+	return !args.isPurchase && args.chargedCents === 0;
 }

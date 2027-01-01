@@ -21,6 +21,8 @@ export type MadeUpReceipt = {
 	items: MadeUpItem[];
 	/** What is printed as paid, when that isn't what the items come to. */
 	totalCents?: number;
+	/** Paid with money the store gave back on its card. */
+	cardBalanceCents?: number;
 	currency?: string;
 	/** How long the scan takes. */
 	takesMs?: number;
@@ -66,7 +68,7 @@ function asRead(receipt: MadeUpReceipt): OpenAiReceipt {
 		loyaltySavingsCents: null,
 		reportedSavingsCents: null,
 		basketDiscountCents: null,
-		cardBalanceUsedCents: null,
+		cardBalanceUsedCents: receipt.cardBalanceCents ?? null,
 		items,
 	};
 }

@@ -76,7 +76,8 @@ describe("extractReceiptFromFile", () => {
 			"user",
 		);
 
-		expect(extracted.receipt.totalPaidCents).toBe(600);
+		expect(extracted.receipt.totalPaidCents).toBe(520);
+		expect(extracted.receipt.basketDiscountCents).toBe(80);
 		expect(extracted.receipt.items.map((i) => i.totalPriceCents)).toEqual([
 			400, 200,
 		]);

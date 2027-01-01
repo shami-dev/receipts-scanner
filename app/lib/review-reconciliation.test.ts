@@ -4,12 +4,10 @@ import type {
 	ExtractedReceiptItem,
 } from "~/lib/openai.server";
 import {
-	commitBasketDiscount,
 	commitTotalPaid,
 	createReceiptDraft,
 	removeItem,
 	removeItemDiscount,
-	updateBasketDiscountInput,
 	updateDepositInput,
 	updateItemPriceInput,
 	updateTotalPaidInput,
@@ -295,44 +293,45 @@ describe("reconcileDraft", () => {
 	});
 });
 
-describe("a receipt paid with store-card balance", () => {
+describe("a receipt paid with money the store gave back on its card", () => {
 	// Continente: water 0,89 with a reported-only POUPANCA 0,44 under it, a
-	// 0,10 deposit, and the 0,99 subtotal paid from card balance. The scan
-	// read the balance as a receipt discount and TOTAL A PAGAR 0,00 as the
-	// total.
-	const misread = extracted({
-		totalPaidCents: 0,
-		basketDiscountCents: 99,
-		depositCents: 10,
-		items: [
-			item({
-				unitPriceCents: 89,
-				grossPriceCents: 89,
-				discountCents: 44,
-				totalPriceCents: 45,
-			}),
-		],
-	});
-
-	it("doesn't add up as scanned", () => {
-		const result = reconcileDraft(draft(misread));
-		expect(result.discountCents).toBe(143);
-		expect(result.matches).toBe(false);
-	});
-
-	it("adds up once both discounts are cleared and the total corrected", () => {
-		let corrected = draft(misread);
-		corrected = commitBasketDiscount(updateBasketDiscountInput(corrected, ""));
-		corrected = removeItemDiscount(corrected, 0);
-		corrected = commitTotalPaid(updateTotalPaidInput(corrected, "0.99"));
-		const result = reconcileDraft(corrected);
-		expect(result).toMatchObject({
-			linesTotalCents: 89,
-			discountCents: 0,
+	// 0,10 deposit, and all of the 0,99 covered by card balance.
+	const scanned = (discountCents: number, rest = {}) =>
+		extracted({
+			totalPaidCents: 0,
+			basketDiscountCents: 99,
 			depositCents: 10,
+			items: [
+				item({
+					unitPriceCents: 89,
+					grossPriceCents: 89,
+					discountCents,
+					totalPriceCents: 89 - discountCents,
+					...rest,
+				}),
+			],
+		});
+
+	it("adds up once a saving taken off twice is cleared", () => {
+		const misread = draft(scanned(44));
+		expect(reconcileDraft(misread).matches).toBe(false);
+		expect(reconcileDraft(removeItemDiscount(misread, 0))).toMatchObject({
+			linesTotalCents: -10,
+			discountCents: 99,
 			matches: true,
 			gapCents: 0,
 		});
+	});
+
+	it("still adds up, at no less than nothing, without an item that isn't food", () => {
+		const rest = removeItem(draft(scanned(0, { pantryRelevant: false })), 0);
+		expect(rest).toMatchObject({
+			totalPaidCents: 0,
+			totalPaidInput: "0.00",
+			basketDiscountCents: 10,
+			basketDiscountInput: "0.10",
+		});
+		expect(reconcileDraft(rest).matches).toBe(true);
 	});
 });
 
