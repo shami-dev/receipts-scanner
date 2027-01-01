@@ -4,6 +4,7 @@ import {
 	afterDrag,
 	type BesidePage,
 	downTo,
+	fitsPaper,
 	followAbove,
 	followBeside,
 	type PrintHabit,
@@ -97,7 +98,6 @@ describe("followAbove", () => {
 		stops: stopsAt(500),
 		open: null,
 		line: LINE,
-		isKnown: true,
 	};
 
 	it("starts at the items, with none of them being read yet", () => {
@@ -212,24 +212,26 @@ describe("afterDrag", () => {
 	it("ignores a finger that didn't hold still, and a look around", () => {
 		expect(afterDrag(2, at(3), PAPER, KNOWN)).toBeNull();
 		expect(afterDrag(6 * LINE, at(3), PAPER, KNOWN)).toBe("look");
-		// A store never seen is off by more, so more counts as a correction.
-		const guess = { ...KNOWN, isKnown: false };
-		expect(afterDrag(6 * LINE, at(3), PAPER, guess)).toMatchObject({
-			isKnown: true,
-		});
+		// At the top of the page nothing is being read yet.
+		expect(afterDrag(LINE, { ...at(0), now: null }, PAPER, KNOWN)).toBe("look");
+	});
+});
+
+describe("fitsPaper", () => {
+	const lines = { items: new Map(), total: 20 };
+	// The lines end 820px down.
+
+	it("is sure when there is paper left under the total", () => {
+		expect(fitsPaper(lines, { ...PAPER, bottom: 1100 }, KNOWN)).toBe(true);
 	});
 
-	it("isn't sure of a store by a drag before the items", () => {
-		const guess = { ...KNOWN, isKnown: false };
-		const top = { ...at(0), now: null };
-		expect(afterDrag(LINE, top, PAPER, guess)).toMatchObject({
-			isKnown: false,
-		});
-		expect(afterDrag(LINE, top, PAPER, KNOWN)).toBe("look");
+	it("isn't on half a receipt, or with most of the paper left over", () => {
+		expect(fitsPaper(lines, { ...PAPER, bottom: 700 }, KNOWN)).toBe(false);
+		expect(fitsPaper(lines, { ...PAPER, bottom: 2600 }, KNOWN)).toBe(false);
 	});
 });
 
 it("starts from a guess at a store it doesn't know", () => {
-	expect(printHabitOf("larkmoor").isKnown).toBe(false);
+	expect(printHabitOf("pennywren").isKnown).toBe(false);
 	expect(printHabitOf("mercadona").isKnown).toBe(true);
 });

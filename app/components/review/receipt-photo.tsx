@@ -1,20 +1,38 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { ExpandLine, UpDownLine } from "~/components/line-icons";
+import { ExpandLine } from "~/components/line-icons";
 import {
 	followPhoto,
 	type PhotoFollower,
 } from "~/components/review/photo-follower";
-import { findPaper, type PaperBounds } from "~/lib/paper-bounds";
+import { findPaper, findPrint, type PaperBounds } from "~/lib/paper-bounds";
 import type { PrintedLines } from "~/lib/photo-follow";
 import { readPaperBounds } from "~/lib/read-paper-bounds";
 
-/** How long "In place for …" stays. */
-const SAID_FOR_MS = 2400;
+/** The long side of the copies the paper and the print are looked for on. They
+ * are finer than for fitting a view: places are measured on one, and the other
+ * has to show letters. */
+const PAPER_SCAN = 320;
+const PRINT_SCAN = 800;
+/** Print this much narrower than the "paper" means that something light beside
+ * the paper was taken for a part of it. */
+const MUCH_NARROWER = 0.7;
+
+const widthOf = ({ left, right }: PaperBounds): number => right - left;
+
+/** The paper on the photo, or only its print where that is all there is to go by. */
+function findReceipt(image: HTMLImageElement) {
+	const paper = readPaperBounds(image, { find: findPaper, size: PAPER_SCAN });
+	const print = readPaperBounds(image, { find: findPrint, size: PRINT_SCAN });
+	return paper && !(print && widthOf(print) < MUCH_NARROWER * widthOf(paper))
+		? { paper, print: null }
+		: { paper: null, print };
+}
 
 /**
- * The photo of the receipt, which keeps the lines being read in view: over the
- * items as a strip that stays, or beside them where there is room. Dragging it
- * puts it right, and a tap opens the whole of it. On a phone the border under it
+ * The photo of the receipt, as wide as its paper: over the items as a strip that
+ * stays, or beside them where there is room. It keeps the lines being read in
+ * view where it knows their place. It can be dragged and pinched, and a tap
+ * opens the whole of it. On a phone the border under it
  * can be dragged, to share the screen between photo and items (`photo-split.ts`).
  *
  * React only puts the parts on the page. `followPhoto` moves them, straight on
@@ -49,18 +67,18 @@ export function ReceiptPhoto({
 	const filmRef = useRef<HTMLDivElement>(null);
 	const imageRef = useRef<HTMLImageElement>(null);
 	const lightRef = useRef<HTMLElement>(null);
-	const hintRef = useRef<HTMLParagraphElement>(null);
 	const cornerRef = useRef<HTMLButtonElement>(null);
 	const handleRef = useRef<HTMLHRElement>(null);
 	const [status, setStatus] = useState<"loading" | "loaded" | "failed">(
 		"loading",
 	);
-	const [paper, setPaper] = useState<PaperBounds | null>(null);
-	const [isLinedUp, setIsLinedUp] = useState(false);
+	const [found, setFound] = useState<{
+		paper: PaperBounds | null;
+		print: PaperBounds | null;
+	}>({ paper: null, print: null });
 
 	const onLoad = (image: HTMLImageElement) => {
-		// On a finer copy than for fitting a view to it: places are measured on it.
-		setPaper(readPaperBounds(image, { find: findPaper, size: 320 }));
+		setFound(findReceipt(image));
 		setStatus("loaded");
 	};
 	// The browser can be done with a photo that came with the page before
@@ -76,29 +94,27 @@ export function ReceiptPhoto({
 	const settings = {
 		chainKey,
 		lines,
-		paper,
+		...found,
 		openRow,
-		onLinedUp: () => setIsLinedUp(true),
 		onTap: onOpen,
 	};
 	const latest = useRef(settings);
 	latest.current = settings;
 	useEffect(() => {
-		const [frame, film, image, light, hint, corner, handle, rows] = [
+		const [frame, film, image, light, corner, handle, rows] = [
 			frameRef.current,
 			filmRef.current,
 			imageRef.current,
 			lightRef.current,
-			hintRef.current,
 			cornerRef.current,
 			handleRef.current,
 			rowsRef.current,
 		];
 		const bench = frame?.parentElement;
-		if (!(frame && film && image && light && hint && corner)) return;
+		if (!(frame && film && image && light && corner)) return;
 		if (!(handle && rows && bench)) return;
 		const follower = followPhoto(
-			{ frame, film, image, light, hint, corner, handle, rows, bench },
+			{ frame, film, image, light, corner, handle, rows, bench },
 			latest.current,
 		);
 		followerRef.current = follower;
@@ -109,12 +125,6 @@ export function ReceiptPhoto({
 	}, [rowsRef, followerRef]);
 	// Every render: what the rows show may have changed with it.
 	useEffect(() => followerRef.current?.update(latest.current));
-
-	useEffect(() => {
-		if (!isLinedUp) return;
-		const timer = window.setTimeout(() => setIsLinedUp(false), SAID_FOR_MS);
-		return () => window.clearTimeout(timer);
-	}, [isLinedUp]);
 
 	return (
 		<>
@@ -137,13 +147,6 @@ export function ReceiptPhoto({
 					/>
 					<i ref={lightRef} aria-hidden className="reading-light" />
 				</div>
-				<p ref={hintRef} aria-hidden className="shot-hint">
-					<UpDownLine className="size-4" />
-					Drag into place
-				</p>
-				<output className="shot-hint" data-on={isLinedUp || undefined}>
-					{isLinedUp && `In place for ${storeName}`}
-				</output>
 				{status !== "loaded" && (
 					<p className="shot-wait">
 						{status === "loading"

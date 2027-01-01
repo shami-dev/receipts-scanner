@@ -331,7 +331,7 @@
 		background: var(--table);
 		box-shadow: 0 6px 14px -4px rgb(2 12 32 / 0.45);
 		cursor: grab;
-		touch-action: pinch-zoom;
+		touch-action: none;
 		user-select: none;
 
 		&:active {
@@ -346,7 +346,7 @@
 		z-index: 3;
 		display: grid;
 		place-items: center;
-		height: 20px;
+		height: 12px;
 		margin: 0;
 		overflow: visible;
 		border: 0;
@@ -359,9 +359,9 @@
 
 		&::before {
 			content: "";
-			width: 44px;
-			height: 5px;
-			border-radius: 3px;
+			width: 40px;
+			height: 4px;
+			border-radius: 2px;
 			background: var(--role-ink);
 			opacity: 0.55;
 			transition: opacity 0.15s;
@@ -369,7 +369,7 @@
 		&::after {
 			content: "";
 			position: absolute;
-			inset: -20px 0 -6px;
+			inset: -24px 0 -8px;
 		}
 		&:hover::before,
 		&[data-held]::before {
@@ -439,32 +439,6 @@
 				rgb(7 12 23 / 0.34) calc(50% + var(--line, 20px) * 3)
 			);
 		}
-		&[data-on] {
-			opacity: 1;
-		}
-	}
-	.shot-hint {
-		position: absolute;
-		bottom: 8px;
-		left: 50%;
-		z-index: 2;
-		translate: -50% 0;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		height: 32px;
-		padding: 0 14px 0 10px;
-		border-radius: 16px;
-		background: rgb(7 12 23 / 0.9);
-		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3);
-		color: #ffffff;
-		font-size: 0.875rem;
-		font-weight: 500;
-		white-space: nowrap;
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.2s;
-
 		&[data-on] {
 			opacity: 1;
 		}

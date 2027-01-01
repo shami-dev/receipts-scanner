@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	detectPaperBounds,
 	findPaper,
+	findPrint,
 	otsuThreshold,
 	toLuminance,
 } from "./paper-bounds";
@@ -148,5 +149,32 @@ describe("findPaper", () => {
 
 	it("gives up on low contrast as well", () => {
 		expect(findPaper(new Uint8Array(10_000).fill(LIGHT), 100, 100)).toBeNull();
+	});
+});
+
+describe("findPrint", () => {
+	/** Lines of "letters" from `x0` to `x1`, on a table as light as the paper. */
+	const printed = (x0: number, x1: number, rows = 60) => {
+		const gray = new Uint8Array(200 * 300).fill(LIGHT);
+		for (let line = 0; line < rows; line++) {
+			for (let x = x0; x < x1; x += 4) {
+				gray[(20 + line * 4) * 200 + x] = DARK;
+			}
+		}
+		return gray;
+	};
+
+	it("finds the width of the print where the paper doesn't stand out", () => {
+		const gray = printed(60, 140);
+		expect(findPaper(gray, 200, 300)).toMatchObject({ left: 0, right: 1 });
+		const print = findPrint(gray, 200, 300);
+		expect(print?.left).toBeCloseTo(0.27, 1);
+		expect(print?.right).toBeCloseTo(0.72, 1);
+	});
+
+	it("says nothing with little print, or print all across", () => {
+		expect(findPrint(printed(60, 140, 5), 200, 300)).toBeNull();
+		expect(findPrint(printed(4, 196), 200, 300)).toBeNull();
+		expect(findPrint(new Uint8Array(6e4).fill(LIGHT), 200, 300)).toBeNull();
 	});
 });
