@@ -2,8 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** Accounts to try things out in are for previews: never for the real app. */
 
-const { signUpEmail } = vi.hoisted(() => ({ signUpEmail: vi.fn() }));
-vi.mock("~/lib/auth.server", () => ({ auth: { api: { signUpEmail } } }));
+const { signUpEmail, signOut, createVerificationValue } = vi.hoisted(() => ({
+	signUpEmail: vi.fn(),
+	signOut: vi.fn(async () => ({
+		headers: new Headers({ "Set-Cookie": "session=" }),
+	})),
+	createVerificationValue: vi.fn(async () => undefined),
+}));
+vi.mock("~/lib/auth.server", () => ({
+	auth: {
+		api: { signUpEmail, signOut },
+		$context: Promise.resolve({ internalAdapter: { createVerificationValue } }),
+	},
+}));
 vi.mock("~/lib/demo.server", () => ({
 	withDemoEnded: async (headers: Headers) => headers,
 }));
@@ -102,5 +113,27 @@ describe("/demo/try", () => {
 		expect(response.headers.get("Location")).toBe("/upload");
 		expect(addSampleReceipts).not.toHaveBeenCalled();
 		expect(addSampleReviews).not.toHaveBeenCalled();
+	});
+
+	it("opens the link from a reset email, signed out, when asked to", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers({ "Set-Cookie": "session=1" }),
+			response: { user: { id: "new" } },
+		});
+		const response = await open("?page=password");
+		const link = response.headers.get("Location") ?? "";
+		const token =
+			/^http:\/\/localhost\/api\/auth\/reset-password\/([^/?]+)\?/.exec(
+				link,
+			)?.[1];
+		expect(createVerificationValue).toHaveBeenCalledWith(
+			expect.objectContaining({
+				identifier: `reset-password:${token}`,
+				value: "new",
+			}),
+		);
+		expect(response.headers.get("Set-Cookie")).toBe("session=");
 	});
 });

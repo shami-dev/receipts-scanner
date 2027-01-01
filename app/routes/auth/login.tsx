@@ -1,14 +1,14 @@
-import { data, Link, redirect } from "react-router";
-import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
-import { FlashToast } from "~/components/ui/flash-toast";
+import { Link, redirect } from "react-router";
+import { AuthForm } from "~/components/auth/auth-form";
+import { AUTH_SECOND_BUTTON, AuthPaper } from "~/components/auth/auth-paper";
 import { auth } from "~/lib/auth.server";
-import { readAuthRefusal } from "~/lib/auth-error.server";
+import { readAuthRefusal, refuse } from "~/lib/auth-error.server";
+import { findFieldErrors, readAuthField } from "~/lib/auth-fields";
 import {
 	authRateLimitedResponse,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
 import { withDemoEnded } from "~/lib/demo.server";
-import { readFlash } from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
 
 import type { Route } from "./+types/login";
@@ -17,25 +17,12 @@ export function meta() {
 	return [{ title: "Sign in · Receipts Scanner" }];
 }
 
-/** The one flash that lands here: a password reset's success. */
-export async function loader({ request }: Route.LoaderArgs) {
-	const { toast, headers } = await readFlash(request);
-	return data({ toast }, { headers });
-}
-
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await readFormData(request);
-	const email = formData.get("email");
-	const password = formData.get("password");
-
-	if (
-		typeof email !== "string" ||
-		!email ||
-		typeof password !== "string" ||
-		!password
-	) {
-		return data({ error: "Enter your email and password" }, { status: 400 });
-	}
+	const fields = findFieldErrors("login", formData);
+	if (fields) return refuse({ fields }, 400);
+	const email = readAuthField(formData, "email");
+	const password = readAuthField(formData, "password");
 
 	const attempt = await consumeAuthAttempt(request, "sign_in", email);
 	if (!attempt.allowed) {
@@ -56,102 +43,25 @@ export async function action({ request }: Route.ActionArgs) {
 	} catch (error) {
 		const refusal = readAuthRefusal(
 			error,
-			"Couldn't sign you in. Check your email and password.",
+			"Couldn't sign you in. Try again in a moment.",
 		);
-		if (refusal) {
-			return data({ error: refusal.message }, { status: refusal.status });
-		}
+		if (refusal) return refuse(refusal.answer, refusal.status);
 		throw error;
 	}
 }
 
-/** Emptied after a failed attempt; the email stays as typed. */
-const CLEAR_ON_FAILURE = ["password"] as const;
-
-export default function Login({
-	loaderData,
-	actionData,
-}: Route.ComponentProps) {
-	const isSubmitting = useAuthPending();
-
+export default function Login({ actionData }: Route.ComponentProps) {
 	return (
-		<div className="flex min-h-screen items-center justify-center p-4">
-			<FlashToast toast={loaderData.toast} />
-			<div className="card w-full max-w-md bg-base-100 shadow-xl">
-				<div className="card-body">
-					<h1 className="card-title text-2xl">Sign in</h1>
-					<p className="text-base-content/70">
-						Sign in to your Receipts Scanner account
-					</p>
-
-					<AuthForm
-						result={actionData}
-						pending={isSubmitting}
-						clearFields={CLEAR_ON_FAILURE}
-						focusField="password"
-					>
-						<div className="flex flex-col gap-2">
-							<label
-								className="font-medium text-sm text-base-content"
-								htmlFor="email"
-							>
-								Email
-							</label>
-							<input
-								id="email"
-								name="email"
-								type="email"
-								placeholder="you@example.com"
-								className="input input-bordered w-full"
-								required
-								autoComplete="email"
-							/>
-						</div>
-
-						<div className="flex flex-col gap-2">
-							<label
-								className="font-medium text-sm text-base-content"
-								htmlFor="password"
-							>
-								Password
-							</label>
-							<input
-								id="password"
-								name="password"
-								type="password"
-								className="input input-bordered w-full"
-								required
-								autoComplete="current-password"
-							/>
-							<div>
-								<Link
-									to="/forgot-password"
-									className="link link-hover text-sm text-base-content/70"
-								>
-									Forgot password?
-								</Link>
-							</div>
-						</div>
-
-						<div className="card-actions mt-6 flex flex-col gap-2">
-							<button
-								type="submit"
-								className="btn btn-primary w-full"
-								disabled={isSubmitting}
-							>
-								{isSubmitting ? (
-									<span className="loading loading-spinner loading-sm" />
-								) : (
-									"Sign in"
-								)}
-							</button>
-							<Link to="/register" className="btn btn-ghost w-full text-center">
-								Don&apos;t have an account? Create account
-							</Link>
-						</div>
-					</AuthForm>
-				</div>
-			</div>
-		</div>
+		<AuthPaper title="Sign in">
+			<AuthForm
+				kind="login"
+				answer={actionData}
+				button="Sign in"
+				pendingButton="Signing in…"
+			/>
+			<Link to="/forgot-password" className={`btn ${AUTH_SECOND_BUTTON}`}>
+				Forgot password?
+			</Link>
+		</AuthPaper>
 	);
 }

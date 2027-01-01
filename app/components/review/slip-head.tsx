@@ -146,7 +146,6 @@ function HeadFields({
 				 * corner stores are typed freely. */}
 				<Combobox
 					id="store-name"
-					isCell
 					value={store.name}
 					options={KNOWN_CHAIN_NAMES}
 					onChange={(name) => actions.setStoreField("name", name)}

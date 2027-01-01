@@ -172,12 +172,10 @@ export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 		return (
 			// `contain-inline-size` for the filename, as in `ZoomablePreview`.
 			<div className="flex flex-col gap-3 contain-inline-size">
-				<div className="rounded-box border border-base-content/20 bg-wash px-4 py-6 text-sm text-base-content/70">
+				<div className="rounded-key border border-rule bg-quiet px-4 py-6 text-sm">
 					No preview for this file.
 				</div>
-				<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
-					{filename}
-				</span>
+				<span className="min-w-0 truncate font-mono text-sm">{filename}</span>
 			</div>
 		);
 	}
@@ -545,13 +543,13 @@ function ZoomablePreview({
 				</div>
 
 				{status === "loading" && (
-					<output className="skeleton absolute inset-0 grid place-items-center rounded-box">
-						<span className="loading loading-spinner loading-md text-base-content/40" />
+					<output className="absolute inset-0 rounded-key bg-quiet">
+						<span className="load-line absolute inset-x-0 top-0 h-[5px]" />
 						<span className="sr-only">Loading the receipt photo…</span>
 					</output>
 				)}
 				{status === "error" && (
-					<div className="absolute inset-0 grid place-items-center rounded-box border border-base-content/20 bg-wash px-4 text-center text-sm text-base-content/70">
+					<div className="absolute inset-0 grid place-items-center rounded-key border border-rule bg-quiet px-4 text-center text-sm">
 						Couldn't load the photo.
 					</div>
 				)}

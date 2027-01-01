@@ -30,8 +30,6 @@ interface ProductInputProps {
 	/** The products that aren't on the list but can be picked (`addedProductsOn`). */
 	added: readonly ProductChoice[];
 	onPick: (product: ProductChoice) => void;
-	/** With the label inside the field, as the open receipt has them all. */
-	isCell?: boolean;
 }
 
 /** One line of the list: a product, or the typed name to add as one. */
@@ -78,7 +76,6 @@ export function ProductInput({
 	product,
 	added,
 	onPick,
-	isCell = false,
 }: ProductInputProps) {
 	const id = productFieldId(index);
 	const input = useRef<HTMLInputElement>(null);
@@ -138,15 +135,8 @@ export function ProductInput({
 	};
 
 	return (
-		<div className={isCell ? "cell col-span-full" : "flex flex-col gap-2"}>
-			<label
-				htmlFor={id}
-				className={
-					isCell ? undefined : "text-sm font-medium text-base-content/70"
-				}
-			>
-				Product
-			</label>
+		<div className="cell col-span-full">
+			<label htmlFor={id}>Product</label>
 			<Autocomplete.Root
 				items={choices}
 				filter={null}
@@ -178,14 +168,12 @@ export function ProductInput({
 				<ComboboxInput
 					ref={input}
 					id={id}
-					isCell={isCell}
 					autoComplete="off"
 					autoCapitalize="off"
 					spellCheck={false}
 					enterKeyHint="done"
 					placeholder="Type a few letters"
 					clearLabel="Clear product"
-					triggerLabel="Show products"
 					onFocus={(event: FocusEvent<HTMLInputElement>) => {
 						event.currentTarget.select();
 						setOpen(true);
@@ -214,7 +202,7 @@ export function ProductInput({
 								{(choice: Choice) => (
 									<div key={`${choice.isNew}:${choice.product.name}`}>
 										{choice.isNew && found.length > 0 && (
-											<div aria-hidden className="my-1 h-px bg-hairline" />
+											<div aria-hidden className="my-1 h-px bg-rule" />
 										)}
 										<Autocomplete.Item
 											value={choice}

@@ -1,173 +1,107 @@
-import { data, Link, useSearchParams } from "react-router";
-import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
+import { Link, redirect, useLocation } from "react-router";
+import { AuthForm } from "~/components/auth/auth-form";
+import {
+	AUTH_BUTTON,
+	AuthPaper,
+	BackToSignIn,
+} from "~/components/auth/auth-paper";
 import { auth } from "~/lib/auth.server";
-import { readAuthRefusal } from "~/lib/auth-error.server";
-import { redirectWithToast } from "~/lib/flash.server";
+import { readAuthRefusal, refuse } from "~/lib/auth-error.server";
+import { findFieldErrors, readAuthField } from "~/lib/auth-fields";
 import { readFormData } from "~/lib/form-data.server";
+import { RESET_PASSWORD_PATH } from "~/lib/reset-link";
 
 import type { Route } from "./+types/reset-password";
 
-export function meta() {
-	return [{ title: "Reset password · Receipts Scanner" }];
+/**
+ * Which paper the address asks for. The link in the email is checked before it
+ * lands here: with the token when it is good, else with an `error`.
+ */
+function readAddress(search: string) {
+	const params = new URLSearchParams(search);
+	if (params.has("done")) return { paper: "done" } as const;
+	const token = params.get("token");
+	return token && !params.has("error")
+		? ({ paper: "form", token } as const)
+		: ({ paper: "expired" } as const);
+}
+
+const TITLES = {
+	form: "Set a new password",
+	done: "Password changed",
+	expired: "This link has expired",
+} as const;
+
+const EXPIRED = `${RESET_PASSWORD_PATH}?error=INVALID_TOKEN`;
+
+export function meta({ location }: Route.MetaArgs) {
+	const { paper } = readAddress(location.search);
+	return [{ title: `${TITLES[paper]} · Receipts Scanner` }];
 }
 
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await readFormData(request);
-	const newPassword = formData.get("newPassword");
-	const confirmPassword = formData.get("confirmPassword");
+	const fields = findFieldErrors("reset", formData);
+	if (fields) return refuse({ fields }, 400);
 	const token = formData.get("token");
-
-	if (typeof newPassword !== "string" || typeof confirmPassword !== "string") {
-		return data({ error: "Missing password" }, { status: 400 });
-	}
-
-	if (newPassword !== confirmPassword) {
-		return data({ error: "Passwords don't match" }, { status: 400 });
-	}
-
-	if (newPassword.length < 8) {
-		return data(
-			{ error: "Password must be at least 8 characters" },
-			{ status: 400 },
-		);
-	}
-
-	if (typeof token !== "string" || !token) {
-		return data(
-			{ error: "Missing reset link. Use the one from your email." },
-			{ status: 400 },
-		);
-	}
+	if (typeof token !== "string" || !token) return redirect(EXPIRED);
 
 	try {
 		await auth.api.resetPassword({
-			body: { newPassword, token },
+			body: { newPassword: readAuthField(formData, "password"), token },
 			headers: request.headers,
 		});
 	} catch (error) {
-		const refusal = readAuthRefusal(error, "Couldn't reset your password");
-		if (refusal) {
-			return data({ error: refusal.message }, { status: 400 });
-		}
+		const refusal = readAuthRefusal(
+			error,
+			"Couldn't save your password. Try again in a moment.",
+		);
+		if (refusal?.code === "INVALID_TOKEN") return redirect(EXPIRED);
+		if (refusal) return refuse(refusal.answer, 400);
 		throw error;
 	}
 
-	return redirectWithToast("/login", {
-		tone: "success",
-		picture: "saved",
-		title: "Password reset",
-		text: "Sign in with your new password.",
-	});
+	return redirect(`${RESET_PASSWORD_PATH}?done=1`);
 }
 
-/** Both emptied after a failed attempt, so neither is left half-typed. */
-const CLEAR_ON_FAILURE = ["newPassword", "confirmPassword"] as const;
-
 export default function ResetPassword({ actionData }: Route.ComponentProps) {
-	const [searchParams] = useSearchParams();
-	const token = searchParams.get("token");
-	const errorParam = searchParams.get("error");
-	const isSubmitting = useAuthPending();
+	const address = readAddress(useLocation().search);
+	const title = TITLES[address.paper];
 
-	if (errorParam === "INVALID_TOKEN") {
-		return (
-			<div className="flex min-h-screen items-center justify-center p-4">
-				<div className="card w-full max-w-md bg-base-100 shadow-xl">
-					<div className="card-body">
-						<h1 className="card-title text-2xl">Link invalid or expired</h1>
-						<p className="text-base-content/70">
-							This reset link is invalid or has expired. Request a new one
-							below.
-						</p>
-						<div className="card-actions mt-6 flex flex-col gap-2">
-							<Link
-								to="/forgot-password"
-								className="btn btn-primary w-full text-center"
-							>
-								Request new reset link
-							</Link>
-							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to sign in
-							</Link>
-						</div>
-					</div>
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<div className="flex min-h-screen items-center justify-center p-4">
-			<div className="card w-full max-w-md bg-base-100 shadow-xl">
-				<div className="card-body">
-					<h1 className="card-title text-2xl">Set new password</h1>
-					<p className="text-base-content/70">Enter your new password below.</p>
-
+	switch (address.paper) {
+		case "form":
+			return (
+				<AuthPaper key="form" title={title}>
 					<AuthForm
-						result={actionData}
-						pending={isSubmitting}
-						clearFields={CLEAR_ON_FAILURE}
-						focusField="newPassword"
-					>
-						<input type="hidden" name="token" value={token ?? ""} />
-
-						<div className="flex flex-col gap-2">
-							<label
-								className="font-medium text-sm text-base-content"
-								htmlFor="newPassword"
-							>
-								New password
-							</label>
-							<input
-								id="newPassword"
-								name="newPassword"
-								type="password"
-								placeholder="Min. 8 characters"
-								className="input input-bordered w-full"
-								required
-								minLength={8}
-								autoComplete="new-password"
-							/>
-						</div>
-
-						<div className="flex flex-col gap-2">
-							<label
-								className="font-medium text-sm text-base-content"
-								htmlFor="confirmPassword"
-							>
-								Confirm password
-							</label>
-							<input
-								id="confirmPassword"
-								name="confirmPassword"
-								type="password"
-								placeholder="Confirm your password"
-								className="input input-bordered w-full"
-								required
-								minLength={8}
-								autoComplete="new-password"
-							/>
-						</div>
-
-						<div className="card-actions mt-6 flex flex-col gap-2">
-							<button
-								type="submit"
-								className="btn btn-primary w-full"
-								disabled={isSubmitting}
-							>
-								{isSubmitting ? (
-									<span className="loading loading-spinner loading-sm" />
-								) : (
-									"Reset password"
-								)}
-							</button>
-							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to sign in
-							</Link>
-						</div>
-					</AuthForm>
-				</div>
-			</div>
-		</div>
-	);
+						kind="reset"
+						answer={actionData}
+						button="Save password"
+						pendingButton="Saving…"
+						token={address.token}
+					/>
+					<BackToSignIn />
+				</AuthPaper>
+			);
+		case "done":
+			return (
+				<AuthPaper key="done" title={title} note="Sign in with the new one.">
+					<Link to="/login" className={`btn ${AUTH_BUTTON}`}>
+						Sign in
+					</Link>
+				</AuthPaper>
+			);
+		case "expired":
+			return (
+				<AuthPaper
+					key="expired"
+					title={title}
+					note="Links work once, for an hour. Get a new one by email."
+				>
+					<Link to="/forgot-password" className={`btn ${AUTH_BUTTON}`}>
+						Email me a new link
+					</Link>
+					<BackToSignIn />
+				</AuthPaper>
+			);
+	}
 }

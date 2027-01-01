@@ -1,14 +1,22 @@
-import { type ReactNode, useEffect, useRef } from "react";
-import { Form, useNavigation } from "react-router";
-import { XCircleIcon } from "~/components/icons";
-import { Banner } from "~/components/ui/banner";
-
-/** What the account forms' actions return when an attempt fails. */
-export interface AuthActionResult {
-	error?: string;
-}
-
-const NO_FIELDS: readonly string[] = [];
+import {
+	type ReactNode,
+	type SubmitEvent,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { Form, Link, useNavigation } from "react-router";
+import {
+	AUTH_FIELDS,
+	type AuthAnswer,
+	type AuthField,
+	type AuthFormKind,
+	findFieldErrors,
+} from "~/lib/auth-fields";
+import { useAuthPages } from "./auth-pages";
+import { AUTH_BUTTON } from "./auth-paper";
+import { TextField } from "./field";
+import { PasswordField } from "./password-field";
 
 /**
  * True from submit until the action and, on success, the redirect's loaders
@@ -21,104 +29,204 @@ export function useAuthPending(): boolean {
 	return navigation.state !== "idle" && navigation.formMethod === "POST";
 }
 
-/**
- * Whether `result` is an action result this form hasn't reacted to yet, and a
- * failure. React Router hands back a new object for every action result, so a
- * second identical error is still a new result — the text can't tell them
- * apart, the object can. Keying on the object (not on `pending` flipping) also
- * means a stale error never counts again when a submission is abandoned for
- * another page.
- */
-export function isNewFailure(
-	result: AuthActionResult | undefined,
-	lastHandled: AuthActionResult | undefined,
-	pending: boolean,
-): boolean {
-	return !pending && Boolean(result?.error) && result !== lastHandled;
+/** What a form shows: an answer, less what was put right since. */
+export function withoutField(answer: AuthAnswer, field: AuthField): AuthAnswer {
+	const { [field]: _, ...fields } = answer.fields ?? {};
+	return { fields };
 }
 
 /**
- * The action's error, gone while the next attempt is in flight. Without that,
- * a second identical failure re-renders the banner unchanged: nothing on
- * screen moves. Unmounting it makes the next result appear fresh.
- *
- * The `role="alert"` region stays mounted and only its content comes and goes:
- * a live region has to exist before its text does, or some screen readers
- * never announce it. Assertive, because focus moves to a field in the same
- * commit and would cut a polite announcement short. `empty:hidden` keeps the
- * empty region out of the form's spacing.
+ * Which field takes the cursor after an answer. Either of a wrong pair can be
+ * the wrong one; it is the password more often, and it can't be read.
  */
-export function AuthFormError({
-	error,
-	pending,
+export function fieldToFocus(
+	kind: AuthFormKind,
+	{ fields, isWrongPair }: AuthAnswer,
+): AuthField | null {
+	if (isWrongPair) return "password";
+	return AUTH_FIELDS[kind].find((field) => fields?.[field]) ?? null;
+}
+
+function focusField(form: HTMLFormElement | null, field: AuthField | null) {
+	const input = field && form?.elements.namedItem(field);
+	if (!(input instanceof HTMLInputElement)) return;
+	input.focus();
+	if (field === "password") input.select();
+}
+
+/**
+ * The form of an account page. It says what is missing before anything is
+ * sent, and shows the action's answer: over the fields, or under the one it is
+ * about. What was typed stays while the page does, and a field's error goes as it is corrected.
+ */
+export function AuthForm({
+	kind,
+	answer,
+	button,
+	pendingButton,
+	token,
+	children,
 }: {
-	error: string | undefined;
-	pending: boolean;
+	kind: AuthFormKind;
+	/** The action's data, after an attempt that didn't go through. */
+	answer: AuthAnswer | undefined;
+	button: string;
+	/** What the button says while the form is on its way. */
+	pendingButton: string;
+	/** What an emailed link gave the right to. */
+	token?: string;
+	/** Between the fields and the button. */
+	children?: ReactNode;
 }) {
+	const formRef = useRef<HTMLFormElement>(null);
+	const { email, onEmail } = useAuthPages();
+	const isPending = useAuthPending();
+	// What changed since the last answer. A new answer is a new object, even if
+	// it says the same, and takes its place.
+	const [since, setSince] = useState<{
+		answer: AuthAnswer | undefined;
+		shown: AuthAnswer;
+	}>({ answer: undefined, shown: {} });
+	const shown = since.answer === answer ? since.shown : (answer ?? {});
+	const show = (next: AuthAnswer) => setSince({ answer, shown: next });
+
+	useEffect(() => {
+		if (answer) focusField(formRef.current, fieldToFocus(kind, answer));
+	}, [answer, kind]);
+
+	// Typed before the page's code was there, for the next page to start with.
+	useEffect(() => {
+		const input = formRef.current?.elements.namedItem("email");
+		if (input instanceof HTMLInputElement && input.value) onEmail(input.value);
+	}, [onEmail]);
+
+	const submit = (event: SubmitEvent<HTMLFormElement>) => {
+		if (isPending) return event.preventDefault();
+		const form = event.currentTarget;
+		const fields = findFieldErrors(kind, new FormData(form));
+		show(fields ? { fields } : {});
+		if (!fields) return;
+		event.preventDefault();
+		focusField(form, fieldToFocus(kind, { fields }));
+	};
+
+	const input = (event: { target: EventTarget }) => {
+		if (!(event.target instanceof HTMLInputElement)) return;
+		const { name } = event.target;
+		const field = AUTH_FIELDS[kind].find((each) => each === name);
+		if (!field) return;
+		if (field === "email") onEmail(event.target.value);
+		if (shown.error || shown.fields?.[field]) show(withoutField(shown, field));
+	};
+
+	const stateOf = (field: AuthField) => ({
+		error: shown.fields?.[field],
+		isMarked: Boolean(shown.fields?.[field] ?? shown.isWrongPair),
+	});
+
+	const fieldFor: Record<AuthField, ReactNode> = {
+		name: (
+			<TextField
+				key="name"
+				id="name"
+				label="Name"
+				type="text"
+				autoComplete="name"
+				autoCapitalize="words"
+				{...stateOf("name")}
+			/>
+		),
+		email: (
+			<TextField
+				key="email"
+				id="email"
+				label="Email"
+				type="email"
+				autoComplete={kind === "login" ? "username" : "email"}
+				autoCapitalize="none"
+				defaultValue={email}
+				{...stateOf("email")}
+				error={
+					shown.hasAccount ? (
+						<>
+							{shown.fields?.email}
+							<Link to="/login" className="pass-way">
+								Sign in
+							</Link>
+						</>
+					) : (
+						shown.fields?.email
+					)
+				}
+			/>
+		),
+		password: (
+			<PasswordField
+				key="password"
+				label={kind === "reset" ? "New password" : "Password"}
+				isNew={kind !== "login"}
+				isPending={isPending}
+				{...stateOf("password")}
+			/>
+		),
+	};
+
 	return (
-		<div role="alert" className="empty:hidden">
-			{error && !pending && (
-				<Banner
-					as="div"
-					tone="danger"
-					icon={<XCircleIcon aria-hidden className="h-5 w-5" />}
-					title={error}
-					className="w-fit max-w-full"
-				/>
+		<Form
+			ref={formRef}
+			method="post"
+			noValidate
+			onSubmit={submit}
+			onInput={input}
+		>
+			<AuthAlert
+				fieldError={AUTH_FIELDS[kind]
+					.map((field) => shown.fields?.[field])
+					.find(Boolean)}
+			>
+				{!isPending && shown.error}
+			</AuthAlert>
+			{token !== undefined && (
+				<input type="hidden" name="token" value={token} />
 			)}
-		</div>
+			{AUTH_FIELDS[kind].map((field) => fieldFor[field])}
+			{children}
+			<button
+				type="submit"
+				aria-busy={isPending || undefined}
+				className={`btn ${AUTH_BUTTON} ${isPending ? "cursor-progress opacity-70" : ""}`}
+			>
+				{isPending ? pendingButton : button}
+			</button>
+		</Form>
 	);
 }
 
-interface AuthFormProps {
-	/** The action's data: `{ error }` after a failed attempt. */
-	result: AuthActionResult | undefined;
-	/** True from submit until the action (and any redirect's loaders) settle. */
-	pending: boolean;
-	/** Fields emptied after a failed attempt — passwords, never the email. */
-	clearFields?: readonly string[];
-	/** The field that takes the cursor after a failed attempt. */
-	focusField: string;
-	children: ReactNode;
-}
-
 /**
- * The form shell shared by sign in, create account, forgot password and reset
- * password: shows the action error (see `AuthFormError`), and after a failed
- * attempt empties `clearFields` and puts the cursor in `focusField`.
+ * What is wrong with the attempt as a whole. The region stays when it is empty:
+ * it has to exist before its text does, or some screen readers never say it.
+ * Assertive, because focus moves to a field at the same moment and would cut a
+ * polite one short. A field's own error is under the field, and said here too:
+ * sent with Enter, the cursor is in that field already, and nothing would be.
  */
-export function AuthForm({
-	result,
-	pending,
-	clearFields = NO_FIELDS,
-	focusField,
+export function AuthAlert({
+	fieldError,
 	children,
-}: AuthFormProps) {
-	const formRef = useRef<HTMLFormElement>(null);
-	// Starts as the result already on screen at mount, so only a result that
-	// arrives afterwards counts.
-	const lastHandled = useRef(result);
-
-	// The fields are uncontrolled, so a failed attempt leaves whatever was typed
-	// in them; clear and focus them by name rather than lifting them into state.
-	// Everything else (the email, the name) stays as typed.
-	useEffect(() => {
-		if (!isNewFailure(result, lastHandled.current, pending)) return;
-		lastHandled.current = result;
-		const form = formRef.current;
-		if (!form) return;
-		for (const name of clearFields) {
-			const field = form.elements.namedItem(name);
-			if (field instanceof HTMLInputElement) field.value = "";
-		}
-		const target = form.elements.namedItem(focusField);
-		if (target instanceof HTMLInputElement) target.focus();
-	}, [result, pending, clearFields, focusField]);
-
+}: {
+	fieldError?: string;
+	children: ReactNode;
+}) {
 	return (
-		<Form ref={formRef} method="post" className="space-y-4">
-			<AuthFormError error={result?.error} pending={pending} />
-			{children}
-		</Form>
+		<div role="alert">
+			{fieldError && <p className="sr-only">{fieldError}</p>}
+			{children && (
+				<p className="pass-alert">
+					<span aria-hidden className="bang">
+						!
+					</span>
+					{children}
+				</p>
+			)}
+		</div>
 	);
 }

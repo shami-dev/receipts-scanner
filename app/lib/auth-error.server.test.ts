@@ -19,16 +19,40 @@ describe("readAuthRefusal", () => {
 
 		expect(error).not.toBeInstanceOf(APIError);
 		expect(readAuthRefusal(error, "Couldn't send the reset link")).toEqual({
-			message: "Enter a full email address, like you@example.com",
+			answer: {
+				fields: { email: "Enter a full email address, like you@example.com" },
+			},
 			status: 400,
+			code: "VALIDATION_ERROR",
 		});
 	});
 
-	it("keeps the message of any other refusal", () => {
-		const error = new APIError("UNAUTHORIZED", { message: "Wrong password" });
+	it("says what the page says for the refusals it knows", () => {
+		const refusal = (code: string) =>
+			readAuthRefusal(
+				new APIError("UNAUTHORIZED", { code, message: "Not our words" }),
+				"Couldn't sign you in",
+			)?.answer;
+
+		expect(refusal("INVALID_EMAIL_OR_PASSWORD")).toEqual({
+			error: "Wrong email or password",
+			isWrongPair: true,
+		});
+		expect(refusal("USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")).toEqual({
+			fields: { email: "This email has an account." },
+			hasAccount: true,
+		});
+	});
+
+	it("falls back for any other refusal, and passes its code on", () => {
+		const error = new APIError("UNAUTHORIZED", {
+			code: "INVALID_TOKEN",
+			message: "Invalid token",
+		});
 		expect(readAuthRefusal(error, "Couldn't sign you in")).toEqual({
-			message: "Wrong password",
+			answer: { error: "Couldn't sign you in" },
 			status: 401,
+			code: "INVALID_TOKEN",
 		});
 	});
 

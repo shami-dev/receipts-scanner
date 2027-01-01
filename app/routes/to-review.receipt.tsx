@@ -548,12 +548,15 @@ const AGAIN = { discard: "Discard again", later: "Keep again" } as const;
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
-		<RouteErrorBoundary
-			error={error}
-			title="Couldn't load this review"
-			description="If you were saving this receipt, it may already be saved — check your receipts first. Otherwise, open it again from To review."
-			to="/to-review"
-			label="Back to To review"
-		/>
+		<div className="desk p-6">
+			<RouteErrorBoundary
+				error={error}
+				title="Couldn't load this review"
+				description="If you were saving this receipt, it may already be saved — check your receipts first. Otherwise, open it again from To review."
+				to="/to-review"
+				label="Back to To review"
+				isPane
+			/>
+		</div>
 	);
 }

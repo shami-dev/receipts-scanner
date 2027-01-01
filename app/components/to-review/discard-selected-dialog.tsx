@@ -1,5 +1,9 @@
 import { useId, useRef } from "react";
-import { ModalDialog } from "~/components/ui/modal-dialog";
+import {
+	DIALOG_DANGER,
+	DIALOG_QUIET,
+	ModalDialog,
+} from "~/components/ui/modal-dialog";
 
 /** Asked only for several at once. One is discarded right away, with Undo. */
 export function DiscardSelectedDialog({
@@ -29,14 +33,14 @@ export function DiscardSelectedDialog({
 					<button
 						ref={cancelRef}
 						type="button"
-						className="btn btn-ghost h-12 rounded-key text-base"
+						className={`${DIALOG_QUIET} cursor-pointer`}
 						onClick={onCancel}
 					>
 						Cancel
 					</button>
 					<button
 						type="button"
-						className="btn h-12 rounded-key border-danger bg-danger font-semibold text-base text-white"
+						className={`${DIALOG_DANGER} cursor-pointer`}
 						onClick={onDiscard}
 					>
 						{`Discard ${count} receipts`}

@@ -77,7 +77,7 @@ export function DeleteAccount({
 					type="password"
 					required
 					autoComplete="current-password"
-					className="input h-13 w-full rounded-key border-rule bg-transparent text-ink"
+					className="focus-ring h-13 w-full rounded-key border border-rule bg-transparent px-3 text-base text-ink"
 				/>
 				<PaperError>{!isDeleting && result?.error}</PaperError>
 				<button

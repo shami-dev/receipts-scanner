@@ -34,6 +34,8 @@
 	--scene-dusk-floor: #7f93b8;
 	--scene-yellow: #ffe29a;
 	--scene-yellow-floor: #f0c768;
+	--scene-green: #cdebb0;
+	--scene-green-floor: #7fbf5a;
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme]) {
@@ -68,6 +70,8 @@
 	--scene-dusk-floor: #51678a;
 	--scene-yellow: #c08f2d;
 	--scene-yellow-floor: #9b7020;
+	--scene-green: #5b9650;
+	--scene-green-floor: #3f7338;
 }
 
 /* The pale background of `--hue`. */
@@ -834,6 +838,11 @@
 			--scene-sky: var(--scene-yellow);
 			--scene-floor: var(--scene-yellow-floor);
 			--horizon: calc(100% * 160 / 206);
+		}
+		&[data-scene="lost"] {
+			--scene-sky: var(--scene-green);
+			--scene-floor: var(--scene-green-floor);
+			--horizon: calc(100% * 150 / 206);
 		}
 	}
 }

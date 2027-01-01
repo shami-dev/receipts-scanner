@@ -82,7 +82,7 @@ export function TabBar({
 			data-tab-bar
 			aria-label="Pages"
 			inert={inert}
-			className={`fixed inset-x-0 bottom-0 flex h-[calc(66px+var(--safe-bottom))] border-hairline border-t bg-card px-[calc(2px+env(safe-area-inset-left,0px))] pb-(--safe-bottom) wide:hidden ${addOpen ? "z-60" : "z-40"}`}
+			className={`fixed inset-x-0 bottom-0 flex h-[calc(66px+var(--safe-bottom))] border-quiet border-t bg-card px-[calc(2px+env(safe-area-inset-left,0px))] pb-(--safe-bottom) wide:hidden ${addOpen ? "z-60" : "z-40"}`}
 		>
 			{first}
 			{second}
