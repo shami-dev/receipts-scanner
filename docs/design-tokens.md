@@ -296,6 +296,9 @@ the search comes first and works without signal once the page is there. The numb
   the answer fits over the keyboard. From `desk` the list and the answer stand side by side.
 - **One match is the answer at once**, and so is a name typed in full. A brand is found where the
   receipts print it; where they don't, the search says so and answers for the rest.
+- **The stores come first**, cheapest on top, right under the price: on the left from 860px of
+  room, and over the sizes on a phone. Picking a size on the shelf fades the other prices and
+  marks the cheapest of that size, and nothing moves.
 - **"Price here"** checks a price on the shelf against the same size first, then by the kilo or
   litre. Nothing typed there is saved.
 - **Yellow is the cheapest** (`price-rate[data-best]`), only where there is a clear one.
