@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { FoodPicture } from "~/components/food-picture";
 import { BackLine, GoLine, ReceiptLine } from "~/components/line-icons";
@@ -6,7 +7,8 @@ import { Answer } from "~/components/prices/answer";
 import { GroupRows, Roll, RowContent } from "~/components/prices/rows";
 import type { Find } from "~/components/prices/use-find";
 import { describeCount } from "~/lib/format";
-import { foundRow } from "~/lib/prices/answer-words";
+import { answerFor } from "~/lib/prices/answer";
+import { foundRow, priceRange } from "~/lib/prices/answer-words";
 import type { Hit } from "~/lib/prices/find";
 import { type FindView, MAX_LISTED } from "~/lib/prices/find-view";
 import { groupsOf } from "~/lib/prices/groups";
@@ -20,7 +22,7 @@ import { storeListHref } from "~/lib/receipts-link";
  */
 export const FindResults = (props: FindProps) => (
 	<>
-		<output className="sr-only">{statusOf(props.view)}</output>
+		<output className="sr-only">{statusOf(props)}</output>
 		<Results {...props} />
 	</>
 );
@@ -32,14 +34,48 @@ interface FindProps {
 	isBeside: boolean;
 }
 
-function statusOf(view: FindView): string {
+function statusOf({ view, book, isBeside }: FindProps): string {
 	if (view.kind === "ideas") return "";
-	return view.kind === "found"
-		? describeCount(view.count, "result")
-		: "Not on your receipts";
+	if (view.kind === "nothing") return "Not on your receipts";
+	const { picked, count } = view;
+	if (!picked || isBeside) return describeCount(count, "result");
+	const { thing, articles } = picked;
+	const { range, unit } = priceRange(answerFor(book, thing, articles));
+	return `${thing.name}, ${range} ${unit}`;
+}
+
+const rowId = (key: string): string => `found-${key}`;
+
+/**
+ * Picking a result takes the list away, and going back the button. By keyboard
+ * the focus goes on from what came in their place.
+ */
+function useKeptFocus(pickedKey: string | null) {
+	const backRef = useRef<HTMLButtonElement>(null);
+	const isByKeys = useRef(false);
+	const before = useRef(pickedKey);
+	useEffect(() => {
+		const was = before.current;
+		before.current = pickedKey;
+		if (was === pickedKey || !isByKeys.current) return;
+		isByKeys.current = false;
+		const next = was ? document.getElementById(rowId(was)) : backRef.current;
+		next?.focus({ preventScroll: true });
+	}, [pickedKey]);
+	return {
+		backRef,
+		/** A click that no finger or mouse made. */
+		note: ({ detail }: React.MouseEvent) => {
+			isByKeys.current = detail === 0;
+		},
+	};
 }
 
 function Results({ view, book, find, isBeside }: FindProps) {
+	const isPicked = view.kind === "found" && view.backTo !== null;
+	const { backRef, note } = useKeptFocus(
+		isPicked ? (view.picked?.thing.key ?? null) : null,
+	);
 	if (view.kind === "ideas") {
 		const { title, things } = view.ideas;
 		return (
@@ -57,8 +93,12 @@ function Results({ view, book, find, isBeside }: FindProps) {
 		<>
 			{backTo !== null && (
 				<button
+					ref={backRef}
 					type="button"
-					onClick={find.unpick}
+					onClick={(event) => {
+						note(event);
+						find.unpick();
+					}}
 					className="press-ink -ml-2 flex min-h-11 cursor-pointer items-center gap-1 rounded-key pr-3 pl-1 font-semibold text-ink"
 				>
 					<BackLine className="size-5" />
@@ -84,7 +124,10 @@ function Results({ view, book, find, isBeside }: FindProps) {
 								hit={hit}
 								book={book}
 								isOpen={isBeside && hit === picked}
-								onPick={find.pick}
+								onPick={(event) => {
+									note(event);
+									find.pick(hit.thing);
+								}}
 							/>
 						))}
 					</ul>
@@ -143,14 +186,15 @@ function Result({
 	hit: Hit;
 	book: PriceBook;
 	isOpen: boolean;
-	onPick: (thing: Thing) => void;
+	onPick: (event: React.MouseEvent) => void;
 }) {
 	return (
 		<li className="grid">
 			<button
+				id={rowId(thing.key)}
 				type="button"
 				aria-current={isOpen || undefined}
-				onClick={() => onPick(thing)}
+				onClick={onPick}
 				className="found-row cursor-pointer"
 			>
 				<RowContent

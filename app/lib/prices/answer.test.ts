@@ -24,6 +24,7 @@ import {
 	thingIn,
 	weighed,
 } from "./fixtures";
+import { sizeText } from "./rates";
 import type { PriceBook } from "./types";
 
 const answerIn = (book: PriceBook, name: string): Answer =>
@@ -286,6 +287,50 @@ describe("the price in front of you", () => {
 			title: "0.20/kg cheaper elsewhere",
 			text: "1.29/kg at Lantern, 1 Dec",
 		});
+	});
+
+	it("is a bag's for a kilo that is sold in one too", () => {
+		const potatoes = answerIn(
+			bookOf(
+				bought(
+					"2026-12-01",
+					"Lantern",
+					{ product: "Potatoes", printed: "BATATA 1KG", cents: 199 },
+					weighed("Potatoes", "BATATA", 900, 82),
+				),
+			),
+			"Potatoes",
+		);
+		const bag = potatoes.packs.find(({ size }) => size === 1000);
+		const loose = potatoes.packs.find(({ size }) => size === null);
+		expect(readFound(potatoes, "1.99", "1 kg", bag).size).toBe(1000);
+		expect(readFound(potatoes, "1.99", "1 kg").size).toBe(1000);
+		expect(readFound(potatoes, "0.90", "1 kg", loose).size).toBeNull();
+	});
+
+	it("is held against the price of one where no size is printed", () => {
+		const coffee = (store: string, cents: number) =>
+			bought("2026-12-01", store, {
+				product: "Coffee",
+				printed: "DELTA",
+				cents,
+			});
+		const answer = answerIn(
+			bookOf(coffee("Lantern", 399), coffee("Saffron", 299)),
+			"Coffee",
+		);
+		expect(canCheck(answer)).toBe(true);
+		expect(check("2.50", usualSize(answer, undefined), answer)).toMatchObject({
+			tone: "lower",
+			title: "Cheapest yet",
+			text: "0.49 less than at Saffron",
+		});
+	});
+
+	it("reads back any size it writes", () => {
+		for (const size of [330, 1000, 1125, 1500, 2272]) {
+			expect(readSize(sizeText(size, "ml"), "ml")).toBe(size);
+		}
 	});
 
 	it("reads what people type", () => {

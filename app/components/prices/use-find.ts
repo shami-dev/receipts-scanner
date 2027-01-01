@@ -75,7 +75,7 @@ export function useFind() {
 			isFindStart: isStart,
 			...own,
 		};
-		navigate(
+		return navigate(
 			{ search: findSearch(params, find) },
 			// A new list or answer is read from its top; one being typed stays.
 			{
@@ -114,11 +114,15 @@ export function useFind() {
 		follow(start);
 	}
 
-	function pick(next: string, item: string) {
+	async function pick(next: string, item: string) {
 		if (isSameTap()) return;
 		// Beside the list there is nothing to go back to: it is still there.
-		go({ text: next, item }, { replace: isDeskNow(), isPick: !isDeskNow() });
-		if (!isDeskNow()) inputRef.current?.blur();
+		if (isDeskNow()) return go({ text: next, item }, { replace: true });
+		movedAt.current = Date.now();
+		inputRef.current?.blur();
+		// What one goes back to is the list that was tapped.
+		if (isAhead) await follow(text);
+		go({ text: next, item }, { isPick: true });
 	}
 	function leave() {
 		if (isSameTap()) return;

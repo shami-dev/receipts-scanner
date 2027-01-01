@@ -333,12 +333,18 @@ export function readFound(
 	answer: Answer,
 	price: string,
 	sizeTyped: string,
+	held?: PackSize,
 ): Found {
 	const [{ article }] = answer.counted;
 	const size = readSize(sizeTyped, article.unit);
-	// A kilo of something that is also sold loose is the price on its sign.
+	// A kilo of something that is also sold loose is the price on its sign,
+	// unless it comes in bags of a kilo.
+	const has = (fits: (own: Article) => boolean) =>
+		answer.counted.some((offer) => fits(offer.article));
 	const isLoose =
-		size === 1000 && answer.counted.some((offer) => offer.article.isLoose);
+		size === 1000 &&
+		has((own) => own.isLoose) &&
+		(held?.size === null || !has((own) => own.size === 1000));
 	return { cents: readCents(price), size: isLoose ? null : size };
 }
 
@@ -363,7 +369,7 @@ export function verdictText(
 	const store = unbroken(known.article.store);
 	const day = unbroken(dayText(known.purchases[0].receipt.day, today));
 	const each = isLoose && per ? per.short : "";
-	const isSame = gap < 0.5;
+	const isSame = gap === 0;
 	const ofSize = isLoose
 		? " loose"
 		: size && answer.isRated

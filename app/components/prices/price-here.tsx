@@ -28,7 +28,7 @@ export function PriceHere({
 
 	const size =
 		own && own.over === held?.key ? own.size : usualSize(answer, held);
-	const found = readFound(answer, price, size);
+	const found = readFound(answer, price, size, held);
 	const verdict = checkPrice(answer, found);
 	const words = verdict && verdictText(answer, verdict, found, today);
 	return (

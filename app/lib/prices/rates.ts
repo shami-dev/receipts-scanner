@@ -65,10 +65,10 @@ const PLAIN_DAYS = 300;
 export const dayText = (day: number, today: number): string =>
 	today - day <= PLAIN_DAYS ? dayMonth(day) : `${dayMonth(day)} ${yearOf(day)}`;
 
-/** "400 ml", "1.5 l", "0.5 kg" stays "500 g", "12 pieces". */
+/** "400 ml", "1.5 l", "0.5 kg" stays "500 g", "12 pieces". To be read back. */
 export function sizeText(size: number, unit: Article["unit"]): string {
 	if (unit === "piece") return `${size} ${size === 1 ? "piece" : "pieces"}`;
 	return size < 1000
 		? `${size} ${unit}`
-		: `${Number((size / 1000).toFixed(2))} ${unit === "ml" ? "l" : "kg"}`;
+		: `${Number((size / 1000).toFixed(3))} ${unit === "ml" ? "l" : "kg"}`;
 }

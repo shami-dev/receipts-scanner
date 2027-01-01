@@ -294,7 +294,7 @@ export function checkPrice(
 	{ counted, isRated }: Answer,
 	{ cents, size }: Found,
 ): Verdict | null {
-	if (cents <= 0 || size === 0) return null;
+	if (cents <= 0) return null;
 	if (!isRated) {
 		const known = lowest(counted, ({ price }) => price);
 		return {
@@ -306,6 +306,7 @@ export function checkPrice(
 			better: null,
 		};
 	}
+	if (size === 0) return null;
 	const { unit } = counted[0].article;
 	const here = rateOf({ isLoose: size === null, size, unit }, cents);
 	const same = counted.filter(({ article }) =>
@@ -325,7 +326,9 @@ export function checkPrice(
 		known,
 		isSameSize: same.length > 0,
 		by: here / known.rate - 1,
-		gap: size === null ? gap : (gap * size) / (unit === "piece" ? 12 : 1000),
+		gap: Math.round(
+			size === null ? gap : (gap * size) / (unit === "piece" ? 12 : 1000),
+		),
 		isLowest: here <= best.rate * 1.005,
 		better: isBetter ? { offer: best, less: 1 - best.rate / here } : null,
 	};
