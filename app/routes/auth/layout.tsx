@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import type { AuthPages } from "~/components/auth/auth-pages";
 import { SideReceipts } from "~/components/auth/side-receipts";
+import { FoodPicture } from "~/components/food-picture";
 import { Belt } from "~/components/site/belt";
 import { SiteHeader } from "~/components/site/site-header";
 import { guestOnlyMiddleware } from "~/lib/auth-middleware.server";
-import type { FoodPicture } from "~/lib/foods";
+import type { FoodPicture as FoodPictureName } from "~/lib/foods";
 
 import type { Route } from "./+types/layout";
 
@@ -57,7 +58,7 @@ const GROCERIES = [
 	"melon",
 	"doughnut",
 	"peach",
-] as const satisfies readonly FoodPicture[];
+] as const satisfies readonly FoodPictureName[];
 
 /** Swaps what comes after the form: the other way in. */
 const OTHER_WAY: Record<string, { ask: string; to: string; label: string }> = {
@@ -89,7 +90,11 @@ export default function AuthLayout() {
 		<div className="flex min-h-dvh flex-col overflow-x-clip bg-band">
 			<SiteHeader />
 			<main className="flex-1 pt-3 wide:pt-10">
-				<Belt foods={GROCERIES} step={Math.max(0, PAGES.indexOf(pathname))} />
+				<Belt step={Math.max(0, PAGES.indexOf(pathname))}>
+					{GROCERIES.map((name) => (
+						<FoodPicture key={name} name={name} />
+					))}
+				</Belt>
 				<div className="pass-row">
 					<SideReceipts side="left" />
 					<Outlet context={pages} />

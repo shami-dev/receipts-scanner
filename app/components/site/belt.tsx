@@ -1,24 +1,19 @@
-import { FoodPicture } from "~/components/food-picture";
-import type { FoodPicture as FoodPictureName } from "~/lib/foods";
+import type { ReactNode } from "react";
 
 /**
- * Groceries on a belt, over the metal bar that the page's papers come out of.
- * `step` moves them on by one.
+ * Drawings that stand on a belt, over the metal bar that the page's papers come
+ * out of. `step` moves them on by one.
  */
 export function Belt({
-	foods,
 	step = 0,
+	children,
 }: {
-	foods: readonly FoodPictureName[];
 	step?: number;
+	children: ReactNode;
 }) {
 	return (
 		<div aria-hidden className="belt">
-			<div style={{ translate: `${step * -58}px 0` }}>
-				{foods.map((name) => (
-					<FoodPicture key={name} name={name} />
-				))}
-			</div>
+			<div style={{ translate: `${step * -58}px 0` }}>{children}</div>
 			<i className="metal-bar" />
 		</div>
 	);

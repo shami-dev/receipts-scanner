@@ -14,16 +14,18 @@ const GROUPS = [
 ] as const satisfies readonly FoodGroup[];
 
 /**
- * The barcode at the foot of our papers, in the colours of the food groups.
- * `filled` prints only the first part of it, from 0 to 1, and leaves the rest
- * blank: how far a new password is.
+ * The barcode at the foot of our papers, in the colours of the food groups, or
+ * all in the one of `group`. `filled` prints only the first part of it, from 0
+ * to 1, and leaves the rest blank: how far a new password is.
  */
 export function Barcode({
 	count,
+	group,
 	filled = 1,
 	className = "",
 }: {
 	count: number;
+	group?: FoodGroup;
 	filled?: number;
 	className?: string;
 }) {
@@ -37,7 +39,7 @@ export function Barcode({
 						flexGrow: STRIPES[index % STRIPES.length],
 						background:
 							index < Math.round(count * filled)
-								? stripeColor(index, count)
+								? FOOD_GROUP_COLOR[group ?? groupAt(index, count)]
 								: "var(--role-quiet)",
 					}}
 				/>
@@ -47,7 +49,5 @@ export function Barcode({
 }
 
 /** One group after the other, each as many stripes as the next. */
-function stripeColor(index: number, count: number): string {
-	const group = GROUPS[Math.floor((index / count) * GROUPS.length)] ?? "other";
-	return FOOD_GROUP_COLOR[group];
-}
+const groupAt = (index: number, count: number): FoodGroup =>
+	GROUPS[Math.floor((index / count) * GROUPS.length)] ?? "other";

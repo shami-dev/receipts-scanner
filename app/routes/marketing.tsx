@@ -1,15 +1,14 @@
-import type { ReactNode } from "react";
 import { data, Link } from "react-router";
-import {
-	CameraIcon,
-	EnvelopeIcon,
-	FileIcon,
-	type Icon,
-} from "~/components/icons";
-import { HeroScheme } from "~/components/marketing/hero-scheme";
+import { FoodPicture } from "~/components/food-picture";
+import { Answers } from "~/components/marketing/answers";
+import { Scanner } from "~/components/marketing/scanner";
+import { Barcode } from "~/components/site/barcode";
+import { type Maker, MakerLogo, SceneDrawing } from "~/components/site/drawing";
+import { SiteFooter } from "~/components/site/site-footer";
+import { SignInLink, SiteHeader } from "~/components/site/site-header";
 import { FlashToast } from "~/components/ui/flash-toast";
-import { auth } from "~/lib/auth.server";
 import { readFlash } from "~/lib/flash.server";
+import { isSignedIn } from "~/lib/is-signed-in.server";
 import { DAILY_LIMITS } from "~/lib/rate-limit.server";
 import type { Route } from "./+types/marketing";
 
@@ -25,20 +24,20 @@ export function meta(_: Route.MetaArgs) {
 }
 
 /**
- * Public, so no `requireUserMiddleware`: a session only swaps the header's
- * Sign in / Create account for Open dashboard, and leaves the demo out. The
+ * Public, so no `requireUserMiddleware`: a session only swaps Sign in and
+ * Create account for the dashboard, and leaves the demo out. The
  * scan allowance comes from the limiter itself, so the page can't promise a
  * number the app doesn't keep. The one flash that lands here is a deleted
  * account's.
  */
 export async function loader({ request }: Route.LoaderArgs) {
-	const [session, { toast, headers }] = await Promise.all([
-		auth.api.getSession({ headers: request.headers }),
+	const [signedIn, { toast, headers }] = await Promise.all([
+		isSignedIn(request),
 		readFlash(request),
 	]);
 	return data(
 		{
-			signedIn: session !== null,
+			signedIn,
 			dailyScans: DAILY_LIMITS.receipt_upload,
 			toast,
 		},
@@ -48,75 +47,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 const REPO_URL = "https://github.com/shami-dev/receipts-scanner";
 
-/** Every section's frame: the page's one content width and side inset. */
-function Container({ children }: { children: ReactNode }) {
-	return (
-		<div className="mx-auto w-full max-w-7xl px-4 sm:px-8">{children}</div>
-	);
-}
+const MAIN_BUTTON =
+	"btn-primary focus-ring h-13 rounded-key px-6 font-semibold text-[1.0625rem]";
 
-function SectionIntro({ title, lead }: { title: string; lead: string }) {
-	return (
-		<div className="mb-8 flex max-w-160 flex-col gap-3 sm:mb-12 sm:gap-4">
-			<h2 className="text-balance font-semibold text-2xl tracking-[-0.01em] sm:text-3xl">
-				{title}
-			</h2>
-			<p className="text-pretty text-base text-base-content/70 sm:text-lg">
-				{lead}
-			</p>
-		</div>
-	);
-}
-
-function IconTile({ icon: Glyph }: { icon: Icon }) {
-	return (
-		<span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-wash text-primary-ink">
-			<Glyph aria-hidden className="h-5 w-5" />
-		</span>
-	);
-}
-
-function Header({ signedIn }: { signedIn: boolean }) {
-	return (
-		<header className="sticky top-0 z-10 border-hairline border-b bg-base-100">
-			<Container>
-				<nav
-					aria-label="Main"
-					className="flex h-14 items-center justify-between gap-4"
-				>
-					<Link
-						to="/"
-						className="focus-ring whitespace-nowrap rounded-field font-semibold text-base tracking-[-0.01em]"
-					>
-						Receipts Scanner
-					</Link>
-					<div className="flex items-center gap-2">
-						{signedIn ? (
-							<Link to="/dashboard" className="btn btn-primary btn-sm">
-								Open dashboard
-							</Link>
-						) : (
-							<>
-								<Link to="/login" className="btn btn-ghost btn-sm">
-									Sign in
-								</Link>
-								{/* Below `sm` the hero's full-width button carries it. */}
-								<Link
-									to="/register"
-									className="btn btn-primary btn-sm hidden sm:inline-flex"
-								>
-									Create account
-								</Link>
-							</>
-						)}
-					</div>
-				</nav>
-			</Container>
-		</header>
-	);
-}
-
-function Hero({
+function Intro({
 	signedIn,
 	dailyScans,
 }: {
@@ -124,221 +58,252 @@ function Hero({
 	dailyScans: number;
 }) {
 	return (
-		<section id="hero" className="pt-12 pb-16 sm:pt-18 sm:pb-24">
-			<Container>
-				<div className="flex flex-col gap-10 lg:gap-12 xl:grid xl:grid-cols-[minmax(0,1fr)_48.5rem] xl:items-center">
-					<div className="flex max-w-160 flex-col gap-4 sm:gap-6">
-						<h1 className="text-balance font-semibold text-3xl tracking-[-0.02em] sm:text-4xl">
-							See what your groceries cost, and what to change
-						</h1>
-						<p className="text-pretty text-base text-base-content/80 sm:text-lg">
-							It reads every item on your grocery receipts, so you see your
-							spending down to the product.
-						</p>
-						<div className="mt-2 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+		<section className="home-intro">
+			<div className="home-pitch">
+				<h1>See what your groceries cost, and what to change</h1>
+				<div>
+					<p className="home-lead">
+						It reads every item on your receipts, so you see your spending down
+						to the product.
+					</p>
+					<div className="flex flex-col gap-1 wide:flex-row wide:gap-3">
+						<MainButton signedIn={signedIn} />
+						{!signedIn && (
+							// A full page load, never prefetched: the GET sets the demo cookie.
 							<Link
-								to="/register"
-								className="btn btn-primary h-12 px-5 text-sm"
+								to="/demo"
+								reloadDocument
+								prefetch="none"
+								className="focus-ring flex min-h-12 items-center justify-center rounded-key px-2 font-semibold text-[1.0625rem] text-ink underline decoration-[1.5px] underline-offset-4 hover:decoration-[3px]"
 							>
-								Create account
+								Try the demo
 							</Link>
-							{signedIn ? null : (
-								// A full page load, never prefetched: the GET sets the demo cookie.
-								<Link
-									to="/demo"
-									reloadDocument
-									prefetch="none"
-									className="btn btn-outline h-12 border-base-content/60 px-5 text-sm"
-								>
-									Try the demo
-								</Link>
-							)}
-							<a
-								href="#add-receipts"
-								className="btn btn-outline h-12 border-base-content/60 px-5 text-sm"
-							>
-								Ways to add receipts
-							</a>
-						</div>
-						<p className="text-pretty text-base-content/70 text-sm">
-							It’s free, with up to {dailyScans} scans a day.
-							{signedIn
-								? null
-								: " The demo uses sample receipts and needs no account."}
-						</p>
+						)}
 					</div>
-					<HeroScheme />
+					<p className="mt-1 text-balance text-center text-[0.9375rem] leading-5 wide:mt-2 wide:text-left">
+						{`Free, up to ${dailyScans} scans a day.`}
+						{!signedIn && " The demo needs no account."}
+					</p>
 				</div>
-			</Container>
+			</div>
+			<Scanner />
+			<Answers />
 		</section>
 	);
 }
 
-const WAYS_IN: { icon: Icon; title: string; forWhat: string; body: string }[] =
-	[
-		{
-			icon: CameraIcon,
-			title: "Take a photo",
-			forWhat: "For paper receipts",
-			body: "Photograph the receipt with your phone. You can also choose several photos at once.",
-		},
-		{
-			icon: FileIcon,
-			title: "Choose a PDF",
-			forWhat: "For receipts in a store’s app or email",
-			body: "Save the PDF the store gives you, then choose the file. It’s read the same way as a photo.",
-		},
-		{
-			icon: EnvelopeIcon,
-			title: "Forward the email",
-			forWhat: "For receipts sent to your inbox",
-			body: "You get your own receipts address. Forward the receipt email to it — there’s nothing to download.",
-		},
-	];
+function MainButton({
+	signedIn,
+	className = "",
+}: {
+	signedIn: boolean;
+	className?: string;
+}) {
+	return (
+		<Link
+			to={signedIn ? "/dashboard" : "/register"}
+			className={`btn ${MAIN_BUTTON} ${className}`}
+		>
+			{signedIn ? "Open dashboard" : "Create account"}
+		</Link>
+	);
+}
+
+const WAYS_IN = [
+	{
+		scene: "photo",
+		title: "Take a photo",
+		body: "For paper receipts. Add several at once.",
+	},
+	{
+		scene: "pdf",
+		title: "Choose a PDF",
+		body: "For receipts in a store’s app or email. It’s read the same way as a photo.",
+	},
+	{
+		scene: "post",
+		title: "Forward the email",
+		body: "You get your own receipts address. There’s nothing to download.",
+	},
+] as const;
 
 function AddReceipts() {
 	return (
-		<section
-			id="add-receipts"
-			className="border-hairline border-y bg-base-200/50 py-16 sm:py-24"
-		>
-			<Container>
-				<SectionIntro
-					title="Three ways to add a receipt"
-					lead="Use whichever fits the receipt in front of you. Each one ends up in To review, where you check it before it counts."
-				/>
-				<ol className="grid gap-4 sm:grid-cols-3 sm:gap-6">
-					{WAYS_IN.map(({ icon, title, forWhat, body }, i) => (
-						<li
-							key={title}
-							className="flex flex-col gap-3 rounded-box border border-hairline bg-base-100 p-5 shadow-sm sm:p-6"
-						>
-							<div className="flex items-center justify-between">
-								<IconTile icon={icon} />
-								<span
-									aria-hidden="true"
-									className="text-base-content/70 text-sm tabular-nums"
-								>
-									{i + 1}
-								</span>
-							</div>
-							<div className="mt-1 flex flex-col gap-1">
-								<h3 className="font-semibold text-lg">{title}</h3>
-								<p className="font-medium text-base-content/70 text-sm">
-									{forWhat}
-								</p>
-							</div>
-							<p className="text-pretty text-base text-base-content/80">
-								{body}
-							</p>
-						</li>
-					))}
-				</ol>
-			</Container>
+		<section id="add-receipts" className="home-part">
+			<h2>Three ways to add a receipt</h2>
+			<p className="home-lead">You check each one before it counts.</p>
+			<div className="home-ways">
+				{WAYS_IN.map(({ scene, title, body }) => (
+					<article key={scene} data-scene={scene}>
+						<h3>{title}</h3>
+						<p>{body}</p>
+						<SceneDrawing name={scene} />
+					</article>
+				))}
+			</div>
 		</section>
 	);
 }
 
-// copy-lexicon-ignore: the "Under the hood" strip is written for engineers and names the stack on purpose (docs/voice-and-tone.md § Brand and product names)
-const UNDER_THE_HOOD = {
-	parts: [
-		{
-			title: "Reads receipts in two steps",
-			body: "First, an AI model reads the photo and writes down each item and its price, in whole cents. Then a second, cheaper step sorts each item into a food category.",
-		},
-		{
-			title: "Checks that the total adds up",
-			body: "The items, discounts and tax must add up to the total paid, to the cent. If they don’t, you see the difference before you save.",
-		},
-		{
-			title: "Tested on real receipts",
-			body: "Every change to how receipts are read is scored against 39 real receipts from 19 stores, each checked by hand. That shows whether a change makes reading better or worse.",
-		},
-	],
-	stack: [
-		"React Router 8",
-		"TypeScript",
-		"Turso + Drizzle",
-		"Better Auth",
-		"Tailwind CSS + daisyUI",
-		"Vercel",
-	],
-};
+// copy-lexicon-ignore: the shelf is for engineers and names the stack on purpose (docs/voice-and-tone.md § Brand and product names)
+const INGREDIENTS: readonly { maker: Maker; name: string }[] = [
+	{ maker: "reactrouter", name: "React Router 8" },
+	{ maker: "typescript", name: "TypeScript" },
+	{ maker: "turso", name: "Turso" },
+	{ maker: "drizzle", name: "Drizzle" },
+	{ maker: "betterauth", name: "Better Auth" },
+	{ maker: "tailwind", name: "Tailwind CSS" },
+	{ maker: "daisyui", name: "daisyUI" },
+	{ maker: "vercel", name: "Vercel" },
+];
 
-function UnderTheHood() {
+const OUT_LINK =
+	"focus-ring inline-flex min-h-11 items-center gap-2 rounded-key font-semibold text-primary-ink underline underline-offset-[3px]";
+
+function HowItsBuilt() {
 	return (
-		<section id="under-the-hood" className="py-16 sm:py-24">
-			<Container>
-				<SectionIntro
-					title="How it’s built"
-					lead="A side project, built with the care of a real product. Here’s what makes it work."
-				/>
-				<ul className="grid gap-6 sm:grid-cols-3 sm:gap-8">
-					{UNDER_THE_HOOD.parts.map(({ title, body }) => (
-						<li
-							key={title}
-							className="flex flex-col gap-2 border-hairline border-t pt-4"
+		<section className="home-part bg-card">
+			<h2>How it’s built</h2>
+			<p className="home-lead">
+				A side project, built with the care of a real product.
+			</p>
+			<div className="home-facts">
+				<article data-fact="tested">
+					<div>
+						<h3>Tested on 39 real receipts from 19 stores</h3>
+						<p>
+							Each one was checked by hand. Every change to how receipts are
+							read is scored against them.
+						</p>
+						<a
+							href={`${REPO_URL}/tree/main/bench`}
+							className={`-mb-2 mt-1 ${OUT_LINK}`}
 						>
-							<h3 className="font-semibold text-lg">{title}</h3>
-							<p className="text-pretty text-base text-base-content/80">
-								{body}
-							</p>
-						</li>
-					))}
-				</ul>
-				<ul aria-label="Stack" className="mt-8 flex flex-wrap gap-2 sm:mt-10">
-					{UNDER_THE_HOOD.stack.map((name) => (
-						<li
-							key={name}
-							className="inline-flex h-6 items-center rounded-md bg-track px-2 text-base-content/80 text-sm"
-						>
-							{name}
-						</li>
-					))}
-				</ul>
-				<p className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-base">
-					<a href={REPO_URL} className="focus-ring text-link text-primary-ink">
-						Read the code on GitHub
-					</a>
-					<a
-						href={`${REPO_URL}/tree/main/bench`}
-						className="focus-ring text-link text-primary-ink"
-					>
-						Read how it’s tested
-					</a>
-				</p>
-			</Container>
+							Read how it’s tested
+						</a>
+					</div>
+					<SceneDrawing name="wall" />
+				</article>
+				<article data-fact="steps">
+					<div>
+						<h3>Reads in two steps</h3>
+						<p>
+							An AI model writes down each item and its price. A second, cheaper
+							step sorts the items into food categories.
+						</p>
+					</div>
+					<div aria-hidden className="home-steps">
+						<p>
+							SALMAO FIL
+							<b>8,99</b>
+						</p>
+						<svg aria-hidden="true" viewBox="0 0 24 24" className="size-7">
+							<path
+								d="M4 12h15M13 5.5l6.5 6.5-6.5 6.5"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="2.6"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							/>
+						</svg>
+						<div>
+							<FoodPicture name="salmon" />
+							<span>Meat and fish</span>
+						</div>
+					</div>
+				</article>
+				<article data-fact="sum">
+					<div>
+						<h3>Checks that the total adds up</h3>
+						<p>
+							Items, discounts and tax must match the total paid, to the cent.
+							If they don’t, you see the difference before you save.
+						</p>
+					</div>
+					<SceneDrawing name="scales" />
+				</article>
+			</div>
+			<div className="mt-9 flex items-center justify-between gap-3 desk:mt-16">
+				<h3>Ingredients</h3>
+				<a href={REPO_URL} className={OUT_LINK}>
+					<MakerLogo maker="github" className="size-6" />
+					Read the code
+				</a>
+			</div>
+			<ul className="home-shelf">
+				{INGREDIENTS.map(({ maker, name }) => (
+					<li key={maker}>
+						<MakerLogo maker={maker} />
+						<span>{name}</span>
+					</li>
+				))}
+			</ul>
 		</section>
 	);
 }
 
-function Footer() {
+/** The bill for the app itself, on a street of stores. */
+function Bill({
+	signedIn,
+	dailyScans,
+}: {
+	signedIn: boolean;
+	dailyScans: number;
+}) {
 	return (
-		<footer className="border-hairline border-t">
-			<Container>
-				<div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 py-6 text-base-content/70 text-sm">
-					<p>Built by Shamil Khaibullov</p>
-					<Link to="/privacy" className="focus-ring text-link">
-						Privacy
-					</Link>
+		<section className="home-last">
+			<SceneDrawing name="street" className="home-street" />
+			<FoodPicture name="hen" className="home-hen" />
+			<FoodPicture name="cow" className="home-cow" />
+			<div className="home-bill">
+				<div>
+					<h2>
+						<span className="printed block text-[3.75rem] leading-16 tracking-[-0.08em]">
+							€0<b>.</b>00
+						</span>
+						<span className="block font-medium text-lg">
+							Receipts Scanner is free
+						</span>
+					</h2>
+					<div aria-hidden className="paper-rule my-4" />
+					<dl>
+						<div>
+							<dt>{`${dailyScans} scans a day`}</dt>
+							<dd>0.00</dd>
+						</div>
+						<div>
+							<dt>Ads</dt>
+							<dd>none</dd>
+						</div>
+						<div>
+							<dt>Tracking</dt>
+							<dd>none</dd>
+						</div>
+					</dl>
+					<MainButton signedIn={signedIn} className="btn-block mt-5 mb-5" />
+					<Barcode count={56} className="h-13" />
 				</div>
-			</Container>
-		</footer>
+			</div>
+		</section>
 	);
 }
 
 export default function Marketing({ loaderData }: Route.ComponentProps) {
 	const { signedIn, dailyScans, toast } = loaderData;
 	return (
-		<div className="flex min-h-screen flex-col bg-base-100">
+		<div className="site home">
 			<FlashToast toast={toast} />
-			<Header signedIn={signedIn} />
-			<main className="flex flex-1 flex-col">
-				<Hero signedIn={signedIn} dailyScans={dailyScans} />
+			<SiteHeader>
+				<SignInLink isSignedIn={signedIn} />
+			</SiteHeader>
+			<main className="flex-1">
+				<Intro signedIn={signedIn} dailyScans={dailyScans} />
 				<AddReceipts />
-				<UnderTheHood />
+				<HowItsBuilt />
+				<Bill signedIn={signedIn} dailyScans={dailyScans} />
 			</main>
-			<Footer />
+			<SiteFooter />
 		</div>
 	);
 }

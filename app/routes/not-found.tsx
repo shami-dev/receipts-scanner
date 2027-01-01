@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { auth } from "~/lib/auth.server";
+import { isSignedIn } from "~/lib/is-signed-in.server";
 import type { Route } from "./+types/not-found";
 
 export function meta() {
@@ -8,14 +8,10 @@ export function meta() {
 
 /**
  * Public, like the marketing page: the catch-all answers every unknown URL,
- * signed in or not, so only a session may offer the dashboard. A failed
- * lookup reads as signed out: the 404 must still render.
+ * signed in or not, so only a session may offer the dashboard.
  */
 export async function loader({ request }: Route.LoaderArgs) {
-	const session = await auth.api
-		.getSession({ headers: request.headers })
-		.catch(() => null);
-	return { signedIn: session !== null };
+	return { signedIn: await isSignedIn(request) };
 }
 
 export default function NotFound({ loaderData }: Route.ComponentProps) {
