@@ -61,6 +61,10 @@ export const ExpandLine = lineIcon(
 	"M14 4.5h5.5V10M19 5l-6 6M10 19.5H4.5V14M5 19l6-6",
 	2.2,
 );
+export const ExportLine = lineIcon(
+	"M12 15V4M7.5 8L12 3.5 16.5 8M8 11.5H5v9h14v-9h-3",
+	1.9,
+);
 export const GlassLine = lineIcon(
 	"M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5",
 	2.2,

@@ -3,6 +3,7 @@ import { ExitDemoForm } from "~/components/demo/exit-demo-form";
 import {
 	BinLine,
 	ExitLine,
+	ExportLine,
 	InfoLine,
 	PersonLine,
 } from "~/components/line-icons";
@@ -70,6 +71,9 @@ export function AccountMenu({
 				>
 					<PaperRowContent icon={PersonLine} more>
 						Your account
+						<small className="block font-normal text-base text-base-content leading-5">
+							Export receipts and more
+						</small>
 					</PaperRowContent>
 				</button>
 			)}
@@ -131,6 +135,16 @@ export function YourAccount({
 				{name && <Detail label="Name">{name}</Detail>}
 				{email && <Detail label="Email">{email}</Detail>}
 			</dl>
+			<PaperRule />
+			<button
+				type="button"
+				className={`cursor-pointer ${PAPER_ROW}`}
+				onClick={() => onShow("export")}
+			>
+				<PaperRowContent icon={ExportLine} more>
+					Export receipts
+				</PaperRowContent>
+			</button>
 			<PaperRule />
 			<button
 				type="button"

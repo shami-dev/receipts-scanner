@@ -51,6 +51,10 @@ export const monthKey = (year: number, month: number): string =>
 export const monthKeyOf = (day: number): string =>
 	monthKey(yearOf(day), monthOf(day));
 
+/** "2026-12-28" */
+export const isoDate = (day: number): string =>
+	utc(day).toISOString().slice(0, 10);
+
 export interface Period {
 	key: string;
 	isYear: boolean;

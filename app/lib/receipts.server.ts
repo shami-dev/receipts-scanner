@@ -288,6 +288,7 @@ export async function getInsightReceiptsForUser(
 				storeAddress: stores.address,
 				paidCents: receipts.totalPaidCents,
 				depositCents: receipts.depositCents,
+				currency: receipts.currency,
 			})
 			.from(receipts)
 			.innerJoin(stores, eq(receipts.storeId, stores.id))

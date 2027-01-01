@@ -11,7 +11,8 @@ import type { Route } from "./+types/demo.try";
  * A new account with the demo's waiting receipts in it, for trying out what the
  * demo itself can't do: saving, discarding, and undoing that. With
  * `?page=receipts` they are saved ones on `/receipts`, to edit and delete, and
- * with `?page=prices` the same on `/prices`. With `?page=upload` it is an empty
+ * with `?page=prices` the same on `/prices`. With `?page=export` both kinds are
+ * there, and the export is in the menu, under "Your account". With `?page=upload` it is an empty
  * one on `/upload`, which has the same receipts there as photos to be read.
  */
 export async function loader({ request }: Route.LoaderArgs) {
@@ -30,7 +31,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const { id } = response.user;
 	let page = new URL(request.url).searchParams.get("page");
 	if (page === "receipts" || page === "prices") await addSampleReceipts(id);
-	else if (page !== "upload") {
+	else if (page === "export") {
+		page = "receipts";
+		await addSampleReceipts(id);
+		await addSampleReviews(id);
+	} else if (page !== "upload") {
 		page = "to-review";
 		await addSampleReviews(id);
 	}

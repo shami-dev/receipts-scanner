@@ -30,8 +30,8 @@ any more; what is left of them are shared pieces in `app/components/ui/` (`panel
 `ui/toast` and `ui/banner` are described in § "Transient confirmations" and § "Badges and
 banners" below.
 
-The rules of the redesigned pages are in § "Dashboard", § "To review", § "Upload", § "Receipts"
-and § "Prices" below.
+The rules of the redesigned pages are in § "Dashboard", § "To review", § "Upload", § "Receipts",
+§ "Prices" and § "Export" below.
 [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) is the record of the one
 before it.
 
@@ -583,6 +583,24 @@ the search comes first and works without signal once the page is there. The numb
   litre. Nothing typed there is saved.
 - **Yellow is the cheapest** (`price-rate[data-best]`), only where there is a clear one.
 - **A store keeps its colour** by its rank in money spent, on awnings and in lists.
+
+## Export
+
+"Export receipts" in the menu, under Your account, and once more before an account is deleted. The
+files are made in `app/lib/export/`, the view is `shell/export-receipts.tsx`.
+
+- **The browser makes the file**, from all receipts at once (`/resources/export`). A phone opens its
+  share sheet only right at the tap, so nothing may be waited for between the tap and
+  `navigator.share`. Phones and tablets share, everything else downloads (`hand-over.ts`).
+- **CSV and Excel have one row per item** (`table.ts`), JSON one entry per receipt. Deposits,
+  discounts on a whole receipt and money no item accounts for get rows of their own, so that "Price
+  paid" adds up to what the dashboard says. Excel has a second sheet with one row per receipt.
+- **A copy of a receipt stays out** (`repeatsIn`), as it does from every sum, and so do photos, the
+  name and what is in To review. The view says so, with their number.
+- **Excel is there because of CSV.** With many European settings it puts a row with commas into one
+  column. The Excel file has real dates and numbers, shown the way the reader's country writes them.
+- **Text from a receipt never runs as a formula**: CSV gets an apostrophe before `=`, `+`, `-`
+  and `@`.
 
 ## Radius — 2 / 4 / 6 / 8px
 

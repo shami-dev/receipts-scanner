@@ -189,7 +189,8 @@ the same samples; no file is stored anywhere.
 the dev server it signs you in to a new account with the demo's waiting receipts, photos
 included, to save, discard and undo. In production it answers 404. `/demo/try?page=upload`
 opens Upload instead, with the same receipts as photos to read. That needs the keys below, and
-each one counts as a real scan.
+each one counts as a real scan. `/demo/try?page=export` has saved receipts and waiting ones, to
+export under "Your account" in the menu.
 
 To go further you need keys, and each one gates exactly one thing:
 

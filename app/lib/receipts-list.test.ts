@@ -46,6 +46,7 @@ function receipt(
 		store,
 		storeName: store,
 		storeAddress: null,
+		currency: "EUR",
 		paidCents: items.reduce((all, { cents }) => all + cents, 0),
 		depositCents: 0,
 		items,

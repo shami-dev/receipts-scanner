@@ -117,6 +117,12 @@ export const PAPER_BUTTON_PRIMARY = `${PAPER_BUTTON} btn-primary`;
 export const PAPER_BUTTON_PLAIN = `${PAPER_BUTTON} border-rule bg-transparent text-ink`;
 export const PAPER_BUTTON_DANGER = `${PAPER_BUTTON} border-danger bg-danger text-white`;
 
+/** A choice of three, side by side: the group, and a button in it. */
+export const PAPER_CHOICES =
+	"grid grid-cols-3 gap-[3px] rounded-[13px] bg-ink/9 p-[3px]";
+export const PAPER_CHOICE =
+	"press-ink flex flex-col items-center justify-center rounded-key font-medium leading-5 disabled:cursor-not-allowed aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-paper";
+
 /** A failure said on the paper itself, beside the button to try again. */
 export function PaperError({ children }: { children: ReactNode }) {
 	return (
