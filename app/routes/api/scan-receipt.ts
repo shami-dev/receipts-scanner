@@ -36,9 +36,8 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 	// Asked for by name, as a form on another site can post here too, cookies
 	// included, but can't say that it sends JSON.
-	const isJson = request.headers
-		.get("content-type")
-		?.includes("application/json");
+	const [mediaType] = (request.headers.get("content-type") ?? "").split(";");
+	const isJson = mediaType.trim().toLowerCase() === "application/json";
 	const body: unknown = isJson ? await request.json().catch(() => null) : null;
 	const userId = session.user.id;
 

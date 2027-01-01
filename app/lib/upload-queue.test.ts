@@ -50,6 +50,9 @@ const photo = (hash: string, name = `${hash}.jpg`) =>
 	new File([hash], name, { type: "image/jpeg", lastModified: 1 });
 const photos = (...hashes: string[]) => hashes.map((hash) => photo(hash));
 
+/** The server names the file for the account that asks. */
+const checked = { publicId: "receipts/user-1/hash", duplicate: false };
+
 const ticket = (token: string): ReviewTicket => ({
 	token,
 	store: "Larkmoor Market",
@@ -102,7 +105,7 @@ beforeEach(async () => {
 	vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
 	server = { read: [], running: [], failed: [] };
 	mocks.load.mockResolvedValue([]);
-	mocks.preflight.mockResolvedValue({ duplicate: false, upload: {} });
+	mocks.preflight.mockResolvedValue({ ...checked, upload: {} });
 	mocks.upload.mockResolvedValue("");
 	mocks.startScan.mockImplementation(async ({ hash }: { hash: string }) => {
 		server.running.push(hash);
@@ -176,6 +179,34 @@ describe("a picked photo", () => {
 		expect(stages()[5]).toBe("f reading");
 	});
 
+	it("gets its turn while another page is open, too", async () => {
+		await open();
+		queue.add(photos("a", "b", "c", "d", "e", "f"));
+		await settle();
+		leave();
+		server = {
+			read: [],
+			running: ["b", "c", "d", "e"],
+			failed: [failure("a")],
+		};
+		await poll();
+		expect(stages()[5]).toBe("f reading");
+	});
+
+	it("goes no further once someone else is signed in", async () => {
+		mocks.preflight.mockResolvedValue({
+			...checked,
+			publicId: "receipts/user-2/hash",
+			upload: {},
+		});
+		await open();
+		queue.add(photos("a", "b"));
+		await settle();
+		expect(stages()).toEqual([]);
+		expect(mocks.upload).not.toHaveBeenCalled();
+		expect(mocks.startScan).not.toHaveBeenCalled();
+	});
+
 	it("is listed once, however often it is picked", async () => {
 		await open();
 		queue.add([photo("a"), photo("a"), photo("a", "copy.jpg")]);
@@ -206,6 +237,7 @@ describe("a picked photo", () => {
 
 	it("shows the saved receipt it is already", async () => {
 		mocks.preflight.mockResolvedValue({
+			...checked,
 			duplicate: true,
 			matchedReceipt: { id: 7 },
 		});
@@ -237,7 +269,7 @@ describe("a picked photo", () => {
 describe("a photo read before", () => {
 	beforeEach(async () => {
 		mocks.preflight.mockResolvedValue({
-			duplicate: false,
+			...checked,
 			resumable: { token: "old" },
 		});
 		server.read = [{ hash: "a", ticket: ticket("old") }];
@@ -261,6 +293,10 @@ describe("a photo read before", () => {
 			expect.objectContaining({ hash: "a", discardPending: true }),
 		);
 		expect(mocks.upload).not.toHaveBeenCalled();
+		// Kept again, as the review it had is gone from here on.
+		expect(mocks.save).toHaveBeenLastCalledWith("user-1", [
+			{ key: keyOf("a"), file: expect.any(File) },
+		]);
 		await poll();
 		expect(stages()).toEqual(["a reading"]);
 		server.read = [{ hash: "a", ticket: ticket("new") }];

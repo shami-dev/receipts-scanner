@@ -63,11 +63,13 @@ export function PhotoSheet({
 }
 
 /**
- * Not while it is read, as its receipt comes to To review all the same, nor
- * once it is there.
+ * Not once its scan is asked for, as its receipt comes to To review all the
+ * same.
  */
-const canRemove = ({ kind }: PhotoStage) =>
-	kind !== "reading" && kind !== "ready";
+const canRemove = (stage: PhotoStage) =>
+	stage.kind === "sending"
+		? !stage.isSent
+		: stage.kind !== "reading" && stage.kind !== "ready";
 
 function words({ stage }: Photo): {
 	title: string;

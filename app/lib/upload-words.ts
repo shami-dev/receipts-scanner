@@ -1,3 +1,4 @@
+import { describeCount } from "~/lib/format";
 import type { IngestFailureReason } from "~/lib/receipt-ingest.server";
 import { reviewUrl } from "~/lib/review-url";
 import type { Photo, PhotoStage } from "~/lib/upload-queue";
@@ -77,7 +78,7 @@ export function statusLine(
 
 export type MainAction =
 	| { kind: "open"; label: string; to: string }
-	| { kind: "send-held" | "send-lost" | "clear"; label: string }
+	| { kind: "send-held" | "send-lost" | "send-failed" | "clear"; label: string }
 	/** Nothing to do but wait. */
 	| { kind: "none"; label: string };
 
@@ -114,7 +115,17 @@ export function mainAction(photos: readonly Photo[]): MainAction {
 	if (countKinds(photos, "lost") > 0) {
 		return { kind: "send-lost", label: "Try again" };
 	}
-	return countKinds(photos, "late") > 0
-		? { kind: "none", label: "No scans left" }
+	if (countKinds(photos, "late") > 0) {
+		return { kind: "none", label: "No scans left" };
+	}
+	// A photo just taken may be nowhere else, so these are never cleared away.
+	const again = photos.filter(
+		({ file, stage }) => file && stage.kind === "failed" && stage.canRetry,
+	).length;
+	return again > 0
+		? {
+				kind: "send-failed",
+				label: `Try again (${describeCount(again, "scan")})`,
+			}
 		: { kind: "clear", label: "Clear all" };
 }

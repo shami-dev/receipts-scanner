@@ -103,6 +103,16 @@ describe("mainAction", () => {
 		expect(next(failed).kind).toBe("clear");
 	});
 
+	it("offers to read again what may be nowhere else, before clearing", () => {
+		const photos = page({ ...failed, canRetry: true }, failed);
+		expect(mainAction(photos).kind).toBe("clear");
+		photos[0].file = new File(["x"], "a.jpg");
+		expect(mainAction(photos)).toEqual({
+			kind: "send-failed",
+			label: "Try again (1 scan)",
+		});
+	});
+
 	it("never offers to clear photos that wait for tomorrow", () => {
 		expect(next(late, failed)).toEqual({
 			kind: "none",

@@ -138,7 +138,7 @@ describe("starting a scan", () => {
 		[
 			"what a form on another site can send",
 			FILE,
-			{ contentType: "text/plain" },
+			{ contentType: "text/plain;x=application/json" },
 		],
 		["a file that isn't named by a hash", { ...FILE, hash: "../x" }, {}],
 		["another method", FILE, { method: "PUT" }],

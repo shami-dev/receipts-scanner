@@ -24,7 +24,7 @@ import {
 	saveUploadFiles,
 } from "~/lib/saved-upload-files";
 import type { FailedScan } from "~/lib/scan-log.server";
-import type { ScanProgress } from "~/lib/scan-progress";
+import { MAX_ASKED, type ScanProgress } from "~/lib/scan-progress";
 import { askScans, forgetScan, startScan } from "~/lib/scan-requests.client";
 import type { ReviewTicket } from "~/lib/to-review-rows";
 
@@ -45,9 +45,12 @@ export type SavedReceipt = NonNullable<PreflightResponse["matchedReceipt"]>;
 
 export type PhotoStage =
 	/** Waits for one of the others to be done. */
-	| { kind: "line" }
-	/** Being checked and uploaded. Closing the page now loses the scan. */
-	| { kind: "sending" }
+	| { kind: "line"; replaces?: string }
+	/**
+	 * Being checked and uploaded. Closing the page now loses the scan. Once it is
+	 * `isSent`, its scan is being asked for and can't be called off.
+	 */
+	| { kind: "sending"; isSent?: boolean }
 	/** Being read, by the server. */
 	| { kind: "reading"; replaces?: string }
 	| {
@@ -213,8 +216,10 @@ export function createUploadQueue() {
 		}
 	}
 
-	async function send({ key, file }: Photo, replaces?: string) {
+	async function send({ key, file, stage }: Photo) {
 		if (!file) return;
+		const user = userId;
+		const replaces = stage.kind === "line" ? stage.replaces : undefined;
 		const stop = new AbortController();
 		uploads.set(key, stop);
 		// Removed meanwhile, or signed out.
@@ -244,6 +249,12 @@ export function createUploadQueue() {
 
 			const check = await preflightReceipt(hash, fileType);
 			if (isGone()) return;
+			// Another tab signed out and someone else in: stored files are named for
+			// their account. Nothing of this one's may reach theirs.
+			if (!check.publicId.includes(`/${user}/`)) {
+				leave();
+				return;
+			}
 			if (check.matchedReceipt) {
 				void forgetUploadFiles([key]);
 				move(key, { kind: "twin", receipt: check.matchedReceipt });
@@ -262,6 +273,7 @@ export function createUploadQueue() {
 				if (isGone()) return;
 			}
 
+			move(key, { kind: "sending", isSent: true });
 			const start = await startScan({
 				hash,
 				fileType,
@@ -294,12 +306,18 @@ export function createUploadQueue() {
 		}
 	}
 
-	/** Asks how the photos being read are doing, for as long as someone looks. */
+	/**
+	 * Asks how the photos being read are doing, for as long as someone looks, or
+	 * others wait for them to be done.
+	 */
 	function follow() {
-		if (timer !== undefined || listeners.size === 0) return;
+		if (timer !== undefined) return;
+		if (listeners.size === 0 && count("line") === 0) return;
 		if (count("reading") === 0) return;
 		timer = setTimeout(async () => {
-			const asked = photos.filter(({ stage }) => stage.kind === "reading");
+			const asked = photos
+				.filter(({ stage }) => stage.kind === "reading")
+				.slice(0, MAX_ASKED);
 			if (document.visibilityState === "visible" && asked.length > 0) {
 				const progress = await askScans(
 					asked.flatMap(({ hash }) => hash ?? []),
@@ -332,6 +350,12 @@ export function createUploadQueue() {
 		// It was read, and its review saved or discarded since.
 		void forgetUploadFiles([key]);
 		drop([key]);
+	}
+
+	function leave() {
+		drop(photos.map(({ key }) => key));
+		userId = null;
+		replacing = null;
 	}
 
 	/** Takes a photo off the page for good. */
@@ -474,6 +498,16 @@ export function createUploadQueue() {
 			pump();
 		},
 
+		/** Has everything read once more that is worth it. */
+		sendFailed() {
+			for (const { key, file, stage } of photos) {
+				if (file && stage.kind === "failed" && stage.canRetry) {
+					move(key, { kind: "line" });
+				}
+			}
+			pump();
+		},
+
 		/** Sends everything an earlier visit left behind. */
 		sendHeld() {
 			moveAll("held", "line");
@@ -494,8 +528,12 @@ export function createUploadQueue() {
 		/** Reads one that has been waiting anew, in place of what it says now. */
 		readAgain(key: string) {
 			const photo = find(key);
-			if (photo?.stage.kind !== "ready") return;
-			void send(photo, photo.stage.ticket.token);
+			if (!userId || !photo?.file || photo.stage.kind !== "ready") return;
+			// Its review goes once this starts, so the photo is kept again until
+			// there is a new one.
+			void saveUploadFiles(userId, [{ key, file: photo.file }]);
+			move(key, { kind: "line", replaces: photo.stage.ticket.token });
+			pump();
 		},
 
 		remove,
@@ -516,9 +554,7 @@ export function createUploadQueue() {
 		/** Signed out: nothing of this account's stays in the browser. */
 		close() {
 			void forgetAllUploadFiles();
-			drop(photos.map(({ key }) => key));
-			userId = null;
-			replacing = null;
+			leave();
 		},
 	};
 }

@@ -348,6 +348,7 @@ function MainButton({ photos }: { photos: readonly Photo[] }) {
 	const run = {
 		"send-held": uploadQueue.sendHeld,
 		"send-lost": uploadQueue.sendLost,
+		"send-failed": uploadQueue.sendFailed,
 		clear: uploadQueue.clear,
 		none: undefined,
 	}[action.kind];
