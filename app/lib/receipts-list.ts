@@ -29,6 +29,7 @@ import {
 	yearOf,
 	yearsOf,
 } from "~/lib/insights/period";
+import type { ShelfPrice } from "~/lib/insights/read-item";
 import {
 	groupOf,
 	pictureOf,
@@ -55,6 +56,8 @@ import { normalizeStoreName } from "~/lib/store-name";
 
 export interface ListedItem extends InsightItem {
 	productTypeId: string;
+	/** What it says about the price on the shelf, for the Prices page. */
+	price: ShelfPrice;
 }
 
 export interface ListedReceipt extends InsightReceipt {

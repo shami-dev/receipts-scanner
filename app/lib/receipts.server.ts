@@ -15,7 +15,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { dayOf } from "~/lib/insights/period";
-import { readItem } from "~/lib/insights/read-item";
+import { readItem, readShelfPrice } from "~/lib/insights/read-item";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import {
@@ -458,7 +458,11 @@ export async function getInsightReceiptsForUser(
 		receiptRows.map(({ id }) => [id, []]),
 	);
 	for (const { receiptId, productTypeId, ...line } of itemRows) {
-		itemsByReceipt.get(receiptId)?.push({ ...readItem(line), productTypeId });
+		itemsByReceipt.get(receiptId)?.push({
+			...readItem(line),
+			productTypeId,
+			price: readShelfPrice(line),
+		});
 	}
 	return receiptRows.map(({ transactionDate, ...row }) => ({
 		...row,
