@@ -207,7 +207,7 @@ function Files({
 	const age = period && periodAge(period, today);
 	const Heading = openReceipt ? "h2" : "h1";
 	return (
-		<div
+		<main
 			className="files-page -mx-3 -my-4 sm:-mx-4"
 			data-finding={find.isOpen || undefined}
 			data-open={(openReceipt !== null && !find.isOpen) || undefined}
@@ -284,7 +284,7 @@ function Files({
 					onClose={close}
 				/>
 			)}
-		</div>
+		</main>
 	);
 }
 

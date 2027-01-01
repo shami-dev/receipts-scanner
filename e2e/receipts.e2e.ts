@@ -1,0 +1,109 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "./fixtures";
+import { MILK, receiptFrom } from "./receipts";
+
+test("checks, saves, edits, deletes and takes each back", async ({
+	app,
+	page,
+}) => {
+	await app.register();
+	await app.scan(
+		receiptFrom("Lantern Market", 20),
+		receiptFrom("Pennywren", 18, { totalCents: 900 }),
+	);
+
+	// Put right what was misread, with a comma as on a Portuguese keyboard.
+	await app.openReview("Lantern Market");
+	await app.item("Milk").click();
+	const total = page.getByLabel(/^Total/).first();
+	await total.fill("1,15");
+	await app.item("Milk").click();
+	await expect(app.item("Milk")).toContainText("1.15");
+	// An item added by mistake and left empty doesn't hold Save up.
+	await page.getByRole("button", { name: "Add an item" }).first().click();
+	await app.save();
+
+	await app.undo.click();
+	await expect(app.item("Milk")).toContainText("1.15");
+	await app.save();
+	await app.openReview("Pennywren");
+	await app.save();
+
+	await app.goTo("/receipts");
+	await page.getByRole("link").filter({ hasText: "Pennywren" }).first().click();
+	await page.waitForURL("**/receipts/*");
+	await page.getByRole("link", { name: "Edit" }).click();
+	await page.waitForURL("**?edit=1");
+	await app.item("Bananas").click();
+	await total.fill("5.56");
+	await app.saveButton.click();
+	await page.waitForURL((url) => !url.searchParams.has("edit"));
+	await expect(page.getByRole("main")).toContainText("5.56");
+
+	const list = page.locator(".files-list");
+	await page
+		.getByRole("button", { name: /^Delete/ })
+		.first()
+		.click();
+	await expect(app.undo).toBeVisible();
+	await app.open("/receipts");
+	await expect(list).not.toContainText("Pennywren");
+	await expect(list).toContainText("Lantern Market");
+});
+
+test("takes a deleted receipt back", async ({ app, page }) => {
+	await app.register();
+	await app.scan(receiptFrom("Lantern Market", 20));
+	await app.openReview("Lantern Market");
+	await app.save();
+	await app.open("/receipts");
+	await page.getByRole("link").filter({ hasText: "Lantern" }).first().click();
+	await page.waitForURL("**/receipts/*");
+	await page
+		.getByRole("button", { name: /^Delete/ })
+		.first()
+		.click();
+	await app.undo.click();
+	await page.waitForURL("**/receipts/*");
+	await app.open("/receipts");
+	await expect(page.locator(".files-list")).toContainText("Lantern Market");
+});
+
+test("says the same on every page", async ({ app, page }) => {
+	await app.register();
+	await app.scan(
+		receiptFrom("Lantern Market", 20),
+		receiptFrom("Pennywren", 18, { items: [{ ...MILK, cents: 125 }] }),
+	);
+	for (const store of ["Lantern Market", "Pennywren"]) {
+		await app.openReview(store);
+		await app.save();
+	}
+
+	// 5.31 and 1.25.
+	await app.open("/dashboard");
+	await expect(page.getByRole("main")).toContainText("€6.56");
+	await app.open("/receipts");
+	await expect(page.locator(".files-list")).toContainText("€6.56");
+
+	// The same milk, cheaper in one of the stores.
+	await app.open("/prices?q=milk");
+	const found = page.getByRole("main");
+	await expect(found).toContainText("0.95");
+	await expect(found).toContainText("1.25");
+
+	// A phone's header is out of the way while a price is looked up.
+	await app.open("/dashboard");
+	const menu = await app.openAccountMenu();
+	await menu.getByRole("button", { name: "Your account" }).click();
+	await menu.getByRole("button", { name: /^Export/ }).click();
+	const download = page.waitForEvent("download");
+	await menu.getByRole("button", { name: /^Export/ }).click();
+	const csv = await readFile(await (await download).path(), "utf8");
+	const [head = "", ...rows] = csv.replace("\uFEFF", "").trim().split(/\r?\n/);
+	const paid = head.split(",").indexOf("Price paid");
+	const cents = rows.map((row) =>
+		Math.round(Number(row.split(",")[paid]) * 100),
+	);
+	expect(cents.reduce((sum, each) => sum + each, 0)).toBe(656);
+});

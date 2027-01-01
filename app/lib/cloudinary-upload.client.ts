@@ -67,6 +67,9 @@ export async function loadUploadSchemas() {
 	try {
 		return await import("./receipt-upload-schema");
 	} catch (error) {
+		// Without a connection, what it lacks is that and not a newer page. Left as
+		// it is, so the photo is sent by itself once there is one.
+		if (!navigator.onLine) throw error;
 		throw new UploadError(
 			"Couldn't check this receipt. Reload the page and try again.",
 			{ cause: error },

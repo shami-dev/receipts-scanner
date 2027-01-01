@@ -28,6 +28,9 @@
   (`app/lib/extraction-schema.ts`, `app/lib/extraction-openai-schema.ts`) are shared with the
   bench, which imports them. Never copy them; never edit a prompt in place — its hash is what
   makes every stored bench run comparable, so a change is a new version plus a re-run.
+- `npm run test:e2e` goes through the built app in a browser (run `npm run build` first), with
+  stand-ins for Cloudinary, OpenAI and Resend. Words it needs are in `e2e/fixtures.ts`; when copy
+  changes, change them there. See `e2e/README.md`.
 - `npm run typecheck` runs `react-router typegen && tsc`; run it (plus `npm run lint` and
   `npm run build`) before pushing.
 

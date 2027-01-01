@@ -57,6 +57,21 @@ export function shouldRefreshOnReturn({
 }
 
 /**
+ * Whether a move to another page is made without a connection. What is around
+ * the page then stays as it is: asking for it again could only fail, and take
+ * the menu away along with the page.
+ */
+export function movesOffline({
+	online,
+	formMethod,
+}: {
+	online: boolean;
+	formMethod?: string;
+}): boolean {
+	return !online && formMethod === undefined;
+}
+
+/**
  * The page path a loader is loading for. A client-side navigation fetches
  * `/to-review.data` (single fetch), and React Router hands loaders that
  * request as-is, so `new URL(request.url).pathname` alone only matches on a
