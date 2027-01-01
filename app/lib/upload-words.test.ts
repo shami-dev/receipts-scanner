@@ -10,7 +10,6 @@ const ready = (token: string): PhotoStage => ({
 });
 const reading: PhotoStage = { kind: "reading" };
 const sending: PhotoStage = { kind: "sending" };
-const held: PhotoStage = { kind: "held" };
 const late: PhotoStage = { kind: "late" };
 const lost = (isOffline: boolean): PhotoStage => ({
 	kind: "lost",
@@ -63,7 +62,6 @@ describe("statusLine", () => {
 
 	it("says why photos aren't uploaded", () => {
 		expect(say(lost(true))?.text).toContain("connection");
-		expect(say(held)?.text).toBe("Not uploaded. Kept for 7 days.");
 		expect(say(late)?.text).toContain("in 3 hours");
 	});
 
@@ -86,11 +84,6 @@ describe("mainAction", () => {
 			label: "Check 2 receipts",
 			to: "/to-review",
 		});
-	});
-
-	it("uploads what was left behind first", () => {
-		expect(next(held, held, ready("a")).label).toBe("Upload all 2");
-		expect(next(held).label).toBe("Upload photo");
 	});
 
 	it("waits, tries again or clears when nothing is ready", () => {

@@ -112,11 +112,6 @@ function words({ stage }: Photo): {
 		case "failed":
 		case "lost":
 			return { title, text: stage.message };
-		case "held":
-			return {
-				title,
-				text: "The page was closed before this photo was uploaded.",
-			};
 		case "late":
 			return { title, text: "There are no scans left today." };
 		default:
@@ -181,16 +176,6 @@ function Actions({
 					onClick={send}
 				>
 					Try again
-				</button>
-			);
-		case "held":
-			return (
-				<button
-					type="button"
-					className={`cursor-pointer ${PRIMARY}`}
-					onClick={send}
-				>
-					Upload photo
 				</button>
 			);
 		default:
