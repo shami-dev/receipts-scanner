@@ -2,6 +2,7 @@ import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -186,6 +187,16 @@ export function OpenReceipt({
 	const isTwinOpen = questions.some(({ kind }) => kind === "duplicate");
 	const shownTwinId = useRef<string | null>(null);
 	const save = () => {
+		// An empty new item isn't a problem to go to: it goes, as it does when any
+		// other row is opened, and the rest is saved.
+		if (
+			items.length > 1 &&
+			items.some((entry) => entry.id === openRow && isBlank(entry))
+		) {
+			leave();
+			latestSave.current();
+			return;
+		}
 		const found = firstProblem(draft);
 		if (found || questions.some(isRefused)) {
 			setIsTurnedAway(true);
@@ -199,6 +210,10 @@ export function OpenReceipt({
 		}
 		onSave(twinId);
 	};
+	const latestSave = useRef(save);
+	useLayoutEffect(() => {
+		latestSave.current = save;
+	});
 	// Save can turn one up that wasn't there when this page opened.
 	const knownTwinId = useRef(twinId);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only a new twin moves the page

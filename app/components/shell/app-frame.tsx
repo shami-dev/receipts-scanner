@@ -35,6 +35,7 @@ import {
 } from "~/components/shell/shell-actions";
 import { TabBar } from "~/components/shell/tab-bar";
 import { useAppMenu } from "~/components/shell/use-app-menu";
+import { usePagesAtHand } from "~/hooks/use-pages-at-hand";
 import { type MenuView, menuOf, menuTitle } from "~/lib/app-menu";
 import {
 	hasOwnBar,
@@ -108,6 +109,7 @@ export function AppFrame({
 	}, []);
 
 	useEffect(() => void forgetOldUploadFiles(), []);
+	usePagesAtHand();
 	const unsent = useUnsentPhotos(userId, view === "add" && !demo);
 
 	const actions = useMemo(

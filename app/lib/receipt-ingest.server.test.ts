@@ -667,7 +667,8 @@ describe("classifying a stored file", () => {
 			kind: "saved",
 			receipt: {
 				id: expect.any(String),
-				store: extracted.store.name.toUpperCase(),
+				// As every page writes it, and not in the capitals it is stored in.
+				store: "Loja a",
 				transactionDate: new Date(
 					extracted.receipt.transactionDate,
 				).toISOString(),

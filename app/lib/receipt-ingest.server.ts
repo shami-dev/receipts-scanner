@@ -32,6 +32,7 @@ import {
 	MAX_FILE_SIZE_BYTES,
 } from "~/lib/receipt-upload";
 import { findReceiptBySourcePublicId } from "~/lib/receipts.server";
+import { displayStoreName } from "~/lib/store-name";
 
 /** Where a pending receipt's row came from — threaded through to the To review list. */
 export type ReceiptSource =
@@ -107,7 +108,7 @@ export async function classifyReceiptFile(
 			kind: "saved",
 			receipt: {
 				id: saved.id,
-				store: saved.store.name,
+				store: displayStoreName(saved.store.name),
 				transactionDate: saved.transactionDate.toISOString(),
 				totalPaidCents: saved.totalPaidCents,
 				currency: saved.currency,

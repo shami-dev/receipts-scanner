@@ -35,6 +35,24 @@ jobs:
           - run: npm test --if-present
           - run: npm run build
 
+  # The built app in a browser, as a phone and as a computer. Every outside
+  # service is a stand-in, so it needs no keys: see e2e/README.md.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build
+      - run: npm run test:e2e
+
   bench:
     runs-on: ubuntu-latest
     defaults:

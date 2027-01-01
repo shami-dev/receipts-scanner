@@ -15,6 +15,9 @@
 /.claude/launch.json
 /.claude/settings.local.json
 
+# The end-to-end tests' database and screenshots.
+/e2e/.data/
+
 #db
 db/data/*.db
 db/data/*-shm

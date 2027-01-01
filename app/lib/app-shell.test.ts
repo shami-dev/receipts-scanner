@@ -3,6 +3,7 @@ import {
 	hasOwnBar,
 	hasOwnHeader,
 	isTaskScreen,
+	movesOffline,
 	onlyHashChanges,
 	pageChangeTarget,
 	pagePathname,
@@ -75,6 +76,14 @@ describe("shouldRefreshOnReturn", () => {
 	it("never reloads while hidden or offline", () => {
 		expect(shouldRefreshOnReturn({ ...back, visible: false })).toBe(false);
 		expect(shouldRefreshOnReturn({ ...back, online: false })).toBe(false);
+	});
+});
+
+describe("movesOffline", () => {
+	it("keeps what is around the page only for a move without a connection", () => {
+		expect(movesOffline({ online: false })).toBe(true);
+		expect(movesOffline({ online: true })).toBe(false);
+		expect(movesOffline({ online: false, formMethod: "POST" })).toBe(false);
 	});
 });
 
