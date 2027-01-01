@@ -53,6 +53,7 @@ export interface ListedReceipt extends InsightReceipt {
 	/** The store as saved. */
 	storeName: string;
 	storeAddress: string | null;
+	currency: string;
 	items: ListedItem[];
 }
 

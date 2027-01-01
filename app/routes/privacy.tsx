@@ -9,7 +9,7 @@ import { Link } from "react-router";
  * Public and static: it reads the same signed in or out, so there is no loader.
  */
 
-const UPDATED = "29 December 2026";
+const UPDATED = "1 January 2027";
 const CONTACT_EMAIL = "shamil@shamil.dev";
 
 export function meta() {
@@ -208,9 +208,10 @@ export default function Privacy() {
 
 				<Section title="Your rights">
 					<Text>
-						You can delete your account yourself. You can also ask us to do it,
-						to send you a copy of your data, to correct it or to limit or stop
-						how we use it. Write to{" "}
+						You can export your receipts and delete your account yourself, from
+						the menu under your name. You can also ask us to delete it, to send
+						you a copy of all your data, to correct it or to limit or stop how
+						we use it. Write to{" "}
 						<a
 							href={`mailto:${CONTACT_EMAIL}`}
 							className="focus-ring text-link text-primary-ink"

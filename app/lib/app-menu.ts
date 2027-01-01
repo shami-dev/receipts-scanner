@@ -10,6 +10,7 @@ export type MenuView =
 	| "strange"
 	| "account"
 	| "me"
+	| "export"
 	| "leave";
 
 export type MenuName = "add" | "account";
@@ -24,6 +25,7 @@ const VIEWS: Record<
 	strange: { menu: "add", title: "Mail you didn't send?", back: "mail" },
 	account: { menu: "account", title: "Account" },
 	me: { menu: "account", title: "Your account", back: "account" },
+	export: { menu: "account", title: "Export receipts", back: "me" },
 	leave: { menu: "account", title: "Delete your account?", back: "me" },
 };
 

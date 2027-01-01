@@ -6,6 +6,7 @@ import {
 	ScreenLine,
 	SunLine,
 } from "~/components/line-icons";
+import { PAPER_CHOICE, PAPER_CHOICES } from "~/components/shell/paper";
 import {
 	isSetting,
 	SETTING_LABEL,
@@ -68,10 +69,7 @@ export function ThemePicker() {
 			<p id={labelId} className="mb-2">
 				Appearance
 			</p>
-			<fieldset
-				aria-labelledby={labelId}
-				className="grid grid-cols-3 gap-[3px] rounded-[13px] bg-ink/9 p-[3px]"
-			>
+			<fieldset aria-labelledby={labelId} className={PAPER_CHOICES}>
 				{SETTING_OPTIONS.map((setting) => {
 					const Glyph = SETTING_ICON[setting];
 					return (
@@ -81,7 +79,7 @@ export function ThemePicker() {
 							name="theme"
 							value={setting}
 							aria-pressed={setting === current}
-							className="press-ink flex h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-key font-medium leading-5 aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-paper"
+							className={`h-14 cursor-pointer gap-1 ${PAPER_CHOICE}`}
 						>
 							<Glyph className="size-5" />
 							{SETTING_LABEL[setting]}

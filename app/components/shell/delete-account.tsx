@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef } from "react";
 import { useFetcher } from "react-router";
+import { ExportLine } from "~/components/line-icons";
 import {
 	PAPER_BUTTON_DANGER,
 	PAPER_BUTTON_PLAIN,
+	PAPER_ROW,
 	PaperError,
 	PaperHeading,
+	PaperRowContent,
 } from "~/components/shell/paper";
 import type { MenuView } from "~/lib/app-menu";
 import type { action } from "~/routes/account.delete";
@@ -45,15 +48,25 @@ export function DeleteAccount({
 			<PaperHeading onBack={isDeleting ? undefined : () => onShow("me")}>
 				Delete your account?
 			</PaperHeading>
+			<p className="text-pretty px-2">
+				Your receipts, photos and prices are deleted for good. This can&apos;t
+				be undone.
+			</p>
+			<button
+				type="button"
+				className={`mt-1 cursor-pointer ${PAPER_ROW}`}
+				disabled={isDeleting}
+				onClick={() => onShow("export")}
+			>
+				<PaperRowContent icon={ExportLine} more>
+					Export receipts first
+				</PaperRowContent>
+			</button>
 			<fetcher.Form
 				method="post"
 				action="/account/delete"
 				className="flex flex-col gap-2 px-2"
 			>
-				<p className="text-pretty">
-					Your receipts, photos and prices are deleted for good. This can&apos;t
-					be undone.
-				</p>
 				<label htmlFor={passwordId} className="mt-2 font-medium text-ink">
 					Your password
 				</label>

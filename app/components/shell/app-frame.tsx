@@ -21,6 +21,7 @@ import {
 import { AppHeader } from "~/components/shell/app-header";
 import { DeleteAccount } from "~/components/shell/delete-account";
 import { DropFiles } from "~/components/shell/drop-files";
+import { ExportReceipts } from "~/components/shell/export-receipts";
 import {
 	type AddressState,
 	ForwardAutomatically,
@@ -150,6 +151,7 @@ export function AppFrame({
 			<AccountMenu account={account} onShow={show} onClose={close} />
 		),
 		me: () => <YourAccount account={account} onShow={show} />,
+		export: () => <ExportReceipts onShow={show} />,
 		leave: () => <DeleteAccount onBusy={hold} onShow={show} />,
 	};
 	const paper = view && (

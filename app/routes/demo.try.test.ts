@@ -78,6 +78,19 @@ describe("/demo/try", () => {
 		expect(addSampleReviews).not.toHaveBeenCalled();
 	});
 
+	it("has both saved and waiting receipts for the export", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers(),
+			response: { user: { id: "new" } },
+		});
+		const response = await open("?page=export");
+		expect(response.headers.get("Location")).toBe("/receipts");
+		expect(addSampleReceipts).toHaveBeenCalledWith("new");
+		expect(addSampleReviews).toHaveBeenCalledWith("new");
+	});
+
 	it("opens Upload with an empty account when asked to", async () => {
 		vi.stubEnv("DEV", false);
 		vi.stubEnv("VERCEL_ENV", "preview");

@@ -138,6 +138,7 @@ function asListed({ id, store, date, items, totalPaidCents }: PrintedReceipt) {
 		store: store.name,
 		storeName: store.name,
 		storeAddress: store.address,
+		currency: "EUR",
 		paidCents: totalPaidCents,
 		depositCents: 0,
 		items: items.map((item) => {
