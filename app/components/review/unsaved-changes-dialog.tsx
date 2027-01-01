@@ -4,6 +4,7 @@ import {
 	DIALOG_DANGER,
 	DIALOG_PRIMARY,
 	DIALOG_QUIET,
+	DIALOG_QUIET_DANGER,
 	ModalDialog,
 } from "~/components/ui/modal-dialog";
 
@@ -58,7 +59,7 @@ export function UnsavedChangesDialog({
 					<>
 						<button
 							type="button"
-							className={`${DIALOG_QUIET} mr-auto cursor-pointer text-danger-ink`}
+							className={`${DIALOG_QUIET_DANGER} mr-auto cursor-pointer`}
 							onClick={onLeave}
 						>
 							Don&apos;t keep

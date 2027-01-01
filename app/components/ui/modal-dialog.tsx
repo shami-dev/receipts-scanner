@@ -6,6 +6,7 @@ const DIALOG_BUTTON = "btn h-12 rounded-key px-4 text-base";
 export const DIALOG_PRIMARY = `${DIALOG_BUTTON} btn-primary font-semibold`;
 export const DIALOG_DANGER = `${DIALOG_BUTTON} border-danger bg-danger font-semibold text-white`;
 export const DIALOG_QUIET = `${DIALOG_BUTTON} btn-ghost text-ink`;
+export const DIALOG_QUIET_DANGER = `${DIALOG_BUTTON} btn-ghost text-danger-ink`;
 
 interface ModalDialogProps {
 	open: boolean;
