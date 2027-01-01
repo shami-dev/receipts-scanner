@@ -95,23 +95,43 @@ export async function photoOf(
 	name = `${receipt.store}-${receipt.date}.jpg`,
 ): Promise<PickedFile> {
 	const { store, totalPaidCents } = asRead(receipt);
-	const rows = receipt.items
-		.map(
-			({ name, cents }) => `<p><span>${name}</span><b>${euros(cents)}</b></p>`,
-		)
-		.join("");
-	const page = await browser.newPage({
-		viewport: { width: 700, height: 1000 },
-	});
-	await page.setContent(`<style>
-		body { margin: 0; padding: 40px; background: #5d4630; font: 22px monospace }
-		main { background: #fdfcf8; padding: 40px 36px; min-height: 840px }
-		h1, h2 { font-size: 30px; text-align: center }
-		p { display: flex; justify-content: space-between; margin: 12px 0 }
-	</style><main><h1>${store.name}</h1><h2>${receipt.date}</h2>${rows}
-	<hr><p><span>TOTAL</span><b>${euros(totalPaidCents)}</b></p></main>`);
-	const buffer = await page.screenshot({ type: "jpeg", quality: 80 });
+	const rows = receipt.items.map(({ name, cents }) => [name, euros(cents)]);
+	const page = await browser.newPage();
+	// Drawn, as a screenshot of a second page fails now and then in CI.
+	const image = await page.evaluate(
+		({ title, date, lines }) => {
+			const canvas = document.createElement("canvas");
+			canvas.width = 700;
+			canvas.height = 1000;
+			const pen = canvas.getContext("2d");
+			if (!pen) throw new Error("No canvas to draw the photo on");
+			pen.fillStyle = "#5d4630";
+			pen.fillRect(0, 0, 700, 1000);
+			pen.fillStyle = "#fdfcf8";
+			pen.fillRect(40, 40, 620, 920);
+			pen.fillStyle = "#000";
+			pen.font = "bold 30px monospace";
+			pen.textAlign = "center";
+			pen.fillText(title, 350, 110);
+			pen.fillText(date, 350, 165);
+			pen.font = "22px monospace";
+			for (const [index, [label, amount]] of lines.entries()) {
+				const y = 230 + index * 38;
+				pen.textAlign = "left";
+				pen.fillText(label, 76, y);
+				pen.textAlign = "right";
+				pen.fillText(amount, 624, y);
+			}
+			return canvas.toDataURL("image/jpeg", 0.8);
+		},
+		{
+			title: store.name,
+			date: receipt.date,
+			lines: [...rows, ["TOTAL", euros(totalPaidCents)]],
+		},
+	);
 	await page.close();
+	const buffer = Buffer.from(image.slice(image.indexOf(",") + 1), "base64");
 	return { name, mimeType: "image/jpeg", buffer: writeBehind(buffer, receipt) };
 }
 
