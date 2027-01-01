@@ -240,7 +240,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 	};
 
 	return (
-		<div
+		<main
 			className="review-page -mx-3 -my-4 sm:-mx-4"
 			data-open={isOpen || undefined}
 		>
@@ -310,7 +310,7 @@ export default function ToReview({ loaderData }: Route.ComponentProps) {
 				)}
 			</section>
 			{openReceipt}
-		</div>
+		</main>
 	);
 }
 

@@ -461,6 +461,16 @@ describe("draftMatchesExtraction", () => {
 });
 
 describe("money conversion", () => {
+	it("reads an amount pasted with a euro sign, spaces or thousands", () => {
+		expect(inputToCents("€2.50")).toBe(250);
+		expect(inputToCents("2.50 €")).toBe(250);
+		expect(inputToCents("1 234.56")).toBe(123456);
+		expect(inputToCents("1.234.56")).toBe(123456);
+		expect(inputToCents("1,234.56")).toBe(123456);
+		expect(inputToCents("-3.20")).toBe(-320);
+		expect(inputToCents("2.50.")).toBe(250);
+	});
+
 	it("treats unparseable text as zero rather than NaN", () => {
 		expect(inputToCents("")).toBe(0);
 		expect(inputToCents("abc")).toBe(0);

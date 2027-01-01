@@ -308,9 +308,15 @@ function centsToInput(cents: number): string {
  * Parses an input's raw text, treating anything unparseable as zero. A larger
  * number than a receipt can hold (a barcode pasted into a price, `1e400`) stops
  * at the first amount that is too much, which `validateDraft` refuses.
+ *
+ * An amount pasted from elsewhere can have a euro sign, spaces, or a mark
+ * between the thousands. Commas are points by now (`toDecimalText`), so of
+ * several points only the last is the decimal one.
  */
 function parseAmount(value: string): number {
-	const parsed = Number.parseFloat(value);
+	const parsed = Number.parseFloat(
+		value.replace(/[€\s]/g, "").replace(/[.,](?=.*[.,]\d)/g, ""),
+	);
 	const tooMuch = TOO_MUCH_CENTS / 100;
 	return Number.isNaN(parsed)
 		? 0

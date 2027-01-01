@@ -15,7 +15,7 @@ import { ErrorStack } from "~/components/route-error-boundary";
 import { SiteHeader } from "~/components/site/site-header";
 import { POSTER_BUTTON_PRIMARY, Poster } from "~/components/ui/poster";
 import type { Route } from "./+types/root";
-import { onlyHashChanges } from "./lib/app-shell";
+import { movesOffline, onlyHashChanges } from "./lib/app-shell";
 import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
@@ -83,6 +83,7 @@ export function shouldRevalidate({
 }: ShouldRevalidateFunctionArgs) {
 	if (onlyHashChanges({ currentUrl, nextUrl, formMethod })) return false;
 	if (onlyFindChanges({ currentUrl, nextUrl, formMethod })) return false;
+	if (movesOffline({ online: navigator.onLine, formMethod })) return false;
 	if (servedFromLoaderCache({ currentUrl, nextUrl, formMethod })) return false;
 	return defaultShouldRevalidate;
 }
