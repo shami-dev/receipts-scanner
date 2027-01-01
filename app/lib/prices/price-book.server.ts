@@ -3,6 +3,7 @@ import { groupBy, median, sum } from "~/lib/insights/amounts";
 import { groupOf, repeatsIn } from "~/lib/insights/scope";
 import type { Amount } from "~/lib/insights/types";
 import { listedProduct } from "~/lib/product-list";
+import { withZeros } from "~/lib/product-name";
 import {
 	CATEGORY_DISPLAY_NAMES,
 	subcategoryById,
@@ -121,7 +122,7 @@ const SIZES =
 
 /** "MANTEIGA S/SAL 250G" and "Manteiga s/sal 125 g" are one name. */
 const plainName = (printed: string): string =>
-	capitals(printed)
+	withZeros(capitals(printed))
 		.replace(SIZES, " ")
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();

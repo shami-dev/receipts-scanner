@@ -206,6 +206,13 @@ describe("readPackSize", () => {
 		["MACA 1 KG", "kg", 1_000_000, "1 kg"],
 		["QUEIJO 45% GORDO 275G", "kg", 275_000, "275 g"],
 		["SUMO 1/2 L", "l", 500, "1/2 l"],
+		// The zero was read as a letter.
+		["AGUA M.O.50L", "l", 500, "0.5 l"],
+		["Água O,5L", "l", 500, "0.5 l"],
+		["ARROZ O.750 KG", "kg", 750_000, "0.75 kg"],
+		// An olive oil, "extra virgem".
+		["AZEITE E.V.O.75CL", "l", 750, "75 cl"],
+		["BATATA CONS.10KG", "kg", 10_000_000, "10 kg"],
 	])("reads %s", (name, per, totalInBaseUnit, label) => {
 		expect(readPackSize(name)).toEqual({
 			per,
@@ -303,6 +310,10 @@ describe("readPackSize", () => {
 		"ARROZ 1 500 G",
 		"ARROZ 1.000G",
 		"AGUA .33L",
+		// Half a litre, or fifty.
+		"AGUA PET.50L",
+		"SUMO,33L",
+		"AZEITE E.V.O.5L",
 		"AGUA ,5L",
 		// The top of a range: a baby's weight, an egg class, a dog's.
 		"FRALDAS T4 9-14KG",

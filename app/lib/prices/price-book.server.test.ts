@@ -49,6 +49,21 @@ describe("the price book", () => {
 		expect(purchases).toMatchObject([{ full: 299, paid: 269, isOffer: true }]);
 	});
 
+	it("knows a bottle again when its zero was read as a letter", () => {
+		const water = (printed: string): Line => ({
+			product: "Still water",
+			printed,
+			cents: 23,
+		});
+		const book = bookOf(
+			bought("2026-11-23", "Lantern", water("WATER M.0.50L")),
+			bought("2026-12-14", "Lantern", water("WATER M.O.50L")),
+		);
+		const { articles } = thingIn(book, "Still water");
+		expect(articles).toMatchObject([{ size: 500, unit: "ml" }]);
+		expect(articles[0].purchases).toHaveLength(2);
+	});
+
 	it("counts a receipt saved twice once", () => {
 		const trip = () =>
 			bought("2026-12-01", "Lantern", butter("BUTTER 250G", 299));

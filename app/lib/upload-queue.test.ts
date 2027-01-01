@@ -193,6 +193,17 @@ describe("a picked photo", () => {
 		expect(stages()[5]).toBe("f reading");
 	});
 
+	it("would be missed by a reload until it is sent, on its page longer", async () => {
+		await open();
+		expect(queue.wouldMiss(true)).toBe(false);
+		queue.add(photos("a"));
+		expect(queue.wouldMiss(false)).toBe(true);
+		await settle();
+		expect(stages()).toEqual(["a reading"]);
+		expect(queue.wouldMiss(false)).toBe(false);
+		expect(queue.wouldMiss(true)).toBe(true);
+	});
+
 	it("goes no further once someone else is signed in", async () => {
 		mocks.preflight.mockResolvedValue({
 			...checked,

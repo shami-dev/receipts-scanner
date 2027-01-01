@@ -15,11 +15,13 @@ import { ErrorStack } from "~/components/route-error-boundary";
 import { SiteHeader } from "~/components/site/site-header";
 import { POSTER_BUTTON_PRIMARY, Poster } from "~/components/ui/poster";
 import type { Route } from "./+types/root";
+import { hasUnsavedChanges } from "./hooks/use-unsaved-changes-guard";
 import { movesOffline, onlyHashChanges } from "./lib/app-shell";
+import { APP_VERSION, reloadForVersion } from "./lib/app-version";
 import { parseTheme } from "./lib/cookies.server";
 import { dropAllKeptDrafts } from "./lib/kept-draft";
 import { clearLoaderCache, servedFromLoaderCache } from "./lib/loader-cache";
-import { takePickedFiles } from "./lib/picked-files";
+import { countPickedFiles, takePickedFiles } from "./lib/picked-files";
 import { onlyFindChanges } from "./lib/prices/find-link";
 import { uploadQueue } from "./lib/upload-queue";
 
@@ -48,6 +50,9 @@ import "@fontsource/ibm-plex-mono/latin-500.css";
 import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./app.css";
 
+/** In the browser: an action ran, and the page hasn't been loaded since. */
+let followsAction = false;
+
 /**
  * Every action may change what a cached page shows, so the client loader cache
  * is emptied before any of them runs — a form post, a fetcher, sign-out.
@@ -60,12 +65,34 @@ import "./app.css";
 export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
 	({ request }) => {
 		if (request.method === "GET") return;
+		followsAction = true;
 		clearLoaderCache();
 		if (new URL(request.url).pathname === "/logout") {
 			dropAllKeptDrafts();
 			uploadQueue.close();
 			takePickedFiles();
 		}
+	},
+	// After a deploy an open page gets data that its code doesn't know, so it is
+	// loaded anew: at the next page where nothing is lost by it.
+	async ({ request }, next) => {
+		const results = await next();
+		if (request.method !== "GET" || results.root?.type !== "data") {
+			return results;
+		}
+		const { pathname } = new URL(request.url);
+		const staysOnUpload =
+			pathname === "/upload" && window.location.pathname === "/upload";
+		// What follows an action brings its message, with Undo, and only once.
+		const isSafe =
+			!followsAction &&
+			!hasUnsavedChanges() &&
+			countPickedFiles() === 0 &&
+			!uploadQueue.wouldMiss(staysOnUpload);
+		followsAction = false;
+		const reload = isSafe && reloadForVersion(results.root.result, request.url);
+		if (reload) throw reload;
+		return results;
 	},
 ];
 
@@ -98,7 +125,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	// public` today, so nothing shared-caches this; if one ever does, it needs a
 	// `Vary: Cookie` (or a `headers` export here) so one visitor's theme is not
 	// served to everyone.
-	return { theme: await parseTheme(request) };
+	return { theme: await parseTheme(request), version: APP_VERSION };
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {

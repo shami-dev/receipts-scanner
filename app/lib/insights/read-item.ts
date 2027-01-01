@@ -1,4 +1,9 @@
-import { amountOf, asPacksSold, packSizeFrom } from "~/lib/pack-size";
+import {
+	amountOf,
+	asPacksSold,
+	isTooMuch,
+	packSizeFrom,
+} from "~/lib/pack-size";
 import { BASE_UNITS_PER } from "~/lib/product-name";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { Amount, InsightItem } from "./types";
@@ -79,11 +84,17 @@ export function readItem(line: SavedLine): InsightItem {
 		: size === null && /\bKG\b/i.test(rawName);
 	const isPack = !isMeasured || (isUnweighed && size !== null);
 
-	const bought = isPack
+	const read = isPack
 		? amountOf({ unit: "pieces", quantity: isMeasured ? 1 : quantity }, size)
 		: isUnweighed
 			? null
 			: amountOf({ unit: sold.unit, quantity }, null);
+	// One misread size would outweigh a whole month, so it counts as unknown.
+	const isMisread =
+		line.isFood &&
+		read !== null &&
+		isTooMuch(read, isPack ? size : null, sold.grossPriceCents);
+	const bought = isMisread ? null : read;
 	const shown = bought && IN_CARDS[bought.per];
 	return {
 		name: line.productName,

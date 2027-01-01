@@ -1,8 +1,8 @@
 # End-to-end tests
 
 They go through the built app in Chromium, once as a phone and once as a computer: sign up, scan,
-check, save, edit, delete, undo, compare prices, export, forward by email, lose the connection and
-delete the account.
+check, save, edit, delete, undo, compare prices, export, forward by email, lose the connection, go on
+after an update of the app, and delete the account.
 
 ```bash
 npm run build
