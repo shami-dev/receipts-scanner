@@ -78,7 +78,7 @@ describe("one product in several sizes", () => {
 		expect(heights[2]).toBe(1);
 	});
 
-	it("lists the stores cheapest first, and one size's on asking", () => {
+	it("lists the stores cheapest first, and fades all but one size on asking", () => {
 		expect(storesTitle(answer, undefined, 2)).toBe("2 stores, cheapest first");
 		expect(
 			plain(storeTexts(answer, null, TODAY)).map(({ store, place, offers }) => [
@@ -93,14 +93,21 @@ describe("one product in several sizes", () => {
 		const held = answer.packs[1];
 		expect(plain(storesTitle(answer, held, 2))).toBe("400 ml in 2 stores");
 		expect(
-			storeTexts(answer, held.key, TODAY).map(({ store, offers }) => [
+			storeTexts(answer, held.key, TODAY).map(({ store, isFaded, offers }) => [
 				store,
-				offers.map(({ price }) => price),
+				isFaded,
+				...offers.map((offer) => [offer.price, offer.isFaded, offer.isBest]),
 			]),
 		).toEqual([
-			["Lantern", ["1.79"]],
-			["Saffron", ["2.49"]],
+			["Lantern", false, ["3.79", true, false], ["1.79", false, true]],
+			["Saffron", false, ["2.49", false, false], ["1.59", true, false]],
 		]);
+		const small = storeTexts(answer, answer.packs[0].key, TODAY);
+		expect(small.map(({ isFaded }) => isFaded)).toEqual([true, false]);
+		// Only one store has it, so it isn't cheaper there than elsewhere.
+		expect(
+			small.flatMap(({ offers }) => offers.filter(({ isBest }) => isBest)),
+		).toEqual([]);
 	});
 
 	it("leads to its receipts, latest first", () => {
