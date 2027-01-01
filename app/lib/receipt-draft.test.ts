@@ -468,6 +468,7 @@ describe("money conversion", () => {
 		expect(inputToCents("1.234.56")).toBe(123456);
 		expect(inputToCents("1,234.56")).toBe(123456);
 		expect(inputToCents("-3.20")).toBe(-320);
+		expect(inputToCents("2.50.")).toBe(250);
 	});
 
 	it("treats unparseable text as zero rather than NaN", () => {

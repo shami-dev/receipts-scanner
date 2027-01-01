@@ -315,7 +315,7 @@ function centsToInput(cents: number): string {
  */
 function parseAmount(value: string): number {
 	const parsed = Number.parseFloat(
-		value.replace(/[€\s]/g, "").replace(/[.,](?=.*[.,])/g, ""),
+		value.replace(/[€\s]/g, "").replace(/[.,](?=.*[.,]\d)/g, ""),
 	);
 	const tooMuch = TOO_MUCH_CENTS / 100;
 	return Number.isNaN(parsed)

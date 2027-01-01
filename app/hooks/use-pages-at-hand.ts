@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { loadUploadSchemas } from "~/lib/cloudinary-upload.client";
 
 /** The pages reached from the menu, by their route's id. */
 const PAGES = [
@@ -54,6 +55,9 @@ export function usePagesAtHand() {
 				link.href = href;
 				document.head.append(link);
 			}
+			// For a photo picked without a connection: a browser can remember that
+			// this failed to load, and not try again once the signal is back.
+			loadUploadSchemas().catch(() => undefined);
 		}, SETTLED_MS);
 		return () => window.clearTimeout(timer);
 	}, []);
