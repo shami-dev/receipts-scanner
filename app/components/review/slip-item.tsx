@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { FoodPicture } from "~/components/food-picture";
 import { DownLine, MinusLine, PlusLine } from "~/components/line-icons";
 import { CategorySelect } from "~/components/review/category-select";
@@ -84,7 +84,7 @@ export function SlipItem({
 	onRemove,
 }: SlipItemProps) {
 	const { id, item } = entry;
-	const { name, printedName, place, price, detail, needs, isFood } =
+	const { name, printedName, place, path, price, detail, needs, isFood } =
 		itemRow(entry);
 	const { picture, color } = itemLook(item);
 	const fieldsId = `item-${index}-fields`;
@@ -119,7 +119,8 @@ export function SlipItem({
 					<FoodPicture name={picture} className="size-7" />
 				</span>
 				<span className="font-medium text-base leading-5">{name}</span>
-				{place && <span className="row-place">{place}</span>}
+				{/* Opened, its fields say it in full. */}
+				{place && !isOpen && <span className="row-place">{place}</span>}
 				<span className="row-price printed text-right text-base leading-5">
 					{price}
 				</span>
@@ -169,12 +170,17 @@ export function SlipItem({
 					movesProduct={movesProduct}
 					currency={currency}
 					color={color}
-					place={place}
+					path={path}
 					actions={actions}
-					canRemove={canRemove}
 					elsewhere={elsewhere}
-					onRemove={onRemove}
-					onDone={done}
+					onEnter={done}
+					foot={
+						<RemoveOrDone
+							canRemove={canRemove}
+							onRemove={onRemove}
+							onDone={done}
+						/>
+					}
 				/>
 			)}
 		</li>
@@ -256,7 +262,7 @@ function ItemAsks({
 	);
 }
 
-const QUIET_BUTTON =
+export const QUIET_BUTTON =
 	"press-ink h-12 rounded-key px-3 text-left font-medium text-base";
 
 /**
@@ -271,7 +277,7 @@ const QUIET_BUTTON =
  * An item added by hand is typed from the paper and has nothing printed to
  * compare with, so it goes without the printed name and the unit price.
  */
-function ItemFields({
+export function ItemFields({
 	id: fieldsId,
 	entry,
 	index,
@@ -279,12 +285,11 @@ function ItemFields({
 	movesProduct,
 	currency,
 	color,
-	place,
+	path,
 	actions,
-	canRemove,
 	elsewhere,
-	onRemove,
-	onDone,
+	onEnter,
+	foot,
 }: {
 	id: string;
 	entry: ReceiptItemDraft;
@@ -293,15 +298,16 @@ function ItemFields({
 	movesProduct: boolean;
 	currency: string;
 	color: string;
-	place: string;
+	/** Where its product is filed, category and all. */
+	path: string;
 	actions: ReceiptDraftActions;
-	canRemove: boolean;
 	elsewhere?: number;
-	onRemove: () => void;
-	onDone: () => void;
+	/** Enter in one of the fields, which does what the button at the foot does. */
+	onEnter: () => void;
+	/** The buttons under the fields. */
+	foot: ReactNode;
 }) {
 	const { id, item } = entry;
-	const [isRemoving, setIsRemoving] = useState(false);
 	const isManual = entry.manual === true;
 	const product = productOf(item);
 	const field = (name: string) => `item-${index}-${name}`;
@@ -318,7 +324,7 @@ function ItemFields({
 		<div
 			id={fieldsId}
 			className="cells"
-			onKeyDown={(event: KeyboardEvent) => enterCloses(event, onDone)}
+			onKeyDown={(event: KeyboardEvent) => enterCloses(event, onEnter)}
 		>
 			<ProductInput
 				entry={entry}
@@ -345,13 +351,13 @@ function ItemFields({
 					)}
 				</>
 			) : (
-				place && (
+				path && (
 					<p className="col-span-full flex items-center gap-2 px-3 pb-1 text-[0.9375rem] leading-5">
 						<span
 							className="size-3 shrink-0 rounded-sm"
 							style={{ background: color }}
 						/>
-						{place}
+						{path}
 					</p>
 				)
 			)}
@@ -433,44 +439,54 @@ function ItemFields({
 					onChange={(text) => actions.setItemField(id, "rawName", text)}
 				/>
 			)}
-			{/* The second Remove is on the other side, out of a double tap's way. */}
-			{isRemoving ? (
-				<>
-					<button
-						type="button"
-						className={`${QUIET_BUTTON} text-ink cursor-pointer`}
-						onClick={() => setIsRemoving(false)}
-					>
-						Keep it
-					</button>
-					<button
-						type="button"
-						className="slip-done bg-danger text-white cursor-pointer"
-						onClick={onRemove}
-					>
-						Remove item
-					</button>
-				</>
-			) : (
-				<>
-					<button
-						type="button"
-						disabled={!canRemove}
-						className={`${QUIET_BUTTON} text-danger-ink disabled:cursor-not-allowed disabled:opacity-50`}
-						onClick={() => setIsRemoving(true)}
-					>
-						Remove
-					</button>
-					<button
-						type="button"
-						className="slip-done cursor-pointer"
-						onClick={onDone}
-					>
-						Done
-					</button>
-				</>
-			)}
+			{foot}
 		</div>
+	);
+}
+
+/** What ends the work on an item that is on the receipt already. */
+function RemoveOrDone({
+	canRemove,
+	onRemove,
+	onDone,
+}: Pick<SlipItemProps, "canRemove" | "onRemove"> & { onDone: () => void }) {
+	const [isRemoving, setIsRemoving] = useState(false);
+	// The second Remove is on the other side, out of a double tap's way.
+	return isRemoving ? (
+		<>
+			<button
+				type="button"
+				className={`${QUIET_BUTTON} text-ink cursor-pointer`}
+				onClick={() => setIsRemoving(false)}
+			>
+				Keep it
+			</button>
+			<button
+				type="button"
+				className="slip-done bg-danger text-white cursor-pointer"
+				onClick={onRemove}
+			>
+				Remove item
+			</button>
+		</>
+	) : (
+		<>
+			<button
+				type="button"
+				disabled={!canRemove}
+				className={`${QUIET_BUTTON} text-danger-ink disabled:cursor-not-allowed disabled:opacity-50`}
+				onClick={() => setIsRemoving(true)}
+			>
+				Remove
+			</button>
+			<button
+				type="button"
+				className="slip-done cursor-pointer"
+				onClick={onDone}
+			>
+				Done
+			</button>
+		</>
 	);
 }
 

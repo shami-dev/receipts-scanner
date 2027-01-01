@@ -457,22 +457,25 @@ export function createReceiptDraft(extracted: ExtractedReceipt): ReceiptDraft {
  * A draft parked with "Review later", ready to edit again. One parked before
  * unprinted unit prices were worked out still holds "0.00" as their text, and
  * one parked before weights moved to Size holds them in Qty. A hand-added item
- * parked with a product but no name takes the product's, as one does now.
+ * parked with a product but no name takes the product's, as one does now, and
+ * one parked blank is left out.
  */
 export function resumeReceiptDraft(draft: ReceiptDraft): ReceiptDraft {
 	return {
 		...draft,
-		items: draft.items.map(withHandAddedName).map((entry) =>
-			withWorkedOutUnitPrice(
-				isMeasuredUnit(entry.item.unit)
-					? {
-							...entry,
-							item: withKnownPriceKind(entry.item),
-							quantityInput: "1",
-						}
-					: entry,
+		items: withoutBlankItems(draft)
+			.items.map(withHandAddedName)
+			.map((entry) =>
+				withWorkedOutUnitPrice(
+					isMeasuredUnit(entry.item.unit)
+						? {
+								...entry,
+								item: withKnownPriceKind(entry.item),
+								quantityInput: "1",
+							}
+						: entry,
+				),
 			),
-		),
 	};
 }
 
@@ -530,8 +533,8 @@ export function draftMatchesExtraction(
  */
 export function draftsMatch(a: ReceiptDraft, b: ReceiptDraft): boolean {
 	return (
-		JSON.stringify(toExtractedReceipt(a)) ===
-		JSON.stringify(toExtractedReceipt(b))
+		JSON.stringify(toExtractedReceipt(withoutBlankItems(a))) ===
+		JSON.stringify(toExtractedReceipt(withoutBlankItems(b)))
 	);
 }
 
@@ -1138,6 +1141,32 @@ export function addItem(draft: ReceiptDraft): ReceiptDraft {
 		],
 		nextItemId: draft.nextItemId + 1,
 	};
+}
+
+/** Added by hand with nothing typed in it yet, so there is nothing to keep. */
+export function isBlankItem({
+	manual,
+	item,
+	quantityInput,
+	totalInput,
+}: ReceiptItemDraft): boolean {
+	return (
+		manual === true &&
+		[item.rawName, item.productType, item.packSize ?? "", totalInput].every(
+			(text) => text.trim() === "",
+		) &&
+		["", "1"].includes(quantityInput.trim())
+	);
+}
+
+/**
+ * The draft as it counts: a new item is part of the receipt from the first
+ * thing typed in it. Before that it is no change to ask about, save or keep.
+ */
+export function withoutBlankItems(draft: ReceiptDraft): ReceiptDraft {
+	return draft.items.some(isBlankItem)
+		? { ...draft, items: draft.items.filter((entry) => !isBlankItem(entry)) }
+		: draft;
 }
 
 /** Whether the items cost exactly this much more than was paid. */

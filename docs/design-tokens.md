@@ -218,6 +218,11 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
 - **Rows** are two lines tall and open in place, one at a time. The row that was pressed
   keeps its place on the screen (`useRows` in `open-receipt.tsx`). Fields are `Cell`s: the
   label is inside the box, and the whole box is the target.
+- **Adding an item** is a form of its own (`new-item.tsx`) where the button was, with Cancel and
+  "Add item". It asks for nothing until it is to be added, and while it is blank it isn't part of
+  the receipt: not counted, not a change, not saved (`withoutBlankItems`).
+- **Where an item is filed** is on its row, and with its category when it is open. It follows from
+  the product, so only a product that isn't on the list has a field for it.
 - **The photo follows the list.** The scan doesn't say where an item is on the photo, so
   `app/lib/photo-follow.ts` works it out: the edges of the paper, how far down a store's first
   item is, and how many lines each item takes. Dragging the photo corrects it for that store,

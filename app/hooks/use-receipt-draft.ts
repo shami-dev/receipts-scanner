@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type {
 	ExtractedReceipt,
 	ExtractedReceiptItem,
@@ -31,6 +31,7 @@ import {
 	updateStore,
 	updateTotalPaidInput,
 	updateTransactionDate,
+	withoutBlankItems,
 } from "~/lib/receipt-draft";
 
 export type ReceiptDraftActions = {
@@ -65,6 +66,8 @@ export type ReceiptDraftActions = {
 
 export type UseReceiptDraft = {
 	draft: ReceiptDraft;
+	/** The draft without a new item that is still blank: what to save and keep. */
+	filled: ReceiptDraft;
 	actions: ReceiptDraftActions;
 };
 
@@ -194,8 +197,11 @@ export function useReceiptDraft(
 		[],
 	);
 
+	const filled = useMemo(() => withoutBlankItems(draft), [draft]);
+
 	return {
 		draft,
+		filled,
 		actions: {
 			replaceDraft: setDraft,
 			setStoreField,

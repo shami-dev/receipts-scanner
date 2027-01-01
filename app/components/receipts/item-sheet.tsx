@@ -30,7 +30,7 @@ export function ItemSheet({
 }) {
 	const [params] = useSearchParams();
 	const { item } = entry;
-	const { name, printedName, place } = itemRow(entry);
+	const { name, printedName, path } = itemRow(entry);
 	return (
 		<BottomSheet
 			view={name}
@@ -48,10 +48,10 @@ export function ItemSheet({
 						<dd className="printed text-right text-ink">{value}</dd>
 					</div>
 				))}
-				{place && (
+				{path && (
 					<div className="flex justify-between gap-4 py-2">
 						<dt>Category</dt>
-						<dd className="text-right font-medium text-ink">{place}</dd>
+						<dd className="text-right font-medium text-ink">{path}</dd>
 					</div>
 				)}
 			</dl>

@@ -316,7 +316,7 @@ function ReviewForm({
 	const { token, place, previewUrl, extracted, parked, addedProducts, toast } =
 		loaderData;
 	const isDemo = useIsDemo();
-	const { draft, actions } = useReceiptDraft(extracted, parked);
+	const { draft, filled, actions } = useReceiptDraft(extracted, parked);
 	const scanned = useMemo(() => createReceiptDraft(extracted), [extracted]);
 	const submit = useSubmit();
 	const navigation = useNavigation();
@@ -337,7 +337,7 @@ function ReviewForm({
 	const dropKeptEdits = useKeptDraft({
 		id: `review:${token}`,
 		basis,
-		draft,
+		draft: filled,
 		isDirty,
 		onRestore: actions.replaceDraft,
 		enabled: !isDemo,
@@ -348,7 +348,7 @@ function ReviewForm({
 		const form = new FormData();
 		form.set("token", token);
 		form.set("intent", next.intent);
-		if (next.intent !== "discard") form.set("draft", JSON.stringify(draft));
+		if (next.intent !== "discard") form.set("draft", JSON.stringify(filled));
 		if (next.intent === "save" && next.acknowledgedDuplicateId) {
 			form.set("acknowledgedDuplicateId", next.acknowledgedDuplicateId);
 		}
