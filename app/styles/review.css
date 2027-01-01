@@ -282,7 +282,8 @@
 	.desk {
 		container: desk / inline-size;
 		/* The part of the photo that stays in view over the items. */
-		--strip: min(38cqi, 24svh, 160px);
+		--small-strip: min(38cqi, 24svh, 160px);
+		--strip: var(--small-strip);
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
@@ -320,7 +321,6 @@
 	/* The photo: large at first, then a strip that stays while the items pass
 	 * under it. `--lines` and `--photo-height` are measured (`photo-follower.ts`). */
 	.shot {
-		--strip: min(38cqi, 24svh, 160px);
 		--full: min(var(--lines, 52svh), 52svh, 480px);
 		container-type: inline-size;
 		position: sticky;
@@ -336,6 +336,72 @@
 
 		&:active {
 			cursor: grabbing;
+		}
+	}
+	/* The border between the two, to drag. It is easier to hit than it is tall:
+	 * most of what a thumb gets is over the photo, and little over the items. */
+	.split-handle {
+		position: sticky;
+		top: var(--strip);
+		z-index: 3;
+		display: grid;
+		place-items: center;
+		height: 20px;
+		margin: 0;
+		overflow: visible;
+		border: 0;
+		background: var(--role-card);
+		box-shadow: 0 6px 14px -4px rgb(2 12 32 / 0.45);
+		cursor: row-resize;
+		touch-action: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+
+		&::before {
+			content: "";
+			width: 44px;
+			height: 5px;
+			border-radius: 3px;
+			background: var(--role-ink);
+			opacity: 0.55;
+			transition: opacity 0.15s;
+		}
+		&::after {
+			content: "";
+			position: absolute;
+			inset: -20px 0 -6px;
+		}
+		&:hover::before,
+		&[data-held]::before {
+			opacity: 1;
+		}
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -3px;
+		}
+	}
+	.shot[data-status="failed"] + .split-handle {
+		display: none;
+	}
+	/* Once dragged, the photo has that one height and no longer shrinks. Some
+	 * lines of it always stay, and so do about two items over the bar. */
+	@container desk (width < 640px) {
+		.bench[data-split]:not(:has(.shot[data-status="failed"])) {
+			--strip: clamp(
+				88px,
+				min(var(--split), var(--photo-height, 100svh)),
+				100svh -
+				var(--save-bar, 69px) -
+				164px
+			);
+
+			&[data-typing] {
+				--strip: min(var(--split), var(--small-strip));
+			}
+			& .shot {
+				top: 0;
+				height: var(--strip);
+			}
 		}
 	}
 	.film {
@@ -476,6 +542,9 @@
 			top: calc(var(--head) + 20px);
 			border-radius: 14px;
 			box-shadow: none;
+		}
+		.split-handle {
+			display: none;
 		}
 	}
 	@media (width >= 62.5rem) {

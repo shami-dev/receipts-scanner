@@ -223,6 +223,9 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
   item is, and how many lines each item takes. Dragging the photo corrects it for that store,
   on that device (`print-habits.ts`). `photo-follower.ts` moves the photo straight on the
   page, so nothing in React may set its place or size.
+- **The border under the photo** can be dragged on a phone (`review/photo-split.ts`). From then
+  on the photo has that height and no longer shrinks by itself, on that device, until a double
+  tap. The limits are in `review.css`.
 - **Undo.** A saved or discarded review stays in the database for a minute (`UNDO_MS`),
   marked as ended, and `/to-review/undo` brings it back. A discarded photo is deleted after
   that minute.

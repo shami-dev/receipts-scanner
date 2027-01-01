@@ -1,3 +1,4 @@
+import { splitPhoto } from "~/components/review/photo-split";
 import type { PaperBounds } from "~/lib/paper-bounds";
 import {
 	afterDrag,
@@ -35,8 +36,12 @@ export interface FollowerParts {
 	hint: HTMLElement;
 	/** The button for the whole receipt, which stays in the frame's corner. */
 	corner: HTMLElement;
+	/** The border under the photo, which makes it taller or shorter. */
+	handle: HTMLElement;
 	/** What the rows are in. */
 	rows: HTMLElement;
+	/** What all of them are in. */
+	bench: HTMLElement;
 }
 
 export interface FollowerSettings {
@@ -79,7 +84,8 @@ export function followPhoto(
 	parts: FollowerParts,
 	initial: FollowerSettings,
 ): PhotoFollower {
-	const { frame, film, image, light, hint, corner, rows } = parts;
+	const { frame, film, image, light, hint, corner, handle, rows, bench } =
+		parts;
 	let settings = initial;
 	let habit = readPrintHabit(settings.chainKey);
 
@@ -163,13 +169,14 @@ export function followPhoto(
 	function sizeFrame(at: Paper, beside: boolean) {
 		const { style } = frame;
 		const tall = film.offsetHeight;
-		style.setProperty("--photo-height", `${tall}px`);
+		// The border needs it too.
+		bench.style.setProperty("--photo-height", `${tall}px`);
 		style.removeProperty("--full");
 		if (beside) return;
 		const faces = rows.querySelectorAll("[data-face]");
 		const lastFace = faces[faces.length - 1]?.getBoundingClientRect().bottom;
 		const itemsHeight = (lastFace ?? 0) - rows.getBoundingClientRect().top;
-		const room = window.innerHeight - BARS - itemsHeight;
+		const room = window.innerHeight - BARS - handle.offsetHeight - itemsHeight;
 		const lines = heightOfLines(settings.lines, at, habit);
 		if (room >= lines) style.setProperty("--full", `${Math.min(tall, room)}px`);
 		else style.setProperty("--lines", `${Math.min(tall, lines)}px`);
@@ -199,7 +206,20 @@ export function followPhoto(
 		if (grab?.isDragging || image.naturalWidth === 0) return;
 		const beside = isBeside();
 		const at = measure(beside);
-		if (isLooking) return;
+		const sticky = stickyTop();
+		/** What is left of the photo over the items, and how much of it is gone. */
+		const strip = beside ? 0 : frame.offsetHeight + sticky;
+		const hidden = beside
+			? 0
+			: clamp(-frame.getBoundingClientRect().top, 0, -sticky);
+		corner.style.transform = `translateY(${hidden}px)`;
+		if (isLooking && shift) {
+			// It stays where it was put, as far as a frame of another height allows.
+			const least = Math.min(hidden, frame.offsetHeight - film.offsetHeight);
+			moveFilm(clamp(filmTop + hidden - shift.most, least, hidden));
+			shift = { ...shift, least, most: hidden };
+			return;
+		}
 
 		const line = habit.pitch * at.width;
 		const down = (place: number) => downTo(place, at, habit);
@@ -231,7 +251,7 @@ export function followPhoto(
 			toGo: Math.max(0, scrollHeight - clientHeight - scrolled),
 		};
 		/** Where a row is on the photo. One added by hand isn't on it. */
-		const placeOf = (key: string, strip: number) => ({
+		const placeOf = (key: string) => ({
 			key,
 			down:
 				key === "head"
@@ -240,24 +260,22 @@ export function followPhoto(
 		});
 
 		let next: Shift;
-		let hidden = 0;
 		if (beside) {
 			const key = held ?? settings.openRow ?? pointed;
 			const isOnPhoto = key === "head" || (key && lineOf(key) !== undefined);
 			next = followBeside({
 				...page,
 				screen: window.innerHeight,
-				at: key && isOnPhoto ? placeOf(key, 0) : null,
+				at: key && isOnPhoto ? placeOf(key) : null,
 			});
 		} else {
-			const strip = page.frame + stickyTop();
-			hidden = clamp(-frame.getBoundingClientRect().top, 0, page.frame - strip);
+			const covered = strip + handle.offsetHeight;
 			const key = held ?? settings.openRow;
 			next = followAbove({
 				...page,
-				strip,
+				strip: covered,
 				hidden,
-				open: key && isInView(key, strip) ? placeOf(key, strip) : null,
+				open: key && isInView(key, covered) ? placeOf(key) : null,
 				line,
 				isKnown: habit.isKnown,
 			});
@@ -270,11 +288,12 @@ export function followPhoto(
 		mode = nextMode;
 		shift = next;
 
-		corner.style.transform = `translateY(${hidden}px)`;
 		light.style.setProperty("--line", `${line}px`);
 		light.style.transform = `translateY(${next.down}px)`;
 		const isReading =
-			next.now !== null && next.now !== "head" && (beside || hidden > 20);
+			next.now !== null &&
+			next.now !== "head" &&
+			(beside || hidden > 20 || sticky === 0);
 		const overflows = page.photo > page.frame;
 		light.toggleAttribute(
 			"data-on",
@@ -286,6 +305,7 @@ export function followPhoto(
 		for (const row of rows.querySelectorAll<HTMLElement>("[data-line]")) {
 			row.toggleAttribute("data-now", row.dataset.line === next.now);
 		}
+		if (!beside) split.describe();
 	}
 
 	/** Whether an open row still has something between the strip and the bar. */
@@ -321,14 +341,14 @@ export function followPhoto(
 
 	const onScroll = () => {
 		if (grab) return;
-		if (isLooking) {
+		if (isLooking && !split.isDragging()) {
 			isLooking = false;
 			mode = "looked";
 		}
 		soon();
 	};
 	const letGoOfRow = () => {
-		if (!grab) held = null;
+		if (!grab && !split.isDragging()) held = null;
 	};
 	/** The mouse or the keyboard is at a row, which the photo beside it follows. */
 	const pointAt = (event: PointerEvent | FocusEvent) => {
@@ -355,10 +375,12 @@ export function followPhoto(
 		isLooking = false;
 		const beside = isBeside();
 		const { top, bottom } = row.getBoundingClientRect();
-		const strip = beside ? stickyTop() : frame.offsetHeight + stickyTop();
+		const strip = beside
+			? stickyTop()
+			: frame.offsetHeight + stickyTop() + handle.offsetHeight;
 		const covered = beside
 			? strip
-			: Math.max(strip, frame.getBoundingClientRect().bottom);
+			: Math.max(strip, handle.getBoundingClientRect().bottom);
 		if (top >= covered && bottom <= saveBarTop()) {
 			soon();
 			return;
@@ -457,6 +479,10 @@ export function followPhoto(
 	const listening = new AbortController();
 	const { signal } = listening;
 	const passive = { passive: true, signal };
+	const split = splitPhoto(
+		{ bench, frame, handle, rows },
+		{ signal, onChange: follow },
+	);
 	window.addEventListener("scroll", onScroll, passive);
 	window.addEventListener("resize", soon, passive);
 	window.addEventListener("wheel", letGoOfRow, passive);
