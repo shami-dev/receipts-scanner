@@ -398,7 +398,7 @@ describe("the daily limit", () => {
 		await settle();
 		expect(stages()).toEqual(["a reading", "b reading", "c late", "d late"]);
 		queue.allow(50);
-		expect(stages().slice(2)).toEqual(["c held", "d held"]);
+		expect(stages().slice(2)).toEqual(["c sending", "d sending"]);
 	});
 
 	it("is what the server says it is", async () => {
@@ -417,7 +417,7 @@ describe("coming back", () => {
 		...values,
 	});
 
-	it("brings back what was left, each where it stands", async () => {
+	it("brings back what was left, and uploads what wasn't", async () => {
 		mocks.load.mockResolvedValue([
 			kept("a"),
 			kept("b", { hash: "b", sentAt: 1 }),
@@ -425,12 +425,45 @@ describe("coming back", () => {
 		]);
 		server.running = ["b"];
 		await open(50, [failure("c"), failure("d")]);
-		expect(stages()).toEqual(["d failed", "a held", "b reading", "c failed"]);
+		expect(stages()).toEqual([
+			"d failed",
+			"a reading",
+			"b reading",
+			"c failed",
+		]);
 		await poll();
-		expect(mocks.startScan).not.toHaveBeenCalled();
-		queue.sendHeld();
+		expect(mocks.startScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("doesn't read a photo again that failed while the page was closed", async () => {
+		mocks.startScan.mockReturnValue(new Promise(() => undefined));
+		await open();
+		queue.add(photos("a"));
 		await settle();
-		expect(stages()[1]).toBe("a reading");
+		expect(mocks.mark).toHaveBeenCalledWith(keyOf("a"), { hash: "a" });
+
+		queue = createUploadQueue();
+		mocks.load.mockResolvedValue([kept("a", { hash: "a" })]);
+		await open(50, [failure("a")]);
+		expect(stages()).toEqual(["a failed"]);
+		expect(mocks.startScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps what was left until there are scans again", async () => {
+		mocks.load.mockResolvedValue([kept("a"), kept("b")]);
+		await open(0);
+		expect(stages()).toEqual(["a late", "b late"]);
+		expect(mocks.upload).not.toHaveBeenCalled();
+		queue.allow(50);
+		await settle();
+		expect(stages()).toEqual(["a reading", "b reading"]);
+	});
+
+	it("uploads what was left a few at a time", async () => {
+		mocks.load.mockResolvedValue([..."abcdefg"].map((hash) => kept(hash)));
+		await open();
+		expect(mocks.startScan).toHaveBeenCalledTimes(5);
+		expect(stages().slice(5)).toEqual(["f line", "g line"]);
 	});
 
 	it("drops one whose receipt was dealt with on To review", async () => {

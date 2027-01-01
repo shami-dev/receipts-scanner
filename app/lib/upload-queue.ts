@@ -38,7 +38,8 @@ import type { ReviewTicket } from "~/lib/to-review-rows";
  * It lives beside the page and not in it, so photos go on uploading while the
  * user looks at another page of the app. Once a scan has started it is the
  * server's, and this only asks how it is doing, while the page is there to show
- * it. So the page can also be reloaded or closed then.
+ * it. So the page can also be reloaded or closed then. Closed before that, it
+ * picks up where it was when it is opened again.
  */
 
 export type SavedReceipt = NonNullable<PreflightResponse["matchedReceipt"]>;
@@ -47,8 +48,9 @@ export type PhotoStage =
 	/** Waits for one of the others to be done. */
 	| { kind: "line"; replaces?: string }
 	/**
-	 * Being checked and uploaded. Closing the page now loses the scan. Once it is
-	 * `isSent`, its scan is being asked for and can't be called off.
+	 * Being checked and uploaded. Closing the page stops it until `/upload` is
+	 * opened again. Once it is `isSent`, its scan is being asked for and can't be
+	 * called off.
 	 */
 	| { kind: "sending"; isSent?: boolean }
 	/** Being read, by the server. */
@@ -71,8 +73,6 @@ export type PhotoStage =
 	  }
 	/** It never got there. `isOffline` when the connection is why. */
 	| { kind: "lost"; message: string; isOffline: boolean }
-	/** Left behind by a page that was closed too early. */
-	| { kind: "held" }
 	/** No scans left today, so it stays in the browser. */
 	| { kind: "late" };
 
@@ -99,7 +99,7 @@ const OFFLINE_MESSAGE = "Check your connection.";
 const NONE: readonly Photo[] = [];
 
 /** Whether a photo is over and done with, for the same one to take its place. */
-const GAVE_UP: readonly StageKind[] = ["failed", "lost", "held", "late"];
+const GAVE_UP: readonly StageKind[] = ["failed", "lost", "late"];
 
 const isPdfFile = (file: File) =>
 	file.type === "application/pdf" || /\.pdf$/i.test(file.name);
@@ -161,10 +161,7 @@ export function createUploadQueue() {
 		);
 	}
 	const move = (key: string, stage: PhotoStage) => patch(key, { stage });
-	function moveAll(
-		from: "line" | "held" | "late",
-		to: "line" | "held" | "late",
-	) {
+	function moveAll(from: "line" | "late", to: "line" | "late") {
 		if (count(from) === 0) return;
 		change(
 			photos.map((photo) =>
@@ -274,6 +271,9 @@ export function createUploadQueue() {
 			}
 
 			move(key, { kind: "sending", isSent: true });
+			// Before the answer, which a page that is closed now never hears. If this
+			// scan fails, it is known by its hash then and not read again unasked.
+			void markUploadFile(key, { hash });
 			const start = await startScan({
 				hash,
 				fileType,
@@ -373,7 +373,7 @@ export function createUploadQueue() {
 	/**
 	 * Where a file from an earlier visit stands. One that was sent is followed as
 	 * if the page had never closed: the server knows how it went, however long
-	 * ago it was.
+	 * ago it was. One that wasn't goes on its way again, as it was picked to be.
 	 */
 	function restoredStage(
 		{ hash, sentAt }: RestoredFile,
@@ -381,7 +381,7 @@ export function createUploadQueue() {
 	): PhotoStage {
 		if (failure) return failedStage(failure);
 		if (hash && sentAt) return { kind: "reading" };
-		return { kind: scansLeft > 0 ? "held" : "late" };
+		return { kind: "line" };
 	}
 
 	return {
@@ -443,14 +443,14 @@ export function createUploadQueue() {
 				...restored,
 				...photos,
 			]);
+			pump();
 			follow();
 		},
 
 		/** How many scans are left today, as of the page's last load. */
 		allow(left: number) {
 			scansLeft = left;
-			if (left > 0) moveAll("late", "held");
-			else moveAll("held", "late");
+			if (left > 0) moveAll("late", "line");
 			pump();
 		},
 
@@ -505,12 +505,6 @@ export function createUploadQueue() {
 					move(key, { kind: "line" });
 				}
 			}
-			pump();
-		},
-
-		/** Sends everything an earlier visit left behind. */
-		sendHeld() {
-			moveAll("held", "line");
 			pump();
 		},
 

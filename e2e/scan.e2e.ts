@@ -90,3 +90,33 @@ test("sends a photo by itself after a weak signal", async ({
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
 	await expect(app.ticketOf("Lantern Market")).toBeVisible({ timeout: 15_000 });
 });
+
+test("goes on with photos that a closed page left behind", async ({
+	app,
+	browser,
+	context,
+	page,
+}) => {
+	await app.register();
+	await app.open("/upload");
+	const photos = [
+		await photoOf(browser, receiptFrom("Lantern Market", 20)),
+		await photoOf(browser, receiptFrom("Saffron Corner", 18)),
+	];
+	// Uploads that never end, until the page is closed.
+	const uploads = /^https:\/\/api\.cloudinary\.com\//;
+	let asked = 0;
+	await context.route(uploads, () => {
+		asked += 1;
+	});
+	await app.pick(photos);
+	await expect.poll(() => asked).toBe(2);
+	await page.goto("/privacy");
+	await context.unroute(uploads);
+
+	await app.open("/upload");
+	await expect(app.ticketOf("Lantern Market")).toBeVisible({ timeout: 15_000 });
+	await expect(app.ticketOf("Saffron Corner")).toBeVisible();
+	await app.goTo("/to-review");
+	await expect(app.tickets).toHaveCount(2);
+});

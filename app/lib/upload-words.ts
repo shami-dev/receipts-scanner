@@ -68,9 +68,6 @@ export function statusLine(
 			`No scans left today. Photos are kept for 7 days, and you can scan again ${resetLabel}.`,
 		);
 	}
-	if (countKinds(photos, "held") > 0) {
-		return look("Not uploaded. Kept for 7 days.");
-	}
 	return countKinds(photos, "reading") > 0
 		? { isLook: false, text: "Uploaded. You can close this page." }
 		: null;
@@ -78,7 +75,7 @@ export function statusLine(
 
 export type MainAction =
 	| { kind: "open"; label: string; to: string }
-	| { kind: "send-held" | "send-lost" | "send-failed" | "clear"; label: string }
+	| { kind: "send-lost" | "send-failed" | "clear"; label: string }
 	/** Nothing to do but wait. */
 	| { kind: "none"; label: string };
 
@@ -86,13 +83,6 @@ const LIST = "/to-review";
 
 /** The one button that is always in reach: whatever comes next. */
 export function mainAction(photos: readonly Photo[]): MainAction {
-	const held = countKinds(photos, "held");
-	if (held > 0) {
-		return {
-			kind: "send-held",
-			label: held === 1 ? "Upload photo" : `Upload all ${held}`,
-		};
-	}
 	const ready = photos.flatMap(({ stage }) =>
 		stage.kind === "ready" ? stage.ticket.token : [],
 	);

@@ -247,7 +247,8 @@ read, and the receipt comes out below as the same ticket that To review hangs up
 - **Say whether the page can be closed.** Amber until the last photo is uploaded, a tick from
   then on. `app/lib/upload-words.ts` has that, the count and what the main button does next.
 - **Nothing is lost.** Picked files stay in the browser (`saved-upload-files.ts`) until they
-  are read, removed or a week old. The Add menu leads back to them.
+  are read, removed or a week old. The Add menu leads back to them, and the ones a closed page
+  left behind go on uploading by themselves once Upload is open again.
 - **A tap on a photo** opens a sheet with what can be done about it. One that is ready opens
   its review instead.
 - **Dropping files** works on every page (`shell/drop-files.tsx`), except on a form.
