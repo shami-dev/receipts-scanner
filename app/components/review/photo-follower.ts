@@ -344,7 +344,9 @@ export function followPhoto(
 		const least = Math.min(hidden, frame.offsetHeight - film.offsetHeight);
 		// The guess starts well above the items, not to cut the first ones off.
 		const from =
-			beside || !settings.paper ? 0 : downTo(-LINES_ABOVE, at, habit);
+			beside || !(settings.paper ?? settings.print)
+				? 0
+				: downTo(-LINES_ABOVE, at, habit);
 		const top = clamp(hidden - Math.max(0, from), least, hidden);
 		moveFilm(top);
 		shift = { top, down: 0, now: null, least, most: hidden };

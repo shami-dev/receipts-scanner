@@ -186,7 +186,7 @@ const LEAST_ROWS = 20;
 const MARGIN = 0.06;
 
 /**
- * Where the print is from side to side, for a receipt that lies on something as
+ * Where the print is from side to side, and from where on, for a receipt that lies on something as
  * light as itself, so that its edges can't be found. Most lines have a name at
  * the left and a price at the right, which is as wide as the print goes. `null`
  * when it fills the photo anyway, as it seems to on a busy background.
@@ -194,6 +194,7 @@ const MARGIN = 0.06;
 export const findPrint: PaperFinder = (gray, width, height) => {
 	const starts: number[] = [];
 	const ends: number[] = [];
+	let top = height;
 	for (let y = 0; y < height; y++) {
 		let count = 0;
 		let first = 0;
@@ -206,6 +207,7 @@ export const findPrint: PaperFinder = (gray, width, height) => {
 			count++;
 		}
 		if (count < INK_PER_ROW) continue;
+		top = Math.min(top, y);
 		starts.push(first);
 		ends.push(last);
 	}
@@ -218,7 +220,7 @@ export const findPrint: PaperFinder = (gray, width, height) => {
 	const right = Math.min(1, (to + margin) / width);
 	return right - left < MIN_PRINT || right - left >= MAX_WIDTH
 		? null
-		: { left, right, top: 0, bottom: 1 };
+		: { left, right, top: top / height, bottom: 1 };
 };
 /** Narrower than this it is a logo, or the corner of something else. */
 const MIN_PRINT = 0.15;
