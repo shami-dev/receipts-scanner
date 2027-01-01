@@ -30,7 +30,8 @@ any more; what is left of them are shared pieces in `app/components/ui/` (`panel
 `ui/toast` and `ui/banner` are described in § "Transient confirmations" and § "Badges and
 banners" below.
 
-The rules of the redesigned pages are in § "Dashboard", § "To review" and § "Upload" below.
+The rules of the redesigned pages are in § "Dashboard", § "To review", § "Upload", § "Receipts"
+and § "Prices" below.
 [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) is the record of the one
 before it.
 
@@ -130,8 +131,7 @@ freezing at build time — see the block comment there. They replaced
 `border-base-300`, `border-base-200`, `divide-base-200` and `bg-base-300`
 app-wide; `app/lib/hairline-tokens.test.ts` guards against those utilities
 coming back. `bg-base-200`/`bg-base-300` remain, but only for the translucent
-`/40`–`/60` panel grounds carried over unchanged (PanelCard's `dashed`/`deferred`
-tones and similar boxes across review/upload) — a follow-up, not part of this
+`/40`–`/60` panel grounds carried over unchanged — a follow-up, not part of this
 pass.
 
 | Token | Mix | winter / night vs `base-100` | Role |
@@ -404,8 +404,7 @@ app's alerts are all `alert-soft` now (status is never a solid fill), where the 
 
 An inline action inside running text uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
-`focus-ring` for keyboard focus. The one blue link in the app is the dashboard's
-"View all prices".
+`focus-ring` for keyboard focus.
 
 A standalone back link ("← Receipts", "Back to dashboard") keeps its own muted
 `text-base-content/70` with underline-on-hover look — it is not running prose, so it
@@ -537,13 +536,16 @@ Saved receipts hang in the order they were bought, a week to a slip of paper, an
 over the list on a phone or beside it from `desk`. The parts are in `app/components/receipts/`,
 styled in `app/styles/receipts.css`.
 
-- **The address holds everything**: period, search and how far the list is opened are in the
+- **The address holds everything**: the period and how far the list is opened are in the
   query, and a receipt's own address carries them along (`app/lib/receipts-link.ts`). So back,
-  reload and a shared link show the same list. `?chain=` and `?productType=` are searches
-  too: the suggestions under the box and "See all 42 receipts" use them.
+  reload and a shared link show the same list. `?chain=` and `?productType=` narrow it to one
+  store or product over every month: "See all 42 receipts" and the search lead there, and the
+  search box says which one it is.
+- **The search is the one on Prices** (§ "Prices"), with the answer where the receipt would be.
+  It loads what it looks in when it is opened (`use-price-book.ts`).
 - **What the list says** is worked out in `app/lib/receipts-list.ts`, with no markup in it: a
-  month by weeks, a year by months, a search by months over every receipt. Weeks are shown
-  until there are about eight receipts, then "Show 1–6 December".
+  month by weeks, a year by months, one store or product by months over every receipt. Weeks are
+  shown until there are about eight receipts, then "Show 1–6 December".
 - **A copy** (a second photo of a receipt, kept at its review) is listed too, marked "Looks like
   a copy", and not added up (`repeatsIn`), so the sums agree with the dashboard. Opened, it
   leads to the other one and can be deleted.
@@ -554,6 +556,33 @@ styled in `app/styles/receipts.css`.
 - **Deleting asks nothing and has Undo.** The receipt leaves `receipts` at once and waits a
   minute in `pending_receipts`, marked as deleted (`app/lib/receipt-removal.server.ts`), so no
   other query has to know about it. Its photo is deleted after that minute.
+
+## Prices
+
+What everything costs, and where. Mostly used standing in a store with something in hand, so
+the search comes first and works without signal once the page is there. The numbers are in
+`app/lib/prices/`, the parts in `app/components/prices/`, styled in `app/styles/prices.css`.
+
+- **One price book.** The server reads every receipt once into `PriceBook`
+  (`price-book.server.ts`) and the browser works out the rest: search, comparisons, sheets. An
+  _article_ is one printed name and size in one store; a _thing_ is a product, or a kind of it
+  that has prices of its own (`kinds.ts`: plum tomatoes, fish fillets).
+- **A price is the full one**, before offers and card discounts. What was paid is only in the
+  list of receipts.
+- **Only the same is compared.** Fresh food of one kind by the kilo, eggs by the dozen, packs by
+  printed name and size. Not compared: packs without a printed weight, two prices for one name
+  on one day, and prices over a year old. 10% is the least that counts as cheaper (`CLEARLY`).
+  Different brands stand side by side by the kilo or litre, and none is called the cheapest.
+- **"Find a price"** (`use-find.ts`, `find.ts`) is the same on Receipts. It is open whenever the
+  address has a `q`, with `item` for the result that was picked, and no loader reads either
+  (`onlyFindChanges`). On a phone it takes the whole screen, header and tab bar included, so that
+  the answer fits over the keyboard. From `desk` the list and the answer stand side by side.
+- **One match is the answer at once**, and so is a name typed in full. A brand is found where the
+  receipts print it; where they don't, the search says so and answers for the rest.
+- **"Price here"** checks a price on the shelf against the same size first, then by the kilo or
+  litre. Nothing typed there is saved.
+- **Yellow is the cheapest** (`price-rate[data-best]`), only where there is a clear one.
+- **A store keeps its colour** by its rank in money spent, on awnings and in lists.
 
 ## Radius — 2 / 4 / 6 / 8px
 

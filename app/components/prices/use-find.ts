@@ -20,7 +20,7 @@ const SAME_TAP_MS = 400;
 
 /** Kept with the history entry of an open search. */
 interface FindState {
-	/** The box whose typing made this entry. */
+	/** The box that made this entry, which goes on with what is typed in it. */
 	typedIn?: string;
 	/** How many entries back the page without the search is. */
 	findDepth?: number;
@@ -49,14 +49,14 @@ export function useFind() {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const movedAt = useRef(0);
+	/** Asked for, and not there yet: asked again it would be there twice. */
+	const isOpening = useRef(false);
 
 	const [seenKey, setSeenKey] = useState(key);
 	if (key !== seenKey) {
 		setSeenKey(key);
 		if (isGoingBack || readState(state).typedIn !== id) setTyped(null);
 	}
-
-	useEffect(() => () => clearTimeout(timer.current), []);
 
 	const asked = readFind(params);
 	const isOpen = asked !== null;
@@ -78,22 +78,41 @@ export function useFind() {
 		navigate(
 			{ search: findSearch(params, find) },
 			// A new list or answer is read from its top; one being typed stays.
-			{ replace, state: find && next, preventScrollReset: "typedIn" in own },
+			{
+				replace,
+				state: find && next,
+				preventScrollReset: isOpen && "typedIn" in own,
+			},
 		);
 	}
 	const isSameTap = () => Date.now() - movedAt.current < SAME_TAP_MS;
 	const follow = (next: string) =>
 		go({ text: next, item: null }, { replace: isOpen, typedIn: id });
-	// The timer runs the one there is by then: the address can have moved on. And
-	// it does nothing once something was tapped, which it would cancel.
+	// Not while the address is on its way elsewhere: that would be called off.
 	const isBusy =
 		!isOpen ||
 		hash !== "" ||
 		(destination !== undefined && readState(destination.state).typedIn !== id);
 	const followRef = useRef(follow);
 	useEffect(() => {
-		followRef.current = isBusy ? () => undefined : follow;
+		followRef.current = follow;
 	});
+	const isAhead = typed !== null && typed !== asked?.text;
+	useEffect(() => {
+		if (!isAhead || isBusy) return;
+		timer.current = setTimeout(() => followRef.current(typed), PAUSE_MS);
+		return () => clearTimeout(timer.current);
+	}, [typed, isAhead, isBusy]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new address is there
+	useEffect(() => {
+		isOpening.current = false;
+	}, [key]);
+	function open(start: string) {
+		if (isOpen || isOpening.current) return;
+		isOpening.current = true;
+		follow(start);
+	}
 
 	function pick(next: string, item: string) {
 		if (isSameTap()) return;
@@ -115,22 +134,21 @@ export function useFind() {
 	return {
 		inputRef,
 		isOpen,
+		/** A key was pressed that the address doesn't have yet, even to open it. */
+		isAhead,
 		text,
 		/** The result that was picked, until something else is typed. */
-		item:
-			typed === null || typed === asked?.text ? (asked?.item ?? null) : null,
+		item: isAhead ? null : (asked?.item ?? null),
 		/** `start` is a text to begin from. */
 		open: (start = "") => {
-			if (!isOpen && !isSameTap()) go({ text: start, item: null });
+			if (!isSameTap()) open(start);
 		},
 		type: (next: string) => {
 			setTyped(next);
-			clearTimeout(timer.current);
-			if (!isOpen && !isSameTap()) return follow(next);
-			timer.current = setTimeout(() => followRef.current(next), PAUSE_MS);
+			open(next);
 		},
 		submit: () => {
-			if (!isOpen || (typed !== null && typed !== asked?.text)) follow(text);
+			if (!isOpen || isAhead) follow(text);
 			if (!isDeskNow()) inputRef.current?.blur();
 		},
 		/** Empties the box. Empty already, or with the page beside it, it closes. */

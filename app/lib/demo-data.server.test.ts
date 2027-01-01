@@ -165,7 +165,7 @@ describe("loading the demo", () => {
 	it("reuses the shared store and product rows already there", async () => {
 		const { stores, products, product_types: types } = await readTables();
 		expect(stores.filter((s) => s.name === "LARKMOOR MARKET")).toHaveLength(1);
-		expect(stores).toHaveLength(4);
+		expect(stores).toHaveLength(6);
 		expect(products.filter((p) => p.raw_name === "WHOLE MILK 1L")).toHaveLength(
 			1,
 		);
@@ -185,7 +185,7 @@ describe("loading the demo", () => {
 	it("saves receipts whose items add up to their totals", async () => {
 		const { receipts, receipt_items: items } = await readTables();
 		const own = receipts.filter((r) => r.user_id === DEMO_ID);
-		expect(own).toHaveLength(171);
+		expect(own).toHaveLength(180);
 		for (const receipt of own) {
 			const total = items
 				.filter((item) => item.receipt_id === receipt.id)

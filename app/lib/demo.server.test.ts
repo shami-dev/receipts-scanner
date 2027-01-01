@@ -691,8 +691,8 @@ describe("with the sample receipts loaded", () => {
 			urls.push(...(found ?? []));
 			expect(JSON.stringify(loaded)).not.toContain("cloudinary.com");
 		}
-		// 171 saved, two sizes of the one opened, 5 to review.
-		expect(urls).toHaveLength(178);
+		// 180 saved, two sizes of the one opened, 5 to review.
+		expect(urls).toHaveLength(187);
 
 		const { loader } = await load("routes/resources.demo-receipt.ts");
 		for (const url of urls) {

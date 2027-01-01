@@ -20,7 +20,7 @@ export function FindBox({
 	onForget?: () => void;
 }) {
 	const { inputRef, isOpen } = find;
-	const text = isOpen ? find.text : label;
+	const text = isOpen || find.isAhead ? find.text : label;
 	return (
 		<search>
 			<form
