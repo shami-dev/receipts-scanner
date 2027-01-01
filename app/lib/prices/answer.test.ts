@@ -79,7 +79,7 @@ describe("one product in several sizes", () => {
 	});
 
 	it("lists the stores cheapest first, and fades all but one size on asking", () => {
-		expect(storesTitle(answer, undefined, 2)).toBe("2 stores, cheapest first");
+		expect(storesTitle(undefined, 2)).toBe("2 stores");
 		expect(
 			plain(storeTexts(answer, null, TODAY)).map(({ store, place, offers }) => [
 				store,
@@ -91,7 +91,7 @@ describe("one product in several sizes", () => {
 			["Saffron", "14 Nov", "400 ml  2.49", "250 ml  1.59"],
 		]);
 		const held = answer.packs[1];
-		expect(plain(storesTitle(answer, held, 2))).toBe("400 ml in 2 stores");
+		expect(plain(storesTitle(held, 2))).toBe("400 ml in 2 stores");
 		expect(
 			storeTexts(answer, held.key, TODAY).map(({ store, isFaded, offers }) => [
 				store,

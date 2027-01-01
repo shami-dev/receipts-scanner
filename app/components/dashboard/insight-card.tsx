@@ -228,13 +228,13 @@ function Smallest({ card }: { card: SmallestCard }) {
 				)}
 			</div>
 			<div className="stub">
+				{card.size !== "wide" && <b>{card.total}</b>}
 				{card.store && <p className="uppercase">{card.store}</p>}
 				<p>{card.date}</p>
 				{repeat(card.items.length, (index) => (
 					<p>{card.items[index]}</p>
 				))}
 				{card.more && <p>{card.more}</p>}
-				<b>{card.total}</b>
 			</div>
 		</>
 	);
@@ -251,7 +251,7 @@ function Biggest({ card }: { card: BiggestCard }) {
 					return (
 						<div className="stub">
 							<b>{total}</b>
-							<p className="truncate uppercase">{store}</p>
+							<p className="line-clamp-2 uppercase">{store}</p>
 							<p className="truncate">{date}</p>
 							<div style={vars({ "--tall": height })}>
 								{parts.map(({ cents, color }) => (

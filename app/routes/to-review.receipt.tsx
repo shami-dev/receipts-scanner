@@ -81,7 +81,6 @@ const LATER_TOAST = {
 	tone: "neutral",
 	picture: "later",
 	title: "Changes kept",
-	text: "This receipt waits in To review.",
 } as const;
 
 /** How a review was finished, which the toast wherever it goes next says. */
@@ -99,7 +98,6 @@ const OUTCOME_TOAST: Record<
 		tone: "success",
 		picture: "saved",
 		title: "Receipt saved",
-		text: "It counts towards your spending.",
 		atNext: "Here's the next one.",
 	},
 	// Not a win, just a thing that happened, hence the quiet tone.
@@ -107,7 +105,6 @@ const OUTCOME_TOAST: Record<
 		tone: "neutral",
 		picture: "binned",
 		title: "Receipt discarded",
-		text: "Nothing from it was saved.",
 		atNext: "Here's the next one.",
 	},
 };
@@ -138,7 +135,7 @@ function afterReview(
 	const { atNext, ...toast } = OUTCOME_TOAST[outcome];
 	return redirectWithToast(next ? reviewUrl(next) : "/to-review", {
 		...toast,
-		text: next ? atNext : toast.text,
+		text: next ? atNext : undefined,
 		action: { label: "Undo", undo: { review: finishedToken } },
 	});
 }

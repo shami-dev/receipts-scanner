@@ -7,7 +7,7 @@ import {
 	DownLine,
 	GoLine,
 } from "~/components/line-icons";
-import { periodAge, periodName } from "~/lib/insights/period";
+import { periodName } from "~/lib/insights/period";
 
 /** The page inside the frame's own margins, which it takes back. */
 export function DashboardPage({ children }: { children: ReactNode }) {
@@ -46,7 +46,7 @@ export function DashboardStage({
 				<h1 className="font-semibold text-2xl text-ink tracking-tight">
 					{periodName(period, today)}
 				</h1>
-				<PeriodButton>{periodAge(period, today)}</PeriodButton>
+				<PeriodButton />
 			</div>
 			<div className="mx-auto max-w-96">{children}</div>
 			{pager && <div className="hidden pt-3 wide:block">{pager}</div>}
@@ -54,8 +54,11 @@ export function DashboardStage({
 	);
 }
 
-/** Says which period this is, and opens the list of them (`PeriodSheet`). */
-export function PeriodButton({ children }: { children: string }) {
+/**
+ * Opens the list of periods (`PeriodSheet`). It says which one this is only
+ * where the page's heading doesn't.
+ */
+export function PeriodButton({ children }: { children?: string }) {
 	return (
 		<SheetLink
 			sheet="period"
@@ -63,7 +66,9 @@ export function PeriodButton({ children }: { children: string }) {
 		>
 			<CalendarLine className="size-5" />
 			{children}
-			<span className="sr-only">, pick another period</span>
+			<span className="sr-only">
+				{children ? ", pick another period" : "Pick another period"}
+			</span>
 			<DownLine className="size-4" />
 		</SheetLink>
 	);

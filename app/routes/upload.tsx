@@ -95,9 +95,7 @@ function DemoUpload({ dailyScans, waiting }: Loaded) {
 		<UploadStart waiting={waiting}>
 			<StartNotice title="Scanning needs an account">
 				<p>
-					The demo only shows sample receipts. Create an account to scan your
-					own. It&apos;s free, with up to {describeCount(dailyScans, "scan")} a
-					day.
+					It&apos;s free, with up to {describeCount(dailyScans, "scan")} a day.
 				</p>
 				<Link
 					to="/register"

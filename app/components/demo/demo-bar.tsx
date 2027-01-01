@@ -18,7 +18,7 @@ export function DemoBar() {
 				{/* Balanced, so a phone breaks it into two even rows; the buttons
 				 * wrap below it on one too narrow even for that. */}
 				<p className="grow basis-28 text-balance text-xs sm:text-sm">
-					You&apos;re viewing sample receipts
+					Sample receipts
 				</p>
 				<div className="flex shrink-0 items-center gap-1 sm:gap-2">
 					<ExitDemoForm className="btn btn-ghost btn-sm max-sm:px-2" />

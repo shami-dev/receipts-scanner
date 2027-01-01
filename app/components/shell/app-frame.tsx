@@ -154,7 +154,7 @@ export function AppFrame({
 		account: () => (
 			<AccountMenu account={account} onShow={show} onClose={close} />
 		),
-		me: () => <YourAccount account={account} onShow={show} />,
+		me: () => <YourAccount onShow={show} />,
 		export: () => <ExportReceipts onShow={show} />,
 		leave: () => <DeleteAccount onBusy={hold} onShow={show} />,
 	};

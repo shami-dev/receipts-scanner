@@ -59,7 +59,10 @@ export function makeSlip(scope: Scope): {
 	slip: Slip;
 	sheets: Record<string, Sheet>;
 } {
-	const { lines, paidCents, isYear, until, from } = scope;
+	const { lines, paidCents, isYear, until, from, to } = scope;
+	const firstDayHere = scope.here[0]?.day ?? from;
+	// A year whose first receipt is from February on, say.
+	const startsLate = isYear && monthOf(firstDayHere) > 0;
 	const itemsCents = sum(lines, ({ cents }) => cents);
 	const groups = spendByGroup(scope).map(([group, list]) => ({
 		group,
@@ -152,12 +155,18 @@ export function makeSlip(scope: Scope): {
 	return {
 		slip: {
 			total: formatCurrency(paidCents),
-			span: isYear
-				? `${dayMonth(scope.here[0]?.day ?? from)} to ${dayMonth(until)}`
-				: `1–${dayOfMonth(until)} ${scope.name}`,
+			// A whole month or year is in the page's heading already.
+			span:
+				until >= to && !startsLate
+					? ""
+					: isYear
+						? spanOf(firstDayHere, until)
+						: `${until > from ? "1–" : ""}${dayOfMonth(until)} ${scope.name}`,
 			items: itemCount(lines.length),
 			note: spent.note,
-			says: `Spent ${euros(paidCents)}. ${spent.note}`.trim(),
+			says: [`Spent ${euros(paidCents)}`, spent.note]
+				.filter(Boolean)
+				.join(". "),
 			bars: spent.bars,
 			rows: [...rows, ...extraRows],
 			code: barcode(
@@ -170,6 +179,10 @@ export function makeSlip(scope: Scope): {
 		sheets,
 	};
 }
+
+/** "1 Jan to 20 Dec", or the one day. */
+const spanOf = (first: number, last: number): string =>
+	last > first ? `${dayMonth(first)} to ${dayMonth(last)}` : dayMonth(last);
 
 /** What was paid beyond the items: deposits, and discounts on a whole receipt. */
 function extraMoney(

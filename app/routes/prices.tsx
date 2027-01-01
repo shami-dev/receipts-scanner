@@ -84,7 +84,7 @@ const FirstPrices = () => (
 		<div className="files">
 			<div className="mx-auto max-w-lg">
 				<h1 className={HEADING}>Prices</h1>
-				<FirstReceiptPoster />
+				<FirstReceiptPoster text="What things cost, and where they cost less, shows up here." />
 			</div>
 		</div>
 	</main>

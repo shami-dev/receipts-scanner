@@ -85,7 +85,10 @@ export function SlipHead({
 	);
 }
 
-/** "Totals match", or by how much they don't. */
+/**
+ * "Totals match", or by how much they don't once that was answered. Until then
+ * the question right under it says so.
+ */
 function TotalsWord({
 	status,
 	currency,
@@ -106,14 +109,7 @@ function TotalsWord({
 		case "no-total":
 			return <span className={look}>No total yet</span>;
 		case "gap":
-			return (
-				<span className={`${look} font-semibold text-ink`}>
-					<span aria-hidden className="bang">
-						!
-					</span>
-					{gapLabel(status.gapCents, currency)}
-				</span>
-			);
+			return null;
 		case "dismissed":
 			return (
 				<span className={look}>{gapLabel(status.gapCents, currency)}</span>
