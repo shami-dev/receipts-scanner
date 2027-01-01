@@ -66,16 +66,16 @@ export function ReceiptEditor({
 	/** Why the last Save changed nothing. */
 	serverError: { message: string } | null;
 }) {
-	const { draft, actions } = useReceiptDraft(extracted);
+	const { draft, filled, actions } = useReceiptDraft(extracted);
 	// The seed `useReceiptDraft` starts from too, so the items' ids line up.
 	const saved = useMemo(() => createReceiptDraft(extracted), [extracted]);
 	const elsewhere = useMemo(
-		() => changesElsewhere(saved, draft, sameItems, addedProducts),
-		[saved, draft, sameItems, addedProducts],
+		() => changesElsewhere(saved, filled, sameItems, addedProducts),
+		[saved, filled, sameItems, addedProducts],
 	);
 	const changes = useMemo(
-		() => describeDraftChanges(saved, draft, elsewhere.notes),
-		[saved, draft, elsewhere],
+		() => describeDraftChanges(saved, filled, elsewhere.notes),
+		[saved, filled, elsewhere],
 	);
 	const isDirty = changes.length > 0;
 
@@ -89,7 +89,7 @@ export function ReceiptEditor({
 	const dropKeptEdits = useKeptDraft({
 		id: savedDraftId(receiptId),
 		basis,
-		draft,
+		draft: filled,
 		isDirty,
 		onRestore: actions.replaceDraft,
 	});
@@ -98,7 +98,7 @@ export function ReceiptEditor({
 		if (!isDirty || isSaving) return;
 		const form = new FormData();
 		form.set("intent", "update");
-		form.set("payload", JSON.stringify(toExtractedReceipt(draft)));
+		form.set("payload", JSON.stringify(toExtractedReceipt(filled)));
 		form.set("changeElsewhere", JSON.stringify(elsewhere.positions));
 		submit(form, { method: "post" });
 	};

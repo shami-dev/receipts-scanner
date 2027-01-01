@@ -53,6 +53,7 @@ describe("itemRow", () => {
 			name: "Kefir",
 			printedName: "KEFIR 500ML",
 			place: "Yogurt",
+			path: "Dairy & Eggs → Yogurt",
 			price: "1.79",
 			detail: "",
 			needs: null,

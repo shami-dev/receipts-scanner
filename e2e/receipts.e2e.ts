@@ -51,6 +51,47 @@ test("checks, saves, edits, deletes and takes each back", async ({
 	await expect(list).toContainText("Lantern Market");
 });
 
+test("adds an item, or cancels it with nothing changed", async ({
+	app,
+	page,
+}) => {
+	await app.register();
+	await app.scan(receiptFrom("Lantern Market", 20));
+	await app.openReview("Lantern Market");
+	const rows = page.locator(".review-slip li");
+	await expect(rows).not.toHaveCount(0);
+	const count = await rows.count();
+	const add = page.getByRole("button", { name: "Add an item" });
+	const submit = page.getByRole("button", { name: "Add item" });
+
+	await add.click();
+	await expect(page.getByLabel("Product")).toBeFocused();
+	await expect(page.locator("[data-save-bar]")).not.toContainText("to check");
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await expect(rows).toHaveCount(count);
+	await expect(add).toBeFocused();
+
+	// Left blank, it is no change to ask about.
+	await add.click();
+	await page.goBack();
+	await page.waitForURL(/to-review$/);
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+
+	await app.openReview("Lantern Market");
+	await add.click();
+	await page.getByLabel("Product").fill("banan");
+	await page.keyboard.press("Enter");
+	await submit.click();
+	const total = page.getByLabel(/^Total, /);
+	await expect(total).toBeFocused();
+	await total.fill("1,20");
+	await submit.click();
+	await expect(rows).toHaveCount(count + 1);
+	await expect(rows.last()).toContainText("1.20");
+	await expect(add).toBeFocused();
+	await app.save();
+});
+
 test("takes a deleted receipt back", async ({ app, page }) => {
 	await app.register();
 	await app.scan(receiptFrom("Lantern Market", 20));

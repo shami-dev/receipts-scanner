@@ -10,6 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { useOpenSheet, useShowSheet } from "~/components/dashboard/sheet-link";
 import { PlusLine } from "~/components/line-icons";
+import { NewItem } from "~/components/review/new-item";
 import type { PhotoFollower } from "~/components/review/photo-follower";
 import { productFieldId } from "~/components/review/product-input";
 import { ReceiptPhoto } from "~/components/review/receipt-photo";
@@ -22,11 +23,20 @@ import { WholeReceipt } from "~/components/review/whole-receipt";
 import type { ReceiptDraftActions } from "~/hooks/use-receipt-draft";
 import { vars } from "~/lib/css-vars";
 import { formatCurrency, formatReceiptDate } from "~/lib/format";
+import { isPackSizeReadable } from "~/lib/pack-size";
 import { printedLines } from "~/lib/photo-follow";
-import { type AddedNames, productOf } from "~/lib/product-filing";
+import type { AddedNames } from "~/lib/product-filing";
 import { addedProductsOn, movesAddedProduct } from "~/lib/product-search";
-import type { ReceiptDraft, ReceiptItemDraft } from "~/lib/receipt-draft";
-import { firstProblem, isToCheck } from "~/lib/receipt-draft-validation";
+import {
+	isBlankItem,
+	type ReceiptDraft,
+	withoutBlankItems,
+} from "~/lib/receipt-draft";
+import {
+	firstProblem,
+	isToCheck,
+	missingItemFields,
+} from "~/lib/receipt-draft-validation";
 import {
 	isRefused,
 	type ReviewFacts,
@@ -105,6 +115,16 @@ export function OpenReceipt({
 	const { items, currency } = draft;
 	const { answered, answer } = useAnswers(settled);
 	const [openRow, setOpenRow] = useState<Row | null>(null);
+	/** The item being added, until it is added or its row is left. `isAsked` once
+	 * it was to be added with something missing. */
+	const [newItem, setNewItem] = useState<{
+		id: number;
+		isAsked: boolean;
+		/** The items there were before it. */
+		before: ReceiptDraft["items"];
+	} | null>(null);
+	const adding = newItem?.id === openRow ? newItem : null;
+	const addButtonRef = useRef<HTMLButtonElement>(null);
 	/** Save was turned away, so what stopped it is marked until it is put right. */
 	const [isTurnedAway, setIsTurnedAway] = useState(false);
 	const rowsRef = useRef<HTMLDivElement>(null);
@@ -129,8 +149,12 @@ export function OpenReceipt({
 		totalEntered: draft.totalPaidInput.trim() !== "",
 		dismissed: !questions.some(({ kind }) => kind === "total"),
 	});
-	const itemsToCheck = items.filter(isToCheck);
-	const problem = isTurnedAway ? firstProblem(draft) : null;
+	/** Nothing to point at while it is still being filled in. */
+	const needsCheck = (entry: (typeof items)[number]) =>
+		entry.id !== adding?.id && isToCheck(entry);
+	const itemsToCheck = items.filter(needsCheck);
+	const counted = useMemo(() => withoutBlankItems(draft), [draft]);
+	const problem = isTurnedAway ? firstProblem(counted) : null;
 
 	const { toggle, leave, reach, faceOf } = useRows({
 		rowsRef,
@@ -138,9 +162,9 @@ export function OpenReceipt({
 		openRow,
 		setOpenRow,
 		onLeave: (row) => {
+			setNewItem(null);
 			const left = items.find(({ id }) => id === row);
-			if (left && isBlank(left) && items.length > 1)
-				actions.removeItem(left.id);
+			if (left && isBlankItem(left)) actions.removeItem(left.id);
 		},
 	});
 
@@ -149,7 +173,7 @@ export function OpenReceipt({
 	const goToNext = () => {
 		const stops = [
 			...(questions.length > 0 ? [-1] : []),
-			...items.flatMap((entry, index) => (isToCheck(entry) ? [index] : [])),
+			...items.flatMap((entry, index) => (needsCheck(entry) ? [index] : [])),
 		];
 		const next = stops.find((stop) => stop > lastStop.current) ?? stops[0];
 		if (next === undefined) return;
@@ -169,9 +193,63 @@ export function OpenReceipt({
 		document.getElementById(fieldId)?.focus();
 	};
 	const addItem = () => {
+		if (adding) {
+			reach(adding.id);
+			document.getElementById(productFieldId(items.length - 1))?.focus();
+			return;
+		}
 		leave();
-		flushSync(actions.addItem);
+		flushSync(() => {
+			actions.addItem();
+			setNewItem({ id: draft.nextItemId, isAsked: false, before: items });
+		});
 		openAt(draft.nextItemId, productFieldId(items.length));
+	};
+	/** The button is back where the form was, for the next one. */
+	const focusAddButton = () =>
+		addButtonRef.current?.focus({ preventScroll: true });
+	/** Says what the new item needs and goes there. False when nothing is missing. */
+	const askNewItem = (id: number): boolean => {
+		const index = items.findIndex((entry) => entry.id === id);
+		const entry = items[index];
+		const [missing] = missingItemFields(entry);
+		const field =
+			missing === "price"
+				? "total"
+				: (missing ?? (isPackSizeReadable(entry.item) ? null : "size"));
+		if (field === null) return false;
+		flushSync(() => setNewItem((now) => now && { ...now, isAsked: true }));
+		document.getElementById(`item-${index}-${field}`)?.focus();
+		return true;
+	};
+	const finishAdding = (id: number) => {
+		if (askNewItem(id)) return;
+		toggle(id);
+		focusAddButton();
+	};
+	const cancelAdding = (id: number) => {
+		const before = faceOf(id)?.getBoundingClientRect().top;
+		// A category chosen in the form moved the same product in other rows too.
+		const moved = adding?.before.find((was) =>
+			items.some(
+				(now) =>
+					now.id === was.id &&
+					now.item.productType === was.item.productType &&
+					(now.item.category !== was.item.category ||
+						now.item.subcategory !== was.item.subcategory),
+			),
+		);
+		flushSync(() => {
+			if (moved) actions.setItemPlace(moved.id, moved.item);
+			setNewItem(null);
+			setOpenRow(null);
+			actions.removeItem(id);
+		});
+		const after = addButtonRef.current?.getBoundingClientRect().top;
+		if (before !== undefined && after !== undefined) {
+			window.scrollBy({ top: after - before, behavior: "instant" });
+		}
+		focusAddButton();
 	};
 	const removeItem = (id: number, index: number) => {
 		const neighbour = items[index + 1] ?? items[index - 1];
@@ -189,16 +267,15 @@ export function OpenReceipt({
 	const save = () => {
 		// An empty new item isn't a problem to go to: it goes, as it does when any
 		// other row is opened, and the rest is saved.
-		if (
-			items.length > 1 &&
-			items.some((entry) => entry.id === openRow && isBlank(entry))
-		) {
+		if (items.some((entry) => entry.id === openRow && isBlankItem(entry))) {
 			leave();
 			latestSave.current();
 			return;
 		}
 		const found = firstProblem(draft);
 		if (found || questions.some(isRefused)) {
+			if (adding && found?.itemId === adding.id && askNewItem(adding.id))
+				return;
 			setIsTurnedAway(true);
 			goTo(found?.itemId ?? "head");
 			return;
@@ -275,48 +352,66 @@ export function OpenReceipt({
 							</div>
 							<div aria-hidden className="paper-rule mx-1 my-2" />
 							<ul>
-								{items.map((entry, index) => (
-									<SlipItem
-										key={entry.id}
-										entry={entry}
-										index={index}
-										added={added}
-										movesProduct={movesAddedProduct(entry, addedProducts)}
-										currency={currency}
-										actions={actions}
-										canRemove={items.length > 1}
-										elsewhere={elsewhere?.get(entry.id)}
-										problem={
-											problem?.itemId === entry.id ? problem.message : null
-										}
-										isOpen={openRow === entry.id}
-										onToggle={() => toggle(entry.id)}
-										onSomethingElse={() =>
-											openAt(entry.id, productFieldId(index))
-										}
-										onRemove={() => removeItem(entry.id, index)}
-									/>
-								))}
+								{items.map((entry, index) =>
+									entry.id === adding?.id ? (
+										<NewItem
+											key={entry.id}
+											entry={entry}
+											index={index}
+											added={added}
+											movesProduct={movesAddedProduct(entry, addedProducts)}
+											currency={currency}
+											actions={actions}
+											isAsked={adding.isAsked}
+											onAdd={() => finishAdding(entry.id)}
+											onCancel={() => cancelAdding(entry.id)}
+										/>
+									) : (
+										<SlipItem
+											key={entry.id}
+											entry={entry}
+											index={index}
+											added={added}
+											movesProduct={movesAddedProduct(entry, addedProducts)}
+											currency={currency}
+											actions={actions}
+											canRemove={items.length > 1}
+											elsewhere={elsewhere?.get(entry.id)}
+											problem={
+												problem?.itemId === entry.id ? problem.message : null
+											}
+											isOpen={openRow === entry.id}
+											onToggle={() => toggle(entry.id)}
+											onSomethingElse={() =>
+												openAt(entry.id, productFieldId(index))
+											}
+											onRemove={() => removeItem(entry.id, index)}
+										/>
+									),
+								)}
 							</ul>
-							<button
-								type="button"
-								data-face
-								onClick={addItem}
-								className="row-face focus-ring-inset cursor-pointer"
-							>
-								<span
-									className="row-tile"
-									style={vars({ "--hue": "var(--role-rule)" })}
+							{!adding && (
+								<button
+									ref={addButtonRef}
+									type="button"
+									data-face
+									onClick={addItem}
+									className="row-face focus-ring-inset cursor-pointer"
 								>
-									<PlusLine className="size-5" />
-								</span>
-								<span className="row-span-2 self-center font-medium text-base">
-									Add an item
-								</span>
-							</button>
+									<span
+										className="row-tile"
+										style={vars({ "--hue": "var(--role-rule)" })}
+									>
+										<PlusLine className="size-5" />
+									</span>
+									<span className="row-span-2 self-center font-medium text-base">
+										Add an item
+									</span>
+								</button>
+							)}
 							<div aria-hidden className="paper-rule mx-1 my-2" />
-							<SlipSums draft={draft} sums={sums} />
-							<SlipCode items={items} />
+							<SlipSums draft={counted} sums={sums} />
+							<SlipCode items={counted.items} />
 						</div>
 					</div>
 				</div>
@@ -338,10 +433,6 @@ export function OpenReceipt({
 		</section>
 	);
 }
-
-/** Added by hand and left as it came, so there is nothing in it to keep. */
-const isBlank = ({ manual, item, totalInput }: ReceiptItemDraft): boolean =>
-	manual === true && productOf(item) === null && totalInput.trim() === "";
 
 /** The rows on the page, by their `data-line`: opening, closing, going to one. */
 function useRows({

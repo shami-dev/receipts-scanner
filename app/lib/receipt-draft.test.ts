@@ -36,6 +36,7 @@ import {
 	updateStore,
 	updateTotalPaidInput,
 	updateTransactionDate,
+	withoutBlankItems,
 } from "~/lib/receipt-draft";
 import {
 	describeUnfinished,
@@ -362,7 +363,8 @@ describe("draftsMatch", () => {
 		expect(draftsMatch(updateStore(parked, "name", "Aldi"), parked)).toBe(
 			false,
 		);
-		expect(draftsMatch(addItem(parked), parked)).toBe(false);
+		const added = setItemProduct(addItem(parked), parked.nextItemId, BANANAS);
+		expect(draftsMatch(added, parked)).toBe(false);
 	});
 });
 
@@ -426,7 +428,8 @@ describe("draftMatchesExtraction", () => {
 				extracted,
 			),
 		).toBe(false);
-		expect(draftMatchesExtraction(addItem(base), extracted)).toBe(false);
+		const added = setItemProduct(addItem(base), base.nextItemId, BANANAS);
+		expect(draftMatchesExtraction(added, extracted)).toBe(false);
 		expect(draftMatchesExtraction(removeItem(base, 0), extracted)).toBe(false);
 	});
 
@@ -1040,6 +1043,36 @@ describe("updateItemField", () => {
 			"Rye bread",
 		);
 		expect(names(draft)).toEqual(["Milk", "Rye bread"]);
+	});
+});
+
+describe("withoutBlankItems", () => {
+	const base = createReceiptDraft(makeExtracted());
+	const added = addItem(base);
+	const id = base.nextItemId;
+
+	it("leaves out a new item with nothing typed in it, which is no change", () => {
+		expect(withoutBlankItems(added).items).toEqual(base.items);
+		expect(draftsMatch(added, base)).toBe(true);
+		expect(resumeReceiptDraft(added).items).toHaveLength(base.items.length);
+	});
+
+	it("keeps one from the first thing typed in it", () => {
+		for (const typed of [
+			updateItemPriceInput(added, id, "total", "1"),
+			updateItemQuantityInput(added, id, "2"),
+			updateItemPackSizeInput(added, id, "500 g"),
+			commitItemPackSize(updateItemPackSizeInput(added, id, "0.514 kg"), id),
+			setItemProduct(added, id, BANANAS),
+		]) {
+			expect(withoutBlankItems(typed)).toBe(typed);
+			expect(draftsMatch(typed, base)).toBe(false);
+		}
+	});
+
+	it("keeps a scanned item that has no name", () => {
+		const unread = updateItemField(base, base.items[0].id, "rawName", "");
+		expect(withoutBlankItems(unread)).toBe(unread);
 	});
 });
 
