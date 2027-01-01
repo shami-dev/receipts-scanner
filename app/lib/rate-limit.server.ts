@@ -1,4 +1,4 @@
-import { and, eq, lt, lte, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { db, schema } from "../../db";
 
 const { dailyUsage } = schema;
@@ -52,47 +52,31 @@ export function nextUtcMidnight(now: Date): Date {
 }
 
 /**
- * Counts `count` uses of `kind` against today's cap, and reports whether they
- * fit.
+ * Counts one use of `kind` against today's cap, and reports whether it fits.
  *
  * The insert and the limit test are one statement on purpose. Reading the
  * count and then writing it back would let two concurrent uploads — the exact
  * shape of the abuse this guards against — both read the same value and both
  * pass. SQLite applies `ON CONFLICT DO UPDATE ... WHERE` atomically, so a row
  * comes back only when the increment actually happened.
- *
- * All `count` slots are claimed in that same statement rather than one call
- * per file. A batch upload extracts N receipts, so charging 1 would be an N×
- * hole in a cap whose whole job is bounding the bill; and claiming them one at
- * a time would let a batch of five run out after four, having already spent
- * the money, with nothing able to refund the difference. Either the whole
- * batch fits or none of it is charged.
  */
 export async function consumeDailyQuota(
 	userId: string,
 	kind: UsageKind,
-	{ count = 1, now = new Date() }: { count?: number; now?: Date } = {},
+	{ now = new Date() }: { now?: Date } = {},
 ): Promise<QuotaResult> {
 	const limit = DAILY_LIMITS[kind];
 	const day = utcDay(now);
-
-	// The insert path has no `setWhere` to stop it, so a request for more than
-	// the whole day's allowance has to be refused before the statement runs.
-	if (count > limit) {
-		return { allowed: false, limit, resetAt: nextUtcMidnight(now) };
-	}
 
 	await sweepStaleDays(userId, day);
 
 	const [row] = await db
 		.insert(dailyUsage)
-		.values({ userId, day, kind, count })
+		.values({ userId, day, kind, count: 1 })
 		.onConflictDoUpdate({
 			target: [dailyUsage.userId, dailyUsage.day, dailyUsage.kind],
-			set: { count: sql`${dailyUsage.count} + ${count}` },
-			// `lte(count, limit - n)` and not `lt(count, limit)`: the test is
-			// whether all n fit, not whether one does.
-			setWhere: lte(dailyUsage.count, limit - count),
+			set: { count: sql`${dailyUsage.count} + 1` },
+			setWhere: lt(dailyUsage.count, limit),
 		})
 		.returning({ count: dailyUsage.count });
 

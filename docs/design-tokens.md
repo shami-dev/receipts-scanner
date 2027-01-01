@@ -25,14 +25,12 @@ anything a thumb presses. Breakpoints: `wide` (700px, the menu moves into the he
 `desk` (1000px). Icons are `line-icons.tsx`; pictures are SVG files in `app/assets/pictures/`.
 
 The per-element class mapping for the redesign screens is decided in the Claude Design
-project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here — read the design file for a
-screen before implementing it. Of its three flows only `Flow A - Capture & Extract` is still
-in the app. Its shared pieces live in `app/components/ui/` (`panel`, `badge`) and
-`app/components/upload/`, with a dev-only gallery at `/dev/flow-a`. `ui/toast` and
-`ui/banner` also live there but belong to no one flow — see § "Transient
-confirmations" and § "Badges and banners" below.
+project `0e4d033e-2a90-464b-bd12-46825e56652e`, not here. None of its flows is in the app
+any more; what is left of them are shared pieces in `app/components/ui/` (`panel`, `badge`).
+`ui/toast` and `ui/banner` are described in § "Transient confirmations" and § "Badges and
+banners" below.
 
-The rules of the redesigned pages are in § "Dashboard" and § "To review" below.
+The rules of the redesigned pages are in § "Dashboard", § "To review" and § "Upload" below.
 [`docs/dashboard-design-audit.md`](./dashboard-design-audit.md) is the record of the one
 before it.
 
@@ -370,11 +368,10 @@ works — but it also means the choice between them is now load-bearing:
 | 12px | `text-2xs` | non-reading marks only — row ordinals, decorative chips. **Never running prose, never a form label, never a link.** |
 
 `text-2xs` sits below the 13–16px range the muted-text floor above was validated for, which
-is why it is restricted to marks. Only one shipping site uses it: the file-extension chip
-in `file-thumb.tsx`. The
-dashboard had drifted to seven more (chart ticks, month labels, the category tag); they
+is why it is restricted to marks. No shipping site uses it at the moment. The
+dashboard had drifted to seven (chart ticks, month labels, the category tag); they
 are all on `text-xs` now, and `app/lib/spacing-rhythm.test.ts` keeps `text-2xs` off the
-dashboard, the nav, and the upload and review flows, except that site.
+dashboard, the nav, and the upload and review flows.
 
 ### daisyUI components
 
@@ -418,8 +415,7 @@ An inline action inside running text — the review Items footer's "Add item", t
 receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
 `focus-ring` for keyboard focus. The one blue link in the app is the dashboard's
-"View all prices"; the `/dev/flow-a` gallery has leftovers from before this pass
-and is left alone.
+"View all prices".
 
 A standalone back link ("← Receipts", "Back to dashboard") keeps its own muted
 `text-base-content/70` with underline-on-hover look — it is not running prose, so it
@@ -451,11 +447,10 @@ rem (`1.75rem`, not `1.6rem`).
   fractional padding.
 - **An off-grid class already in the code is a bug to fix, not a precedent.**
 
-`app/lib/spacing-rhythm.test.ts` fails on a fractional step (and on `text-2xs` outside
-its two sanctioned sites) in the dashboard route, `app/components/dashboard/`, the app
-menu (`app/components/shell/`), `app/routes/upload.tsx`, and
-`app/components/upload/`, `app/components/review/` and `app/components/ui/`; the `0.5`
-nudges and the `text-2xs` site it allows are listed there by file.
+`app/lib/spacing-rhythm.test.ts` fails on a fractional step (and on `text-2xs`) in the
+dashboard route, `app/components/dashboard/`, the app menu (`app/components/shell/`),
+`app/routes/upload.tsx`, and `app/components/upload/`, `app/components/review/` and
+`app/components/ui/`; the `0.5` nudges it allows are listed there by file.
 
 ## Dashboard
 
@@ -525,6 +520,26 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
 - **Undo.** A saved or discarded review stays in the database for a minute (`UNDO_MS`),
   marked as ended, and `/to-review/undo` brings it back. A discarded photo is deleted after
   that minute.
+
+## Upload
+
+A machine that reads receipts. A photo goes in on top of its metal bar and sinks while it is
+read, and the receipt comes out below as the same ticket that To review hangs up. The page is
+`app/components/upload/` and `app/styles/upload.css`.
+
+- **Each photo goes its own way.** `app/lib/upload-queue.ts` has them all: checked, uploaded,
+  read, ready. It lives beside the page, so photos go on uploading while the user looks at
+  another page. Five are on their way at once, and more wait for their turn.
+- **One request starts one scan** (`/api/scan-receipt`) and answers at once. The scan goes on
+  on the server, and the page asks `/resources/scan-progress` how it is doing. What is being
+  read and what failed is in `app/lib/scan-log.server.ts`, so a reload shows it again.
+- **Say whether the page can be closed.** Amber until the last photo is uploaded, a tick from
+  then on. `app/lib/upload-words.ts` has that, the count and what the main button does next.
+- **Nothing is lost.** Picked files stay in the browser (`saved-upload-files.ts`) until they
+  are read, removed or a week old. The Add menu leads back to them.
+- **A tap on a photo** opens a sheet with what can be done about it. One that is ready opens
+  its review instead.
+- **Dropping files** works on every page (`shell/drop-files.tsx`), except on a form.
 
 ## Radius — 2 / 4 / 6 / 8px
 

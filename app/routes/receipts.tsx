@@ -3,6 +3,7 @@ import { DashboardEmptyState } from "~/components/dashboard/dashboard-states";
 import { DateRangePicker } from "~/components/dashboard/date-range/date-range-picker";
 import { buildRangeButtonLabel } from "~/components/dashboard/date-range/presets";
 import { XIcon } from "~/components/icons";
+import { FileThumb } from "~/components/receipts/file-thumb";
 import {
 	CategoryPicks,
 	ReceiptsSearchBox,
@@ -10,7 +11,6 @@ import {
 import { ItemSummary } from "~/components/review/item-summary";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
-import { FileThumb } from "~/components/upload/file-thumb";
 import { receiptThumbnailUrl } from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import {
@@ -395,7 +395,7 @@ function ReceiptRowItem({ row }: { row: ReceiptRow }) {
 				className="focus-ring flex flex-col gap-3 px-5 py-3 hover:bg-base-200/40"
 			>
 				<div className="flex items-center gap-3">
-					<FileThumb size="md" thumbnailUrl={row.thumbnailUrl} />
+					<FileThumb thumbnailUrl={row.thumbnailUrl} />
 					<div className="min-w-0 flex-1">
 						<p className="truncate font-medium">{row.storeName}</p>
 						<p className="text-base-content/70 text-sm">

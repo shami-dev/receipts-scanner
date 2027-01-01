@@ -18,9 +18,9 @@ import { loader } from "./demo.try";
 
 type LoaderArgs = Parameters<typeof loader>[0];
 
-const open = () =>
+const open = (search = "") =>
 	loader({
-		request: new Request("http://localhost/demo/try"),
+		request: new Request(`http://localhost/demo/try${search}`),
 	} as Partial<LoaderArgs> as LoaderArgs);
 
 afterEach(() => {
@@ -59,5 +59,17 @@ describe("/demo/try", () => {
 		expect(response.headers.get("Location")).toBe("/to-review");
 		expect(response.headers.get("Set-Cookie")).toBe("session=1");
 		expect(addSampleReviews).toHaveBeenCalledWith("new");
+	});
+
+	it("opens Upload with an empty account when asked to", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers(),
+			response: { user: { id: "new" } },
+		});
+		const response = await open("?page=upload");
+		expect(response.headers.get("Location")).toBe("/upload");
+		expect(addSampleReviews).not.toHaveBeenCalled();
 	});
 });

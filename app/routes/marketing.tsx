@@ -11,7 +11,6 @@ import { FlashToast } from "~/components/ui/flash-toast";
 import { auth } from "~/lib/auth.server";
 import { readFlash } from "~/lib/flash.server";
 import { DAILY_LIMITS } from "~/lib/rate-limit.server";
-import { MAX_BATCH_FILES } from "~/lib/receipt-upload";
 import type { Route } from "./+types/marketing";
 
 export function meta(_: Route.MetaArgs) {
@@ -181,7 +180,7 @@ const WAYS_IN: { icon: Icon; title: string; forWhat: string; body: string }[] =
 			icon: CameraIcon,
 			title: "Take a photo",
 			forWhat: "For paper receipts",
-			body: `Photograph the receipt with your phone. You can add up to ${MAX_BATCH_FILES} at a time.`,
+			body: "Photograph the receipt with your phone. You can also choose several photos at once.",
 		},
 		{
 			icon: FileIcon,

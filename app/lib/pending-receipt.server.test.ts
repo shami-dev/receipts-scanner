@@ -312,7 +312,7 @@ describe("pending receipts", () => {
 			const file = "receipts/user-1/a.jpg";
 			expect(await findPendingReceiptByPublicId(USER_ID, file)).toBeUndefined();
 			expect(
-				await pendingReceipts.listPendingReceiptIdsByPublicId(USER_ID, [file]),
+				await pendingReceipts.listPendingReceiptsByPublicId(USER_ID, [file]),
 			).toEqual([]);
 			expect(
 				(await pendingReceipts.listPendingReceipts(USER_ID)).map(
@@ -564,7 +564,7 @@ describe("listPendingReceipts", () => {
 	});
 });
 
-describe("listPendingReceiptIdsByPublicId", () => {
+describe("listPendingReceiptsByPublicId", () => {
 	const open = (userId: string, publicId: string) =>
 		pendingReceipts.setPendingReceipt({
 			userId,
@@ -580,12 +580,12 @@ describe("listPendingReceiptIdsByPublicId", () => {
 		await open(OTHER_USER_ID, "receipts/shared/b");
 
 		await expect(
-			pendingReceipts.listPendingReceiptIdsByPublicId(USER_ID, [
+			pendingReceipts.listPendingReceiptsByPublicId(USER_ID, [
 				"receipts/shared/a",
 				"receipts/shared/b",
 				"receipts/shared/not-read-yet",
 			]),
-		).resolves.toEqual([mine]);
+		).resolves.toEqual([{ token: mine, publicId: "receipts/shared/a" }]);
 	});
 });
 

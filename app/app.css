@@ -6,6 +6,7 @@
 @import "./styles/shell.css";
 @import "./styles/dashboard.css";
 @import "./styles/review.css";
+@import "./styles/upload.css";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./**/*.server.ts";

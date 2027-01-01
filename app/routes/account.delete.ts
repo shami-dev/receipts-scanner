@@ -13,7 +13,7 @@ import { readFormData } from "~/lib/form-data.server";
 import { dropAllKeptDrafts } from "~/lib/kept-draft";
 import { takePickedFiles } from "~/lib/picked-files";
 import { requireUser } from "~/lib/require-user.server";
-import { forgetAllUploadFiles } from "~/lib/saved-upload-files";
+import { uploadQueue } from "~/lib/upload-queue";
 
 import type { Route } from "./+types/account.delete";
 
@@ -113,7 +113,7 @@ export async function clientAction({ serverAction }: Route.ClientActionArgs) {
 			answer.headers.get("Location") === ACCOUNT_GONE_PATH
 		) {
 			dropAllKeptDrafts();
-			void forgetAllUploadFiles();
+			uploadQueue.close();
 			takePickedFiles();
 		}
 		throw answer;

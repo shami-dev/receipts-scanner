@@ -925,14 +925,13 @@ export const authRateLimit = sqliteTable(
 );
 
 /**
- * "The last batch" the user submitted on `/upload`, so its results survive a
- * page reload instead of living only in the action's ephemeral response.
+ * The user's scans that are under way or failed, for `/upload` to say how each
+ * photo is doing. One row per user, not a history log, and read and written by
+ * `app/lib/scan-log.server.ts` alone.
  *
- * `userId` is the primary key rather than a separate `id`: this is one row
- * per user, upserted whenever a batch completes, not a history log. It lives
- * outside `pending_receipts`' lifecycle on purpose — those rows are deleted
- * on confirm, discard, and 30-day expiry, none of which should erase the
- * record of what a batch scanned.
+ * Named for what it held before: the results of the last batch, when up to five
+ * photos were read in one request. Reused rather than migrated, so the code can
+ * be deployed, and rolled back, on its own.
  */
 export const lastUploadBatch = sqliteTable("last_upload_batch", {
 	userId: text("user_id")
@@ -941,28 +940,16 @@ export const lastUploadBatch = sqliteTable("last_upload_batch", {
 
 	createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 
-	/**
-	 * `BatchOkEntry[]` — see `app/lib/upload-batch.server.ts`. Still written,
-	 * no longer read: what scanned is a review, and reviews are listed from
-	 * `pending_receipts` on `/to-review`. Left in place rather than migrated away.
-	 */
+	/** The scans under way: `RunningScan[]` in `scan-log.server.ts`. */
 	ok: text("ok", { mode: "json" }).notNull(),
 
-	/** `BatchFailedEntry[]` — see `app/lib/upload-batch.server.ts`. */
+	/** The scans that failed: `FailedScan[]` in `scan-log.server.ts`. */
 	failed: text("failed", { mode: "json" }).notNull(),
 
-	/** Set by an explicit dismiss; a fresh batch always clears it. */
+	/** No longer used. */
 	dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
 
-	/**
-	 * A fresh random id on every upsert — purely a concurrency token, never
-	 * shown to the user. `createdAt` has only whole-second precision (this
-	 * schema's `timestamp` mode truncates it), so two batches completing in
-	 * the same second would be indistinguishable by timestamp alone; this
-	 * column is what lets a dismiss request name the exact batch it saw, so a
-	 * stale dismiss (an old tab, a race with a fresher batch) is a no-op
-	 * instead of clobbering a batch the user never actually viewed.
-	 */
+	/** No longer used, but required. */
 	version: text("version").notNull(),
 });
 
