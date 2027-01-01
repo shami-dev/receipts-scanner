@@ -201,7 +201,10 @@ export const test = base.extend<{ app: App }>({
 				const response = await route
 					.fetch({ url: `${STAND_IN}${pathname}${search}` })
 					.catch(() => null);
-				await (response ? route.fulfill({ response }) : route.abort());
+				// The page may be gone by now, and the answer with it.
+				await (response ? route.fulfill({ response }) : route.abort()).catch(
+					() => undefined,
+				);
 			},
 		);
 		const broken: string[] = [];

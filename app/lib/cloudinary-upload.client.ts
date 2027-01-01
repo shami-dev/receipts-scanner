@@ -1,5 +1,6 @@
 import { describeError } from "./describe-error";
 import { type DetectableFileType, detectFileType } from "./file-type";
+import { reachServer } from "./reach-server.client";
 import type { PreflightRequest } from "./receipt-upload";
 import type {
 	PreflightResponse,
@@ -58,21 +59,25 @@ export function uploadErrorMessage(err: unknown, fallback: string): string {
 	return fallback;
 }
 
+let schemas: Promise<typeof import("./receipt-upload-schema")> | undefined;
+
 /**
- * Fetched on the first file, then kept by the browser for the rest. The likely
- * reason it fails is a tab left open across a deploy, and only a reload gets
- * past that. The picked files are kept through one.
+ * Fetched on the first file, then kept for the rest. Without a connection it
+ * throws what any lost request does, and the photo is sent by itself once there
+ * is one. Otherwise the likely reason it fails is a tab left open across a
+ * deploy, and only a reload gets past that. The picked files are kept through
+ * one.
  */
-export async function loadUploadSchemas() {
-	try {
-		return await import("./receipt-upload-schema");
-	} catch {
-		// `navigator.onLine` can't say why: it is true on a signal too weak to use,
-		// and again already when the signal is back by now. So the server is asked.
-		// Without an answer this throws what any lost request does, and the photo
-		// is sent by itself once there is a connection.
-		await fetch("/favicon.svg", { method: "HEAD", cache: "no-store" });
-	}
+export function loadUploadSchemas() {
+	schemas ??= fetchSchemas().catch((error: unknown) => {
+		schemas = undefined;
+		throw error;
+	});
+	return schemas;
+}
+
+async function fetchSchemas() {
+	await reachServer();
 	try {
 		return await import("./receipt-upload-schema");
 	} catch (error) {

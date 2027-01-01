@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { loadUploadSchemas } from "~/lib/cloudinary-upload.client";
+import { reachServer } from "~/lib/reach-server.client";
 
 /** The pages reached from the menu, by their route's id. */
 const PAGES = [
@@ -36,9 +37,10 @@ declare global {
  */
 export function usePagesAtHand() {
 	useEffect(() => {
-		const timer = window.setTimeout(() => {
+		const fetchPages = async () => {
+			await reachServer();
 			const routes = window.__reactRouterManifest?.routes;
-			if (!routes || !navigator.onLine) return;
+			if (!routes) return;
 			const files = PAGES.flatMap((page) => {
 				const route = routes[page];
 				return [
@@ -55,10 +57,14 @@ export function usePagesAtHand() {
 				link.href = href;
 				document.head.append(link);
 			}
-			// For a photo picked without a connection: a browser can remember that
-			// this failed to load, and not try again once the signal is back.
-			loadUploadSchemas().catch(() => undefined);
-		}, SETTLED_MS);
+			// For a photo picked without a connection.
+			await loadUploadSchemas();
+		};
+		// Nobody waits for this, and a page opened later loads its own code.
+		const timer = window.setTimeout(
+			() => fetchPages().catch(() => undefined),
+			SETTLED_MS,
+		);
 		return () => window.clearTimeout(timer);
 	}, []);
 }
