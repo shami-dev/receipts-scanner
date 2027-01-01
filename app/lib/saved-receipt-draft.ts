@@ -17,7 +17,7 @@ import {
 	isValidCategoryId,
 } from "~/lib/receipt-taxonomy";
 import type { ReceiptDetail, ReceiptDetailItem } from "~/lib/receipts.server";
-import { isMeasuredUnit } from "~/lib/reconciliation";
+import { isMeasuredUnit, reconcileReceipt } from "~/lib/reconciliation";
 
 /**
  * The unit price a saved line's receipt printed, as far as the row can say.
@@ -94,6 +94,7 @@ export function savedItemToExtraction(
 export function savedReceiptToExtraction(
 	receipt: ReceiptDetail,
 ): ExtractedReceipt {
+	const items = receipt.items.map(savedItemToExtraction);
 	return {
 		store: { name: receipt.storeName, address: receipt.storeAddress },
 		receipt: {
@@ -101,9 +102,36 @@ export function savedReceiptToExtraction(
 			totalPaidCents: receipt.totalPaidCents,
 			depositCents: receipt.depositCents,
 			currency: receipt.currency,
-			items: receipt.items.map(savedItemToExtraction),
+			basketDiscountCents: receiptDiscount(receipt, items),
+			items,
 		},
 	};
+}
+
+/**
+ * The discount on a whole receipt, which isn't stored: what the items and the
+ * deposits come to beyond what was paid. The dashboard calls it that too. The
+ * rounding of weighed items is none.
+ */
+function receiptDiscount(
+	{ totalPaidCents, depositCents }: ReceiptDetail,
+	items: ExtractedReceipt["receipt"]["items"],
+): number | undefined {
+	const { ok } = reconcileReceipt({
+		totalPaidCents: totalPaidCents - depositCents,
+		items: items.map(({ rawName, unit, totalPriceCents }) => ({
+			rawName,
+			unit,
+			grossPriceCents: totalPriceCents,
+			discountCents: 0,
+			totalPriceCents,
+		})),
+	});
+	const cents =
+		items.reduce((sum, { totalPriceCents }) => sum + totalPriceCents, 0) +
+		depositCents -
+		totalPaidCents;
+	return !ok && cents > 0 ? cents : undefined;
 }
 
 /** "13/09/2026" — the UTC day the date input shows, whatever the viewer's zone. */
@@ -268,7 +296,7 @@ export function describeDraftChanges(
 		const deposit = (cents: number) =>
 			cents === 0 ? "none" : formatDeposit(cents, currency);
 		changes.push(
-			`Deposits ${deposit(before.depositCents)} → ${deposit(after.depositCents)}`,
+			`Bottle deposits ${deposit(before.depositCents)} → ${deposit(after.depositCents)}`,
 		);
 	}
 

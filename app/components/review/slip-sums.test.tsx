@@ -45,7 +45,7 @@ describe("SlipSums", () => {
 
 	it("shows what makes the total up, and a gap", () => {
 		const withDeposit = textOf(189, 10);
-		expect(withDeposit).toContain("Deposits");
+		expect(withDeposit).toContain("Bottle deposits");
 		expect(withDeposit).toContain("1.79");
 		expect(textOf(679)).toContain("1.79");
 	});

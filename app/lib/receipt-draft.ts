@@ -83,13 +83,13 @@ export type ReceiptDraft = {
 	 * A basket-level discount with no line to attribute it to, netted out of
 	 * the lines-versus-total comparison by the live reconciliation check the
 	 * same way the `total` oracle does. Usually absent. Editable only through
-	 * `basketDiscountInput`, so a misread one (store-card balance spent at the
-	 * till, read as a discount) can be corrected or cleared.
+	 * `basketDiscountInput`, so a misread one (money loaded onto a store card,
+	 * read as a discount) can be corrected or cleared.
 	 */
 	basketDiscountCents?: number;
 	/**
 	 * Raw text of the Receipt discount field. Set only when the scan read a
-	 * basket discount, and kept once set, so the field shows on those receipts
+	 * basket discount, or a saved receipt's items come to more than was paid, and kept once set, so the field shows on those receipts
 	 * alone and doesn't vanish while being cleared. It isn't offered anywhere
 	 * else because nothing stores it: Save keeps the total paid, not the
 	 * discount.
@@ -101,7 +101,7 @@ export type ReceiptDraft = {
 	 * reconciliation check, never towards the items.
 	 */
 	depositCents: number;
-	/** Raw text of the Deposits field; blank for no deposit. */
+	/** Raw text of the Bottle deposits field; blank for no deposit. */
 	depositInput: string;
 	items: ReceiptItemDraft[];
 	/** Next id to hand out. Never reused, so keys stay unique after removals. */
@@ -327,13 +327,13 @@ export function inputToCents(value: string): number {
 	return Math.round(parseAmount(value) * 100);
 }
 
-/** What the Deposits field accepts: blank, or a signed amount with at most two decimals. */
+/** What the Bottle deposits field accepts: blank, or a signed amount with at most two decimals. */
 export const VALID_DEPOSIT_INPUT = /^(-?\d+(\.\d{1,2})?)?$/;
 
 /** What the Receipt discount field accepts: blank, or an amount with at most two decimals. */
 export const VALID_DISCOUNT_INPUT = /^(\d+(\.\d{1,2})?)?$/;
 
-/** The Deposits field stays blank, rather than `0.00`, on a receipt with none. */
+/** The Bottle deposits field stays blank, rather than `0.00`, on a receipt with none. */
 function depositToInput(cents: number): string {
 	return cents === 0 ? "" : centsToInput(cents);
 }
@@ -619,7 +619,7 @@ export function commitTotalPaid(draft: ReceiptDraft): ReceiptDraft {
 }
 
 /**
- * Keystroke on the Deposits field: keep the raw text, track the parsed cents.
+ * Keystroke on the Bottle deposits field: keep the raw text, track the parsed cents.
  * Unlike the total it may go negative — a refund voucher larger than the
  * charges — and blank means none.
  */
@@ -630,7 +630,7 @@ export function updateDepositInput(
 	return { ...draft, depositInput: value, depositCents: inputToCents(value) };
 }
 
-/** Blur on the Deposits field: two decimals, or blank for none. */
+/** Blur on the Bottle deposits field: two decimals, or blank for none. */
 export function commitDeposit(draft: ReceiptDraft): ReceiptDraft {
 	const depositCents = inputToCents(draft.depositInput);
 	return { ...draft, depositCents, depositInput: depositToInput(depositCents) };
@@ -1209,12 +1209,22 @@ export function removeItem(draft: ReceiptDraft, id: number): ReceiptDraft {
 	}
 
 	if (removed?.item.pantryRelevant === false) {
-		const totalPaidCents = draft.totalPaidCents - removedCents;
-		return {
+		const restCents = draft.totalPaidCents - removedCents;
+		const totalPaidCents = Math.max(0, restCents);
+		const rest = {
 			...draft,
 			items,
 			totalPaidCents,
 			totalPaidInput: centsToInput(totalPaidCents),
+		};
+		if (restCents >= 0 || !draft.basketDiscountCents) return rest;
+		// A discount on the whole receipt had paid for part of it, so the rest of
+		// the items don't need as much.
+		const discount = Math.max(0, draft.basketDiscountCents + restCents);
+		return {
+			...rest,
+			basketDiscountCents: discount,
+			basketDiscountInput: centsToInput(discount),
 		};
 	}
 

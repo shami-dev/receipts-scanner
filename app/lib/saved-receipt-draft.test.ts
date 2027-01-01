@@ -148,6 +148,27 @@ const POULTRY = {
 	subcategory: "Fresh Poultry",
 } as const;
 
+describe("a saved receipt with a discount on the whole of it", () => {
+	const itemsCents = saved.items.reduce((sum, i) => sum + i.totalPriceCents, 0);
+	const discountOf = (paidLess: number, depositCents = 0) =>
+		savedReceiptToExtraction({
+			...saved,
+			depositCents,
+			totalPaidCents: itemsCents + depositCents - paidLess,
+		}).receipt.basketDiscountCents;
+
+	it("has it again, from what was paid", () => {
+		expect(discountOf(106)).toBe(106);
+		expect(discountOf(106, 10)).toBe(106);
+	});
+
+	it("has none for the rounding of a weighed item, or when more was paid", () => {
+		expect(discountOf(0, 10)).toBeUndefined();
+		expect(discountOf(1)).toBeUndefined();
+		expect(discountOf(-106)).toBeUndefined();
+	});
+});
+
 describe("describeDraftChanges", () => {
 	const original = createReceiptDraft(savedReceiptToExtraction(saved));
 
@@ -167,7 +188,7 @@ describe("describeDraftChanges", () => {
 	it("restates a deposit change with its sign", () => {
 		const draft = updateDepositInput(original, "-0.10");
 		expect(describeDraftChanges(original, draft)).toEqual([
-			`Deposits none → −${eur(10)}`,
+			`Bottle deposits none → −${eur(10)}`,
 		]);
 	});
 

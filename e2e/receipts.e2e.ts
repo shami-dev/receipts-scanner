@@ -110,6 +110,20 @@ test("takes a deleted receipt back", async ({ app, page }) => {
 	await expect(page.locator(".files-list")).toContainText("Lantern Market");
 });
 
+test("counts money given back on a store card as a discount", async ({
+	app,
+	page,
+}) => {
+	await app.register();
+	// Items for 5.31, of which 1.06 was paid with it.
+	await app.scan(receiptFrom("Lantern Market", 20, { cardBalanceCents: 106 }));
+	await app.openReview("Lantern Market");
+	await expect(page.locator(".slip-paid")).toContainText("4.25");
+	await app.save();
+	await app.open("/dashboard");
+	await expect(page.getByRole("main")).toContainText("€4.25");
+});
+
 test("says the same on every page", async ({ app, page }) => {
 	await app.register();
 	await app.scan(
