@@ -1,7 +1,6 @@
 import {
 	detectPaperBounds,
 	type PaperBounds,
-	type PaperFinder,
 	toLuminance,
 } from "~/lib/paper-bounds";
 
@@ -15,13 +14,21 @@ const PAPER_SCAN_SIZE = 128;
  * to, or when the canvas can't be read (a photo served without CORS taints
  * it); either way the view falls back to fitting the whole photo.
  */
-export function readPaperBounds(
+export const readPaperBounds = (img: HTMLImageElement): PaperBounds | null =>
+	readPhoto(img, { find: detectPaperBounds, size: PAPER_SCAN_SIZE });
+
+/** Looks for something on a copy of the loaded photo whose long side is `size`.
+ * `null` when it isn't found or the photo can't be read. */
+export function readPhoto<Found>(
 	img: HTMLImageElement,
 	{
-		find = detectPaperBounds,
-		size = PAPER_SCAN_SIZE,
-	}: { find?: PaperFinder; size?: number } = {},
-): PaperBounds | null {
+		find,
+		size,
+	}: {
+		find: (gray: Uint8Array, width: number, height: number) => Found | null;
+		size: number;
+	},
+): Found | null {
 	const scale = size / Math.max(img.naturalWidth, img.naturalHeight, 1);
 	const width = Math.max(1, Math.round(img.naturalWidth * scale));
 	const height = Math.max(1, Math.round(img.naturalHeight * scale));

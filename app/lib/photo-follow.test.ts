@@ -4,8 +4,10 @@ import {
 	afterDrag,
 	type BesidePage,
 	downTo,
+	fitsPaper,
 	followAbove,
 	followBeside,
+	linesAtPrices,
 	type PrintHabit,
 	printedLines,
 	printHabitOf,
@@ -97,7 +99,6 @@ describe("followAbove", () => {
 		stops: stopsAt(500),
 		open: null,
 		line: LINE,
-		isKnown: true,
 	};
 
 	it("starts at the items, with none of them being read yet", () => {
@@ -212,24 +213,53 @@ describe("afterDrag", () => {
 	it("ignores a finger that didn't hold still, and a look around", () => {
 		expect(afterDrag(2, at(3), PAPER, KNOWN)).toBeNull();
 		expect(afterDrag(6 * LINE, at(3), PAPER, KNOWN)).toBe("look");
-		// A store never seen is off by more, so more counts as a correction.
-		const guess = { ...KNOWN, isKnown: false };
-		expect(afterDrag(6 * LINE, at(3), PAPER, guess)).toMatchObject({
-			isKnown: true,
-		});
+		// At the top of the page nothing is being read yet.
+		expect(afterDrag(LINE, { ...at(0), now: null }, PAPER, KNOWN)).toBe("look");
+	});
+});
+
+describe("linesAtPrices", () => {
+	const habit = printHabitOf("continente");
+	const lines = printedLines(draftOf([item(), item(), item()]), "continente");
+	const ids = [...lines.items.keys()];
+	const row = (middle: number, tall = 0.022) => ({ middle, tall });
+	const head = row(0.47);
+	// A heading stands between the second item and the third.
+	const prices = [row(0.5925), row(0.6256), row(0.7149)];
+	const totals = [row(0.787, 0.034), row(0.83), row(0.876, 0.034)];
+
+	it("puts each item at its own price, whatever is printed in between", () => {
+		const found = linesAtPrices(lines, [head, ...prices, ...totals], habit);
+		expect(found?.items.get(ids[0])).toBeCloseTo(0);
+		expect(found?.items.get(ids[1])).toBeCloseTo(1);
+		expect(found?.items.get(ids[2])).toBeCloseTo(3.7, 1);
+		expect(found?.total).toBeCloseTo(8.6, 1);
 	});
 
-	it("isn't sure of a store by a drag before the items", () => {
-		const guess = { ...KNOWN, isKnown: false };
-		const top = { ...at(0), now: null };
-		expect(afterDrag(LINE, top, PAPER, guess)).toMatchObject({
-			isKnown: false,
-		});
-		expect(afterDrag(LINE, top, PAPER, KNOWN)).toBe("look");
+	it("finds nothing when there are more or fewer prices than items", () => {
+		const fewer = [head, ...prices.slice(1), ...totals];
+		const more = [head, ...prices, row(0.748), ...totals];
+		expect(linesAtPrices(lines, fewer, habit)).toBeNull();
+		expect(linesAtPrices(lines, more, habit)).toBeNull();
+		expect(linesAtPrices(lines, [], habit)).toBeNull();
+	});
+});
+
+describe("fitsPaper", () => {
+	const lines = { items: new Map(), total: 20 };
+	// The lines end 820px down.
+
+	it("is sure when there is paper left under the total", () => {
+		expect(fitsPaper(lines, { ...PAPER, bottom: 1100 }, KNOWN)).toBe(true);
+	});
+
+	it("isn't on half a receipt, or with most of the paper left over", () => {
+		expect(fitsPaper(lines, { ...PAPER, bottom: 700 }, KNOWN)).toBe(false);
+		expect(fitsPaper(lines, { ...PAPER, bottom: 2600 }, KNOWN)).toBe(false);
 	});
 });
 
 it("starts from a guess at a store it doesn't know", () => {
-	expect(printHabitOf("larkmoor").isKnown).toBe(false);
+	expect(printHabitOf("pennywren").isKnown).toBe(false);
 	expect(printHabitOf("mercadona").isKnown).toBe(true);
 });

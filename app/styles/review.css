@@ -282,7 +282,8 @@
 	.desk {
 		container: desk / inline-size;
 		/* The part of the photo that stays in view over the items. */
-		--strip: min(38cqi, 24svh, 160px);
+		--small-strip: min(38cqi, 24svh, 160px);
+		--strip: var(--small-strip);
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
@@ -320,7 +321,6 @@
 	/* The photo: large at first, then a strip that stays while the items pass
 	 * under it. `--lines` and `--photo-height` are measured (`photo-follower.ts`). */
 	.shot {
-		--strip: min(38cqi, 24svh, 160px);
 		--full: min(var(--lines, 52svh), 52svh, 480px);
 		container-type: inline-size;
 		position: sticky;
@@ -331,11 +331,77 @@
 		background: var(--table);
 		box-shadow: 0 6px 14px -4px rgb(2 12 32 / 0.45);
 		cursor: grab;
-		touch-action: pinch-zoom;
+		touch-action: none;
 		user-select: none;
 
 		&:active {
 			cursor: grabbing;
+		}
+	}
+	/* The border between the two, to drag. It is easier to hit than it is tall:
+	 * most of what a thumb gets is over the photo, and little over the items. */
+	.split-handle {
+		position: sticky;
+		top: var(--strip);
+		z-index: 3;
+		display: grid;
+		place-items: center;
+		height: 12px;
+		margin: 0;
+		overflow: visible;
+		border: 0;
+		background: var(--role-card);
+		box-shadow: 0 6px 14px -4px rgb(2 12 32 / 0.45);
+		cursor: row-resize;
+		touch-action: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+
+		&::before {
+			content: "";
+			width: 40px;
+			height: 4px;
+			border-radius: 2px;
+			background: var(--role-ink);
+			opacity: 0.55;
+			transition: opacity 0.15s;
+		}
+		&::after {
+			content: "";
+			position: absolute;
+			inset: -24px 0 -8px;
+		}
+		&:hover::before,
+		&[data-held]::before {
+			opacity: 1;
+		}
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -3px;
+		}
+	}
+	.shot[data-status="failed"] + .split-handle {
+		display: none;
+	}
+	/* Once dragged, the photo has that one height and no longer shrinks. Some
+	 * lines of it always stay, and so do about two items over the bar. */
+	@container desk (width < 640px) {
+		.bench[data-split]:not(:has(.shot[data-status="failed"])) {
+			--strip: clamp(
+				88px,
+				min(var(--split), var(--photo-height, 100svh)),
+				100svh -
+				var(--save-bar, 69px) -
+				184px
+			);
+
+			&[data-typing] {
+				--strip: min(var(--split), var(--small-strip));
+			}
+			& .shot {
+				top: 0;
+				height: var(--strip);
+			}
 		}
 	}
 	.film {
@@ -373,32 +439,6 @@
 				rgb(7 12 23 / 0.34) calc(50% + var(--line, 20px) * 3)
 			);
 		}
-		&[data-on] {
-			opacity: 1;
-		}
-	}
-	.shot-hint {
-		position: absolute;
-		bottom: 8px;
-		left: 50%;
-		z-index: 2;
-		translate: -50% 0;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		height: 32px;
-		padding: 0 14px 0 10px;
-		border-radius: 16px;
-		background: rgb(7 12 23 / 0.9);
-		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3);
-		color: #ffffff;
-		font-size: 0.875rem;
-		font-weight: 500;
-		white-space: nowrap;
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.2s;
-
 		&[data-on] {
 			opacity: 1;
 		}
@@ -476,6 +516,9 @@
 			top: calc(var(--head) + 20px);
 			border-radius: 14px;
 			box-shadow: none;
+		}
+		.split-handle {
+			display: none;
 		}
 	}
 	@media (width >= 62.5rem) {

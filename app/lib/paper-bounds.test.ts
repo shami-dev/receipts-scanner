@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	detectPaperBounds,
 	findPaper,
+	findPrint,
+	findRows,
 	otsuThreshold,
 	toLuminance,
 } from "./paper-bounds";
@@ -148,5 +150,52 @@ describe("findPaper", () => {
 
 	it("gives up on low contrast as well", () => {
 		expect(findPaper(new Uint8Array(10_000).fill(LIGHT), 100, 100)).toBeNull();
+	});
+});
+
+describe("findPrint", () => {
+	/** Lines of "letters" from `x0` to `x1`, on a table as light as the paper. */
+	const printed = (x0: number, x1: number, rows = 60) => {
+		const gray = new Uint8Array(200 * 300).fill(LIGHT);
+		for (let line = 0; line < rows; line++) {
+			for (let x = x0; x < x1; x += 4) {
+				gray[(20 + line * 4) * 200 + x] = DARK;
+			}
+		}
+		return gray;
+	};
+
+	it("finds the width of the print where the paper doesn't stand out", () => {
+		const gray = printed(60, 140);
+		expect(findPaper(gray, 200, 300)).toMatchObject({ left: 0, right: 1 });
+		const print = findPrint(gray, 200, 300);
+		expect(print?.left).toBeCloseTo(0.27, 1);
+		expect(print?.right).toBeCloseTo(0.72, 1);
+	});
+
+	it("says nothing with little print, or print all across", () => {
+		expect(findPrint(printed(60, 140, 5), 200, 300)).toBeNull();
+		expect(findPrint(printed(4, 196), 200, 300)).toBeNull();
+		expect(findPrint(new Uint8Array(6e4).fill(LIGHT), 200, 300)).toBeNull();
+	});
+});
+
+describe("findRows", () => {
+	it("finds the lines with print in a column, and not a rule across", () => {
+		const gray = new Uint8Array(200 * 300).fill(LIGHT);
+		const ink = (y0: number, y1: number, x0: number, x1: number) => {
+			for (let y = y0; y < y1; y++) gray.fill(DARK, y * 200 + x0, y * 200 + x1);
+		};
+		ink(20, 30, 20, 190); // a price and its name
+		ink(40, 50, 20, 150); // a name alone
+		ink(60, 62, 0, 200); // a rule
+		ink(80, 96, 170, 190); // a total
+		const paper = { left: 0, right: 1, top: 0, bottom: 1 };
+		expect(
+			findRows(gray, 200, 300, { paper, left: 0.85, right: 0.95 }),
+		).toEqual([
+			{ middle: 0.125, tall: 0.05 },
+			{ middle: 0.44, tall: 0.08 },
+		]);
 	});
 });

@@ -103,7 +103,3 @@ export const SunLine = lineIcon(
 export const TrayLine = lineIcon(
 	"M4.5 4.5h15v15h-15zM4.5 14H8c.5 1.6 2 2.5 4 2.5s3.5-.9 4-2.5h3.5",
 );
-export const UpDownLine = lineIcon(
-	"M12 4v16M7.5 8.5L12 4l4.5 4.5M7.5 15.5L12 20l4.5-4.5",
-	2.2,
-);

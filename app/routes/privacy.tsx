@@ -258,8 +258,8 @@ export default function Privacy({ loaderData }: Route.ComponentProps) {
 								chosen stay in your browser until they’ve been read, or until
 								you remove them, sign out or delete your account. Any left after
 								7 days go the next time you open the app. Unsaved edits stay
-								until you close the tab. The position you give a store’s receipt
-								photos is remembered until you clear your browser’s data.
+								until you close the tab. The height you give receipt photos is
+								remembered until you clear your browser’s data.
 							</p>
 						</Section>
 

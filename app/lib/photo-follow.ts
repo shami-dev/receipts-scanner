@@ -7,13 +7,15 @@
  * many lines an item takes on it. Two numbers of a store turn those into a
  * place, both as a share of the paper's width, which a receipt printer keeps
  * the same on every roll: how far down the first item is (`head`), and from one
- * line to the next (`pitch`). They are guesses for a store seen for the first
- * time, and are put right by dragging the photo (`correctedHabit`).
+ * line to the next (`pitch`). They are measured on photos. Where they aren't
+ * known, or don't fit the paper on the photo (`fitsPaper`), the photo stays
+ * where it is put: a wrong place is worse than none.
  *
  * Everything here is numbers in pixels, so it can be tested without a page.
  * `photo-follower.ts` measures the page and moves the photo.
  */
 
+import type { PrintedRow } from "~/lib/paper-bounds";
 import type { ReceiptDraft } from "~/lib/receipt-draft";
 import { isMeasuredUnit } from "~/lib/reconciliation";
 
@@ -25,8 +27,11 @@ export interface PrintHabit {
 	head: number;
 	/** From one line to the next. */
 	pitch: number;
-	/** Whether it has been measured or corrected, and isn't the first guess. */
+	/** Whether it has been measured, and isn't a guess. */
 	isKnown: boolean;
+	/** Where the prices of the items are, for a store whose lines can't be counted:
+	 * from side to side, and how far down they start at the earliest. */
+	prices?: { left: number; right: number; from: number };
 	/** The line last corrected, and how far down it was. */
 	last?: { line: number; down: number };
 }
@@ -36,9 +41,23 @@ const FIRST_GUESS: PrintHabit = { head: 1, pitch: 0.055, isKnown: false };
 /** Measured on photos, by chain (`chainKeyOf`). */
 const MEASURED: ReadonlyMap<string, PrintHabit> = new Map([
 	["mercadona", { head: 1.33, pitch: 0.0565, isKnown: true }],
+	// From the PDFs of its app. Each department has a heading, which the scan
+	// doesn't keep, and the top is a line longer in some stores.
+	[
+		"continente",
+		{
+			head: 0.5925,
+			pitch: 0.0331,
+			isKnown: false,
+			prices: { left: 0.9, right: 0.962, from: 0.55 },
+		},
+	],
+	// Made up, in the demo (`demo-picture.server.ts`). Its other stores are left
+	// out, to show a photo that stays where it is put.
+	["larkmoor market", { head: 1, pitch: 0.055, isKnown: true }],
 ]);
 
-/** What is known of a chain before anyone has dragged its photo into place. */
+/** What is known of how a chain prints. */
 export const printHabitOf = (chainKey: string): PrintHabit =>
 	MEASURED.get(chainKey) ?? FIRST_GUESS;
 
@@ -78,6 +97,40 @@ export function printedLines(
 	return { items: places, total: line + (depositCents === 0 ? 0 : 1) + 0.1 };
 }
 
+/** The total is printed this much larger than the prices above it. */
+const TOTAL_TALLER = 1.25;
+/** From the subtotal down to the total, in lines. */
+const TOTALS = 5;
+
+/**
+ * The same as `printedLines`, from where the prices are on the paper
+ * (`findRows`): one for each item down to the subtotal, which is larger. Null
+ * when they aren't as many as the items, as then one is taken for another.
+ */
+export function linesAtPrices(
+	{ items }: PrintedLines,
+	rows: readonly PrintedRow[],
+	{ head, pitch, prices }: PrintHabit,
+): PrintedLines | null {
+	if (!prices || items.size === 0) return null;
+	const below = rows.filter(({ middle }) => middle >= prices.from);
+	if (below.length <= items.size) return null;
+	const usual = below[0].tall * TOTAL_TALLER;
+	const end = below.findIndex(({ tall }) => tall > usual);
+	if (end !== items.size) return null;
+	const lineAt = ({ middle }: PrintedRow) => (middle - head) / pitch;
+	const subtotal = lineAt(below[end]);
+	const total = below
+		.filter((row) => row.tall > usual && lineAt(row) - subtotal < TOTALS)
+		.at(-1);
+	return {
+		items: new Map(
+			[...items.keys()].map((id, index) => [id, lineAt(below[index])]),
+		),
+		total: total ? lineAt(total) : subtotal,
+	};
+}
+
 /* ---------- The paper ---------- */
 
 /** The receipt on the photo as shown, in pixels from the photo's top. */
@@ -85,6 +138,22 @@ export interface Paper {
 	top: number;
 	width: number;
 }
+
+/**
+ * Whether the lines end where the paper has room for them. They don't on a
+ * photo of half a receipt, a folded one, or one taken at an angle.
+ */
+export function fitsPaper(
+	{ total }: PrintedLines,
+	paper: Paper & { bottom: number },
+	habit: PrintHabit,
+): boolean {
+	const end = downTo(total, paper, habit);
+	const share = (end - paper.top) / (paper.bottom - paper.top);
+	return share > LEAST_FILLED && share < 1;
+}
+/** The items and what is above them take at least this share of the paper. */
+const LEAST_FILLED = 0.35;
 
 const lineHeight = (paper: Paper, habit: PrintHabit): number =>
 	habit.pitch * paper.width;
@@ -187,17 +256,14 @@ export interface StripPage extends Scrolled {
 	stops: readonly Stop[];
 	/** The row someone opened, while it is in view. */
 	open: { key: string; down: number } | null;
-	/** One line, and whether the store's receipts are known (`PrintHabit`). */
+	/** One line. */
 	line: number;
-	isKnown: boolean;
 }
 
 /** The photo above the items, which shrinks to a strip as they pass under it. */
 export function followAbove(page: StripPage): Shift {
-	const { photo, frame, strip, hidden, stops, open, line, isKnown } = page;
-	// The first item of a store never seen starts lower, not to be cut off by a
-	// wrong guess.
-	const lead = (isKnown ? 3.6 : 7.6) * line;
+	const { photo, frame, strip, hidden, stops, open, line } = page;
+	const lead = 3.6 * line;
 	const least = frame - photo;
 	const rest = least >= 0 ? least / 2 : clamp(lead - stops[0].down, least, 0);
 
@@ -253,14 +319,14 @@ export function followBeside(page: BesidePage): Shift {
 /** Lines. Less than this is a finger that didn't hold still. */
 const NOT_A_MOVE = 0.2;
 /** Lines. More than this is a look around, and not a correction. */
-const LOOK_AROUND = { known: 4.5, guessed: 16 };
+const LOOK_AROUND = 4.5;
 /** Two corrections this many lines apart also tell the distance between lines. */
 const FAR_APART = 5;
 const MOST_PITCH_CHANGE = 0.08;
 
 /**
  * What to make of a photo dragged `by` pixels from where it was put: null for
- * nothing at all, `look` for a look around, or the store's habit put right.
+ * nothing at all, `look` for a look around, or the habit put right.
  */
 export function afterDrag(
 	by: number,
@@ -270,14 +336,8 @@ export function afterDrag(
 ): PrintHabit | "look" | null {
 	const { width } = paper;
 	const moved = Math.abs(by) / lineHeight(paper, habit);
-	const isFollowing = now !== null;
 	if (moved < NOT_A_MOVE) return null;
-	if (
-		moved > (habit.isKnown ? LOOK_AROUND.known : LOOK_AROUND.guessed) ||
-		(habit.isKnown && !isFollowing)
-	) {
-		return "look";
-	}
+	if (moved > LOOK_AROUND || now === null) return "look";
 	const line = (down - downTo(0, paper, habit)) / lineHeight(paper, habit);
 	const place = (down - by - paper.top) / width;
 	const { last } = habit;
@@ -292,7 +352,7 @@ export function afterDrag(
 	return {
 		head: place - line * pitch,
 		pitch,
-		isKnown: habit.isKnown || isFollowing,
+		isKnown: true,
 		last: { line, down: place },
 	};
 }
