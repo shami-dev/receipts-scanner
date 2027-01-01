@@ -104,7 +104,6 @@ function contentOf(
 	return here.length > 0
 		? {
 				title: `Cheapest at ${sheet.store}`,
-				note: "Against the next cheapest store",
 				children: <ComparedRows list={here} />,
 			}
 		: null;

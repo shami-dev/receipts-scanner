@@ -649,6 +649,7 @@
 
 		& b {
 			display: block;
+			font-size: 1rem;
 			font-weight: 600;
 		}
 	}
@@ -661,9 +662,6 @@
 
 		& .stub {
 			padding: 9px 6px 8px 7px;
-		}
-		& b {
-			font-size: 1rem;
 		}
 		/* As tall as its money, one colour per food group. */
 		& .stub > div {

@@ -182,7 +182,7 @@ is in `app/components/dashboard/` and `app/styles/dashboard.css`.
   is in the address (`#see-meat`), so the phone's back gesture closes it and coming back from
   a receipt lands on it again. Open one with `SheetLink`, read it with `useOpenSheet`.
 - **Periods** are `?period=2026-12` or `?period=2026`; without one it is the latest month
-  with receipts.
+  with receipts. The heading says which one; the button beside it is only the calendar.
 
 **Mono only for numbers.** Off the paper, Plex Mono is for figures: amounts, counts, sizes.
 Names, captions and labels are sans. A receipt is mono all through.

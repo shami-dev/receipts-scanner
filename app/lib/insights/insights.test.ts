@@ -70,6 +70,30 @@ const grams = (value: number) => ({ amount: { unit: "g" as const, value } });
 const bananas = (cents = 100) => item("Bananas", "fruit", cents);
 
 describe("the paper receipt", () => {
+	it.each([
+		["a whole month", ["2026-11-03"], "2026-11", ""],
+		["a month still running", ["2026-12-03"], "2026-12", "1–3 December"],
+		[
+			"a year still running",
+			["2026-01-03", "2026-12-05"],
+			"2026",
+			"3 Jan to 5 Dec",
+		],
+		["a whole year", ["2025-01-03", "2025-12-01"], "2025", ""],
+		["a year begun late", ["2025-11-19"], "2025", "19 Nov to 31 Dec"],
+	])("says which days it covers only for %s", (_, dates, key, span) => {
+		const receipts = dates.map((date) => receipt(date, [bananas()]));
+		expect(viewOf(receipts, key).slip.span).toBe(span);
+	});
+
+	it("says one day as one day", () => {
+		const receipts = [receipt("2027-01-01", [bananas()])];
+		expect(viewOf(receipts, "2027-01", "2027-01-01").slip.span).toBe(
+			"1 January",
+		);
+		expect(viewOf(receipts, "2027", "2027-01-01").slip.span).toBe("1 Jan");
+	});
+
 	it("adds up to what was paid, deposits and discounts included", () => {
 		const { slip, sheets } = viewOf(
 			[

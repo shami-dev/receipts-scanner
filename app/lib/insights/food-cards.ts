@@ -371,9 +371,10 @@ export function nutsCard(scope: Scope): Made {
 		isWeighed ? amountText(amount, "g") : packs(amount);
 
 	const isTie = first.amount - second.amount < (isWeighed ? 25 : 1);
+	const isJarNamed = !isTie && first.inJar > first.amount / 2;
 	const title =
 		standing(scope, first.label, second.label, isTie) +
-		(!isTie && first.inJar > first.amount / 2 ? ", thanks to the jar" : "");
+		(isJarNamed ? ", thanks to peanut butter" : "");
 	const oneNut = isWeighed
 		? `${each} g`
 		: each === 1
@@ -396,7 +397,7 @@ export function nutsCard(scope: Scope): Made {
 			id: "nuts",
 			says: `Nuts. ${title}. ${nuts.map(({ label, amount }) => `${label} ${show(amount)}`).join(", ")}`,
 			title,
-			note: `One nut is ${oneNut}${hasJar ? ", the jar is peanut butter" : ""}`,
+			note: `One nut is ${oneNut}${hasJar && !isJarNamed ? ", the jar is peanut butter" : ""}`,
 			rows: nuts.map(({ label, kind, amount, inJar }) => {
 				const count = drawn(amount, each);
 				const jarred =

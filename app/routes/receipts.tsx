@@ -39,7 +39,7 @@ import { onlyHashChanges, pagePathname } from "~/lib/app-shell";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
 import { readFlash } from "~/lib/flash.server";
-import { dayOf, periodAge, periodName } from "~/lib/insights/period";
+import { dayOf, periodName, shortPeriodName } from "~/lib/insights/period";
 import { withLoaderCache } from "~/lib/loader-cache";
 import { onlyFindChanges } from "~/lib/prices/find-link";
 import { getInsightReceiptsForUser } from "~/lib/receipts.server";
@@ -170,7 +170,7 @@ function FirstReceipts() {
 			<div className="files">
 				<div className="mx-auto max-w-lg">
 					<h1 className={HEADING}>Receipts</h1>
-					<FirstReceiptPoster />
+					<FirstReceiptPoster text="Every receipt you save is kept here, with its photo." />
 				</div>
 			</div>
 		</main>
@@ -204,7 +204,6 @@ function Files({
 	const isAnswerBeside = isBeside && hit !== null;
 	useFirstOpen(openReceipt === null && !find.isOpen ? view.first : null);
 	const period = view.kind === "narrowed" ? null : view.period;
-	const age = period && periodAge(period, today);
 	const Heading = openReceipt ? "h2" : "h1";
 	return (
 		<div
@@ -222,11 +221,7 @@ function Files({
 							Receipts
 						</Heading>
 						{period && !find.isOpen && (
-							<PeriodButton>
-								{age === "Earlier" || age === "Later" || !age
-									? periodName(period, today)
-									: age}
-							</PeriodButton>
+							<PeriodButton>{shortPeriodName(period, today)}</PeriodButton>
 						)}
 					</div>
 					<FindBox

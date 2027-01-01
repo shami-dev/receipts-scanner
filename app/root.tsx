@@ -140,7 +140,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	const { pathname, search } = useLocation();
 	const isLost = isRouteErrorResponse(error) && error.status === 404;
 	let details = isLost
-		? "Check the address, or go back to your dashboard."
+		? "Check the address and try again."
 		: "Your receipts are safe — only this page failed to load. Try again in a moment.";
 	let stack: string | undefined;
 

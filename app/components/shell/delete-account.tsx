@@ -49,8 +49,7 @@ export function DeleteAccount({
 				Delete your account?
 			</PaperHeading>
 			<p className="text-pretty px-2">
-				Your receipts, photos and prices are deleted for good. This can&apos;t
-				be undone.
+				Your receipts, photos and prices are deleted. This can&apos;t be undone.
 			</p>
 			<button
 				type="button"

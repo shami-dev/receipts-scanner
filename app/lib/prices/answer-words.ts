@@ -245,15 +245,10 @@ function offerText(
 	};
 }
 
-/** "4 stores, cheapest first", "400 ml in 2 stores". */
-export function storesTitle(
-	answer: Answer,
-	held: PackSize | undefined,
-	count: number,
-): string {
+/** "4 stores", "400 ml in 2 stores". */
+export function storesTitle(held: PackSize | undefined, count: number): string {
 	const stores = describeCount(count, "store");
-	if (held) return `${packSize(held)} in ${stores}`;
-	return count > 1 && answer.isRated ? `${stores}, cheapest first` : stores;
+	return held ? `${packSize(held)} in ${stores}` : stores;
 }
 
 /* ---------- The receipts behind it ---------- */
