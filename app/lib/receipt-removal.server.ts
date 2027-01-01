@@ -1,6 +1,6 @@
 /** Deleting a saved receipt, and how that is undone. */
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
 	deletedReceiptKeeping,
 	deletedReceiptRelease,
@@ -46,15 +46,18 @@ async function readRows(
 	userId: string,
 	id: string,
 ): Promise<ReceiptRows | null> {
+	const own = and(eq(receipts.id, id), eq(receipts.userId, userId));
 	const [[receipt], items, extractions] = await Promise.all([
-		db
-			.select()
-			.from(receipts)
-			.where(and(eq(receipts.id, id), eq(receipts.userId, userId))),
+		db.select().from(receipts).where(own),
 		db
 			.select()
 			.from(receiptItems)
-			.where(eq(receiptItems.receiptId, id))
+			.where(
+				inArray(
+					receiptItems.receiptId,
+					db.select({ id: receipts.id }).from(receipts).where(own),
+				),
+			)
 			.orderBy(sql`rowid`),
 		db
 			.select()

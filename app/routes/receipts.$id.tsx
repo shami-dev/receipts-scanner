@@ -26,6 +26,7 @@ import { readFormData } from "~/lib/form-data.server";
 import { describeCount } from "~/lib/format";
 import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import { loadChunk } from "~/lib/load-chunk";
+import { clearLoaderCache } from "~/lib/loader-cache";
 import type { ExtractedReceipt } from "~/lib/openai.server";
 import { receiptContext } from "~/lib/receipt-context";
 import { deleteReceipt } from "~/lib/receipt-removal.server";
@@ -143,6 +144,19 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 		},
 		{ headers: flash.headers },
 	);
+}
+
+/**
+ * Sent back to the list: the receipt was deleted on another device. The copy of
+ * the list kept in this tab still has it, and would open it again by itself.
+ */
+export async function clientLoader({ serverLoader }: Route.ClientLoaderArgs) {
+	try {
+		return await serverLoader();
+	} catch (answer) {
+		if (answer instanceof Response) clearLoaderCache();
+		throw answer;
+	}
 }
 
 /** The positions a form field lists as JSON. Anything else in it is left out. */
