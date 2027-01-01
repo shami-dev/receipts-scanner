@@ -224,15 +224,18 @@ export async function findPendingReceiptByPublicId(
 }
 
 /**
- * The ids of the reviews open on any of these stored files — what a running
- * scan has produced so far. Files with no review yet are simply absent.
+ * The reviews open on any of these stored files, by token and file: what the
+ * scans of them have turned up. Files with no review yet are simply absent.
  */
-export async function listPendingReceiptIdsByPublicId(
+export async function listPendingReceiptsByPublicId(
 	userId: string,
 	cloudinaryPublicIds: readonly string[],
-): Promise<string[]> {
-	const rows = await db
-		.select({ id: pendingReceipts.id })
+): Promise<{ token: string; publicId: string }[]> {
+	return db
+		.select({
+			token: pendingReceipts.id,
+			publicId: pendingReceipts.cloudinaryPublicId,
+		})
 		.from(pendingReceipts)
 		.where(
 			and(
@@ -241,7 +244,6 @@ export async function listPendingReceiptIdsByPublicId(
 				isOpenReview,
 			),
 		);
-	return rows.map((row) => row.id);
 }
 
 async function fetchPendingReceipts(

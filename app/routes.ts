@@ -8,6 +8,7 @@ import {
 export default [
 	route("/api/auth/*", "routes/api/auth.ts"),
 	route("/api/check-duplicate", "routes/api/check-duplicate.ts"),
+	route("/api/scan-receipt", "routes/api/scan-receipt.ts"),
 	// Resend Inbound's webhook; answers 404 unless email intake is configured.
 	route("/api/inbound-email", "routes/api/inbound-email.ts"),
 	// The next run of an email with more attachments than one run scans;
@@ -35,14 +36,9 @@ export default [
 		"resources/demo-receipt/:anchor/:id",
 		"routes/resources.demo-receipt.ts",
 	),
-	// Data-only endpoint (no page): `/upload` counts a running scan's finished
-	// receipts here.
+	// Data-only endpoint (no page): how the photos being read are doing, which
+	// `/upload` asks every few seconds.
 	route("resources/scan-progress", "routes/resources.scan-progress.ts"),
-	// The Upload components' gallery. Its loader throws 404 unless
-	// `import.meta.env.DEV`, which the production build statically replaces with
-	// `false`, so the page is unreachable in prod. (A conditional entry here
-	// would drop the route from `react-router typegen` and break the build.)
-	route("dev/flow-a", "routes/dev.flow-a.tsx"),
 	index("routes/marketing.tsx"),
 	route("privacy", "routes/privacy.tsx"),
 	layout("routes/app/layout.tsx", [

@@ -72,6 +72,7 @@ export type ReceiptFileVerdict =
 	| {
 			kind: "saved";
 			receipt: {
+				id: string;
 				store: string;
 				transactionDate: string;
 				totalPaidCents: number;
@@ -105,6 +106,7 @@ export async function classifyReceiptFile(
 		return {
 			kind: "saved",
 			receipt: {
+				id: saved.id,
 				store: saved.store.name,
 				transactionDate: saved.transactionDate.toISOString(),
 				totalPaidCents: saved.totalPaidCents,

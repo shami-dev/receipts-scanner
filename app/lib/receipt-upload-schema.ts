@@ -37,30 +37,18 @@ export const PreflightResponseSchema = z.object({
 	publicId: z.string().min(1),
 	/** True only when a *saved* receipt already came from this file. */
 	duplicate: z.boolean(),
-	/** Present when a review is already open on this exact file. */
-	resumable: z
-		.object({ token: z.string().min(1), filename: z.string().min(1) })
-		.optional(),
+	/** The review that is open on this exact file, by its token, if one is. */
+	resumable: z.object({ token: z.string().min(1) }).optional(),
 	/**
 	 * Present when the file should be uploaded. Absent for a duplicate, and
 	 * absent for a resumable file too: its bytes are already in Cloudinary, so
-	 * "start over" re-extracts the stored copy rather than sending it again.
+	 * reading it again uses the stored copy rather than sending it again.
 	 */
 	upload: ReceiptUploadTicketSchema.optional(),
-	/**
-	 * A small square picture of the file, when one already exists in
-	 * Cloudinary — that is, for a file already scanned or already under
-	 * review. Absent for a first upload, whose bytes the server has never
-	 * seen; the browser renders those from the local `File` instead.
-	 *
-	 * It is what lets the list show a HEIC, which `URL.createObjectURL`
-	 * cannot render outside Safari, and a PDF's first page, which it cannot
-	 * render at all.
-	 */
-	thumbnailUrl: z.string().optional(),
 	/** Present alongside `duplicate: true` — which saved receipt this file matched. */
 	matchedReceipt: z
 		.object({
+			id: z.string().min(1),
 			store: z.string(),
 			transactionDate: z.string(),
 			totalPaidCents: z.number().int(),
@@ -74,7 +62,7 @@ export type PreflightResponse = z.infer<typeof PreflightResponseSchema>;
 export const PreflightErrorSchema = z.object({ error: z.string().min(1) });
 
 /**
- * One entry of the `/upload` action's form data, JSON-encoded.
+ * What the browser sends to have an uploaded file read (`/api/scan-receipt`).
  *
  * Carries `hash` + `fileType`, not the `public_id` the pre-flight returned:
  * the action derives the id itself from the session's `userId`, so nothing
@@ -84,19 +72,30 @@ export const UploadedFileRefSchema = z.object({
 	hash: HashSchema,
 	fileType: z.enum(DETECTABLE_FILE_TYPES),
 	filename: z.string().min(1).max(255),
-	/** Set by "start over": drop the open review and extract the file again. */
+	/** Set by "Read it again": drop the open review and read the file anew. */
 	discardPending: z.boolean().optional(),
 });
 export type UploadedFileRef = z.infer<typeof UploadedFileRefSchema>;
+
+/** What it sends to forget a file that couldn't be read. */
+export const ForgetScanSchema = z.object({ hash: HashSchema });
+
+/** What `/api/scan-receipt` answers with. */
+export const ScanAnswerSchema = z.union([
+	z.object({
+		started: z.boolean(),
+		/** Left out for a scan that was under way already. */
+		scansLeft: z.number().int().optional(),
+	}),
+	z.object({
+		error: z.string().min(1),
+		/** The daily limit is why, so trying again won't help today. */
+		noneLeft: z.boolean().optional(),
+	}),
+]);
+export type ScanAnswer = z.infer<typeof ScanAnswerSchema>;
 
 /** What Cloudinary's own upload endpoint answers with, the one field we read. */
 export const CloudinaryUploadResponseSchema = z.object({
 	public_id: z.string().min(1),
 });
-
-/** What `/resources/scan-progress` answers with. */
-export const ScanProgressResponseSchema = z.object({
-	/** The open review of each asked-about file that has one, by its token. */
-	tokens: z.array(z.string()),
-});
-export type ScanProgressResponse = z.infer<typeof ScanProgressResponseSchema>;

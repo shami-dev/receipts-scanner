@@ -1,6 +1,6 @@
 /**
- * The files picked on /upload, kept in this browser until they are handed to a
- * scan — so a reload brings them back.
+ * The files picked for `/upload`, kept in this browser until they are read — so
+ * a reload brings them back.
  *
  * A picked `File` lives only as long as the page. A refresh used to empty the
  * list, and so did iOS, which reloads a background tab on its own to free
@@ -21,51 +21,46 @@ const STORE = "files";
 /** How long an unscanned file is worth bringing back. */
 export const SAVED_FILE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * How long a sent file may still be with the server: the 300s its function is
- * allowed, and a little over. Until then it isn't offered again, as scanning it
- * twice would spend two scans; after that, a scan that never landed is one the
- * user can repeat.
- */
-export const SCAN_CEILING_MS = 6 * 60 * 1000;
+/** What a file is waiting for, beyond being uploaded. */
+export type SavedFileMark = {
+	/** Of its bytes, once they were read: what the server knows it by. */
+	hash?: string;
+	/** When its scan started. It is the server's to report on since. */
+	sentAt?: number;
+	/** The scan failed. It is only kept to try again with. */
+	failed?: boolean;
+};
 
-export type SavedUploadFile = {
-	/** The row's key on /upload, and this record's. */
+export type SavedUploadFile = SavedFileMark & {
+	/** The photo's key on /upload, and this record's. */
 	key: string;
 	userId: string;
 	/** When it was picked, plus its place in that pick — so it also sorts. */
 	savedAt: number;
-	/** When it was handed to a scan whose answer hasn't arrived. */
-	sentAt?: number;
 	name: string;
 	type: string;
 	lastModified: number;
 	bytes: ArrayBuffer;
 };
 
+export type RestoredFile = SavedFileMark & { key: string; file: File };
+
 /**
- * Splits what is stored into what to bring back for this user, in the order it
- * was picked; what a scan may still be reading; and what to delete: another
- * account's files on a shared browser, and anything past
- * {@link SAVED_FILE_TTL_MS}.
+ * Splits what is stored into this user's files, in the order they were picked,
+ * and what to delete: another account's files on a shared browser, and anything
+ * past {@link SAVED_FILE_TTL_MS}.
  */
 export function sortSavedFiles<
-	T extends Pick<SavedUploadFile, "key" | "userId" | "savedAt" | "sentAt">,
+	T extends Pick<SavedUploadFile, "key" | "userId" | "savedAt">,
 >(
 	records: readonly T[],
 	userId: string,
 	now: number,
-): { restore: T[]; scanning: T[]; expired: string[] } {
+): { current: T[]; expired: string[] } {
 	const isCurrent = (record: T) =>
 		record.userId === userId && now - record.savedAt < SAVED_FILE_TTL_MS;
-	const isScanning = (record: T) =>
-		record.sentAt !== undefined && now - record.sentAt < SCAN_CEILING_MS;
-	const current = records.filter(isCurrent);
 	return {
-		restore: current
-			.filter((record) => !isScanning(record))
-			.sort((a, b) => a.savedAt - b.savedAt),
-		scanning: current.filter(isScanning),
+		current: records.filter(isCurrent).sort((a, b) => a.savedAt - b.savedAt),
 		expired: records
 			.filter((record) => !isCurrent(record))
 			.map((record) => record.key),
@@ -120,11 +115,11 @@ function enqueue<T>(work: () => Promise<T>, fallback: T): Promise<T> {
 
 export function saveUploadFiles(
 	userId: string,
-	rows: readonly { key: string; file: File }[],
+	picked: readonly { key: string; file: File }[],
 ): Promise<void> {
 	const pickedAt = Date.now();
 	return enqueue(async () => {
-		for (const [index, { key, file }] of rows.entries()) {
+		for (const [index, { key, file }] of picked.entries()) {
 			const record: SavedUploadFile = {
 				key,
 				userId,
@@ -142,34 +137,39 @@ export function saveUploadFiles(
 	}, undefined);
 }
 
-/**
- * The files still waiting from before a reload, oldest pick first, and whether
- * a scan that was running then may still be.
- */
-export function loadUploadFiles(
-	userId: string,
-): Promise<{ files: { key: string; file: File }[]; scanRunning: boolean }> {
-	return enqueue(
-		async () => {
-			const records = await withStore<SavedUploadFile[]>("readonly", (store) =>
-				store.getAll(),
-			);
-			const { restore, scanning, expired } = sortSavedFiles(
-				records ?? [],
-				userId,
-				Date.now(),
-			);
-			if (expired.length > 0) await deleteKeys(expired);
-			return {
-				files: restore.map(({ key, bytes, name, type, lastModified }) => ({
-					key,
-					file: new File([bytes], name, { type, lastModified }),
-				})),
-				scanRunning: scanning.length > 0,
-			};
-		},
-		{ files: [], scanRunning: false },
-	);
+const readAll = async () =>
+	(await withStore<SavedUploadFile[]>("readonly", (store) => store.getAll())) ??
+	[];
+
+/** The user's files from before a reload, oldest pick first. */
+export function loadUploadFiles(userId: string): Promise<RestoredFile[]> {
+	return enqueue(async () => {
+		const { current, expired } = sortSavedFiles(
+			await readAll(),
+			userId,
+			Date.now(),
+		);
+		if (expired.length > 0) await deleteKeys(expired);
+		return current.map(
+			({ key, bytes, name, type, lastModified, hash, sentAt, failed }) => ({
+				key,
+				file: new File([bytes], name, { type, lastModified }),
+				hash,
+				sentAt,
+				failed,
+			}),
+		);
+	}, []);
+}
+
+/** The keys of the user's files that still wait to be uploaded. */
+export function listUnsentFiles(userId: string): Promise<string[]> {
+	return enqueue(async () => {
+		const { current } = sortSavedFiles(await readAll(), userId, Date.now());
+		return current
+			.filter(({ sentAt, failed }) => !sentAt && !failed)
+			.map(({ key }) => key);
+	}, []);
 }
 
 function deleteKeys(keys: readonly string[]) {
@@ -185,42 +185,19 @@ export function forgetUploadFiles(keys: readonly string[]): Promise<void> {
 	}, undefined);
 }
 
-/**
- * The files the scan running from this page was sent with. In memory, so a
- * reload forgets it — and leaves those files marked as sent, with nobody here
- * to hear the answer.
- */
-let inFlight: readonly string[] = [];
-
-/** Handing files to a scan: they stay stored, marked, until it is answered. */
-export function markUploadFilesSent(keys: readonly string[]): Promise<void> {
-	inFlight = keys;
-	return updateSentAt(keys, Date.now());
-}
-
-/**
- * The server answered the running scan, so its files are no longer this
- * browser's to keep — unless it turned them all away unread (`refused`: the
- * daily limit, or a session that ended), when they are simply unsent again.
- */
-export function settleSentUploadFiles(refused: boolean): Promise<void> {
-	const keys = inFlight;
-	inFlight = [];
-	return refused ? updateSentAt(keys, undefined) : forgetUploadFiles(keys);
-}
-
-function updateSentAt(
-	keys: readonly string[],
-	sentAt: number | undefined,
+/** Notes how far a file has got. Replaces what was noted before. */
+export function markUploadFile(
+	key: string,
+	{ hash, sentAt, failed }: SavedFileMark,
 ): Promise<void> {
 	return enqueue(async () => {
 		await withStore("readwrite", (store) => {
-			for (const key of keys) {
-				const request: IDBRequest<SavedUploadFile | undefined> = store.get(key);
-				request.onsuccess = () => {
-					if (request.result) store.put({ ...request.result, sentAt });
-				};
-			}
+			const request: IDBRequest<SavedUploadFile | undefined> = store.get(key);
+			request.onsuccess = () => {
+				if (request.result) {
+					store.put({ ...request.result, hash, sentAt, failed });
+				}
+			};
 			return undefined;
 		});
 	}, undefined);

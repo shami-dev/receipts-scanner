@@ -38,11 +38,7 @@ import {
 } from "~/lib/inbound-email.server";
 import { listPendingReceipts } from "~/lib/pending-receipt.server";
 import { countReceipts } from "~/lib/receipts.server";
-import {
-	openingDraft,
-	openReviews,
-	reviewFacts,
-} from "~/lib/review-opening.server";
+import { openTickets } from "~/lib/review-opening.server";
 import {
 	discardReviews,
 	purgeLater,
@@ -52,7 +48,6 @@ import {
 	mapInboundEmailToFailedRow,
 	mapInboundEmailToScanningRow,
 	type ReviewTicket,
-	reviewTickets,
 } from "~/lib/to-review-rows";
 
 import type { Route } from "./+types/to-review";
@@ -97,20 +92,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// The open receipt reads its own: this page is behind it then.
 		pagePathname(request.url) === LIST ? readFlash(request) : null,
 	]);
-	const opened = await openReviews(entries, user.id);
+	const tickets = await openTickets(entries, user.id);
 	const isEmpty = entries.length + failedEmails.length === 0;
 	// What was discarded a while ago, had the server been stopped in between.
 	if (!isDemo) purgeLater(user.id);
 
 	return data(
 		{
-			tickets: reviewTickets(
-				opened.map(({ entry, review }) => ({
-					entry,
-					draft: openingDraft(review),
-					facts: reviewFacts(review),
-				})),
-			),
+			tickets,
 			failedEmails: failedEmails.map((email) =>
 				mapInboundEmailToFailedRow(email),
 			),

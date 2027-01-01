@@ -27,7 +27,7 @@ export function ReceiptTicket({
 	isPicked: boolean;
 	selection?: { isSelected: boolean; onToggle: () => void };
 }) {
-	const { token, store, day, total, itemCount, emailedFrom, status } = ticket;
+	const { token } = ticket;
 	// On a wide screen the list keeps its own scroll, so the one that is open can
 	// be out of its view: after Save went on to the next one, for example.
 	const pegRef = useRef<HTMLLIElement>(null);
@@ -35,7 +35,45 @@ export function ReceiptTicket({
 		if (isPicked) pegRef.current?.scrollIntoView({ block: "nearest" });
 	}, [isPicked]);
 
-	const content = (
+	return (
+		<Peg ref={pegRef} isPicked={isPicked || (selection?.isSelected ?? false)}>
+			{selection ? (
+				<button
+					type="button"
+					aria-pressed={selection.isSelected}
+					onClick={selection.onToggle}
+					className="ticket cursor-pointer"
+				>
+					<span aria-hidden className="ticket-tick">
+						{selection.isSelected && <CheckLine className="size-4" />}
+					</span>
+					<TicketFace {...ticket} />
+				</button>
+			) : (
+				<Link
+					to={reviewUrl(token)}
+					aria-current={isPicked ? "true" : undefined}
+					className="ticket"
+				>
+					<TicketFace {...ticket} />
+				</Link>
+			)}
+		</Peg>
+	);
+}
+
+/** What is printed on it: the receipt in short, and its state at the foot. */
+export function TicketFace({
+	store,
+	day,
+	total,
+	itemCount,
+	emailedFrom,
+	status,
+	pictures,
+	morePictures,
+}: Omit<ReviewTicket, "token" | "transactionDate">) {
+	return (
 		<>
 			<span className="font-semibold text-base leading-5 [overflow-wrap:anywhere]">
 				{store}
@@ -55,35 +93,10 @@ export function ReceiptTicket({
 				{total}
 			</span>
 			<span aria-hidden className="paper-rule my-3" />
-			<Basket {...ticket} />
+			<Basket pictures={pictures} morePictures={morePictures} />
 			<span className="sr-only">{describeCount(itemCount, "item")}</span>
 			<TicketFoot status={status} />
 		</>
-	);
-	return (
-		<Peg ref={pegRef} isPicked={isPicked || (selection?.isSelected ?? false)}>
-			{selection ? (
-				<button
-					type="button"
-					aria-pressed={selection.isSelected}
-					onClick={selection.onToggle}
-					className="ticket cursor-pointer"
-				>
-					<span aria-hidden className="ticket-tick">
-						{selection.isSelected && <CheckLine className="size-4" />}
-					</span>
-					{content}
-				</button>
-			) : (
-				<Link
-					to={reviewUrl(token)}
-					aria-current={isPicked ? "true" : undefined}
-					className="ticket"
-				>
-					{content}
-				</Link>
-			)}
-		</Peg>
 	);
 }
 
@@ -120,7 +133,11 @@ function Basket({
 	);
 }
 
-function TicketFoot({ status: { kind, label } }: { status: TicketStatus }) {
+export function TicketFoot({
+	status: { kind, label },
+}: {
+	status: TicketStatus;
+}) {
 	return (
 		<span className="ticket-foot" data-look={kind === "look" || undefined}>
 			{kind === "ready" && <CheckLine className="size-4 shrink-0" />}
@@ -190,12 +207,12 @@ function Sender({ from, day }: { from: string; day: string }) {
 	);
 }
 
-function TicketLines({
+export function TicketLines({
 	count,
 	look,
 }: {
 	count: number;
-	look: "reading" | "smudged";
+	look: "reading" | "smudged" | "blank";
 }) {
 	return (
 		<span

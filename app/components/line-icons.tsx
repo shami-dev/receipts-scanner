@@ -40,6 +40,10 @@ export const BinLine = lineIcon(
 export const CalendarLine = lineIcon(
 	"M4 6.5h16v14H4zM4 10.5h16M8 3.5v4M16 3.5v4",
 );
+export const CameraLine = lineIcon(
+	"M4 7.5h3.5L9 5h6l1.5 2.5H20v11.5H4zM8.5 13a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0",
+	1.9,
+);
 export const CheckLine = lineIcon("M5 12.5l4.5 4.5L19 7.5", 2.4);
 export const CopyLine = lineIcon("M8.5 8.5h11v11h-11zM15.5 5v-.5h-11v11H5");
 export const CrossLine = lineIcon("M6 6l12 12M18 6L6 18", 2.6);
@@ -69,6 +73,10 @@ export const MoonLine = lineIcon(
 export const PersonLine = lineIcon(
 	"M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0M6.3 18.5c1-2.6 3-4 5.7-4s4.7 1.4 5.7 4",
 	1.8,
+);
+export const PicturesLine = lineIcon(
+	"M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M14.3 9.2a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0",
+	1.9,
 );
 export const PlusLine = lineIcon("M12 5v14M5 12h14", 2.4);
 export const PriceLine = lineIcon("M4 4v16h16M7 14l4-4 3.5 3.5L20 8");

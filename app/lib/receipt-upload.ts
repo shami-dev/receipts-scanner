@@ -24,33 +24,25 @@ import type { DetectableFileType } from "./file-type";
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 /**
- * How many receipts may be uploaded in one action.
+ * How many photos the browser has on their way at once: being uploaded or read.
+ * The others wait in line, and one follows as soon as another is done.
  *
- * Five, because extraction runs concurrently: wall clock is the slowest file
- * rather than the sum, and memory is ~30 MB per in-flight file against 2 GB,
- * so neither the 300s function ceiling nor the lambda binds here. It is a
- * natural handful out of a bag of receipts, and stays under the six concurrent
- * OpenAI streams already proven during the dev shortlist — ten would exceed
- * that and put untested rate-limit behaviour on the critical path.
- *
- * Enforced on both sides: the browser refuses the selection, and the action
- * refuses the submission, since the browser's copy of this number is only a
- * courtesy.
+ * Each is read in a request of its own, so this isn't about what one server can
+ * hold. It is about how many receipts one person has the model read at the same
+ * time: six at once is what has been proven to work, and past the limit of the
+ * account a read fails and still costs its scan.
  */
-export const MAX_BATCH_FILES = 5;
+export const MAX_AT_ONCE = 5;
 
 /**
  * The most attachments one email may turn into reviews.
  *
- * Matches the browser's batch size, and for the same reason: they extract in
- * parallel inside one function, and five 120s-capped extractions is what fits
- * the 300s ceiling that `waitUntil` work still counts against. Lives here, not
- * in the server-only email module, because the To review copy names it.
+ * They extract in parallel inside one function, and five 120s-capped
+ * extractions is what fits the 300s ceiling that `waitUntil` work still counts
+ * against. Lives here, not in the server-only email module, because the To
+ * review copy names it.
  */
-export const MAX_ATTACHMENTS_PER_EMAIL = MAX_BATCH_FILES;
-
-/** Shown when more than {@link MAX_BATCH_FILES} files are offered at once. */
-export const TOO_MANY_FILES_MESSAGE = `You can upload up to ${MAX_BATCH_FILES} receipts at a time.`;
+export const MAX_ATTACHMENTS_PER_EMAIL = 5;
 
 /** Shown when a file exceeds {@link MAX_FILE_SIZE_BYTES}. */
 export const FILE_TOO_LARGE_MESSAGE = "File is too large. Keep it under 10 MB.";

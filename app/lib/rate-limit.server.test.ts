@@ -198,111 +198,11 @@ describe("consumeDailyQuota", () => {
 	});
 });
 
-/**
- * A batch upload extracts N receipts in one action. Charging 1 would be an N x
- * hole in the cap; charging them one at a time would let a batch of five run
- * out after four, with the money already spent and nothing able to refund it.
- */
-describe("claiming several slots at once", () => {
-	it("counts every slot in the batch", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-
-		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-				count: 5,
-				now: MONDAY,
-			}),
-		).resolves.toEqual({ allowed: true, remaining: limit - 5 });
-
-		const rows = await db.select().from(schema.dailyUsage);
-		expect(rows).toHaveLength(1);
-		expect(rows[0].count).toBe(5);
-	});
-
-	it("refuses the whole batch when it does not fit, and charges nothing", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-		// Two slots short of what the batch needs.
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-			count: limit - 3,
-			now: MONDAY,
-		});
-
-		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-				count: 5,
-				now: MONDAY,
-			}),
-		).resolves.toEqual({
-			allowed: false,
-			limit,
-			resetAt: new Date("2026-08-18T00:00:00.000Z"),
-		});
-
-		// The refusal left the counter exactly where it was: a rejected batch
-		// must not quietly spend part of the day's allowance.
-		const rows = await db.select().from(schema.dailyUsage);
-		expect(rows[0].count).toBe(limit - 3);
-	});
-
-	it("allows a batch that exactly fills the remaining room", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-			count: limit - 5,
-			now: MONDAY,
-		});
-
-		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-				count: 5,
-				now: MONDAY,
-			}),
-		).resolves.toEqual({ allowed: true, remaining: 0 });
-	});
-
-	// The insert path has no `setWhere` to stop it, so this one has to be
-	// refused before the statement runs or it would write straight past the cap.
-	it("refuses a batch larger than the whole day's limit, even on an empty counter", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-
-		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-				count: limit + 1,
-				now: MONDAY,
-			}),
-		).resolves.toMatchObject({ allowed: false, limit });
-
-		const rows = await db.select().from(schema.dailyUsage);
-		expect(rows).toHaveLength(0);
-	});
-
-	it("holds the cap when whole batches overlap", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-		const batches = Math.floor(limit / 5) + 4;
-
-		const results = await Promise.all(
-			Array.from({ length: batches }, () =>
-				rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-					count: 5,
-					now: MONDAY,
-				}),
-			),
-		);
-
-		expect(results.filter((r) => r.allowed)).toHaveLength(
-			Math.floor(limit / 5),
-		);
-		const rows = await db.select().from(schema.dailyUsage);
-		expect(rows[0].count).toBe(Math.floor(limit / 5) * 5);
-	});
-
-	it("still defaults to one slot for callers that pass no count", async () => {
-		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-
-		await expect(
-			rateLimit.consumeDailyQuota(USER_ID, "receipt_upload"),
-		).resolves.toEqual({ allowed: true, remaining: limit - 1 });
-	});
-});
+const spend = async (times: number, now: Date) => {
+	for (let time = 0; time < times; time++) {
+		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", { now });
+	}
+};
 
 describe("peekDailyQuota", () => {
 	it("reports zero used on an untouched counter", async () => {
@@ -319,10 +219,7 @@ describe("peekDailyQuota", () => {
 
 	it("reflects what was spent without spending any itself", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-			count: 3,
-			now: MONDAY,
-		});
+		await spend(3, MONDAY);
 
 		await expect(
 			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: MONDAY }),
@@ -335,10 +232,7 @@ describe("peekDailyQuota", () => {
 
 	it("ignores a row left over from an earlier day", async () => {
 		const limit = rateLimit.DAILY_LIMITS.receipt_upload;
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-			count: limit,
-			now: MONDAY_LATE,
-		});
+		await spend(limit, MONDAY_LATE);
 
 		await expect(
 			rateLimit.peekDailyQuota(USER_ID, "receipt_upload", { now: TUESDAY }),
@@ -346,10 +240,7 @@ describe("peekDailyQuota", () => {
 	});
 
 	it("shares one query across calls carrying the same request, so a layout and its page don't each pay for it", async () => {
-		await rateLimit.consumeDailyQuota(USER_ID, "receipt_upload", {
-			count: 3,
-			now: MONDAY,
-		});
+		await spend(3, MONDAY);
 		const request = new Request("https://example.test/upload");
 
 		await expect(

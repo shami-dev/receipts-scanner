@@ -141,6 +141,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 
 	return (
 		<AppFrame
+			userId={user.id}
 			account={{ name: user.name, email: user.email, quota, demo }}
 			waiting={pendingCount}
 			emailIntake={emailIntake}

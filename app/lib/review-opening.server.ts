@@ -26,6 +26,7 @@ import {
 	seedWithDateSwap,
 } from "~/lib/review-date-plausibility";
 import type { ReviewFacts } from "~/lib/review-questions";
+import { type ReviewTicket, reviewTickets } from "~/lib/to-review-rows";
 
 export interface OpenedReview {
 	/** The scan, on the likelier date and with what was learned since. */
@@ -147,3 +148,18 @@ export const reviewFacts = ({
 	dateSwap,
 	isPurchase: extracted.receipt.isPurchase,
 });
+
+/** The tickets of waiting receipts, as every page that shows one hangs it up. */
+export async function openTickets(
+	entries: readonly PendingReceiptEntry[],
+	userId: string,
+): Promise<ReviewTicket[]> {
+	const opened = await openReviews(entries, userId);
+	return reviewTickets(
+		opened.map(({ entry, review }) => ({
+			entry,
+			draft: openingDraft(review),
+			facts: reviewFacts(review),
+		})),
+	);
+}

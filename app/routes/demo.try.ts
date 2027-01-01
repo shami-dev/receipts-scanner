@@ -3,22 +3,15 @@ import { redirectDocument } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { withDemoEnded } from "~/lib/demo.server";
 import { addSampleReviews } from "~/lib/demo-data.server";
-import { resolveDbConfig } from "../../db/config";
+import { isForTrying, tryingEmail } from "~/lib/trying.server";
 
 import type { Route } from "./+types/demo.try";
 
 /**
- * Whether this is a preview or a computer of our own, whose databases hold
- * nobody's receipts. A dev server can be pointed at the real one, and then it
- * isn't (`USE_REMOTE_DB`).
- */
-const isForTrying = () =>
-	process.env.VERCEL_ENV === "preview" ||
-	(import.meta.env.DEV && !resolveDbConfig().isRemote);
-
-/**
  * A new account with the demo's waiting receipts in it, for trying out what the
- * demo itself can't do: saving, discarding, and undoing that.
+ * demo itself can't do: saving, discarding, and undoing that. With
+ * `?page=upload` it is an empty one on `/upload`, which has the same receipts
+ * there as photos to be read.
  */
 export async function loader({ request }: Route.LoaderArgs) {
 	if (!isForTrying()) {
@@ -27,14 +20,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const { headers, response } = await auth.api.signUpEmail({
 		body: {
 			name: "Sam",
-			email: `sam-${randomUUID()}@receipts-scanner.invalid`,
+			email: tryingEmail(randomUUID()),
 			password: randomUUID(),
 		},
 		headers: request.headers,
 		returnHeaders: true,
 	});
-	await addSampleReviews(response.user.id);
-	return redirectDocument("/to-review", {
+	const isUpload = new URL(request.url).searchParams.get("page") === "upload";
+	if (!isUpload) await addSampleReviews(response.user.id);
+	return redirectDocument(isUpload ? "/upload" : "/to-review", {
 		headers: await withDemoEnded(headers),
 	});
 }

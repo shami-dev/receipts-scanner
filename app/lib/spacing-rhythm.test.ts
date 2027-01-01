@@ -46,8 +46,6 @@ const NUDGES: Record<string, readonly string[]> = {
 	"components/review/review-item-row.tsx": ["mt-0.5"],
 	// The Banner icon's top edge against the first line of its title.
 	"components/ui/banner.tsx": ["mt-0.5"],
-	// The file-extension chip — a non-reading mark, not body text.
-	"components/upload/file-thumb.tsx": ["text-2xs"],
 };
 
 const SPACING_PREFIX =
