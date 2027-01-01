@@ -14,6 +14,7 @@ import { SizeInput } from "~/components/review/size-input";
 import { Pick } from "~/components/review/slip-note";
 import type { ReceiptDraftActions } from "~/hooks/use-receipt-draft";
 import { vars } from "~/lib/css-vars";
+import { describeCount } from "~/lib/format";
 import { itemLook } from "~/lib/item-look";
 import { itemRow, toDecimalText } from "~/lib/item-row";
 import { lineDiscountCents, lineDiscountHint } from "~/lib/line-discount";
@@ -48,6 +49,8 @@ interface SlipItemProps {
 	actions: ReceiptDraftActions;
 	/** The receipt must keep at least one item. */
 	canRemove: boolean;
+	/** On how many other saved receipts its change could be made as well. */
+	elsewhere?: number;
 	/** What keeps the receipt from being saved, if it is this item. */
 	problem: string | null;
 	isOpen: boolean;
@@ -73,6 +76,7 @@ export function SlipItem({
 	currency,
 	actions,
 	canRemove,
+	elsewhere,
 	problem,
 	isOpen,
 	onToggle,
@@ -153,6 +157,9 @@ export function SlipItem({
 					{`This moves ${name} on all your receipts`}
 				</p>
 			)}
+			{elsewhere !== undefined && !isOpen && (
+				<ChangeElsewhere entry={entry} count={elsewhere} actions={actions} />
+			)}
 			{isOpen && (
 				<ItemFields
 					id={fieldsId}
@@ -165,11 +172,37 @@ export function SlipItem({
 					place={place}
 					actions={actions}
 					canRemove={canRemove}
+					elsewhere={elsewhere}
 					onRemove={onRemove}
 					onDone={done}
 				/>
 			)}
 		</li>
+	);
+}
+
+/** The same item was read the same way on other receipts too. */
+function ChangeElsewhere({
+	entry: { id, changeElsewhere },
+	count,
+	actions,
+}: {
+	entry: ReceiptItemDraft;
+	count: number;
+	actions: ReceiptDraftActions;
+}) {
+	return (
+		<label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 px-2 pb-1 text-[0.9375rem] text-ink leading-5">
+			<input
+				type="checkbox"
+				className="checkbox checkbox-sm border-ink"
+				checked={changeElsewhere === true}
+				onChange={(event) =>
+					actions.setItemChangeElsewhere(id, event.currentTarget.checked)
+				}
+			/>
+			{`Also change it in ${describeCount(count, "other receipt")}`}
+		</label>
 	);
 }
 
@@ -249,6 +282,7 @@ function ItemFields({
 	place,
 	actions,
 	canRemove,
+	elsewhere,
 	onRemove,
 	onDone,
 }: {
@@ -262,6 +296,7 @@ function ItemFields({
 	place: string;
 	actions: ReceiptDraftActions;
 	canRemove: boolean;
+	elsewhere?: number;
 	onRemove: () => void;
 	onDone: () => void;
 }) {
@@ -321,6 +356,11 @@ function ItemFields({
 						{place}
 					</p>
 				)
+			)}
+			{elsewhere !== undefined && (
+				<div className="col-span-full">
+					<ChangeElsewhere entry={entry} count={elsewhere} actions={actions} />
+				</div>
 			)}
 
 			<Quantity

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { DEMO_USER, demoIsLoaded } from "~/lib/demo.server";
-import { demoPicturePath } from "~/lib/demo-picture.server";
+import { copyIdOf, demoPicturePath } from "~/lib/demo-picture.server";
 import {
 	demoAnchor,
 	SAMPLE_RECEIPTS,
@@ -86,25 +86,37 @@ export async function addSampleReviews(
 	]);
 }
 
-/**
- * Loads the sample account, replacing whatever it held: run it again after the
- * samples change. All of it lands or none of it does, so a visitor never sees
- * it half loaded.
- *
- * Doesn't go through `persistExtractedReceipts`, which teaches the shared
- * product aliases: invented products would then decide how real accounts' scans
- * are classified. The rows are the ones a save writes, minus the aliases.
- * Stores, categories and products are shared between accounts, so an existing
- * one is reused as it is and only missing ones are added.
- */
-export async function seedDemo(
-	now: Date = new Date(),
-): Promise<{ receiptCount: number; reviewCount: number }> {
-	const anchor = demoAnchor(now);
-	const samples = savedSamples(anchor);
-	const reviews = pendingValues(anchor);
-	const userId = DEMO_USER.id;
+/** How many of the latest saved receipts someone gets to try things out on. */
+const TO_TRY = 80;
 
+/**
+ * Saves the demo's latest receipts in someone's own account, where they can be
+ * edited and deleted, with the last of them saved twice. Their pictures are
+ * drawn as the demo's are, by the sample each is a copy of (`demoPictureUrl`).
+ */
+export async function addSampleReceipts(
+	userId: string,
+	now: Date = new Date(),
+): Promise<void> {
+	const latest = savedSamples(demoAnchor(now))
+		.sort((a, b) => a.date.getTime() - b.date.getTime())
+		.slice(-TO_TRY);
+	const copies = [...latest, ...latest.slice(-1)].map((sample) => ({
+		...sample,
+		id: copyIdOf(sample.id),
+	}));
+	await writeAtomically(await sampleWrites(copies, userId));
+}
+
+/**
+ * The rows of samples saved in an account: the ones a save writes, minus the
+ * product aliases. Stores, categories and products are shared between accounts,
+ * so an existing one is reused as it is and only missing ones are added.
+ */
+async function sampleWrites(
+	samples: ReturnType<typeof savedSamples>,
+	userId: string,
+): Promise<WriteStatement[]> {
 	const storeIds = new Map<string, string>();
 	const storeInserts: WriteStatement[] = [];
 	for (const { store } of samples) {
@@ -150,6 +162,31 @@ export async function seedDemo(
 			);
 		}
 	}
+	return [
+		...storeInserts,
+		...taxonomyInserts(filings),
+		...productInserts.values(),
+		...receiptWrites,
+	];
+}
+
+/**
+ * Loads the sample account, replacing whatever it held: run it again after the
+ * samples change. All of it lands or none of it does, so a visitor never sees
+ * it half loaded.
+ *
+ * Doesn't go through `persistExtractedReceipts`, which teaches the shared
+ * product aliases: invented products would then decide how real accounts' scans
+ * are classified.
+ */
+export async function seedDemo(
+	now: Date = new Date(),
+): Promise<{ receiptCount: number; reviewCount: number }> {
+	const anchor = demoAnchor(now);
+	const samples = savedSamples(anchor);
+	const reviews = pendingValues(anchor);
+	const userId = DEMO_USER.id;
+	const writes = await sampleWrites(samples, userId);
 
 	const { name, email } = DEMO_USER;
 	const ownReceiptIds = db
@@ -167,10 +204,7 @@ export async function seedDemo(
 		db.delete(receiptExtractions).where(eq(receiptExtractions.userId, userId)),
 		db.delete(receipts).where(eq(receipts.userId, userId)),
 		db.delete(pendingReceipts).where(eq(pendingReceipts.userId, userId)),
-		...storeInserts,
-		...taxonomyInserts(filings),
-		...productInserts.values(),
-		...receiptWrites,
+		...writes,
 		db.insert(pendingReceipts).values(
 			reviews.map((review) => ({
 				...review,

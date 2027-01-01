@@ -39,7 +39,7 @@ export type CategoryId = (typeof CATEGORY_IDS)[number];
 /**
  * Display names for categories (UI labels), in British English. This app tracks
  * food only — there is no Cleaning or Personal-care home for a non-food line;
- * review nudges those out instead (see `non-food-cue.tsx`), and one the user
+ * review nudges those out instead (`review-questions.ts`), and one the user
  * keeps anyway lands in `OTHER`.
  */
 export const CATEGORY_DISPLAY_NAMES: Record<CategoryId, string> = {

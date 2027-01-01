@@ -50,7 +50,7 @@ describe("flash toasts", () => {
 			tone: "success",
 			picture: "saved",
 			title: "Receipt saved",
-			action: { label: "Undo", undo: "token-1" },
+			action: { label: "Undo", undo: { review: "token-1" } },
 		} as const;
 		const { toast } = await readFlash(
 			requestWithCookies(await flashHeaders(sent)),

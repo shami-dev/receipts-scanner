@@ -156,7 +156,7 @@ export function SlipNote({
 	}
 }
 
-function Note({
+export function Note({
 	title,
 	text,
 	isRefused = false,

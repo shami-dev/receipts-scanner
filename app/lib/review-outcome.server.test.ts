@@ -33,6 +33,7 @@ process.env.USE_REMOTE_DB = "";
 let outcome: typeof import("~/lib/review-outcome.server");
 let pendingReceipts: typeof import("~/lib/pending-receipt.server");
 let receiptsServer: typeof import("~/lib/receipts.server");
+let removal: typeof import("~/lib/receipt-removal.server");
 let db: typeof import("../../db")["db"];
 let schema: typeof import("../../db")["schema"];
 
@@ -91,6 +92,7 @@ beforeAll(async () => {
 	outcome = await import("~/lib/review-outcome.server");
 	pendingReceipts = await import("~/lib/pending-receipt.server");
 	receiptsServer = await import("~/lib/receipts.server");
+	removal = await import("~/lib/receipt-removal.server");
 	({ db, schema } = await import("../../db"));
 	await db.insert(schema.user).values([
 		{ id: USER_ID, email: "one@example.com" },
@@ -178,7 +180,7 @@ describe("undoReviews", () => {
 		const saved = await waiting("saved.jpg");
 		await outcome.saveReview(saved, USER_ID, extracted, null);
 		const [{ id }] = await db.select().from(schema.receipts);
-		await receiptsServer.deleteReceiptForUser(USER_ID, id);
+		await removal.deleteReceipt(USER_ID, id);
 		expect(await outcome.undoReviews([saved.id], USER_ID)).toEqual([]);
 
 		const discarded = await waiting("discarded.jpg");

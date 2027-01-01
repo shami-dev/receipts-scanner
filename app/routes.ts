@@ -23,6 +23,8 @@ export default [
 	route("resources/receipts-address", "routes/resources.receipts-address.ts"),
 	// Action-only (no page): a toast's Undo posts here, after a save or discard.
 	route("to-review/undo", "routes/to-review.undo.ts"),
+	// Action-only (no page): the same after deleting a saved receipt.
+	route("receipts/undo", "routes/receipts.undo.ts"),
 	// Action-only (no page): the account menu's Sign out button posts here.
 	route("logout", "routes/logout.ts"),
 	// Action-only (no page): the account menu's Delete my account posts here.
@@ -49,8 +51,10 @@ export default [
 			route("receipt", "routes/to-review.receipt.tsx"),
 		]),
 		route("upload", "routes/upload.tsx"),
-		route("receipts", "routes/receipts.tsx"),
-		route("receipts/:id", "routes/receipts.$id.tsx"),
+		// The same: the list, and one receipt over it or beside it.
+		route("receipts", "routes/receipts.tsx", [
+			route(":id", "routes/receipts.$id.tsx"),
+		]),
 	]),
 	layout("routes/auth/layout.tsx", [
 		route("login", "routes/auth/login.tsx"),

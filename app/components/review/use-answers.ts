@@ -5,9 +5,13 @@ import { useCallback, useState } from "react";
  * (`review-questions.ts`). A key says what the question was about, so an edit
  * that raises a new one is asked about again. Nothing here is saved: the
  * answers are only about whether to keep asking.
+ *
+ * `settled` are the keys of the ones answered before.
  */
-export function useAnswers() {
-	const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+export function useAnswers(settled: readonly string[] = []) {
+	const [answered, setAnswered] = useState<ReadonlySet<string>>(
+		() => new Set(settled),
+	);
 	const answer = useCallback(
 		(key: string) => setAnswered((before) => new Set(before).add(key)),
 		[],

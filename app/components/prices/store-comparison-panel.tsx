@@ -227,7 +227,7 @@ function MissingSizes({
 						</span>
 						{canEdit && (
 							<Link
-								to={`/receipts/${encodeURIComponent(product.receiptId)}?edit`}
+								to={`/receipts/${encodeURIComponent(product.receiptId)}?edit=1`}
 								className="row-link text-link shrink-0 text-sm"
 							>
 								Add size<span className="sr-only"> for {product.title}</span>

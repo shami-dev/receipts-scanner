@@ -1,7 +1,7 @@
 /**
  * The retail chain behind a saved store name.
  *
- * The store name is a field the user confirms at review (`review-details-panel`),
+ * The store name is a field the user confirms at review (`slip-head.tsx`),
  * so five LIDL branches are already five `stores` rows carrying one name and
  * grouping by that name is most of the way to a chain grouping. What is left
  * is legacy noise — `PINGO DOCE - LOJA 0421`, `CONTINENTE BOM DIA BENFICA` — and

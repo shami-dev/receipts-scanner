@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { PrefetchPageLinks } from "react-router";
 import { Toast, type ToastAction } from "~/components/ui/toast";
-import { type Undo, useUndo } from "~/hooks/use-undo";
+import { type Undo, undoPath, useUndo } from "~/hooks/use-undo";
 import type { FlashToast as Flash } from "~/lib/flash.server";
 
 /**
@@ -20,12 +21,19 @@ export function FlashToast({ toast }: { toast: Flash | null }) {
 	if (toast === null || toast.id === dismissedId) return null;
 	const { id, action, ...message } = toast;
 	return (
-		<Toast
-			key={id}
-			{...message}
-			action={toastAction(action, undo)}
-			onDismiss={() => setDismissedId(id)}
-		/>
+		<>
+			{/* Its code is there by the time it's pressed: fetched only then, a
+			    connection lost in between would reload the page, without an Undo. */}
+			{action && "undo" in action && (
+				<PrefetchPageLinks page={undoPath(action.undo)} />
+			)}
+			<Toast
+				key={id}
+				{...message}
+				action={toastAction(action, undo)}
+				onDismiss={() => setDismissedId(id)}
+			/>
+		</>
 	);
 }
 
@@ -34,7 +42,7 @@ function toastAction(
 	{ undo }: Undo,
 ): ToastAction | undefined {
 	return action && "undo" in action
-		? { label: action.label, onClick: () => undo([action.undo]) }
+		? { label: action.label, onClick: () => undo(action.undo) }
 		: action;
 }
 

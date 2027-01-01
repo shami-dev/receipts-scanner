@@ -1,0 +1,407 @@
+/* -------------------------------------------------------------------------- */
+/* Receipts: a slip of paper a week with the trips printed on it, and the one  */
+/* that is open beside them, or over them on a phone.                          */
+/*                                                                            */
+/* The open receipt is laid out like one in review (`review.css`): what is     */
+/* here is the list, and what only a saved receipt has.                        */
+/* -------------------------------------------------------------------------- */
+@layer components {
+	/* ---------- The page ---------- */
+
+	.files-page {
+		min-height: calc(100dvh - var(--bars));
+		background: var(--role-band);
+
+		@media (width >= 62.5rem) {
+			display: grid;
+			grid-template-columns: clamp(344px, 31vw, 432px) minmax(0, 1fr);
+			background: var(--role-page);
+		}
+	}
+	.files {
+		container: files / inline-size;
+		min-width: 0;
+		padding: 14px 12px 24px;
+		background: var(--role-band);
+
+		@media (width >= 43.75rem) {
+			padding: 20px 24px 32px;
+		}
+		.files-page[data-open] & {
+			display: none;
+		}
+		@media (width >= 62.5rem) {
+			/* It scrolls by itself, and the open receipt stays in view. */
+			.files-page:has(.files-blank, .desk) & {
+				display: block;
+				position: sticky;
+				top: var(--head);
+				height: calc(100dvh - var(--head));
+				padding-top: 0;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+				scrollbar-width: thin;
+				scrollbar-color: var(--role-rule) transparent;
+			}
+			.files-page:not(:has(.files-blank, .desk)) & {
+				grid-column: span 2;
+			}
+		}
+	}
+	.files-head,
+	.files-list {
+		max-width: 640px;
+		margin-inline: auto;
+	}
+	.files-head {
+		@media (width >= 62.5rem) {
+			position: sticky;
+			top: 0;
+			z-index: 3;
+			margin-inline: -24px;
+			padding: 20px 24px 0;
+			background: var(--role-band);
+		}
+	}
+	.files-list {
+		transition: opacity 0.15s;
+
+		&[aria-busy="true"] {
+			opacity: 0.6;
+		}
+	}
+	/* Where a receipt goes as soon as it is there. */
+	.files-blank {
+		display: none;
+
+		@media (width >= 62.5rem) {
+			.files-page[data-beside] & {
+				display: block;
+				justify-self: center;
+				width: min(100% - 48px, 510px);
+				height: 420px;
+				margin-top: 80px;
+				background: var(--role-paper);
+				@apply paper-teeth-both;
+			}
+		}
+	}
+
+	/* ---------- A week on paper ---------- */
+
+	.roll-shade {
+		margin-bottom: 10px;
+		filter: drop-shadow(0 6px 14px var(--paper-shadow));
+
+		@media (width >= 43.75rem) {
+			margin-bottom: 14px;
+		}
+	}
+	.roll {
+		padding: 18px 14px 14px;
+		background: var(--role-paper);
+		color: var(--role-ink);
+		@apply paper-teeth-both;
+	}
+	.roll-head {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+		padding-bottom: 12px;
+		font: 500 0.9375rem / 1.25rem var(--font-mono);
+		letter-spacing: -0.04em;
+		word-spacing: -0.2em;
+		color: var(--color-base-content);
+
+		& > .roll-code {
+			grid-column: 1 / -1;
+		}
+	}
+	/* As long as the week was dear beside the others on the page. */
+	.roll-code {
+		display: flex;
+		gap: 1.5px;
+		min-width: 6px;
+
+		& > i {
+			flex: 1 1 0;
+			min-width: 0;
+		}
+	}
+	.roll-day {
+		display: grid;
+		grid-template-columns: 34px minmax(0, 1fr);
+		gap: 10px;
+		background:
+			repeating-linear-gradient(
+				90deg,
+				var(--role-rule) 0 5px,
+				transparent 5px 10px
+			)
+			0 0 / 100% 1px no-repeat;
+	}
+	.roll-date {
+		padding: 11px 0 9px;
+		font-size: 0.875rem;
+		line-height: 1rem;
+		color: var(--color-base-content);
+
+		& b {
+			display: block;
+			font: 600 1.25rem / 1.375rem var(--font-mono);
+			letter-spacing: -0.05em;
+			color: var(--role-ink);
+		}
+	}
+
+	/* ---------- One trip ---------- */
+
+	.trip {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 5px 8px;
+		margin-inline: -8px;
+		padding: 11px 8px;
+		border-radius: 8px;
+		color: var(--role-ink);
+
+		li + li > &:not(.py-3) {
+			padding-top: 8px;
+		}
+		@media (hover: hover) {
+			&:hover {
+				background: color-mix(in srgb, var(--role-ink) 6%, transparent);
+			}
+		}
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -2px;
+		}
+		/* The one that is open, or on its way. */
+		&[aria-current] {
+			background: var(--role-ink);
+			color: var(--role-card);
+		}
+	}
+	.trip-store {
+		min-width: 0;
+		font-size: 1rem;
+		font-weight: 600;
+		line-height: 1.375rem;
+		overflow-wrap: anywhere;
+
+		/* What was searched for stands out, and not where it was bought. */
+		.trip[data-searched] & {
+			font-weight: 400;
+		}
+		.trip[data-searched]:not([aria-current]) & {
+			color: var(--color-base-content);
+		}
+	}
+	.trip-price {
+		align-self: start;
+		font-size: 1rem;
+		line-height: 1.375rem;
+		@apply printed;
+
+		.trip[data-searched] & {
+			display: none;
+		}
+	}
+	.trip-basket {
+		grid-column: 1 / -1;
+		min-width: 0;
+	}
+	.trip-pictures {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		height: 24px;
+
+		& > b {
+			font: 600 0.875rem / 1 var(--font-mono);
+			letter-spacing: -0.05em;
+		}
+	}
+	/* How many pictures there is room for (`Basket` in `paper-slip.tsx`). */
+	[data-room="much"] {
+		display: none;
+	}
+	@container files (width >= 408px) {
+		[data-room="much"] {
+			display: block;
+		}
+		[data-room="little"] {
+			display: none;
+		}
+	}
+	.trip-hit {
+		grid-column: 1 / -1;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 1rem;
+		line-height: 1.25rem;
+	}
+	.trip-twice {
+		grid-column: 1 / -1;
+		justify-self: start;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 3px 9px 3px 4px;
+		border-radius: 12px;
+		background: var(--look);
+		color: var(--role-ink);
+		font-size: 0.875rem;
+		font-weight: 500;
+		line-height: 1.125rem;
+	}
+	/* Wide paper: one line a trip. */
+	@container files (width >= 600px) {
+		.roll {
+			padding-inline: 20px;
+		}
+		.trip:has(> .trip-basket) {
+			grid-template-columns: 200px minmax(0, 1fr) auto;
+
+			& > .trip-basket {
+				grid-area: 1 / 2;
+			}
+			& > .trip-price {
+				grid-area: 1 / 3;
+				align-self: center;
+			}
+		}
+	}
+
+	/* ---------- One receipt ---------- */
+
+	/* The way back and Edit, and on a wide screen Delete beside it. */
+	.saved-bar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		height: 56px;
+		padding: 0 12px 0 4px;
+
+		@media (width >= 43.75rem) {
+			height: 64px;
+			padding: 0 24px 0 16px;
+		}
+		@media (width >= 62.5rem) {
+			justify-content: flex-end;
+			max-width: 1136px;
+			height: 68px;
+			margin-inline: auto;
+			padding: 12px 24px 0;
+		}
+	}
+	/* On the counter its list lies on, and from `desk` on the page beside it. */
+	.saved {
+		background: var(--role-band);
+
+		& .bench {
+			@media (width >= 62.5rem) {
+				padding-top: 12px;
+			}
+		}
+		@media (width >= 62.5rem) {
+			background: none;
+		}
+	}
+	.saved-item {
+		& + & {
+			margin-top: 4px;
+		}
+		& > .row-face:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -2px;
+		}
+		&[data-found] > .row-face {
+			background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+		}
+	}
+	.clip {
+		position: absolute;
+		z-index: 1;
+		top: -8px;
+		right: 10px;
+		width: 48px;
+		height: 70px;
+
+		/* Easier to hit than it looks. */
+		&::after {
+			content: "";
+			position: absolute;
+			inset: 0 -10px -10px;
+		}
+		&:focus-visible {
+			outline: 3px solid var(--role-ink);
+			outline-offset: 2px;
+		}
+	}
+	.clip-photo {
+		display: block;
+		width: 48px;
+		height: 62px;
+		margin-top: 8px;
+		rotate: 4deg;
+		object-fit: cover;
+		object-position: 50% 0;
+		border-radius: 2px;
+		background: var(--table);
+		box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+		transition: rotate 0.15s;
+
+		@media (hover: hover) {
+			.clip:hover & {
+				rotate: 0deg;
+			}
+		}
+	}
+	.clip-wire {
+		position: absolute;
+		top: -6px;
+		left: 6px;
+		width: 16px;
+		height: 34px;
+		stroke: var(--metal-dark);
+		stroke-width: 2.2;
+		stroke-linecap: round;
+	}
+	.photo-beside {
+		display: none;
+	}
+	@container desk (width >= 640px) {
+		.clip {
+			display: none;
+		}
+		.photo-beside {
+			position: sticky;
+			top: calc(var(--head) + 20px);
+			display: grid;
+			place-items: center;
+			min-height: 240px;
+			overflow: hidden;
+			border-radius: 14px;
+			background: var(--table);
+
+			& > img {
+				width: 100%;
+				max-height: calc(100vh - var(--head) - 108px);
+				object-fit: contain;
+			}
+			&:focus-visible {
+				outline: 3px solid var(--role-ink);
+				outline-offset: 2px;
+			}
+		}
+		.saved .bench:has(.photo-beside) {
+			grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+			justify-content: normal;
+		}
+	}
+}

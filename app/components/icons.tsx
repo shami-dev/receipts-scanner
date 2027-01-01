@@ -9,8 +9,7 @@
  * barrel entry risks. Per-file paths also keep the dev bundler from transpiling
  * all ~9,000 icon modules.
  *
- * No `vite.config.ts` `optimizeDeps.include` entry is needed (unlike the
- * `react-day-picker` / `date-fns` trio): every import below is static and
+ * No `vite.config.ts` `optimizeDeps.include` entry is needed: every import below is static and
  * reachable from this module, so esbuild's dep scan pre-bundles them in the
  * first optimize pass — no mid-session discovery, no React re-hash.
  *

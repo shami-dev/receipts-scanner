@@ -6,32 +6,7 @@ interface ReviewPreviewProps {
 	/** Cloudinary delivery URL of a screen-sized JPEG, or `null` if there is none. */
 	previewUrl: string | null;
 	filename: string;
-	/** Below `lg`, as the photo `PinnedReceiptPhoto` pins: a third of the
-	 * screen at rest, a quarter once pinned to its top, so the fields keep room
-	 * beneath it. Left out, the panel is its plain `45vh`. */
-	pinned?: PinnedSize;
-	/** Fills its box, for a viewer over the page: opens on the whole receipt, a
-	 * tap goes in to where it can be read and back out, and there is no row
-	 * under it. */
-	isViewer?: boolean;
 }
-
-/** See `ReviewPreviewProps.pinned`. */
-export type PinnedSize = "rest" | "shrunk";
-
-/** The panel's height below `lg`. The pinned sizes are in `svh`, so the
- * phone's collapsing toolbar never resizes them mid-scroll; only they ease,
- * so a window resize anywhere else re-fits at once, as it always did. */
-const PANEL_HEIGHT: Record<PinnedSize | "plain", string> = {
-	plain: "h-[45vh]",
-	rest: "h-[33svh] max-lg:transition-[height] max-lg:duration-200 motion-reduce:transition-none",
-	shrunk:
-		"h-[25svh] max-lg:transition-[height] max-lg:duration-200 motion-reduce:transition-none",
-};
-
-/** How far apart, in px, two measured widths may be and still count as the
- * same — the fractional rect can jitter mid-transition. */
-const SAME_WIDTH_PX = 0.5;
 
 /** Every zoom is a percentage of the *whole-photo* size — 100% is the entire
  * photo inside the panel, 200% is twice that — so a pinch reads continuously
@@ -43,9 +18,9 @@ const MAX_PANEL_WIDTHS = 4;
 /** What a tap on the photo jumps to from fit-width, in panel widths. */
 const TAP_PANEL_WIDTHS = 2;
 /** A photo that already fills this close to the panel's width when whole
- * (a landscape shot) gets no "Whole receipt / Fit width" toggle: the two
+ * (a landscape shot) doesn't go to fit-width on a tap: the two
  * would look the same. */
-const TOGGLE_MIN_FILL = 105;
+const WIDER_MIN_FILL = 105;
 /** A pinch released within this fraction of whole or fit-width snaps onto it,
  * so a slightly loose release doesn't leave a sliver of scroll. */
 const SNAP_RATIO = 1.05;
@@ -152,33 +127,6 @@ export function snapsTo(zoom: number, target: number): boolean {
 }
 
 /**
- * The zoom that keeps a zoomed-in photo the same size on screen when only the
- * panel's height changes — the pinned strip shrinking or growing back — so
- * just the window onto it moves. Whole and fit-width (`null`) stay what they
- * are and re-fit; anything else is rescaled, since every zoom is a share of
- * the whole-photo size and that follows the panel's height. Growing back
- * never goes below whole, so a photo zoomed only a little past whole in the
- * shrunk panel comes back at whole, not its old size. A width change
- * (a rotation) re-fits as before.
- */
-export function heldZoom(
-	setting: number | null,
-	previous: Geometry,
-	next: Geometry,
-): number | null {
-	if (setting === null || setting === WHOLE) return setting;
-	if (
-		Math.abs(previous.panelWidth - next.panelWidth) > SAME_WIDTH_PX ||
-		previous.panelHeight === next.panelHeight
-	) {
-		return setting;
-	}
-	const before = renderedSize(previous, setting).width;
-	const atWhole = renderedSize(next, WHOLE).width;
-	return atWhole > 0 ? Math.max(WHOLE, (WHOLE * before) / atWhole) : setting;
-}
-
-/**
  * The touches that started on `panel`. An event's own `touches` lists every
  * finger on the screen, so a thumb resting on the fields below would otherwise
  * count as half of a pinch.
@@ -201,29 +149,16 @@ function touchMidpoint([a, b]: Touch[]): { x: number; y: number } {
 }
 
 /**
- * The uploaded receipt, shown beside the fields it was extracted into, so a
- * price can be checked against the paper without leaving the page.
+ * The receipt's photo, filling its box: the viewer over the page.
  *
- * It opens at the panel's width, not the whole photo: a long thermal roll
- * shrunk to fit a box is a thin strip nobody can read, while at full width it
- * reads straight away and scrolls inside the panel. "Width" is the paper's,
- * not the photo's, whenever the receipt can be found inside it — a phone shot
- * of a receipt on a table is mostly table — and the view opens on the paper's
- * top-left corner. "Whole receipt" toggles to
- * the entire photo and back; a pinch or a tap zooms further for faded print;
- * "Open" is the way out to the full file in a new tab.
+ * It opens on the whole receipt. A tap goes in to where it can be read, at the
+ * panel's width, and the next one back out. "Width" is the paper's, not the
+ * photo's, whenever the receipt can be found inside it: a phone shot of a
+ * receipt on a table is mostly table. A pinch zooms further for faded print.
  *
- * Every zoom change — the toggle, a tap on the photo, a two-finger pinch —
- * keeps one image point fixed on screen (the tap point, the pinch midpoint,
- * or the panel's own center for the toggle) rather than jumping the image to
- * whatever its default scroll position happens to be at the new size.
- *
- * The panel is a fixed `h-`/`lg:h-`, not a `max-h-`, so nothing below it
- * moves when the photo loads or zooms — and a long receipt can't push the
- * fields below it (on a phone) thousands of pixels down the page. Pinned, it
- * shrinks from a third of the screen to a quarter with an ease, and a
- * zoomed-in photo keeps its size through it (see `heldZoom`). The pinning
- * itself is `PinnedReceiptPhoto`'s.
+ * Every zoom change keeps one image point fixed on screen (the tap point or the
+ * pinch midpoint) rather than jumping the image to whatever its default scroll
+ * position happens to be at the new size.
  *
  * The URL is built server-side and handed down — `CLOUDINARY_CLOUD_NAME` never
  * reaches the browser.
@@ -232,12 +167,7 @@ function touchMidpoint([a, b]: Touch[]): { x: number; y: number } {
  * parent must give it one — a grid cell or a block, not a flex row or an
  * inline-block, where it would collapse to nothing.
  */
-export function ReviewPreview({
-	previewUrl,
-	filename,
-	pinned,
-	isViewer = false,
-}: ReviewPreviewProps) {
+export function ReviewPreview({ previewUrl, filename }: ReviewPreviewProps) {
 	if (!previewUrl) {
 		return (
 			// `contain-inline-size` for the filename, as in `ZoomablePreview`.
@@ -251,15 +181,13 @@ export function ReviewPreview({
 			</div>
 		);
 	}
-	// Keyed so a different photo starts over — fit-width, loading — rather than
+	// Keyed so a different photo starts over — whole, loading — rather than
 	// inheriting the last one's zoom and load state.
 	return (
 		<ZoomablePreview
 			key={previewUrl}
 			previewUrl={previewUrl}
 			filename={filename}
-			pinned={pinned}
-			isViewer={isViewer}
 		/>
 	);
 }
@@ -267,19 +195,13 @@ export function ReviewPreview({
 function ZoomablePreview({
 	previewUrl,
 	filename,
-	pinned,
-	isViewer,
 }: {
 	previewUrl: string;
 	filename: string;
-	pinned: PinnedSize | undefined;
-	isViewer: boolean;
 }) {
-	// `null` is "fit width" — the default — kept symbolic rather than as a
-	// number so it follows the panel through a rotation or resize.
-	const [zoomSetting, setZoomSetting] = useState<number | null>(
-		isViewer ? WHOLE : null,
-	);
+	// `null` is "fit width", kept symbolic rather than as a number so it follows
+	// the panel through a rotation or resize.
+	const [zoomSetting, setZoomSetting] = useState<number | null>(WHOLE);
 	const [status, setStatus] = useState<LoadStatus>("loading");
 	const [geometry, setGeometry] = useState<Geometry | null>(null);
 	const [paper, setPaper] = useState<PaperBounds | null>(null);
@@ -293,27 +215,20 @@ function ZoomablePreview({
 	const fillWidthRef = useRef(WHOLE);
 	const pinchRef = useRef<Pinch | null>(null);
 	const pinchEndedAt = useRef(0);
-	// The last measurement, for `heldZoom` — `measure` runs from a
-	// `ResizeObserver` set up once, so it reads these through refs. Only a
-	// pinned panel holds its zoom; any other re-fits on resize, as before.
-	const geometryRef = useRef<Geometry | null>(null);
-	const pinnedRef = useRef(pinned);
 	// The first fitted view scrolls to the paper's top; later fit-width
-	// changes (a rotation, the toggle) only line its left edge up again.
+	// changes (a rotation, a tap) only line its left edge up again.
 	const openedOnPaper = useRef(false);
 
 	const fillWidth = geometry
 		? fillWidthZoom(geometry, paper ? paper.right - paper.left : 1)
 		: WHOLE;
 	const zoom = zoomSetting ?? fillWidth;
-	const zoomedIn = zoom > fillWidth + 0.5;
-	const showingWhole = zoom === WHOLE;
 	const size = geometry ? renderedSize(geometry, zoom) : null;
 	const ready = status === "loaded" && geometry !== null;
 
 	/** Measures the panel's inner size alongside the photo's own pixel size.
-	 * The width leaves out the reserved scrollbar gutter (see the panel's
-	 * `scrollbar-gutter`), so a fit-width photo never overflows sideways; the height is the
+	 * The width leaves out a scrollbar, so a fit-width photo never overflows
+	 * sideways; the height is the
 	 * border box minus the border, so a horizontal scrollbar appearing once
 	 * zoomed doesn't count as a resize. Both come off the fractional rect, not
 	 * `clientWidth`: a rounded-up integer could size the photo a
@@ -325,18 +240,12 @@ function ZoomablePreview({
 		const rect = container.getBoundingClientRect();
 		const border = container.clientLeft;
 		const gutter = container.offsetWidth - container.clientWidth - 2 * border;
-		const next = {
+		setGeometry({
 			naturalWidth: img.naturalWidth,
 			naturalHeight: img.naturalHeight,
 			panelWidth: rect.width - 2 * border - gutter,
 			panelHeight: rect.height - 2 * container.clientTop,
-		};
-		const previous = geometryRef.current;
-		geometryRef.current = next;
-		setGeometry(next);
-		if (previous && pinnedRef.current) {
-			setZoomSetting((setting) => heldZoom(setting, previous, next));
-		}
+		});
 	}
 
 	function handleLoad() {
@@ -369,7 +278,6 @@ function ZoomablePreview({
 	useLayoutEffect(() => {
 		zoomRef.current = zoom;
 		fillWidthRef.current = fillWidth;
-		pinnedRef.current = pinned;
 	});
 
 	/** Scrolls so the anchored image point lands back on its viewport point.
@@ -436,7 +344,7 @@ function ZoomablePreview({
 
 	/**
 	 * Changes the zoom level while keeping the image point under `from` — or
-	 * the panel's own center, for the toggle — landing under `to` (the
+	 * the panel's own center, without one — landing under `to` (the
 	 * same point unless a two-finger drag moved it). The image's rect is its
 	 * rendered photo exactly, since the photo is sized to its own aspect ratio
 	 * rather than letterboxed inside a box.
@@ -526,7 +434,7 @@ function ZoomablePreview({
 			pinchRef.current = null;
 			pinchEndedAt.current = performance.now();
 			// Whichever of the two is nearer (by ratio) — their snap windows
-			// overlap for a photo only just past `TOGGLE_MIN_FILL`.
+			// overlap for a photo only just past `WIDER_MIN_FILL`.
 			const released = zoomRef.current;
 			const fill = fillWidthRef.current;
 			const nearerWhole = released / WHOLE < fill / released;
@@ -563,41 +471,28 @@ function ZoomablePreview({
 		};
 	}, []);
 
-	// Shown while loading too (most receipts are tall), then dropped for a
-	// photo whose whole and fit-width views would look the same.
-	const showToggle = !geometry || fillWidth >= TOGGLE_MIN_FILL;
-	// In a viewer the first tap is to read it, where the whole of it is small.
-	const zoomsOut = isViewer ? zoom > WHOLE + 0.5 : zoomedIn;
+	// The first tap is to read it, at the panel's width. A photo that is as wide
+	// when whole goes in further instead.
+	const isWiderToRead = fillWidth >= WIDER_MIN_FILL;
+	const zoomsOut = zoom > WHOLE + 0.5;
 
 	return (
-		// `contain-inline-size`: under `lg` the page grid's single column is
-		// `auto`, so anything with a wide intrinsic size widens it past the
-		// screen. Here that's the zoomed photo, which is sized in px and would
-		// otherwise feed back into the panel it's measured against on every
-		// zoom step, and a long filename (a PDF's often is), which `truncate`
-		// clips but still counts at its full width.
-		<div
-			className={`flex flex-col gap-3 contain-inline-size ${isViewer ? "h-full" : ""}`}
-		>
-			<div className={`relative ${isViewer ? "min-h-0 flex-1" : ""}`}>
+		// `contain-inline-size`: the zoomed photo is sized in px and would
+		// otherwise widen the panel it's measured against on every zoom step.
+		<div className="flex h-full flex-col contain-inline-size">
+			<div className="relative min-h-0 flex-1">
 				<div
 					ref={containerRef}
-					className={`touch-pan-x touch-pan-y overflow-auto overscroll-contain ${
-						isViewer
-							? "h-full"
-							: `${PANEL_HEIGHT[pinned ?? "plain"]} min-h-40 rounded-box border border-hairline bg-base-100 [scrollbar-gutter:stable] lg:h-[75vh]`
-					}`}
+					className="h-full touch-pan-x touch-pan-y overflow-auto overscroll-contain"
 				>
 					<button
 						type="button"
 						disabled={!ready}
 						className={`flex min-h-full w-full ${zoomsOut ? "cursor-zoom-out" : "cursor-zoom-in"}`}
 						aria-label={
-							!zoomsOut
-								? `Zoom in on ${filename}`
-								: isViewer
-									? "Zoom out to the whole receipt"
-									: "Zoom out to fit width"
+							zoomsOut
+								? "Zoom out to the whole receipt"
+								: `Zoom in on ${filename}`
 						}
 						onClick={(e) => {
 							if (
@@ -607,7 +502,7 @@ function ZoomablePreview({
 								return;
 							}
 							if (zoomsOut) {
-								zoomTo(isViewer ? WHOLE : null);
+								zoomTo(WHOLE);
 								return;
 							}
 							// A keyboard- or AT-triggered click carries `detail: 0`
@@ -615,9 +510,9 @@ function ZoomablePreview({
 							// `clientX`/`clientY` of 0 — anchoring on that would
 							// zoom into the image's top-left corner instead of
 							// preserving a sensible position, so fall back to the
-							// same center-anchor the toggle uses.
+							// panel's center.
 							zoomTo(
-								isViewer && showToggle ? null : TAP_PANEL_WIDTHS * fillWidth,
+								isWiderToRead ? null : TAP_PANEL_WIDTHS * fillWidth,
 								e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY },
 							);
 						}}
@@ -657,55 +552,10 @@ function ZoomablePreview({
 				)}
 				{status === "error" && (
 					<div className="absolute inset-0 grid place-items-center rounded-box border border-base-content/20 bg-wash px-4 text-center text-sm text-base-content/70">
-						Couldn't load the preview. Use Open to view the file.
+						Couldn't load the photo.
 					</div>
 				)}
 			</div>
-
-			{!isViewer && (
-				<div className="flex items-center justify-between gap-3">
-					<span className="min-w-0 truncate font-mono text-xs text-base-content/70">
-						{filename}
-					</span>
-					{/* Unsized (40px) buttons under `lg`, stretched to a 44px touch
-					    target; the compact `btn-xs` only where the side-by-side
-					    desktop layout is. */}
-					<div className="join shrink-0">
-						{showToggle && (
-							<button
-								type="button"
-								className="btn join-item max-lg:h-11 lg:btn-xs"
-								disabled={!ready}
-								onClick={() => zoomTo(showingWhole ? null : WHOLE)}
-							>
-								{/* Both labels share one grid cell, the idle one
-								    invisible, so the button keeps the longer label's
-								    width and "Open" beside it never shifts. */}
-								<span className="grid">
-									<span
-										className={`col-start-1 row-start-1 ${showingWhole ? "invisible" : ""}`}
-									>
-										Whole receipt
-									</span>
-									<span
-										className={`col-start-1 row-start-1 ${showingWhole ? "" : "invisible"}`}
-									>
-										Fit width
-									</span>
-								</span>
-							</button>
-						)}
-						<a
-							className="btn join-item max-lg:h-11 lg:btn-xs"
-							href={previewUrl}
-							target="_blank"
-							rel="noreferrer"
-						>
-							Open
-						</a>
-					</div>
-				</div>
-			)}
 		</div>
 	);
 }

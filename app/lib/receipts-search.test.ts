@@ -4,8 +4,8 @@ import {
 	type ReceiptsSearch,
 	readReceiptsSearch,
 	receiptsMatcher,
-	type SearchRow,
-	searchReceipts,
+	type SearchableItem,
+	type SearchableStore,
 } from "~/lib/receipts-search";
 
 function search(query: string): ReceiptsSearch {
@@ -14,15 +14,11 @@ function search(query: string): ReceiptsSearch {
 	return found;
 }
 
-let nextId = 0;
-function row(overrides: Partial<SearchRow> = {}): SearchRow {
-	nextId += 1;
+/** An item, and the store it was bought in. */
+type Bought = SearchableItem & SearchableStore;
+
+function row(overrides: Partial<Bought> = {}): Bought {
 	return {
-		itemId: `item-${nextId}`,
-		receiptId: "r1",
-		transactionDate: new Date("2026-08-20"),
-		totalPaidCents: 2000,
-		totalPriceCents: 100,
 		storeName: "LIDL",
 		storeAddress: null,
 		rawName: "LEITE M/GORDO 1L",
@@ -35,7 +31,7 @@ function row(overrides: Partial<SearchRow> = {}): SearchRow {
 }
 
 /** What `q` makes of one item bought in one store. */
-function match(q: string, overrides: Partial<SearchRow> = {}) {
+function match(q: string, overrides: Partial<Bought> = {}) {
 	const item = row(overrides);
 	return receiptsMatcher(search(`q=${encodeURIComponent(q)}`))(item, item);
 }
@@ -151,60 +147,6 @@ describe("receiptsMatcher", () => {
 			expect(matches(eggs, eggs).item).toBe(true);
 			expect(matches(milk, milk).item).toBe(false);
 		}
-	});
-});
-
-describe("searchReceipts", () => {
-	it("adds up the items found, by month", () => {
-		const july = new Date("2026-07-05");
-		const rows = [
-			row({ itemId: "a", totalPriceCents: 120 }),
-			row({ itemId: "b", totalPriceCents: 80 }),
-			row({ itemId: "c", rawName: "PAO", productTypeName: "Bread" }),
-			row({
-				itemId: "d",
-				receiptId: "r2",
-				transactionDate: july,
-				totalPriceCents: 99,
-			}),
-		];
-		const results = searchReceipts(rows, search("q=milk"));
-		expect(results.receiptIds).toEqual(["r1", "r2"]);
-		expect(results.itemIds.get("r1")).toEqual(["a", "b"]);
-		expect(results).toMatchObject({
-			counts: "items",
-			itemCount: 3,
-			totalCents: 299,
-			months: [
-				{ monthKey: "2026-08", count: 2, totalCents: 200 },
-				{ monthKey: "2026-07", count: 1, totalCents: 99 },
-			],
-		});
-	});
-
-	it("adds up whole receipts, each once, when a store was found", () => {
-		const rows = [
-			row(),
-			row(),
-			row({ receiptId: "r2", totalPaidCents: 500, storeName: "ALDI" }),
-		];
-		const results = searchReceipts(rows, search("q=lidl"));
-		expect(results.itemIds.size).toBe(0);
-		expect(results).toMatchObject({
-			receiptIds: ["r1"],
-			counts: "receipts",
-			totalCents: 2000,
-			months: [{ monthKey: "2026-08", count: 1, totalCents: 2000 }],
-		});
-	});
-
-	it("finds nothing without failing", () => {
-		expect(searchReceipts([row()], search("q=zzz"))).toMatchObject({
-			receiptIds: [],
-			itemCount: 0,
-			totalCents: 0,
-			months: [],
-		});
 	});
 });
 

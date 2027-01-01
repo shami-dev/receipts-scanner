@@ -14,11 +14,8 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import { deleteReceiptFile } from "~/lib/cloudinary.server";
-import { monthKeyOf } from "~/lib/date-range";
 import { dayOf } from "~/lib/insights/period";
 import { readItem } from "~/lib/insights/read-item";
-import type { InsightItem, InsightReceipt } from "~/lib/insights/types";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
 import { asPacksSold, storedPackSize } from "~/lib/pack-size";
 import {
@@ -57,7 +54,7 @@ import {
 	subcategoryIdFor,
 	subcategoryKey,
 } from "~/lib/receipt-taxonomy";
-import type { SearchRow } from "~/lib/receipts-search";
+import type { ListedItem, ListedReceipt } from "~/lib/receipts-list";
 import { isMeasuredUnit, type ReconciliationUnit } from "~/lib/reconciliation";
 import type { TypedPackSize } from "~/lib/remembered-pack-sizes";
 import { checkTransactionYear } from "~/lib/review-date-plausibility";
@@ -94,251 +91,6 @@ const STORED_PRODUCT = {
 	userId: productTypes.userId,
 	nameKey: productTypes.nameKey,
 };
-
-/**
- * The earliest receipt on record for a user — the "All time" period tab's
- * lower bound, and the "First receipt {date} — N months" it reports.
- */
-export async function getFirstReceiptDateForUser(
-	userId: string,
-): Promise<Date | null> {
-	const [row] = await db
-		.select({ transactionDate: receipts.transactionDate })
-		.from(receipts)
-		.where(eq(receipts.userId, userId))
-		.orderBy(asc(receipts.transactionDate))
-		.limit(1);
-
-	return row?.transactionDate ?? null;
-}
-
-export interface ReceiptListFilter {
-	from?: Date;
-	to?: Date;
-	/** Store ids already resolved from a `?chain=` filter — see `storeIdsForUser`. An empty array matches no receipts, distinct from `undefined`'s "no store filter". */
-	storeIds?: string[];
-	/** The receipts a search found — see `searchReceipts`. An empty array matches none. */
-	receiptIds?: string[];
-}
-
-/**
- * The store ids a `?chain=` filter resolves to, for `ReceiptListFilter.storeIds`.
- *
- * Resolved against the stores this user has actually bought from, not the
- * whole `stores` table: a user's distinct stores are a small set, so folding
- * `predicate` over that set in JS is cheap and lets the caller use `chainOf`,
- * which SQLite can't compute — same as `resolveStore` and `findPossibleDuplicateReceipt` already do.
- */
-export async function storeIdsForUser(
-	userId: string,
-	predicate: (store: { name: string; address: string | null }) => boolean,
-): Promise<string[]> {
-	const rows = await db
-		.selectDistinct({
-			id: stores.id,
-			name: stores.name,
-			address: stores.address,
-		})
-		.from(receipts)
-		.innerJoin(stores, eq(receipts.storeId, stores.id))
-		.where(eq(receipts.userId, userId));
-	return rows.filter(predicate).map((row) => row.id);
-}
-
-/** Conditions shared by `listReceiptsForUser` and `getReceiptMonthSubtotalsForUser` — the two must agree on what "this filter" means, or the list and its own month subtotals would disagree. */
-function receiptListConditions(userId: string, filter: ReceiptListFilter) {
-	const conditions = [eq(receipts.userId, userId)];
-	if (filter.from !== undefined)
-		conditions.push(gte(receipts.transactionDate, filter.from));
-	if (filter.to !== undefined)
-		conditions.push(lte(receipts.transactionDate, filter.to));
-	if (filter.storeIds !== undefined) {
-		// `inArray` already resolves an empty array to `sql`false``, so a filter
-		// that matched no stores correctly returns no rows rather than every row.
-		conditions.push(inArray(receipts.storeId, filter.storeIds));
-	}
-	if (filter.receiptIds !== undefined)
-		conditions.push(inArray(receipts.id, filter.receiptIds));
-	return conditions;
-}
-
-export type ReceiptListRow = {
-	id: string;
-	storeName: string;
-	transactionDate: Date;
-	totalPaidCents: number;
-	currency: string;
-	itemCount: number;
-	sourcePublicId: string | null;
-	sourceContentType: string | null;
-};
-
-export type ReceiptListPage = {
-	rows: ReceiptListRow[];
-	/** Whether a further page exists past the ones returned. */
-	hasMore: boolean;
-};
-
-export const RECEIPTS_PAGE_SIZE = 30;
-
-/**
- * The first `pages` pages of a user's saved receipts, newest first — the
- * `/receipts` list, whose "Load more" link asks for one page more each time
- * (`?pages=N`) rather than carrying a cursor, so the URL alone says what is on
- * screen and a refresh or a shared link renders the same rows.
- *
- * Ordered by `(transactionDate, id)` both descending, so same-day receipts
- * keep a stable order across reloads. Served by
- * `receipts_user_id_transaction_date_idx`.
- */
-export async function listReceiptsForUser(
-	userId: string,
-	filter: ReceiptListFilter & { pages?: number; pageSize?: number } = {},
-): Promise<ReceiptListPage> {
-	const limit = (filter.pages ?? 1) * (filter.pageSize ?? RECEIPTS_PAGE_SIZE);
-	const conditions = receiptListConditions(userId, filter);
-
-	const rows = await db
-		.select({
-			id: receipts.id,
-			storeName: sql<string>`coalesce(${stores.name}, '(unknown store)')`,
-			transactionDate: receipts.transactionDate,
-			totalPaidCents: receipts.totalPaidCents,
-			currency: receipts.currency,
-			sourcePublicId: receipts.sourcePublicId,
-			sourceContentType: receipts.sourceContentType,
-			itemCount: sql<number>`(
-				select count(*) from ${receiptItems}
-				where ${receiptItems.receiptId} = ${receipts.id}
-			)`,
-		})
-		.from(receipts)
-		.leftJoin(stores, eq(receipts.storeId, stores.id))
-		.where(and(...conditions))
-		.orderBy(desc(receipts.transactionDate), desc(receipts.id))
-		.limit(limit + 1);
-
-	const hasMore = rows.length > limit;
-	const page = hasMore ? rows.slice(0, limit) : rows;
-
-	return {
-		rows: page.map((row) => ({ ...row, itemCount: Number(row.itemCount) })),
-		hasMore,
-	};
-}
-
-/**
- * Every item on the receipts a filter covers, newest receipt first in the
- * list's own order and then as printed, for `searchReceipts` to go through.
- *
- * All of them, on each search: the matching can't be done in SQL (see
- * `receipts-search.ts`). So this carries only what matching and the totals
- * need; `getItemsForUser` reads the rest for the few that are shown.
- */
-export async function getSearchRowsForUser(
-	userId: string,
-	filter: ReceiptListFilter = {},
-): Promise<SearchRow[]> {
-	return db
-		.select({
-			itemId: receiptItems.id,
-			totalPriceCents: receiptItems.totalPriceCents,
-			receiptId: receipts.id,
-			transactionDate: receipts.transactionDate,
-			totalPaidCents: receipts.totalPaidCents,
-			storeName: stores.name,
-			storeAddress: stores.address,
-			rawName: products.rawName,
-			productTypeId: productTypes.id,
-			productTypeName: productTypes.name,
-			subcategoryId: subcategories.id,
-			categoryId: subcategories.categoryId,
-		})
-		.from(receiptItems)
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.innerJoin(stores, eq(receipts.storeId, stores.id))
-		.innerJoin(products, eq(receiptItems.productId, products.id))
-		.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-		.innerJoin(subcategories, eq(productTypes.subcategoryId, subcategories.id))
-		.where(and(...receiptListConditions(userId, filter)))
-		.orderBy(
-			desc(receipts.transactionDate),
-			desc(receipts.id),
-			// Unqualified `rowid` is ambiguous once other tables are joined in.
-			sql`${receiptItems}.rowid`,
-		);
-}
-
-/**
- * The display name of a product, for the `/receipts` filter chip — or `null`
- * for an id this account has never bought (a stale or hand-edited
- * `?productType=`), which the route reads as "ignore this filter" rather than a
- * 404. Only what the account has bought, as a product another account added is
- * nobody else's to read.
- */
-export async function getProductTypeName(
-	userId: string,
-	id: string,
-): Promise<string | null> {
-	const [row] = await db
-		.select({ name: productTypes.name })
-		.from(productTypes)
-		.innerJoin(products, eq(products.productTypeId, productTypes.id))
-		.innerJoin(receiptItems, eq(receiptItems.productId, products.id))
-		.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-		.where(and(eq(productTypes.id, id), eq(receipts.userId, userId)))
-		.limit(1);
-	return row?.name ?? null;
-}
-
-export type ReceiptMonthSubtotal = {
-	/** `YYYY-MM`, see `monthKeyOf`. */
-	monthKey: string;
-	receiptCount: number;
-	totalCents: number;
-};
-
-/**
- * Every month a filter's receipts fall in, with its own count and total — the
- * `/receipts` list's month-group headers. Computed over the *whole* filtered
- * set, not just one page, so a header reads right even before "Load more" has
- * pulled that month's later receipts in.
- *
- * Bucketed in JS, not in SQL: one user's receipts in a bounded range is a small
- * result set, and the month frame has to be the local-time frame every other
- * date helper here uses.
- */
-export async function getReceiptMonthSubtotalsForUser(
-	userId: string,
-	filter: ReceiptListFilter = {},
-): Promise<ReceiptMonthSubtotal[]> {
-	const conditions = receiptListConditions(userId, filter);
-
-	const rows = await db
-		.select({
-			transactionDate: receipts.transactionDate,
-			totalPaidCents: receipts.totalPaidCents,
-		})
-		.from(receipts)
-		.leftJoin(stores, eq(receipts.storeId, stores.id))
-		.where(and(...conditions));
-
-	const byMonth = new Map<
-		string,
-		{ totalCents: number; receiptCount: number }
-	>();
-	for (const row of rows) {
-		const key = monthKeyOf(row.transactionDate);
-		const bucket = byMonth.get(key) ?? { totalCents: 0, receiptCount: 0 };
-		bucket.totalCents += row.totalPaidCents;
-		bucket.receiptCount += 1;
-		byMonth.set(key, bucket);
-	}
-
-	return [...byMonth.entries()]
-		.map(([monthKey, v]) => ({ monthKey, ...v }))
-		.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-}
 
 export type ReceiptDetailItem = {
 	id: string;
@@ -471,31 +223,6 @@ export async function getReceiptForUser(
 }
 
 /**
- * Some of a user's items in full, by id: what a search shows of the ones it
- * found. Someone else's id finds nothing, like one that doesn't exist.
- */
-export async function getItemsForUser(
-	userId: string,
-	ids: string[],
-): Promise<ReceiptDetailItem[]> {
-	if (ids.length === 0) return [];
-	const rows = await db.query.receiptItems.findMany({
-		where: and(
-			inArray(receiptItems.id, ids),
-			inArray(
-				receiptItems.receiptId,
-				db
-					.select({ id: receipts.id })
-					.from(receipts)
-					.where(eq(receipts.userId, userId)),
-			),
-		),
-		with: ITEM_NAMES,
-	});
-	return rows.map(toDetailItem);
-}
-
-/**
  * The statements that delete saved receipts with their lines, and leave their
  * files alone. `run` is the database, for a batch, or a transaction.
  */
@@ -545,45 +272,6 @@ export async function listExistingReceiptIds(
 		.from(receipts)
 		.where(and(inArray(receipts.id, [...ids]), eq(receipts.userId, userId)));
 	return rows.map(({ id }) => id);
-}
-
-/**
- * Deletes a saved receipt and its lines in one transaction, then the Cloudinary
- * blob it was extracted from — best-effort and outside the transaction, since a
- * surviving blob only costs storage while a failed delete must not leave the
- * row behind.
- *
- * Returns whether a matching receipt existed at all, so the route can 404 a
- * missing or someone-else's id instead of reporting success either way.
- */
-export async function deleteReceiptForUser(
-	userId: string,
-	id: string,
-): Promise<boolean> {
-	const deleted = await db.transaction(async (tx) => {
-		const [row] = await tx
-			.select({ sourcePublicId: receipts.sourcePublicId })
-			.from(receipts)
-			.where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
-			.limit(1);
-		if (!row) return null;
-
-		for (const statement of receiptDeletion(tx, userId, [id])) await statement;
-		return row;
-	});
-
-	if (!deleted) return false;
-
-	if (deleted.sourcePublicId) {
-		try {
-			await deleteReceiptFile(deleted.sourcePublicId);
-		} catch {
-			// Best-effort, as `deleteBlobBestEffort` is elsewhere: the row is
-			// already gone, and a surviving blob only costs storage.
-		}
-	}
-
-	return true;
 }
 
 export interface PriceHistoryPurchases {
@@ -718,13 +406,14 @@ export async function getPriceHistoryPurchasesForUser(
 }
 
 /**
- * Every receipt of this user with its items, for the dashboard's cards
- * (`lib/insights`). All of them and not one period's: a month is compared with
- * the usual one, and a price with what it was before.
+ * Every receipt of this user with its items, oldest first: for the dashboard's
+ * cards (`lib/insights`) and the Receipts pages (`lib/receipts-list.ts`). All of
+ * them and not one period's: a month is compared with the usual one, a price
+ * with what it was before, and a search looks everywhere.
  */
 export async function getInsightReceiptsForUser(
 	userId: string,
-): Promise<InsightReceipt[]> {
+): Promise<ListedReceipt[]> {
 	const [receiptRows, itemRows] = await Promise.all([
 		db
 			.select({
@@ -742,6 +431,7 @@ export async function getInsightReceiptsForUser(
 		db
 			.select({
 				receiptId: receiptItems.receiptId,
+				productTypeId: productTypes.id,
 				rawName: products.rawName,
 				productName: productTypes.name,
 				subcategoryId: productTypes.subcategoryId,
@@ -759,22 +449,22 @@ export async function getInsightReceiptsForUser(
 			.innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
 			.innerJoin(products, eq(receiptItems.productId, products.id))
 			.innerJoin(productTypes, eq(products.productTypeId, productTypes.id))
-			.where(eq(receipts.userId, userId)),
+			.where(eq(receipts.userId, userId))
+			// As printed. Unqualified `rowid` is ambiguous with other tables joined.
+			.orderBy(sql`${receiptItems}.rowid`),
 	]);
 
-	const itemsByReceipt = new Map<string, InsightItem[]>(
+	const itemsByReceipt = new Map<string, ListedItem[]>(
 		receiptRows.map(({ id }) => [id, []]),
 	);
-	for (const { receiptId, ...line } of itemRows) {
-		itemsByReceipt.get(receiptId)?.push(readItem(line));
+	for (const { receiptId, productTypeId, ...line } of itemRows) {
+		itemsByReceipt.get(receiptId)?.push({ ...readItem(line), productTypeId });
 	}
-	return receiptRows.map((row) => ({
-		id: row.id,
-		day: dayOf(row.transactionDate),
-		at: row.transactionDate.getTime(),
+	return receiptRows.map(({ transactionDate, ...row }) => ({
+		...row,
+		day: dayOf(transactionDate),
+		at: transactionDate.getTime(),
 		store: displayStoreName(chainOf(row.storeName, row.storeAddress)),
-		paidCents: row.paidCents,
-		depositCents: row.depositCents,
 		items: itemsByReceipt.get(row.id) ?? [],
 	}));
 }

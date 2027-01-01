@@ -192,7 +192,8 @@ export async function action({
 
 /**
  * A request that got no answer, say with the phone offline, is one to try again
- * and not a page that failed. Asking twice is safe for all of these.
+ * and not a page that failed. The status keeps the router from loading the page
+ * again, which would fail too. Asking twice is safe for all of these.
  */
 export async function clientAction({
 	request,
@@ -202,7 +203,7 @@ export async function clientAction({
 		return await serverAction();
 	} catch (error) {
 		if (request.signal.aborted || !(error instanceof Error)) throw error;
-		return { failed: true as const };
+		return data({ failed: true as const }, { status: 503 });
 	}
 }
 
@@ -475,7 +476,10 @@ function BatchToasts({
 							? "Nothing from it was saved."
 							: "Nothing from them was saved."
 					}
-					action={{ label: "Undo", onClick: () => undo(discarded) }}
+					action={{
+						label: "Undo",
+						onClick: () => undo({ reviews: discarded }),
+					}}
 					onDismiss={discarding.dismiss}
 				/>
 			)}

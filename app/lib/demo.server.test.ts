@@ -362,6 +362,7 @@ describe("the demo is read-only", () => {
 			"routes/auth/reset-password.tsx",
 			"routes/demo.ts", // sets this visitor's cookie only
 			"routes/logout.ts", // needs a session to end
+			"routes/receipts.undo.ts", // calls `requireUser`, which refuses writes
 			"routes/resources.email-seen.tsx", // sets this visitor's cookie only
 			"routes/resources.receipts-address.ts", // calls `requireUser`, which refuses writes
 			"routes/resources.theme.tsx", // sets this visitor's cookie only
@@ -495,12 +496,16 @@ describe("what the demo pages load", () => {
 	});
 
 	/** A page inside the app layout as `user` sees it, from its real loaders. */
-	async function render(file: string, user = demo.DEMO_USER) {
+	async function render(
+		file: string,
+		user = demo.DEMO_USER,
+		{ isEditing = true }: { isEditing?: boolean } = {},
+	) {
 		const { db, schema } = await import("../../db");
 		const pending = await db.query.pendingReceipts.findFirst({
 			where: eq(schema.pendingReceipts.userId, user.id),
 		});
-		const search = `?token=${pending?.id}&edit`;
+		const search = `?token=${pending?.id}${isEditing ? "&edit" : ""}`;
 		const loaderData: Record<string, unknown> = {};
 		const routeId = (name: string) => name.replace(/\.tsx$/, "");
 		for (const name of [APP_LAYOUT, file]) {
@@ -581,7 +586,7 @@ describe("what the demo pages load", () => {
 				["routes/to-review.tsx", "Dismiss 2 emails"],
 				["routes/to-review.receipt.tsx", ">Later<"],
 				["routes/to-review.receipt.tsx", "Discard this receipt"],
-				["routes/receipts.$id.tsx", "Delete receipt"],
+				["routes/receipts.$id.tsx", "Edit the receipt from"],
 				["routes/upload.tsx", 'type="file"'],
 			]) {
 				const html = await render(file, other);
@@ -589,6 +594,11 @@ describe("what the demo pages load", () => {
 				expect(html).not.toContain("viewing sample receipts");
 				expect(html).not.toContain("Exit demo");
 			}
+			const receipt = await render("routes/receipts.$id.tsx", other, {
+				isEditing: false,
+			});
+			expect(receipt).toContain("Delete receipt");
+			expect(receipt).toMatch(/href="[^"]+\?edit=1"/);
 		} finally {
 			receiptId = demoReceiptId;
 		}
@@ -596,7 +606,7 @@ describe("what the demo pages load", () => {
 
 	it("shows the plain receipt when ?edit is typed", async () => {
 		expect(await open("routes/receipts.$id.tsx", "?edit")).toMatchObject({
-			data: { editing: false },
+			data: { isEditing: false },
 		});
 	});
 
@@ -656,9 +666,13 @@ describe("with the sample receipts loaded", () => {
 		const context = new RouterContextProvider();
 		context.set(userContext, demo.DEMO_USER);
 		const { id } = await newestReceipt();
-		const urls: string[] = [];
+		const { db, schema } = await import("../../db");
+		const { demoPictureUrl } = await import("~/lib/demo-picture.server");
+		const saved = await db.query.receipts.findMany({
+			where: eq(schema.receipts.userId, demo.DEMO_USER.id),
+		});
+		const urls = saved.map((receipt) => demoPictureUrl(receipt) ?? "");
 		for (const [file, path] of [
-			["routes/receipts.tsx", "/receipts?range=all-time&pages=6"],
 			["routes/receipts.$id.tsx", `/receipts/${id}`],
 			...[1, 2, 3, 4, 5].map((n) => [
 				"routes/to-review.receipt.tsx",
@@ -677,8 +691,8 @@ describe("with the sample receipts loaded", () => {
 			urls.push(...(found ?? []));
 			expect(JSON.stringify(loaded)).not.toContain("cloudinary.com");
 		}
-		// 171 saved, the one opened, 5 to review.
-		expect(urls).toHaveLength(177);
+		// 171 saved, two sizes of the one opened, 5 to review.
+		expect(urls).toHaveLength(178);
 
 		const { loader } = await load("routes/resources.demo-receipt.ts");
 		for (const url of urls) {

@@ -46,21 +46,32 @@ export function DashboardStage({
 				<h1 className="font-semibold text-2xl text-ink tracking-tight">
 					{periodName(period, today)}
 				</h1>
-				<SheetLink
-					sheet="period"
-					className="focus-ring flex h-11 shrink-0 items-center gap-2 rounded-key border border-rule/55 bg-card px-3 font-medium text-ink hover:border-rule"
-				>
-					<CalendarLine className="size-5" />
-					{periodAge(period, today)}
-					<span className="sr-only">, pick another period</span>
-					<DownLine className="size-4" />
-				</SheetLink>
+				<PeriodButton>{periodAge(period, today)}</PeriodButton>
 			</div>
 			<div className="mx-auto max-w-96">{children}</div>
 			{pager && <div className="hidden pt-3 wide:block">{pager}</div>}
 		</section>
 	);
 }
+
+/** Says which period this is, and opens the list of them (`PeriodSheet`). */
+export function PeriodButton({ children }: { children: string }) {
+	return (
+		<SheetLink
+			sheet="period"
+			className="focus-ring flex h-11 shrink-0 items-center gap-2 rounded-key border border-rule/55 bg-card px-3 font-medium text-ink hover:border-rule"
+		>
+			<CalendarLine className="size-5" />
+			{children}
+			<span className="sr-only">, pick another period</span>
+			<DownLine className="size-4" />
+		</SheetLink>
+	);
+}
+
+/** The address of a period, on the page these parts are on. */
+export type PeriodHref = (period: string) => string;
+export const ownPeriodHref: PeriodHref = (period) => `?period=${period}`;
 
 const TURN =
 	"press-ink flex h-12 items-center gap-2 rounded-key px-2 font-medium text-ink";
@@ -70,15 +81,17 @@ export function Pager({
 	prev,
 	next,
 	today,
+	hrefOf = ownPeriodHref,
 }: {
 	prev: string | null;
 	next: string | null;
 	today: number;
+	hrefOf?: PeriodHref;
 }) {
 	return (
 		<nav aria-label="Other periods" className="flex justify-between">
 			{prev ? (
-				<Link to={`?period=${prev}`} replace className={TURN}>
+				<Link to={hrefOf(prev)} replace className={TURN}>
 					<BackLine className="size-4" />
 					{periodName(prev, today)}
 				</Link>
@@ -88,7 +101,7 @@ export function Pager({
 				</p>
 			)}
 			{next && (
-				<Link to={`?period=${next}`} replace className={TURN}>
+				<Link to={hrefOf(next)} replace className={TURN}>
 					{periodName(next, today)}
 					<GoLine className="size-4" />
 				</Link>

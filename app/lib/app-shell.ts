@@ -12,10 +12,11 @@ export function hasOwnBar(pathname: string, search: string): boolean {
 
 /**
  * Whether the screen has a bar of its own at the top on a phone, in place of
- * the app's header: an open review, with its way back to the list.
+ * the app's header: an open receipt, in review or saved, with its way back to
+ * the list.
  */
 export function hasOwnHeader(pathname: string): boolean {
-	return pathname === "/to-review/receipt";
+	return pathname === "/to-review/receipt" || pathname.startsWith("/receipts/");
 }
 
 /**

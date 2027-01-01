@@ -32,7 +32,8 @@ export async function action({ request }: Route.ActionArgs) {
 
 /**
  * A request that got no answer, say with the phone offline, is one to try again
- * and not a page that failed. Asking twice is safe.
+ * and not a page that failed. The status keeps the router from loading the page
+ * again, which would fail too. Asking twice is safe.
  */
 export async function clientAction({
 	request,
@@ -42,6 +43,6 @@ export async function clientAction({
 		return await serverAction();
 	} catch (error) {
 		if (request.signal.aborted || !(error instanceof Error)) throw error;
-		return { failed: true };
+		return data({ failed: true }, { status: 503 });
 	}
 }

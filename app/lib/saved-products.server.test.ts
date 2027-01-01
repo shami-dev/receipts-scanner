@@ -35,6 +35,7 @@ process.env.DB_URL = "";
 process.env.USE_REMOTE_DB = "";
 
 let server: typeof import("~/lib/receipts.server");
+let removal: typeof import("~/lib/receipt-removal.server");
 let sync: typeof import("~/lib/product-list-sync.server");
 let db: typeof import("../../db").db;
 let schema: typeof import("../../db").schema;
@@ -225,6 +226,7 @@ beforeAll(async () => {
 	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
 	client.close();
 	server = await import("~/lib/receipts.server");
+	removal = await import("~/lib/receipt-removal.server");
 	sync = await import("~/lib/product-list-sync.server");
 	({ db, schema } = await import("../../db"));
 	await db.insert(schema.user).values([
@@ -400,7 +402,7 @@ describe("a product an account adds", () => {
 	it("is asked about again once no receipt has it", async () => {
 		await save(ME, line("ALHO NEGRO", BLACK_GARLIC));
 		const [{ id }] = await db.select().from(schema.receipts);
-		await server.deleteReceiptForUser(ME, id);
+		await removal.deleteReceipt(ME, id);
 
 		const scanPick = {
 			productId: null,

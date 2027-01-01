@@ -28,10 +28,12 @@ const SCOPE = [
 	"routes/dashboard.tsx",
 	"routes/app/layout.tsx",
 	"routes/upload.tsx",
+	"routes/receipts.tsx",
 	"components/theme-picker.tsx",
 	"components/shell/",
 	"components/dashboard/",
 	"components/upload/",
+	"components/receipts/",
 	"components/review/",
 	"components/to-review/",
 	"components/ui/",
@@ -42,8 +44,6 @@ const SCOPE = [
  * documented exception, not layout.
  */
 const NUDGES: Record<string, readonly string[]> = {
-	// The "Proposed" badge's top edge against the first line of its paragraph.
-	"components/review/review-item-row.tsx": ["mt-0.5"],
 	// The Banner icon's top edge against the first line of its title.
 	"components/ui/banner.tsx": ["mt-0.5"],
 };
@@ -128,7 +128,7 @@ describe("dashboard, nav, upload and review classes", () => {
 		expect(files).toContain("routes/dashboard.tsx");
 		expect(files).toContain("components/dashboard/panel-card.tsx");
 		expect(files).toContain("routes/upload.tsx");
-		expect(files).toContain("components/review/review-item-row.tsx");
+		expect(files).toContain("components/review/slip-item.tsx");
 
 		const offenders: string[] = [];
 		for (const file of files) {

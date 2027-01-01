@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { redirectDocument } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { withDemoEnded } from "~/lib/demo.server";
-import { addSampleReviews } from "~/lib/demo-data.server";
+import { addSampleReceipts, addSampleReviews } from "~/lib/demo-data.server";
 import { isForTrying, tryingEmail } from "~/lib/trying.server";
 
 import type { Route } from "./+types/demo.try";
@@ -10,6 +10,7 @@ import type { Route } from "./+types/demo.try";
 /**
  * A new account with the demo's waiting receipts in it, for trying out what the
  * demo itself can't do: saving, discarding, and undoing that. With
+ * `?page=receipts` they are saved ones on `/receipts`, to edit and delete. With
  * `?page=upload` it is an empty one on `/upload`, which has the same receipts
  * there as photos to be read.
  */
@@ -26,9 +27,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 		headers: request.headers,
 		returnHeaders: true,
 	});
-	const isUpload = new URL(request.url).searchParams.get("page") === "upload";
-	if (!isUpload) await addSampleReviews(response.user.id);
-	return redirectDocument(isUpload ? "/upload" : "/to-review", {
+	const { id } = response.user;
+	let page = new URL(request.url).searchParams.get("page");
+	if (page === "receipts") await addSampleReceipts(id);
+	else if (page !== "upload") {
+		page = "to-review";
+		await addSampleReviews(id);
+	}
+	return redirectDocument(`/${page}`, {
 		headers: await withDemoEnded(headers),
 	});
 }

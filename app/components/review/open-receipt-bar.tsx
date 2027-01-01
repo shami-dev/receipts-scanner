@@ -5,12 +5,12 @@ import { useBarHeight } from "~/hooks/use-bar-height";
 /** What is being sent, whose button then says so. */
 export type Sending = "save" | "later" | "discard" | null;
 
-const BUTTON =
+export const BAR_BUTTON =
 	"btn h-12 flex-nowrap gap-1 whitespace-nowrap rounded-key border-0 px-4 font-semibold text-base shadow-none @min-[640px]/desk:px-5";
 /** The two on the right are as wide as what they say where there is room. */
 const WIDE = "grow @min-[640px]/desk:min-w-44 @min-[640px]/desk:grow-0";
-const CHECK = `${BUTTON} ${WIDE} bg-(--look) text-ink`;
-const SAVE = `${BUTTON} btn-primary`;
+export const BAR_CHECK = `${BAR_BUTTON} ${WIDE} bg-(--look) text-ink`;
+export const BAR_SAVE = `${BAR_BUTTON} btn-primary`;
 
 /**
  * The bar under the open receipt, which stays in view: leave it for later, go
@@ -43,7 +43,7 @@ export function OpenReceiptBar({
 	const next = toCheck > 0 && (
 		<button
 			type="button"
-			className={`${CHECK} cursor-pointer`}
+			className={`${BAR_CHECK} cursor-pointer`}
 			onClick={onNext}
 		>
 			{`${toCheck} to check`}
@@ -54,20 +54,20 @@ export function OpenReceiptBar({
 		return (
 			<div ref={ref} data-save-bar className="save-bar">
 				{next}
-				<Link to="/register" className={`${SAVE} ${WIDE}`}>
+				<Link to="/register" className={`${BAR_SAVE} ${WIDE}`}>
 					Create account
 				</Link>
 			</div>
 		);
 	}
 
-	const laterLook = `${BUTTON} bg-page text-ink`;
+	const laterLook = `${BAR_BUTTON} bg-page text-ink`;
 	return (
 		<div ref={ref} data-save-bar className="save-bar">
 			<button
 				type="button"
 				disabled={isBusy}
-				className={`${BUTTON} btn-ghost -ml-5 mr-auto hidden font-medium text-danger-ink @min-[640px]/desk:inline-flex`}
+				className={`${BAR_BUTTON} btn-ghost -ml-5 mr-auto hidden font-medium text-danger-ink @min-[640px]/desk:inline-flex`}
 				onClick={onDiscard}
 			>
 				<BinLine className="size-5" />
@@ -91,7 +91,7 @@ export function OpenReceiptBar({
 			<button
 				type="button"
 				disabled={isBusy}
-				className={`${SAVE} ${toCheck > 0 ? "min-w-21 @min-[640px]/desk:min-w-44" : WIDE} cursor-pointer`}
+				className={`${BAR_SAVE} ${toCheck > 0 ? "min-w-21 @min-[640px]/desk:min-w-44" : WIDE} cursor-pointer`}
 				onClick={onSave}
 			>
 				{sending === "save" ? "Saving…" : "Save"}
