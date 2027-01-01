@@ -10,7 +10,6 @@
  * tell a store's chain (`chainOf`), and a household's items are a small set.
  */
 
-import { monthKeyOf } from "~/lib/date-range";
 import { singularForms } from "~/lib/product-type-match";
 import {
 	ALL_SUBCATEGORIES,
@@ -178,85 +177,6 @@ export function receiptsMatcher(
 				wanted.every((word) => !notInItem.includes(word)),
 			store: storeHasAll && !filtered,
 		};
-	};
-}
-
-/** An item with what the list needs of its receipt. */
-export type SearchRow = SearchableItem &
-	SearchableStore & {
-		itemId: string;
-		totalPriceCents: number;
-		receiptId: string;
-		transactionDate: Date;
-		totalPaidCents: number;
-	};
-
-/** One month's header: how many were found in it, and what they came to. */
-export interface MonthTotal {
-	/** `YYYY-MM`, see `monthKeyOf`. */
-	monthKey: string;
-	count: number;
-	totalCents: number;
-}
-
-export interface SearchResults {
-	/** Every receipt found, in the order the rows came in. */
-	receiptIds: string[];
-	/** The items found on each, as printed. None for one found by its store. */
-	itemIds: Map<string, string[]>;
-	itemCount: number;
-	/**
-	 * What the totals below add up. Receipts as soon as one was found by its
-	 * store, since it has no items to count; otherwise the items, as the rest
-	 * of what those receipts came to is beside the point.
-	 */
-	counts: "items" | "receipts";
-	totalCents: number;
-	/** In the order the rows came in. */
-	months: MonthTotal[];
-}
-
-/** Goes through `rows` for everything the search finds. */
-export function searchReceipts(
-	rows: readonly SearchRow[],
-	search: ReceiptsSearch,
-): SearchResults {
-	const match = receiptsMatcher(search);
-	const itemIds = new Map<string, string[]>();
-	const foundReceipts = new Map<string, SearchRow>();
-	const foundItems: SearchRow[] = [];
-	let foundByStore = false;
-	for (const row of rows) {
-		const found = match(row, row);
-		if (!found.item && !found.store) continue;
-		foundReceipts.set(row.receiptId, row);
-		if (found.store) foundByStore = true;
-		if (!found.item) continue;
-		foundItems.push(row);
-		const ids = itemIds.get(row.receiptId) ?? [];
-		ids.push(row.itemId);
-		itemIds.set(row.receiptId, ids);
-	}
-
-	const counted = foundByStore ? [...foundReceipts.values()] : foundItems;
-	const months = new Map<string, MonthTotal>();
-	let totalCents = 0;
-	for (const row of counted) {
-		const cents = foundByStore ? row.totalPaidCents : row.totalPriceCents;
-		const monthKey = monthKeyOf(row.transactionDate);
-		const month = months.get(monthKey) ?? { monthKey, count: 0, totalCents: 0 };
-		month.count += 1;
-		month.totalCents += cents;
-		months.set(monthKey, month);
-		totalCents += cents;
-	}
-	return {
-		receiptIds: [...foundReceipts.keys()],
-		itemIds,
-		itemCount: foundItems.length,
-		counts: foundByStore ? "receipts" : "items",
-		totalCents,
-		months: [...months.values()],
 	};
 }
 

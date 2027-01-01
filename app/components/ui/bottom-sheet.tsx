@@ -15,6 +15,7 @@ export function BottomSheet({
 	view,
 	title,
 	note,
+	picture,
 	onClose,
 	onBack,
 	children,
@@ -22,6 +23,8 @@ export function BottomSheet({
 	view: string;
 	title: string;
 	note?: string;
+	/** Of what the sheet is about, before its heading. */
+	picture?: ReactNode;
 	onClose: () => void;
 	onBack?: () => void;
 	children: ReactNode;
@@ -68,6 +71,7 @@ export function BottomSheet({
 							<BackLine className="size-5" />
 						</button>
 					)}
+					{picture && <span className="mt-1 mr-2 shrink-0">{picture}</span>}
 					<div className="min-w-0 flex-1 py-2">
 						<h2
 							ref={headingRef}

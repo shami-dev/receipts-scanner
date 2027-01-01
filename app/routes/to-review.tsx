@@ -18,7 +18,7 @@ import { FlashToast, UndoFailedToast } from "~/components/ui/flash-toast";
 import { Toast } from "~/components/ui/toast";
 import { useIsDemo } from "~/hooks/use-is-demo";
 import { useRefreshWhileScanning } from "~/hooks/use-refresh-while-scanning";
-import { useUndo } from "~/hooks/use-undo";
+import { type Undo, useUndo } from "~/hooks/use-undo";
 import { onlyHashChanges, pagePathname } from "~/lib/app-shell";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
@@ -216,7 +216,8 @@ export async function action({
 
 /**
  * A request that got no answer, say with the phone offline, is one to try again
- * and not a page that failed. Asking twice is safe for all of these.
+ * and not a page that failed. The status keeps the router from loading the page
+ * again, which would fail too. Asking twice is safe for all of these.
  */
 export async function clientAction({
 	request,
@@ -226,7 +227,7 @@ export async function clientAction({
 		return await serverAction();
 	} catch (error) {
 		if (request.signal.aborted || !(error instanceof Error)) throw error;
-		return { failed: true as const };
+		return data({ failed: true as const }, { status: 503 });
 	}
 }
 
@@ -548,10 +549,10 @@ function BatchToasts({
 	);
 }
 
-const undoAction = (
-	undo: (tokens: readonly string[]) => void,
-	tokens: readonly string[],
-) => ({ label: "Undo", onClick: () => undo(tokens) });
+const undoAction = (undo: Undo["undo"], tokens: readonly string[]) => ({
+	label: "Undo",
+	onClick: () => undo({ reviews: tokens }),
+});
 
 function SavedToast({
 	saved,
@@ -562,7 +563,7 @@ function SavedToast({
 	saved: string[];
 	/** How many turned out to need a look after all. */
 	heldBack: number;
-	onUndo: (tokens: readonly string[]) => void;
+	onUndo: Undo["undo"];
 	onDismiss: () => void;
 }) {
 	const { length } = saved;

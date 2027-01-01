@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  * its `.tab` class (scoped to a `.tabs` ancestor, but every use in this app
  * is inside one), and a real `<a href>`'s native browser behaviour. A plain
  * custom-styled `<button>` or `<select>` needs its own `cursor-pointer` —
- * this sprawled across the app (the date-range trigger and its presets, the
+ * this sprawled across the app (the old period picker and its presets, the
  * by-subcategory row toggle, both category/unit selects, the theme and user
  * menus, two modal-backdrop close buttons, a filter chip's remove button)
  * before this guard, all fixed alongside it. `.text-link` (app.css) now

@@ -403,19 +403,9 @@ app's alerts are all `alert-soft` now (status is never a solid fill), where the 
 `text-current` keeps the control in the tone's ink rather than the page's; a tinted
 `bg-{role}/10` wash keeps `base-content` and does not need it.
 
-### Filter controls
-
-The `/receipts` search box and the date-range trigger share one quiet field look: a field border, `text-sm`, `h-8` (32px), 44px tall below
-`sm`. The search box's text is 16px on touch screens. `input-sm` already lands there via the
-sizing block above; the trigger is a plain `<button>`, not an `input`, so it reads the
-same geometry off daisyUI's own field variables through the `field-trigger` utility in
-`app/app.css` instead (and sets its label `font-semibold`). `focus-ring` covers its
-keyboard focus, replacing the input focus style it opts out of by not being a real `.input`.
-
 ### Text link
 
-An inline action inside running text — the review Items footer's "Add item", the
-receipt-detail "Edit to fix" — uses the `text-link` utility: inherited colour and
+An inline action inside running text uses the `text-link` utility: inherited colour and
 weight, a hairline underline that solidifies to the current colour on hover,
 `focus-ring` for keyboard focus. The one blue link in the app is the dashboard's
 "View all prices"; the `/dev/flow-a` gallery has leftovers from before this pass
@@ -524,6 +514,29 @@ or beside it from `desk` (1000px). The list is `app/components/to-review/`, the 
   marked as ended, and `/to-review/undo` brings it back. A discarded photo is deleted after
   that minute.
 
+## Receipts
+
+Saved receipts hang in the order they were bought, a week to a slip of paper, and one opens
+over the list on a phone or beside it from `desk`. The parts are in `app/components/receipts/`,
+styled in `app/styles/receipts.css`.
+
+- **The address holds everything**: period, search and how far the list is opened are in the
+  query, and a receipt's own address carries them along (`app/lib/receipts-link.ts`). So back,
+  reload and a shared link show the same list. `?chain=` and `?productType=` are searches
+  too: the suggestions under the box and "See all 42 receipts" use them.
+- **What the list says** is worked out in `app/lib/receipts-list.ts`, with no markup in it: a
+  month by weeks, a year by months, a search by months over every receipt. Weeks are shown
+  until there are about eight receipts, then "Show 1–6 December".
+- **A receipt saved twice** is listed twice, marked, and added up once (`repeatsIn`), so the
+  sums agree with the dashboard.
+- **From `desk` the latest receipt is open** without being asked for. The browser goes there
+  once it knows how wide the screen is, so a phone never loads it.
+- **The editor is the open review** (`OpenReceipt`) with another bar. What only makes sense
+  before saving is left out by its props, not by a copy.
+- **Deleting asks nothing and has Undo.** The receipt leaves `receipts` at once and waits a
+  minute in `pending_receipts`, marked as deleted (`app/lib/receipt-removal.server.ts`), so no
+  other query has to know about it. Its photo is deleted after that minute.
+
 ## Radius — 2 / 4 / 6 / 8px
 
 `rounded-sm` 2px · `rounded-md` 4px · `rounded-lg` 6px · `rounded-xl` 8px
@@ -557,8 +570,9 @@ to read at leisure or what belongs next to a field: that stays on the page.
 - One shows at a time, the newest first; the next peeks out behind it (`toast-queue.ts`).
   `patient` lets the others go first and stays until closed: the email notice.
 - Across a redirect: `redirectWithToast` and `FlashToast`. Its `action` is a page to open, or
-  `{ label: "Undo", undo: token }` for a review that just ended.
-- On an open review it comes out on the left from 700px, over the list, as the next receipt's
+  `{ label: "Undo", undo: { review: token } }` for a review that just ended, and
+  `{ receipt: id }` for a receipt just deleted.
+- On an open receipt it comes out on the left from 700px, over the list, as the next receipt's
   first items are on the right.
 
 ## Badges and banners — `Badge`, `Banner`
@@ -600,10 +614,6 @@ one button size (`btn-sm`) for its actions. A non-destructive action is
 which reads as more consequential than "leave it" or "add a line" is; a
 genuinely destructive action (delete) stays solid `btn-error` regardless of
 the banner's own tone.
-
-The review flow's item-row status ring (`ReviewItemRow`'s `TONE_CIRCLE`) uses
-a `border-[1.5px]` ring to match the icons' own stroke weight, rather than
-Tailwind's 1px default `border`.
 
 ## Sticky layout
 

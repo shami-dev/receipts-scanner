@@ -1,12 +1,14 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { Link } from "react-router";
-import { useOpenSheet, useShowSheet } from "~/components/dashboard/sheet-link";
-import { BackLine, BinLine, PlusLine } from "~/components/line-icons";
 import {
-	OpenReceiptBar,
-	type Sending,
-} from "~/components/review/open-receipt-bar";
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { flushSync } from "react-dom";
+import { useOpenSheet, useShowSheet } from "~/components/dashboard/sheet-link";
+import { PlusLine } from "~/components/line-icons";
 import type { PhotoFollower } from "~/components/review/photo-follower";
 import { productFieldId } from "~/components/review/product-input";
 import { ReceiptPhoto } from "~/components/review/receipt-photo";
@@ -37,23 +39,41 @@ import { displayStoreName } from "~/lib/store-name";
 type Row = "head" | number;
 
 interface OpenReceiptProps {
+	/** The page's heading, for who can't see that it is a receipt. */
+	title: string;
+	/** What the bar at the top of a phone holds: the way back, and more. */
+	back: ReactNode;
 	draft: ReceiptDraft;
 	actions: ReceiptDraftActions;
-	/** The form as the scan filled it in, which is how the photo reads. */
+	/** The form as it was filled in at first, which is how the photo reads. */
 	scanned: ReceiptDraft;
 	facts: ReviewFacts;
+	/** Questions not to ask, by their key. */
+	settled?: readonly string[];
 	/** The products this account has added to the list. */
 	addedProducts: AddedNames;
+	/** On how many other saved receipts an item's change could be made as well,
+	 * by the item's id (`changesElsewhere`). */
+	elsewhere?: ReadonlyMap<number, number>;
 	previewUrl: string | null;
-	/** Its place among the waiting ones: "1 of 4". */
-	place: string;
-	sending: Sending;
-	isDemo: boolean;
+	/** Something is being sent. */
+	isBusy: boolean;
 	/** `acknowledgedDuplicateId` is the saved twin the person knows about. */
 	onSave: (acknowledgedDuplicateId: string | null) => void;
-	/** Left out while there is nothing to keep. */
-	onLater?: () => void;
-	onDiscard: () => void;
+	/** Left out where it can't be discarded. */
+	onDiscard?: () => void;
+	/** The bar under it, which ends the work on it. */
+	bar: (work: BarWork) => ReactNode;
+}
+
+/** What the bar needs to know of the receipt above it. */
+export interface BarWork {
+	/** How many things are left to check. */
+	toCheck: number;
+	/** Goes to the next of them. */
+	onNext: () => void;
+	/** Saves, unless something has to be put right first. */
+	onSave: () => void;
 }
 
 /**
@@ -66,21 +86,23 @@ interface OpenReceiptProps {
  * next.
  */
 export function OpenReceipt({
+	title,
+	back,
 	draft,
 	actions,
 	scanned,
 	facts,
+	settled,
 	addedProducts,
+	elsewhere,
 	previewUrl,
-	place,
-	sending,
-	isDemo,
+	isBusy,
 	onSave,
-	onLater,
 	onDiscard,
+	bar,
 }: OpenReceiptProps) {
 	const { items, currency } = draft;
-	const { answered, answer } = useAnswers();
+	const { answered, answer } = useAnswers(settled);
 	const [openRow, setOpenRow] = useState<Row | null>(null);
 	/** Save was turned away, so what stopped it is marked until it is put right. */
 	const [isTurnedAway, setIsTurnedAway] = useState(false);
@@ -192,31 +214,9 @@ export function OpenReceipt({
 	return (
 		<section className="desk" aria-labelledby="open-receipt-title">
 			<h1 id="open-receipt-title" className="sr-only">
-				{`Check the receipt from ${storeName}`}
+				{title}
 			</h1>
-			<div className="open-bar">
-				<Link
-					to="/to-review"
-					className="press-ink flex h-12 items-center gap-1 rounded-key pr-3 pl-2 font-semibold text-base text-ink"
-				>
-					<BackLine className="size-5" />
-					To review
-				</Link>
-				<p className="ml-auto font-medium font-mono text-base tracking-tight">
-					{place}
-				</p>
-				{!isDemo && (
-					<button
-						type="button"
-						aria-label="Discard this receipt"
-						disabled={sending !== null}
-						onClick={onDiscard}
-						className="open-bar-discard press-ink grid size-12 cursor-pointer place-items-center rounded-key text-danger-ink disabled:opacity-50"
-					>
-						<BinLine className="size-6" />
-					</button>
-				)}
-			</div>
+			<div className="open-bar">{back}</div>
 
 			<div className="bench">
 				{previewUrl && (
@@ -251,8 +251,8 @@ export function OpenReceipt({
 										draft={draft}
 										actions={actions}
 										answer={answer}
-										isBusy={sending !== null}
-										onDiscard={isDemo ? undefined : onDiscard}
+										isBusy={isBusy}
+										onDiscard={onDiscard}
 										onTypeDate={() => openAt("head", DATE_FIELD_ID)}
 										onAddItem={addItem}
 									/>
@@ -270,6 +270,7 @@ export function OpenReceipt({
 										currency={currency}
 										actions={actions}
 										canRemove={items.length > 1}
+										elsewhere={elsewhere?.get(entry.id)}
 										problem={
 											problem?.itemId === entry.id ? problem.message : null
 										}
@@ -306,15 +307,11 @@ export function OpenReceipt({
 				</div>
 			</div>
 
-			<OpenReceiptBar
-				toCheck={questions.length + itemsToCheck.length}
-				sending={sending}
-				isDemo={isDemo}
-				onNext={goToNext}
-				onLater={onLater}
-				onSave={save}
-				onDiscard={onDiscard}
-			/>
+			{bar({
+				toCheck: questions.length + itemsToCheck.length,
+				onNext: goToNext,
+				onSave: save,
+			})}
 			{sheet === "photo" && previewUrl && (
 				<WholeReceipt
 					previewUrl={previewUrl}

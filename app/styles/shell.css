@@ -43,7 +43,7 @@
 /* Nor a header on a phone, where the page has its own way back at the top. */
 @media (width < 43.75rem) {
 	:root:has([data-own-head]) {
-		--bars: 0px;
+		--bars: var(--room);
 		& [data-app-header] {
 			display: none;
 		}

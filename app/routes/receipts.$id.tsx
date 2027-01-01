@@ -1,14 +1,25 @@
-import { lazy, useEffect, useId, useState } from "react";
-import { data, Form, Link, useNavigation, useSearchParams } from "react-router";
-import { DeleteReceiptDialog } from "~/components/receipts/delete-receipt-dialog";
-import { ReceiptView } from "~/components/receipts/receipt-view";
+import { lazy, type ReactNode, useEffect, useState } from "react";
+import {
+	data,
+	type ShouldRevalidateFunctionArgs,
+	useNavigation,
+	useSearchParams,
+	useSubmit,
+} from "react-router";
+import { SavedReceipt } from "~/components/receipts/saved-receipt";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
+import { Toast } from "~/components/ui/toast";
 import { useIsDemo } from "~/hooks/use-is-demo";
-import { storedReceiptPreviewUrl } from "~/lib/cloudinary.server";
+import { onlyHashChanges } from "~/lib/app-shell";
+import {
+	receiptThumbnailUrl,
+	storedReceiptPreviewUrl,
+} from "~/lib/cloudinary.server";
 import { userContext } from "~/lib/context";
 import { isDemoUser } from "~/lib/demo.server";
 import { demoPictureUrl } from "~/lib/demo-picture.server";
+import { describeError } from "~/lib/describe-error";
 import { fileTypeFromContentType } from "~/lib/file-type";
 import { readFlash, redirectWithToast } from "~/lib/flash.server";
 import { readFormData } from "~/lib/form-data.server";
@@ -16,22 +27,25 @@ import { describeCount } from "~/lib/format";
 import { dropKeptDraft, savedDraftId } from "~/lib/kept-draft";
 import { loadChunk } from "~/lib/load-chunk";
 import type { ExtractedReceipt } from "~/lib/openai.server";
+import { receiptContext } from "~/lib/receipt-context";
+import { deleteReceipt } from "~/lib/receipt-removal.server";
 import { isWritableReceiptEdit } from "~/lib/receipt-write-validation";
 import {
-	deleteReceiptForUser,
+	getInsightReceiptsForUser,
 	getReceiptForUser,
 	listAddedProductNames,
 	listItemsElsewhere,
+	type ReceiptDetail,
 	updateReceiptForUser,
 } from "~/lib/receipts.server";
-import { backToReceiptsHref, receiptHref } from "~/lib/receipts-link";
-import { readReceiptsSearch, receiptsMatcher } from "~/lib/receipts-search";
+import { listHref, readListRequest, receiptHref } from "~/lib/receipts-link";
 import {
 	checkTransactionYear,
 	transactionYearMessage,
 } from "~/lib/review-date-plausibility";
 import { findSameItems } from "~/lib/same-item";
 import { savedReceiptToExtraction } from "~/lib/saved-receipt-draft";
+import { displayStoreName } from "~/lib/store-name";
 
 import type { Route } from "./+types/receipts.$id";
 
@@ -39,12 +53,41 @@ import type { Route } from "./+types/receipts.$id";
 // only look. There is no `<Suspense>` around it on purpose: the view stays up,
 // as during any other navigation, until the editor can be drawn, and the server
 // waits for it before it answers.
-const importEditor = () => import("~/components/receipts/receipt-edit-form");
-const ReceiptEditForm = lazy(async () => ({
-	default: (await loadChunk(importEditor)).ReceiptEditForm,
+const importEditor = () => import("~/components/receipts/receipt-editor");
+const ReceiptEditor = lazy(async () => ({
+	default: (await loadChunk(importEditor)).ReceiptEditor,
 }));
 
-const ERROR_MESSAGE = "Couldn't save your changes. The receipt is as it was.";
+const SAVE_FAILED = "Couldn't save your changes. The receipt is as it was.";
+
+/** An answer that isn't another page: nothing was changed. */
+function actionError(status: number, message?: string) {
+	return data({ failed: { message: message ?? SAVE_FAILED } }, { status });
+}
+
+/** Deleted, or never there. */
+function missingReceipt(params: URLSearchParams) {
+	return redirectWithToast(listHref(params), {
+		tone: "warning",
+		picture: "missing",
+		title: "Couldn't find that receipt",
+		text: "You may have deleted it already.",
+	});
+}
+
+/** The whole photo, and a small one for under the paper clip. */
+function photoOf(receipt: ReceiptDetail) {
+	const { sourcePublicId: publicId, sourceContentType } = receipt;
+	const type = sourceContentType && fileTypeFromContentType(sourceContentType);
+	if (publicId && type) {
+		return {
+			url: storedReceiptPreviewUrl(publicId, type),
+			small: receiptThumbnailUrl(publicId, type),
+		};
+	}
+	const url = demoPictureUrl(receipt);
+	return url ? { url, small: url } : null;
+}
 
 export function meta({ loaderData }: Route.MetaArgs) {
 	return [
@@ -56,56 +99,42 @@ export function meta({ loaderData }: Route.MetaArgs) {
 	];
 }
 
+/** A sheet over the page is part of its address, and nothing to load for. */
+export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
+	return !onlyHashChanges(args) && args.defaultShouldRevalidate;
+}
+
 export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const user = context.get(userContext);
-	const demo = isDemoUser(user);
-	// The demo can't save an edit, so a typed `?edit` shows the plain receipt.
 	const { searchParams } = new URL(request.url);
-	const editing = !demo && searchParams.has("edit");
+	// The demo can't save an edit, so a typed `?edit` shows the plain receipt.
+	const isEditing = !isDemoUser(user) && searchParams.has("edit");
 
-	// Only the edit form needs the products the user has added, to offer beside
-	// the product list, and the user's other receipts, for the same items on
-	// them.
-	// The flash is "Changes saved", from an edit's own save redirecting back
-	// here.
-	const [receipt, addedProducts, elsewhere, flash] = await Promise.all([
+	// The editor needs the products the user has added, to offer beside the
+	// product list, and the same items on the user's other receipts.
+	const [receipt, receipts, addedProducts, elsewhere] = await Promise.all([
 		getReceiptForUser(user.id, params.id),
-		editing ? listAddedProductNames(user.id) : null,
-		editing ? listItemsElsewhere(user.id, params.id) : [],
-		readFlash(request),
+		getInsightReceiptsForUser(user.id),
+		isEditing ? listAddedProductNames(user.id) : {},
+		isEditing ? listItemsElsewhere(user.id, params.id) : [],
 	]);
-	if (!receipt) {
-		throw new Response("Not Found", { status: 404 });
-	}
-
-	// Opened from a search on /receipts: which of the items it was for.
-	const search = readReceiptsSearch(searchParams);
-	const matches = search && receiptsMatcher(search);
-	const matchedItems = receipt.items.flatMap((item, index) =>
-		matches?.(receipt, item).item ? [index] : [],
+	const around = receiptContext(
+		receipts,
+		params.id,
+		readListRequest(searchParams),
 	);
+	if (!receipt || !around) return missingReceipt(searchParams);
 
-	const fileType =
-		receipt.sourcePublicId && receipt.sourceContentType
-			? fileTypeFromContentType(receipt.sourceContentType)
-			: null;
-
+	const flash = await readFlash(request);
 	return data(
 		{
 			id: receipt.id,
-			storeName: receipt.storeName,
-			transactionDate: receipt.transactionDate,
-			totalPaidCents: receipt.totalPaidCents,
-			currency: receipt.currency,
-			filename: receipt.sourceFilename,
+			storeName: displayStoreName(receipt.storeName),
 			extracted: savedReceiptToExtraction(receipt),
-			previewUrl:
-				receipt.sourcePublicId && fileType
-					? storedReceiptPreviewUrl(receipt.sourcePublicId, fileType)
-					: demoPictureUrl(receipt),
-			matchedItems,
-			editing,
-			addedProducts: addedProducts ?? {},
+			photo: photoOf(receipt),
+			around,
+			isEditing,
+			addedProducts,
 			sameItems: findSameItems(
 				receipt.items.map((item) => item.rawName),
 				elsewhere,
@@ -132,51 +161,52 @@ function readItemPositions(field: FormDataEntryValue | null): number[] {
 export async function action({ request, params, context }: Route.ActionArgs) {
 	const user = context.get(userContext);
 	const { searchParams } = new URL(request.url);
-
-	if (request.method !== "POST") {
-		return data({ error: ERROR_MESSAGE }, { status: 405 });
-	}
+	if (request.method !== "POST") return actionError(405);
 
 	const formData = await readFormData(request);
 	const intent = formData.get("intent");
 
 	if (intent === "delete") {
-		const deleted = await deleteReceiptForUser(user.id, params.id);
-		if (!deleted) {
-			throw new Response("Not Found", { status: 404 });
+		try {
+			const isDeleted = await deleteReceipt(user.id, params.id);
+			if (!isDeleted) return missingReceipt(searchParams);
+		} catch (error) {
+			console.error(`Couldn't delete a receipt: ${describeError(error)}`);
+			return actionError(500);
 		}
-		// A consequence, not a win — the quiet tone, like a discard.
-		return redirectWithToast(backToReceiptsHref(searchParams), {
-			tone: "neutral",
-			picture: "binned",
-			title: "Receipt deleted",
-		});
+		const next = formData.get("next");
+		return redirectWithToast(
+			typeof next === "string" && next !== ""
+				? receiptHref(next, searchParams)
+				: listHref(searchParams),
+			{
+				// A consequence, not a win: the quiet tone, like a discard.
+				tone: "neutral",
+				picture: "binned",
+				title: "Receipt deleted",
+				action: { label: "Undo", undo: { receipt: params.id } },
+			},
+		);
 	}
 
-	if (intent !== "update") {
-		return data({ error: ERROR_MESSAGE }, { status: 400 });
-	}
+	if (intent !== "update") return actionError(400);
 
 	const payload = formData.get("payload");
-	if (typeof payload !== "string") {
-		return data({ error: ERROR_MESSAGE }, { status: 400 });
-	}
+	if (typeof payload !== "string") return actionError(400);
 
 	let edited: ExtractedReceipt;
 	try {
 		edited = JSON.parse(payload) as ExtractedReceipt;
 	} catch {
-		return data({ error: ERROR_MESSAGE }, { status: 400 });
+		return actionError(400);
 	}
-	if (!isWritableReceiptEdit(edited)) {
-		return data({ error: ERROR_MESSAGE }, { status: 400 });
-	}
+	if (!isWritableReceiptEdit(edited)) return actionError(400);
 
 	// Named, unlike the failures above: the user is looking at the date field
 	// and the photo, so correcting it is the whole fix.
 	const yearCheck = checkTransactionYear(edited.receipt.transactionDate);
 	if (!yearCheck.inRange) {
-		return data({ error: transactionYearMessage(yearCheck) }, { status: 400 });
+		return actionError(400, transactionYearMessage(yearCheck));
 	}
 
 	let updated: Awaited<ReturnType<typeof updateReceiptForUser>>;
@@ -187,12 +217,11 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 			edited,
 			readItemPositions(formData.get("changeElsewhere")),
 		);
-	} catch {
-		return data({ error: ERROR_MESSAGE }, { status: 500 });
+	} catch (error) {
+		console.error(`Couldn't save an edit: ${describeError(error)}`);
+		return actionError(500);
 	}
-	if (!updated) {
-		throw new Response("Not Found", { status: 404 });
-	}
+	if (!updated) return missingReceipt(searchParams);
 
 	return redirectWithToast(receiptHref(params.id, searchParams), {
 		tone: "success",
@@ -205,138 +234,155 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 	});
 }
 
-export default function ReceiptDetail({
+/**
+ * A request that got no answer, say with the phone offline, is one to try again
+ * and not a page that failed. The status keeps the router from loading the page
+ * again, which would fail too. Doing either twice is safe.
+ */
+export async function clientAction({
+	request,
+	serverAction,
+}: Route.ClientActionArgs) {
+	try {
+		return await serverAction();
+	} catch (error) {
+		if (request.signal.aborted || !(error instanceof Error)) throw error;
+		return actionError(503, "Couldn't reach the server.");
+	}
+}
+
+/** One form and one photo each: going to another receipt starts afresh. */
+export default function ReceiptPage({
 	loaderData,
 	actionData,
 }: Route.ComponentProps) {
-	const {
-		id,
-		storeName,
-		transactionDate,
-		totalPaidCents,
-		currency,
-		filename,
-		extracted,
-		previewUrl,
-		matchedItems,
-		editing,
-		addedProducts,
-		sameItems,
-		toast,
-	} = loaderData;
-	const demo = useIsDemo();
-	const [searchParams] = useSearchParams();
-	const viewHref = receiptHref(id, searchParams);
+	return (
+		<Receipt
+			key={loaderData.id}
+			loaderData={loaderData}
+			actionData={actionData}
+		/>
+	);
+}
+
+function Receipt({
+	loaderData,
+	actionData,
+}: Pick<Route.ComponentProps, "loaderData" | "actionData">) {
+	const { id, storeName, extracted, photo, around, isEditing, toast } =
+		loaderData;
+	const isDemo = useIsDemo();
+	const [params] = useSearchParams();
+	const submit = useSubmit();
+	const navigation = useNavigation();
+	const viewHref = receiptHref(id, params);
+
 	// The read-only view is where an edit ends, saved or left. A save that
 	// changed nothing the database stores (a store name's capitals, say) would
 	// otherwise look unsaved, and come back on the next edit.
 	useEffect(() => {
-		if (!editing) dropKeptDraft(savedDraftId(id));
-	}, [editing, id]);
-	const [deleteOpen, setDeleteOpen] = useState(false);
-	const deleteFormId = useId();
-	const navigation = useNavigation();
-	const isDeleting =
-		navigation.state !== "idle" &&
-		navigation.formData?.get("intent") === "delete";
+		if (!isEditing) dropKeptDraft(savedDraftId(id));
+	}, [isEditing, id]);
+
 	// Fetched alongside the editor's data rather than after it.
-	const openingEditor =
+	const isOpeningEditor =
 		navigation.state === "loading" &&
 		new URLSearchParams(navigation.location.search).has("edit");
 	useEffect(() => {
 		// Only a head start: a failure is dealt with when it's needed.
-		if (openingEditor) importEditor().catch(() => undefined);
-	}, [openingEditor]);
+		if (isOpeningEditor) importEditor().catch(() => undefined);
+	}, [isOpeningEditor]);
 
+	if (isEditing) {
+		return (
+			<ReceiptEditor
+				receiptId={id}
+				extracted={extracted}
+				storeName={storeName}
+				previewUrl={photo?.url ?? null}
+				addedProducts={loaderData.addedProducts}
+				sameItems={loaderData.sameItems}
+				viewHref={viewHref}
+				serverError={actionData?.failed ?? null}
+			/>
+		);
+	}
+
+	const isDeleting =
+		navigation.state !== "idle" &&
+		navigation.formData?.get("intent") === "delete";
+	const remove = () => {
+		const form = new FormData();
+		form.set("intent", "delete");
+		// Beside the list, the next one down takes its place.
+		const next = around.older ?? around.newer;
+		if (next && matchMedia("(width >= 62.5rem)").matches) {
+			form.set("next", next.id);
+		}
+		submit(form, { method: "post", action: viewHref });
+	};
 	return (
-		<main className="container mx-auto max-w-6xl">
-			{/* No `!editing` guard needed: the only flash here is "Changes saved",
-			 * which the save redirect sets on the plain view URL. */}
-			<FlashToast toast={toast} />
+		<>
+			<DeleteFailed
+				failed={isDeleting ? undefined : actionData?.failed}
+				onTryAgain={remove}
+			>
+				<FlashToast toast={toast} />
+			</DeleteFailed>
+			<SavedReceipt
+				extracted={extracted}
+				storeName={storeName}
+				photo={photo}
+				context={around}
+				manage={
+					isDemo
+						? undefined
+						: {
+								editHref: receiptHref(id, params, { edit: true }),
+								isDeleting,
+								onDelete: remove,
+							}
+				}
+			/>
+		</>
+	);
+}
 
-			{editing ? (
-				<>
-					<Link
-						to={viewHref}
-						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
-					>
-						Back to {storeName}
-					</Link>
-					<h1 className="mt-2 font-semibold text-2xl tracking-tight">
-						Edit receipt
-					</h1>
-					<ReceiptEditForm
-						extracted={extracted}
-						previewUrl={previewUrl}
-						filename={filename}
-						matchedItems={matchedItems}
-						addedProducts={addedProducts}
-						sameItems={sameItems}
-						receiptId={id}
-						viewHref={viewHref}
-						serverError={
-							actionData && "error" in actionData ? actionData.error : null
-						}
-					/>
-				</>
-			) : (
-				<>
-					<Link
-						to={backToReceiptsHref(searchParams)}
-						className="focus-ring text-base-content/70 text-sm hover:text-base-content"
-					>
-						Back to receipts
-					</Link>
-					<ReceiptView
-						extracted={extracted}
-						storeName={storeName}
-						previewUrl={previewUrl}
-						filename={filename}
-						matchedItems={matchedItems}
-						manage={
-							demo
-								? undefined
-								: {
-										editHref: receiptHref(id, searchParams, { edit: true }),
-										onDelete: () => setDeleteOpen(true),
-									}
-						}
-					/>
-				</>
-			)}
-
-			{!demo && (
-				<>
-					{/* A plain navigation: the delete redirects to /receipts, so there's
-			    nothing to come back to here. */}
-					<Form id={deleteFormId} method="post" hidden>
-						<input type="hidden" name="intent" value="delete" />
-					</Form>
-					<DeleteReceiptDialog
-						open={deleteOpen}
-						storeName={storeName}
-						transactionDate={transactionDate}
-						totalPaidCents={totalPaidCents}
-						currency={currency}
-						itemCount={extracted.receipt.items.length}
-						onCancel={() => setDeleteOpen(false)}
-						formId={deleteFormId}
-						isDeleting={isDeleting}
-					/>
-				</>
-			)}
-		</main>
+/** Once for each answer, and the next attempt clears it. */
+function DeleteFailed({
+	failed,
+	onTryAgain,
+	children,
+}: {
+	failed: object | undefined;
+	onTryAgain: () => void;
+	/** What shows when nothing failed. */
+	children: ReactNode;
+}) {
+	const [dismissed, setDismissed] = useState<object | null>(null);
+	if (!failed || failed === dismissed) return children;
+	return (
+		<Toast
+			tone="error"
+			picture="torn"
+			title="Couldn't delete the receipt"
+			text="Check your connection."
+			action={{ label: "Try again", onClick: onTryAgain }}
+			onDismiss={() => setDismissed(failed)}
+		/>
 	);
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 	return (
-		<RouteErrorBoundary
-			error={error}
-			title="Couldn't load this receipt"
-			description="It may have been deleted, or belong to a different account."
-			to="/receipts"
-			label="Back to receipts"
-		/>
+		<div className="desk p-6">
+			<RouteErrorBoundary
+				error={error}
+				title="Couldn't load this receipt"
+				description="Check your connection and try again."
+				to="/receipts"
+				label="Back to receipts"
+			/>
+		</div>
 	);
 }

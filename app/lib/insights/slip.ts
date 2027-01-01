@@ -187,8 +187,13 @@ function extraMoney(
 const STRIPES = [5, 2, 3, 2, 2, 6, 2, 3, 2, 4, 2, 2];
 const BARCODE_WIDTH = 190;
 
-/** Each group gets as much ink as it got money, and one stripe at least. */
-function barcode(groups: { color: string; ink: number }[]): Slip["code"] {
+/**
+ * Each group gets as much ink as it got money, and one stripe at least. Its
+ * shares add up to less than one for a code that is shorter than a whole one.
+ */
+export function barcode(
+	groups: readonly { color: string; ink: number }[],
+): Slip["code"] {
 	const code: Slip["code"] = [];
 	let drawn = 0;
 	let ink = 0;

@@ -92,18 +92,27 @@ export const pictureOf = (item: InsightItem) =>
 	foodPicture(item.name, groupOf(item));
 
 /**
- * Two people scanning one receipt, or one person twice, bought it once. Two of
- * the same coffee on one day are told apart by their printed times.
+ * The second scans: two people scanning one receipt, or one person twice,
+ * bought it once. Two of the same coffee on one day are told apart by their
+ * printed times. Of two alike, the earlier one in `receipts` counts.
  */
-function withoutRepeats(receipts: readonly InsightReceipt[]): InsightReceipt[] {
+export function repeatsIn(
+	receipts: readonly InsightReceipt[],
+): ReadonlySet<string> {
 	const seen = new Set<string>();
-	return receipts.filter(({ at, store, paidCents, items }) => {
+	const repeats = new Set<string>();
+	for (const { id, at, store, paidCents, items } of receipts) {
 		const lines = items.map(({ printed, cents }) => `${printed}:${cents}`);
 		const key = [at, store, paidCents, ...lines.sort()].join("|");
-		if (seen.has(key)) return false;
+		if (seen.has(key)) repeats.add(id);
 		seen.add(key);
-		return true;
-	});
+	}
+	return repeats;
+}
+
+function withoutRepeats(receipts: readonly InsightReceipt[]): InsightReceipt[] {
+	const repeats = repeatsIn(receipts);
+	return receipts.filter(({ id }) => !repeats.has(id));
 }
 
 export function readScope(

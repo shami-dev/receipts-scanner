@@ -47,10 +47,11 @@ describe("hasOwnBar", () => {
 });
 
 describe("hasOwnHeader", () => {
-	it("is the open review, and not the list or a saved receipt", () => {
+	it("is an open receipt, in review or saved, and not the lists", () => {
 		expect(hasOwnHeader("/to-review/receipt")).toBe(true);
 		expect(hasOwnHeader("/to-review")).toBe(false);
-		expect(hasOwnHeader("/receipts/r1")).toBe(false);
+		expect(hasOwnHeader("/receipts/r1")).toBe(true);
+		expect(hasOwnHeader("/receipts")).toBe(false);
 	});
 });
 

@@ -30,11 +30,13 @@ export type FlashToast = {
 	title: string;
 	text?: string;
 	/**
-	 * A page to open, or the ended review to bring back (`/to-review/undo`): a
-	 * cookie can't carry anything else to run.
+	 * A page to open, or what to undo: a cookie can't carry anything else to run.
 	 */
-	action?: { label: string; to: string } | { label: string; undo: string };
+	action?: { label: string; to: string } | { label: string; undo: Undoable };
 };
+
+/** An ended review to bring back by its token, or a deleted receipt by its id. */
+export type Undoable = { review: string } | { receipt: string };
 
 type FlashData = { toast: FlashToast };
 
@@ -128,6 +130,15 @@ function isFlashAction(value: unknown): boolean {
 		"label" in value &&
 		typeof value.label === "string" &&
 		(("to" in value && typeof value.to === "string") ||
-			("undo" in value && typeof value.undo === "string"))
+			("undo" in value && isUndoable(value.undo)))
+	);
+}
+
+function isUndoable(value: unknown): value is Undoable {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(("review" in value && typeof value.review === "string") ||
+			("receipt" in value && typeof value.receipt === "string"))
 	);
 }

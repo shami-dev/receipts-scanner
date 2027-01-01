@@ -11,8 +11,7 @@
  * moment of writing, rather than being flattened earlier where the review
  * screen would lose it.
  *
- * Pure and separately tested, the way dashboard date maths lives in
- * `date-range.ts` rather than inside a query module.
+ * Pure and separately tested, rather than inside a query module.
  */
 
 import type { CanonicalLine } from "./extraction-schema";

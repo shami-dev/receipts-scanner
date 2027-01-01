@@ -7,10 +7,14 @@ vi.mock("~/lib/auth.server", () => ({ auth: { api: { signUpEmail } } }));
 vi.mock("~/lib/demo.server", () => ({
 	withDemoEnded: async (headers: Headers) => headers,
 }));
-const { addSampleReviews } = vi.hoisted(() => ({
+const { addSampleReceipts, addSampleReviews } = vi.hoisted(() => ({
+	addSampleReceipts: vi.fn(async () => undefined),
 	addSampleReviews: vi.fn(async () => undefined),
 }));
-vi.mock("~/lib/demo-data.server", () => ({ addSampleReviews }));
+vi.mock("~/lib/demo-data.server", () => ({
+	addSampleReceipts,
+	addSampleReviews,
+}));
 const { database } = vi.hoisted(() => ({ database: { isRemote: false } }));
 vi.mock("../../db/config", () => ({ resolveDbConfig: () => database }));
 
@@ -18,9 +22,9 @@ import { loader } from "./demo.try";
 
 type LoaderArgs = Parameters<typeof loader>[0];
 
-const open = () =>
+const open = (search = "") =>
 	loader({
-		request: new Request("http://localhost/demo/try"),
+		request: new Request(`http://localhost/demo/try${search}`),
 	} as Partial<LoaderArgs> as LoaderArgs);
 
 afterEach(() => {
@@ -59,5 +63,18 @@ describe("/demo/try", () => {
 		expect(response.headers.get("Location")).toBe("/to-review");
 		expect(response.headers.get("Set-Cookie")).toBe("session=1");
 		expect(addSampleReviews).toHaveBeenCalledWith("new");
+	});
+
+	it("opens Receipts with saved ones when asked to", async () => {
+		vi.stubEnv("DEV", false);
+		vi.stubEnv("VERCEL_ENV", "preview");
+		signUpEmail.mockResolvedValueOnce({
+			headers: new Headers(),
+			response: { user: { id: "new" } },
+		});
+		const response = await open("?page=receipts");
+		expect(response.headers.get("Location")).toBe("/receipts");
+		expect(addSampleReceipts).toHaveBeenCalledWith("new");
+		expect(addSampleReviews).not.toHaveBeenCalled();
 	});
 });

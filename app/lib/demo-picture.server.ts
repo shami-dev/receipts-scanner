@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
 	demoAnchor,
 	type PrintedReceipt,
@@ -27,6 +28,10 @@ export function demoPicturePath(id: string, anchor: Date): string {
 	return `/resources/demo-receipt/${toDay(anchor)}/${id}`;
 }
 
+/** The id of a sample's copy in someone's own account, which names the sample. */
+export const copyIdOf = (sampleId: string): string =>
+	`${sampleId}.${randomUUID()}`;
+
 /**
  * The picture of a saved receipt, or `null` when it isn't one of the samples.
  * The anchor is worked back from the row's own date, so the picture always
@@ -36,7 +41,8 @@ export function demoPictureUrl(receipt: {
 	id: string;
 	transactionDate: Date;
 }): string | null {
-	const sample = SAMPLE_RECEIPTS.find(({ id }) => id === receipt.id);
+	const [sampleId] = receipt.id.split(".");
+	const sample = SAMPLE_RECEIPTS.find(({ id }) => id === sampleId);
 	if (!sample) return null;
 	const day = Date.parse(toDay(receipt.transactionDate));
 	return demoPicturePath(sample.id, new Date(day + sample.daysAgo * DAY_MS));

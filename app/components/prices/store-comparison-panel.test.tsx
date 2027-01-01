@@ -59,7 +59,7 @@ describe("StoreComparisonPanel", () => {
 	});
 
 	it("links a missing size to its receipt's edit form, but not in the demo", () => {
-		expect(render(0)).toContain('href="/receipts/receipt-1?edit"');
+		expect(render(0)).toContain('href="/receipts/receipt-1?edit=1"');
 		expect(render(0)).toContain("row-link-host");
 		expect(render(0)).toMatch(/<a [^>]*class="(?:[^"]* )?row-link[ "]/);
 		demo.on = true;

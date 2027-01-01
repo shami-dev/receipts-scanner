@@ -191,7 +191,7 @@ type ClassifiedItem = {
 	/**
 	 * Whether this line is food or drink. This app tracks food only, so a
 	 * sweater or a bottle of detergent on a grocery receipt is `false` — the
-	 * review screen then flags it for removal (`non-food-cue.tsx`). A line the
+	 * review screen then flags it for removal (`review-questions.ts`). A line the
 	 * user keeps anyway stays in the receipt total but out of every food
 	 * insight; it is never dropped.
 	 */

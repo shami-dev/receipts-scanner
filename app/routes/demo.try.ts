@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { redirectDocument } from "react-router";
 import { auth } from "~/lib/auth.server";
 import { withDemoEnded } from "~/lib/demo.server";
-import { addSampleReviews } from "~/lib/demo-data.server";
+import { addSampleReceipts, addSampleReviews } from "~/lib/demo-data.server";
 import { resolveDbConfig } from "../../db/config";
 
 import type { Route } from "./+types/demo.try";
@@ -18,7 +18,8 @@ const isForTrying = () =>
 
 /**
  * A new account with the demo's waiting receipts in it, for trying out what the
- * demo itself can't do: saving, discarding, and undoing that.
+ * demo itself can't do: saving, discarding, and undoing that. With
+ * `?page=receipts` they are saved ones on `/receipts`, to edit and delete.
  */
 export async function loader({ request }: Route.LoaderArgs) {
 	if (!isForTrying()) {
@@ -33,8 +34,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 		headers: request.headers,
 		returnHeaders: true,
 	});
-	await addSampleReviews(response.user.id);
-	return redirectDocument("/to-review", {
+	const isReceipts =
+		new URL(request.url).searchParams.get("page") === "receipts";
+	if (isReceipts) await addSampleReceipts(response.user.id);
+	else await addSampleReviews(response.user.id);
+	return redirectDocument(isReceipts ? "/receipts" : "/to-review", {
 		headers: await withDemoEnded(headers),
 	});
 }

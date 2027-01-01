@@ -350,3 +350,26 @@ describe("keeping the dates current", () => {
 		expect(query).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe("receipts to try things out on", () => {
+	it("are someone's own, with the last of them saved twice", async () => {
+		const { db, schema } = await import("../../db");
+		const { addSampleReceipts } = await newProcess();
+		await db
+			.insert(schema.user)
+			.values({ id: "sam", email: "sam@example.test" });
+		const earlier = await readTables();
+		await addSampleReceipts("sam", NOW);
+
+		const { receipts, product_aliases: aliases } = await readTables();
+		const own = receipts.filter((row) => row.user_id === "sam");
+		expect(own).toHaveLength(81);
+		const days = own.map((row) => Number(row.transaction_date));
+		const last = own.filter(
+			(row) => Number(row.transaction_date) === Math.max(...days),
+		);
+		expect(last).toHaveLength(2);
+		expect(last[0].total_paid_cents).toBe(last[1].total_paid_cents);
+		expect(aliases).toEqual(earlier.product_aliases);
+	});
+});

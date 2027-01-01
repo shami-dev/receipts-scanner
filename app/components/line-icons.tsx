@@ -57,6 +57,10 @@ export const ExpandLine = lineIcon(
 	"M14 4.5h5.5V10M19 5l-6 6M10 19.5H4.5V14M5 19l6-6",
 	2.2,
 );
+export const GlassLine = lineIcon(
+	"M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5",
+	2.2,
+);
 export const GoLine = lineIcon("M9 5.5l6.5 6.5L9 18.5", 2.6);
 export const InfoLine = lineIcon(
 	"M3.5 12a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0-17 0M12 11v5M12 8v.01",
@@ -66,6 +70,7 @@ export const MinusLine = lineIcon("M5 12h14", 2.4);
 export const MoonLine = lineIcon(
 	"M12 3.5a6.5 6.5 0 0 0 8.5 8.5 8.5 8.5 0 1 1-8.5-8.5z",
 );
+export const PencilLine = lineIcon("M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z");
 export const PersonLine = lineIcon(
 	"M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0M6.3 18.5c1-2.6 3-4 5.7-4s4.7 1.4 5.7 4",
 	1.8,

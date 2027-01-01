@@ -1,12 +1,15 @@
 import { type ReactNode, useMemo, useState } from "react";
 import {
 	data,
+	Link,
 	redirect,
 	type ShouldRevalidateFunctionArgs,
 	useNavigation,
 	useSubmit,
 } from "react-router";
+import { BackLine, BinLine } from "~/components/line-icons";
 import { OpenReceipt } from "~/components/review/open-receipt";
+import { OpenReceiptBar } from "~/components/review/open-receipt-bar";
 import { UnsavedChangesDialog } from "~/components/review/unsaved-changes-dialog";
 import { RouteErrorBoundary } from "~/components/route-error-boundary";
 import { FlashToast } from "~/components/ui/flash-toast";
@@ -56,6 +59,7 @@ import {
 import { discardReviews, saveReview } from "~/lib/review-outcome.server";
 import { nextInQueue } from "~/lib/review-queue";
 import { reviewUrl } from "~/lib/review-url";
+import { displayStoreName } from "~/lib/store-name";
 
 import type { Route } from "./+types/to-review.receipt";
 
@@ -135,7 +139,7 @@ function afterReview(
 	return redirectWithToast(next ? reviewUrl(next) : "/to-review", {
 		...toast,
 		text: next ? atNext : toast.text,
-		action: { label: "Undo", undo: finishedToken },
+		action: { label: "Undo", undo: { review: finishedToken } },
 	});
 }
 
@@ -356,6 +360,8 @@ function ReviewForm({
 		submit(form, { method: "post" });
 	}
 
+	const discard = () => send({ intent: "discard" });
+
 	// The action's own find is the fresher one.
 	const facts = useMemo(
 		() =>
@@ -376,24 +382,38 @@ function ReviewForm({
 				<FlashToast toast={toast} />
 			</OutcomeToast>
 			<OpenReceipt
+				title={`Check the receipt from ${displayStoreName(draft.store.name.trim()) || "a store"}`}
+				back={
+					<ReviewHead
+						place={place}
+						isSending={isSending}
+						onDiscard={isDemo ? undefined : discard}
+					/>
+				}
 				draft={draft}
 				actions={actions}
 				scanned={scanned}
 				facts={facts}
 				addedProducts={addedProducts}
 				previewUrl={previewUrl}
-				place={place}
-				sending={isSending ? (sent?.intent ?? null) : null}
-				isDemo={isDemo}
+				isBusy={isSending}
 				onSave={(acknowledgedDuplicateId) =>
 					send({ intent: "save", acknowledgedDuplicateId })
 				}
-				onLater={
-					isDirty && !isDemo
-						? () => send({ intent: "later", to: null })
-						: undefined
-				}
-				onDiscard={() => send({ intent: "discard" })}
+				onDiscard={isDemo ? undefined : discard}
+				bar={(work) => (
+					<OpenReceiptBar
+						{...work}
+						sending={isSending ? (sent?.intent ?? null) : null}
+						isDemo={isDemo}
+						onLater={
+							isDirty && !isDemo
+								? () => send({ intent: "later", to: null })
+								: undefined
+						}
+						onDiscard={discard}
+					/>
+				)}
 			/>
 			{!isDemo && (
 				<UnsavedChangesDialog
@@ -408,6 +428,44 @@ function ReviewForm({
 						send({ intent: "later", to });
 					}}
 				/>
+			)}
+		</>
+	);
+}
+
+/** A phone's bar at the top: back to the list, and Discard, away from Save. */
+function ReviewHead({
+	place,
+	isSending,
+	onDiscard,
+}: {
+	/** Its place among the waiting ones: "1 of 4". */
+	place: string;
+	isSending: boolean;
+	onDiscard?: () => void;
+}) {
+	return (
+		<>
+			<Link
+				to="/to-review"
+				className="press-ink flex h-12 items-center gap-1 rounded-key pr-3 pl-2 font-semibold text-base text-ink"
+			>
+				<BackLine className="size-5" />
+				To review
+			</Link>
+			<p className="ml-auto font-medium font-mono text-base tracking-tight">
+				{place}
+			</p>
+			{onDiscard && (
+				<button
+					type="button"
+					aria-label="Discard this receipt"
+					disabled={isSending}
+					onClick={onDiscard}
+					className="open-bar-discard press-ink grid size-12 cursor-pointer place-items-center rounded-key text-danger-ink disabled:opacity-50"
+				>
+					<BinLine className="size-6" />
+				</button>
 			)}
 		</>
 	);

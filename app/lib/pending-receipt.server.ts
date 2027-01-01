@@ -75,6 +75,11 @@ type EndedMark = {
 	at: number;
 	/** The receipt it was saved as. Absent on a discarded one. */
 	receiptId?: string;
+	/**
+	 * On a saved receipt that was deleted, and never was a review: its rows, for
+	 * Undo to put back (`receipt-removal.server.ts`).
+	 */
+	deleted?: unknown;
 };
 
 const endedAt = sql<
@@ -83,6 +88,9 @@ const endedAt = sql<
 const savedAs = sql<
 	string | null
 >`json_extract(${pendingReceipts.draft}, '$.ended.receiptId')`;
+
+/** Whether a row is a deleted receipt, which To review has nothing to do with. */
+const isDeletedReceipt = sql`json_extract(${pendingReceipts.draft}, '$.ended.deleted') is not null`;
 
 /** Whether a review is still waiting, and not one that ended a moment ago. */
 export const isOpenReview = sql`${endedAt} is null`;
@@ -428,6 +436,7 @@ export async function listEndedReceipts(
 				inArray(pendingReceipts.id, [...tokens]),
 				eq(pendingReceipts.userId, userId),
 				not(isOpenReview),
+				not(isDeletedReceipt),
 			),
 		);
 }
@@ -466,9 +475,85 @@ export async function listOpenReceipts(
 	return waiting.filter((id) => tokens.includes(id));
 }
 
+/** In place of a stored file's id, for a deleted receipt that has no file. */
+const NO_FILE = "no-file:";
+
+/**
+ * The statements that keep a saved receipt for Undo as it is deleted. They go
+ * before its rows do, and stop the batch when those are gone already.
+ *
+ * It lies where ended reviews do, and goes the same way, photo included. To
+ * code from before this it is a review like any other, hence `extracted`.
+ */
+export function deletedReceiptKeeping(
+	userId: string,
+	receipt: {
+		id: string;
+		publicId: string | null;
+		filename: string | null;
+		contentType: string | null;
+		extracted: ExtractedReceipt;
+		/** Its rows, as JSON. */
+		rows: unknown;
+	},
+): WriteStatement[] {
+	const { id, extracted } = receipt;
+	const publicId = receipt.publicId ?? `${NO_FILE}${id}`;
+	const ended: EndedMark = { at: Date.now(), deleted: receipt.rows };
+	return [
+		// The review it was saved from a moment ago, which has the same file.
+		endedReceiptRemoval(userId, publicId),
+		db.insert(pendingReceipts).values({
+			id,
+			userId,
+			cloudinaryPublicId: publicId,
+			filename: receipt.filename ?? "receipt",
+			contentType: receipt.contentType ?? "image/jpeg",
+			extracted,
+			draft: { ended },
+		}),
+	];
+}
+
+const deletedReceipt = (userId: string, id: string) =>
+	and(
+		eq(pendingReceipts.id, id),
+		eq(pendingReceipts.userId, userId),
+		isDeletedReceipt,
+	);
+
+/** The rows of a receipt deleted a moment ago, or null when it's too late. */
+export async function findDeletedReceipt(
+	userId: string,
+	id: string,
+): Promise<unknown> {
+	const [row] = await db
+		.select({ draft: pendingReceipts.draft })
+		.from(pendingReceipts)
+		.where(deletedReceipt(userId, id));
+	return (
+		(row?.draft as { ended: EndedMark } | undefined)?.ended.deleted ?? null
+	);
+}
+
+/**
+ * The statements that stop keeping a deleted receipt, as its rows are put back.
+ * `first` stops the batch when it is gone by now, and its photo with it.
+ */
+export const deletedReceiptRelease = (
+	userId: string,
+	id: string,
+): { first: WriteStatement; last: WriteStatement } => ({
+	first: stopIf(
+		sql`not exists (select 1 from ${pendingReceipts} where ${deletedReceipt(userId, id)})`,
+	),
+	last: db.delete(pendingReceipts).where(deletedReceipt(userId, id)),
+});
+
 /**
  * Deletes the reviews that can't be undone any more, and the files of the
- * discarded ones. A saved receipt keeps its file.
+ * discarded ones. A saved receipt keeps its file. Receipts deleted for good go
+ * the same way as discarded ones.
  *
  * The blob of a discarded one goes because nothing else will ever reference it:
  * a pending row is by construction not a saved receipt (the ingest pre-flight
@@ -494,21 +579,16 @@ export async function purgeEndedReceipts(
 		});
 	await Promise.all(
 		gone
-			.filter(({ receiptId }) => receiptId === null)
+			.filter(
+				({ receiptId, publicId }) =>
+					receiptId === null && !publicId.startsWith(NO_FILE),
+			)
 			.map(({ publicId }) => deleteBlobBestEffort(publicId)),
 	);
 }
 
-/**
- * Forgets an ended review of a file that is being read again. Its row would
- * stand in the way of the new review's, and its purge would take the file that
- * review is about.
- */
-export async function forgetEndedReceipt(
-	userId: string,
-	cloudinaryPublicId: string,
-): Promise<void> {
-	await db
+const endedReceiptRemoval = (userId: string, cloudinaryPublicId: string) =>
+	db
 		.delete(pendingReceipts)
 		.where(
 			and(
@@ -517,4 +597,15 @@ export async function forgetEndedReceipt(
 				not(isOpenReview),
 			),
 		);
+
+/**
+ * Forgets an ended review of a file that is being read again, or the deleted
+ * receipt of it. Its row would stand in the way of the new review's, and its
+ * purge would take the file that review is about.
+ */
+export async function forgetEndedReceipt(
+	userId: string,
+	cloudinaryPublicId: string,
+): Promise<void> {
+	await endedReceiptRemoval(userId, cloudinaryPublicId);
 }

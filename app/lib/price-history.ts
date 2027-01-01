@@ -11,7 +11,6 @@
  * file only grasps what to do with lines that passed that gate.
  */
 
-import { monthKeyOf } from "~/lib/date-range";
 import { mayCountSingles, packSizeFrom } from "~/lib/pack-size";
 import type { PackSize } from "~/lib/product-name";
 import {
@@ -444,6 +443,10 @@ function quotedPackSize(
 	}
 	return purchases.some((p) => mayCountSingles(size, p.quantity)) ? null : size;
 }
+
+/** A purchase's calendar month as a `YYYY-MM` key, in local time. */
+const monthKeyOf = (date: Date): string =>
+	`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 
 /** Ascending `monthKey`, ties broken by nothing further — `monthKeyOf` is already unique per bucket. */
 function byMonthKey(a: PriceHistoryPoint, b: PriceHistoryPoint): number {

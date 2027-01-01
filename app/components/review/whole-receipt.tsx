@@ -58,7 +58,6 @@ export function WholeReceipt({
 				</header>
 				<div className="min-h-0 flex-1 pb-(--safe-bottom)">
 					<ReviewPreview
-						isViewer
 						previewUrl={previewUrl}
 						filename={`the receipt from ${storeName}`}
 					/>

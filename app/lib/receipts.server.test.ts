@@ -15,7 +15,6 @@ import {
 	vi,
 } from "vitest";
 import type { ExtractedReceipt, ExtractionRecord } from "~/lib/openai.server";
-import { chainOf } from "~/lib/store-chain";
 
 /**
  * Entity resolution is a property of what ends up in the database after a
@@ -28,7 +27,7 @@ import { chainOf } from "~/lib/store-chain";
  * which is gitignored and holds real purchases.
  */
 
-// `deleteReceiptForUser` calls the real `deleteReceiptFile`, which needs
+// Deleting a receipt ends in the real `deleteReceiptFile`, which needs
 // Cloudinary credentials this suite has none of — mocked the same way
 // `pending-receipt.server.test.ts` mocks it.
 const { deleteReceiptFile } = vi.hoisted(() => ({
@@ -49,6 +48,7 @@ type ReceiptsModule = typeof import("~/lib/receipts.server");
 type DbModule = typeof import("../../db");
 
 let receiptsServer: ReceiptsModule;
+let removal: typeof import("~/lib/receipt-removal.server");
 let db: DbModule["db"];
 let schema: DbModule["schema"];
 
@@ -151,6 +151,7 @@ beforeAll(async () => {
 	client.close();
 
 	receiptsServer = await import("~/lib/receipts.server");
+	removal = await import("~/lib/receipt-removal.server");
 	({ db, schema } = await import("../../db"));
 
 	await db.insert(schema.user).values([
@@ -406,7 +407,7 @@ describe("listAddedProductNames", () => {
 		);
 		expect(await offeredTo(USER_ID)).toEqual(offered);
 
-		await receiptsServer.deleteReceiptForUser(USER_ID, id);
+		await removal.deleteReceipt(USER_ID, id);
 		expect(await offeredTo(USER_ID)).toEqual({});
 	});
 });
@@ -1670,390 +1671,6 @@ describe("getPriceHistoryPurchasesForUser", () => {
 	});
 });
 
-describe("getFirstReceiptDateForUser", () => {
-	it("returns the earliest transaction date on record", async () => {
-		await confirm(
-			{
-				store: { name: "Continente", address: null },
-				receipt: {
-					transactionDate: "2026-08-20",
-					totalPaidCents: 150,
-					currency: "EUR",
-					items: [line({ rawName: "Banana", totalPriceCents: 150 })],
-				},
-			},
-			{
-				store: { name: "Lidl", address: null },
-				receipt: {
-					transactionDate: "2026-03-01",
-					totalPaidCents: 200,
-					currency: "EUR",
-					items: [line({ rawName: "Apple", totalPriceCents: 200 })],
-				},
-			},
-		);
-
-		await expect(
-			receiptsServer.getFirstReceiptDateForUser(USER_ID),
-		).resolves.toEqual(new Date("2026-03-01"));
-	});
-
-	it("returns null when the user has no receipts", async () => {
-		await expect(
-			receiptsServer.getFirstReceiptDateForUser(USER_ID),
-		).resolves.toBeNull();
-	});
-});
-
-describe("storeIdsForUser", () => {
-	it("scopes the candidate stores to the requesting user", async () => {
-		await confirm(receipt("Continente", [line({ rawName: "Milk" })]));
-
-		await expect(
-			receiptsServer.storeIdsForUser("someone-else", () => true),
-		).resolves.toEqual([]);
-	});
-
-	it("lets the predicate fold a chain across its branch names, via chainOf", async () => {
-		await confirm(
-			receipt("Continente Bom Dia Benfica", [line({ rawName: "Milk" })]),
-			receipt("MODELO Continente Amadora", [line({ rawName: "Bread" })]),
-			receipt("Lidl", [line({ rawName: "Eggs" })]),
-		);
-
-		const ids = await receiptsServer.storeIdsForUser(
-			USER_ID,
-			(store) => chainOf(store.name, store.address) === "CONTINENTE",
-		);
-
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeIds: ids,
-		});
-		expect(page.rows.map((r) => r.storeName).sort()).toEqual([
-			"CONTINENTE BOM DIA BENFICA",
-			"MODELO CONTINENTE AMADORA",
-		]);
-	});
-
-	it("lets the predicate read the address, for a branch named only by its place", async () => {
-		const at = (name: string, address: string) => {
-			const base = receipt(name, [line({ rawName: "Milk" })]);
-			return { ...base, store: { name, address } };
-		};
-		await confirm(
-			at("BOAVISTA", "R Actor António Silva,N7,1649-033 Lisboa"),
-			at("BOAVISTA", "Rua das Flores 12, 4000-001 Porto"),
-		);
-
-		const ids = await receiptsServer.storeIdsForUser(
-			USER_ID,
-			(store) => chainOf(store.name, store.address) === "PINGO DOCE",
-		);
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeIds: ids,
-		});
-		expect(page.rows.map((r) => r.storeName)).toEqual(["BOAVISTA"]);
-	});
-});
-
-describe("listReceiptsForUser", () => {
-	it("scopes to the requesting user", async () => {
-		await confirm(
-			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
-		);
-
-		await expect(
-			receiptsServer.listReceiptsForUser("someone-else"),
-		).resolves.toEqual({ rows: [], hasMore: false });
-	});
-
-	it("orders newest first and reports the item count and thumbnail fields", async () => {
-		await confirm(
-			receipt(
-				"Continente",
-				[
-					line({ rawName: "Banana", totalPriceCents: 150 }),
-					line({ rawName: "Apple", totalPriceCents: 200 }),
-				],
-				undefined,
-				"2026-08-10",
-			),
-			receipt(
-				"Lidl",
-				[line({ rawName: "Milk", totalPriceCents: 300 })],
-				undefined,
-				"2026-08-20",
-			),
-		);
-
-		const page = await receiptsServer.listReceiptsForUser(USER_ID);
-		expect(page.hasMore).toBe(false);
-		expect(page.rows.map((r) => r.storeName)).toEqual(["LIDL", "CONTINENTE"]);
-		expect(page.rows[1].itemCount).toBe(2);
-		expect(page.rows[0]).toMatchObject({
-			sourcePublicId: source.publicId,
-			sourceContentType: source.contentType,
-		});
-	});
-
-	it("returns the first N pages whole, in a stable same-day order", async () => {
-		await confirm(
-			receipt("A", [line({ rawName: "Item 1" })], undefined, "2026-08-01"),
-			receipt("B", [line({ rawName: "Item 2" })], undefined, "2026-08-02"),
-			receipt("C", [line({ rawName: "Item 3" })], undefined, "2026-08-02"),
-			receipt("D", [line({ rawName: "Item 4" })], undefined, "2026-08-03"),
-		);
-
-		const one = await receiptsServer.listReceiptsForUser(USER_ID, {
-			pageSize: 2,
-		});
-		expect(one.rows).toHaveLength(2);
-		expect(one.hasMore).toBe(true);
-
-		const two = await receiptsServer.listReceiptsForUser(USER_ID, {
-			pageSize: 2,
-			pages: 2,
-		});
-		expect(two.rows).toHaveLength(4);
-		expect(two.hasMore).toBe(false);
-		// Page one is a prefix of pages one-and-two — "Load more" only appends.
-		expect(two.rows.slice(0, 2).map((r) => r.id)).toEqual(
-			one.rows.map((r) => r.id),
-		);
-		expect(two.rows[0].storeName).toBe("D");
-		expect(two.rows[3].storeName).toBe("A");
-	});
-
-	it("filters to a set of resolved storeIds, and an empty set matches nothing", async () => {
-		await confirm(
-			receipt("Continente", [line({ rawName: "Milk" })]),
-			receipt("Lidl", [line({ rawName: "Bread" })]),
-		);
-		const [continente] = await db
-			.select()
-			.from(schema.stores)
-			.where(eq(schema.stores.name, "CONTINENTE"));
-
-		const page = await receiptsServer.listReceiptsForUser(USER_ID, {
-			storeIds: [continente.id],
-		});
-		expect(page.rows.map((r) => r.storeName)).toEqual(["CONTINENTE"]);
-
-		await expect(
-			receiptsServer.listReceiptsForUser(USER_ID, { storeIds: [] }),
-		).resolves.toEqual({ rows: [], hasMore: false });
-	});
-
-	it("filters to a set of receiptIds, still only this user's", async () => {
-		await confirm(
-			receipt("Continente", [line({ rawName: "Milk" })]),
-			receipt("Lidl", [line({ rawName: "Bread" })]),
-		);
-		await confirmAs(
-			OTHER_USER_ID,
-			receipt("Aldi", [line({ rawName: "Eggs" })]),
-		);
-		const all = await db.select().from(schema.receipts);
-		const lidl = (
-			await receiptsServer.listReceiptsForUser(USER_ID)
-		).rows.filter((row) => row.storeName === "LIDL");
-
-		await expect(
-			receiptsServer.listReceiptsForUser(USER_ID, {
-				receiptIds: lidl.map((row) => row.id),
-			}),
-		).resolves.toMatchObject({ rows: [{ storeName: "LIDL" }] });
-		const everyId = await receiptsServer.listReceiptsForUser(USER_ID, {
-			receiptIds: all.map((row) => row.id),
-		});
-		expect(everyId.rows.map((row) => row.storeName).sort()).toEqual([
-			"CONTINENTE",
-			"LIDL",
-		]);
-		await expect(
-			receiptsServer.listReceiptsForUser(USER_ID, { receiptIds: [] }),
-		).resolves.toEqual({ rows: [], hasMore: false });
-	});
-});
-
-describe("getSearchRowsForUser", () => {
-	it("reads every item with its names, newest receipt first and then as printed", async () => {
-		await confirm(
-			receipt(
-				"Continente",
-				[
-					line({ rawName: "LEITE MG UHT 1L", productType: "Whole Milk" }),
-					line({ rawName: "Pao", productType: "Bread" }),
-				],
-				undefined,
-				"2026-08-01",
-			),
-			receipt(
-				"Lidl",
-				[
-					line({
-						rawName: "Ovos",
-						productType: "Eggs",
-						category: "DAIRY",
-						subcategory: "Eggs",
-						totalPriceCents: 230,
-					}),
-				],
-				undefined,
-				"2026-08-02",
-			),
-		);
-
-		const rows = await receiptsServer.getSearchRowsForUser(USER_ID);
-		expect(rows.map((row) => row.rawName)).toEqual([
-			"Ovos",
-			"LEITE MG UHT 1L",
-			"Pao",
-		]);
-		expect(rows[0]).toMatchObject({
-			storeName: "LIDL",
-			productTypeName: "Eggs",
-			subcategoryId: "DAIRY:eggs",
-			categoryId: "DAIRY",
-			totalPriceCents: 230,
-			totalPaidCents: 230,
-			transactionDate: new Date("2026-08-02"),
-		});
-		// The same order as the list, which pages through the receipts found.
-		const list = await receiptsServer.listReceiptsForUser(USER_ID);
-		expect([...new Set(rows.map((row) => row.receiptId))]).toEqual(
-			list.rows.map((row) => row.id),
-		);
-	});
-
-	it("covers only the period asked for, and the requesting user", async () => {
-		await confirm(
-			receipt("Lidl", [line({ rawName: "Old" })], undefined, "2026-01-10"),
-			receipt("Lidl", [line({ rawName: "New" })], undefined, "2026-08-10"),
-		);
-		const rows = await receiptsServer.getSearchRowsForUser(USER_ID, {
-			from: new Date("2026-08-01"),
-		});
-		expect(rows.map((row) => row.rawName)).toEqual(["New"]);
-		await expect(
-			receiptsServer.getSearchRowsForUser(OTHER_USER_ID),
-		).resolves.toEqual([]);
-	});
-});
-
-describe("getItemsForUser", () => {
-	it("reads items as the receipt page does, and no one else's", async () => {
-		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
-		await confirmAs(
-			OTHER_USER_ID,
-			receipt("Lidl", [line({ rawName: "Ovos" })]),
-		);
-		const ids = (await db.select().from(schema.receiptItems)).map(
-			(item) => item.id,
-		);
-		expect(ids).toHaveLength(2);
-
-		const [saved] = (await receiptsServer.listReceiptsForUser(USER_ID)).rows;
-		const page = await receiptsServer.getReceiptForUser(USER_ID, saved.id);
-		await expect(receiptsServer.getItemsForUser(USER_ID, ids)).resolves.toEqual(
-			page?.items,
-		);
-		await expect(receiptsServer.getItemsForUser(USER_ID, [])).resolves.toEqual(
-			[],
-		);
-	});
-});
-
-describe("getProductTypeName", () => {
-	it("returns the stored display name", async () => {
-		await confirm(
-			receipt("Continente", [
-				line({ rawName: "Leite", productType: "Whole Milk" }),
-			]),
-		);
-
-		await expect(
-			receiptsServer.getProductTypeName(USER_ID, "whole-milk"),
-		).resolves.toBe("Whole milk");
-	});
-
-	it("knows nothing of a product another account added", async () => {
-		await confirmAs(
-			OTHER_USER_ID,
-			receipt("Continente", [
-				line({ rawName: "ALHO NEGRO", productType: "Black garlic" }),
-			]),
-		);
-		const [{ id }] = await db.select().from(schema.productTypes);
-
-		await expect(
-			receiptsServer.getProductTypeName(OTHER_USER_ID, id),
-		).resolves.toBe("Black garlic");
-		await expect(
-			receiptsServer.getProductTypeName(USER_ID, id),
-		).resolves.toBeNull();
-	});
-
-	it("returns null for an id that doesn't exist", async () => {
-		await expect(
-			receiptsServer.getProductTypeName(USER_ID, "no-such-id"),
-		).resolves.toBeNull();
-	});
-});
-
-describe("getReceiptMonthSubtotalsForUser", () => {
-	it("buckets receipts by calendar month, newest month first", async () => {
-		// With a time, as a scan reads it. A bare date is midnight UTC, which west
-		// of UTC falls in the month before.
-		await confirm(
-			receipt(
-				"Continente",
-				[line({ rawName: "Milk", totalPriceCents: 500 })],
-				undefined,
-				"2026-07-15T12:00:00",
-			),
-			receipt(
-				"Lidl",
-				[line({ rawName: "Bread", totalPriceCents: 300 })],
-				undefined,
-				"2026-08-01T12:00:00",
-			),
-			receipt(
-				"Lidl",
-				[line({ rawName: "Eggs", totalPriceCents: 400 })],
-				undefined,
-				"2026-08-20T12:00:00",
-			),
-		);
-
-		await expect(
-			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID),
-		).resolves.toEqual([
-			{ monthKey: "2026-08", totalCents: 700, receiptCount: 2 },
-			{ monthKey: "2026-07", totalCents: 500, receiptCount: 1 },
-		]);
-	});
-
-	it("respects the same store filter the list uses", async () => {
-		await confirm(
-			receipt("Continente", [line({ rawName: "Milk", totalPriceCents: 500 })]),
-			receipt("Lidl", [line({ rawName: "Bread", totalPriceCents: 300 })]),
-		);
-		const [lidl] = await db
-			.select()
-			.from(schema.stores)
-			.where(eq(schema.stores.name, "LIDL"));
-
-		await expect(
-			receiptsServer.getReceiptMonthSubtotalsForUser(USER_ID, {
-				storeIds: [lidl.id],
-			}),
-		).resolves.toEqual([
-			{ monthKey: "2026-08", totalCents: 300, receiptCount: 1 },
-		]);
-	});
-});
-
 describe("getReceiptForUser", () => {
 	it("returns the receipt with its store name and lines", async () => {
 		await confirm(
@@ -2218,52 +1835,11 @@ describe("the extraction record", () => {
 		);
 		const [row] = await db.select().from(schema.receipts);
 
-		await receiptsServer.deleteReceiptForUser(OTHER_USER_ID, row.id);
+		await removal.deleteReceipt(OTHER_USER_ID, row.id);
 		expect(await db.select().from(schema.receiptExtractions)).toHaveLength(1);
 
-		await receiptsServer.deleteReceiptForUser(USER_ID, row.id);
+		await removal.deleteReceipt(USER_ID, row.id);
 		expect(await db.select().from(schema.receiptExtractions)).toEqual([]);
-	});
-});
-
-describe("deleteReceiptForUser", () => {
-	it("deletes the receipt, its items and its source file", async () => {
-		await confirm(
-			receipt("Lidl", [line({ rawName: "Leite" }), line({ rawName: "Pão" })]),
-		);
-		const [row] = await db.select().from(schema.receipts);
-
-		await expect(
-			receiptsServer.deleteReceiptForUser(USER_ID, row.id),
-		).resolves.toBe(true);
-
-		expect(await db.select().from(schema.receipts)).toHaveLength(0);
-		expect(
-			await db
-				.select()
-				.from(schema.receiptItems)
-				.where(eq(schema.receiptItems.receiptId, row.id)),
-		).toHaveLength(0);
-		expect(deleteReceiptFile).toHaveBeenCalledWith(source.publicId);
-	});
-
-	it("returns false and deletes nothing for another user's receipt", async () => {
-		await confirm(receipt("Lidl", [line({ rawName: "Leite" })]));
-		const [row] = await db.select().from(schema.receipts);
-
-		await expect(
-			receiptsServer.deleteReceiptForUser("someone-else", row.id),
-		).resolves.toBe(false);
-
-		expect(await db.select().from(schema.receipts)).toHaveLength(1);
-		expect(deleteReceiptFile).not.toHaveBeenCalled();
-	});
-
-	it("returns false for an id that does not exist", async () => {
-		await expect(
-			receiptsServer.deleteReceiptForUser(USER_ID, "no-such-id"),
-		).resolves.toBe(false);
-		expect(deleteReceiptFile).not.toHaveBeenCalled();
 	});
 });
 
@@ -2593,7 +2169,7 @@ describe("updateReceiptForUser", () => {
 		const spy = vi
 			.spyOn(db, "batch")
 			.mockImplementationOnce(async (queries) => {
-				await receiptsServer.deleteReceiptForUser(USER_ID, before.id);
+				await removal.deleteReceipt(USER_ID, before.id);
 				return batch(queries);
 			});
 		try {

@@ -1,4 +1,8 @@
 import { Link } from "react-router";
+import {
+	ownPeriodHref,
+	type PeriodHref,
+} from "~/components/dashboard/dashboard-stage";
 import { BottomSheet } from "~/components/ui/bottom-sheet";
 import {
 	MONTH_NAMES,
@@ -15,12 +19,14 @@ export function PeriodSheet({
 	current,
 	months,
 	today,
+	hrefOf = ownPeriodHref,
 	onClose,
 }: {
 	current: string;
 	/** Every month with receipts, oldest first. */
 	months: readonly string[];
 	today: number;
+	hrefOf?: PeriodHref;
 	onClose: () => void;
 }) {
 	const year = yearOf(today);
@@ -40,7 +46,12 @@ export function PeriodSheet({
 		<BottomSheet view="period" title="Pick a period" onClose={onClose}>
 			<div className="grid grid-cols-3 gap-2 pt-4">
 				{quick.map(({ name, period }) => (
-					<PeriodButton key={name} period={period} current={current}>
+					<PeriodButton
+						key={name}
+						period={period}
+						current={current}
+						hrefOf={hrefOf}
+					>
 						{name}
 					</PeriodButton>
 				))}
@@ -51,7 +62,11 @@ export function PeriodSheet({
 					<section key={shownYear}>
 						<div className="flex items-center justify-between pt-5 pb-2">
 							<h3 className="font-semibold text-ink">{shownYear}</h3>
-							<PeriodButton period={shownYear} current={current}>
+							<PeriodButton
+								period={shownYear}
+								current={current}
+								hrefOf={hrefOf}
+							>
 								Whole year
 							</PeriodButton>
 						</div>
@@ -63,6 +78,7 @@ export function PeriodSheet({
 										key={name}
 										period={period}
 										current={current}
+										hrefOf={hrefOf}
 										label={`${name} ${shownYear}`}
 										isEmpty={!scanned.has(period)}
 									>
@@ -83,12 +99,14 @@ const BUTTON =
 function PeriodButton({
 	period,
 	current,
+	hrefOf,
 	label,
 	isEmpty = false,
 	children,
 }: {
 	period: string;
 	current: string;
+	hrefOf: PeriodHref;
 	label?: string;
 	isEmpty?: boolean;
 	children: string;
@@ -104,7 +122,7 @@ function PeriodButton({
 	const isCurrent = period === current;
 	return (
 		<Link
-			to={`?period=${period}`}
+			to={hrefOf(period)}
 			replace
 			aria-label={label}
 			aria-current={isCurrent || undefined}
