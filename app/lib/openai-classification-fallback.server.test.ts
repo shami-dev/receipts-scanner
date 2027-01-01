@@ -40,6 +40,7 @@ const READ = answer({
 	reportedSavingsCents: null,
 	basketDiscountCents: null,
 	cardBalanceUsedCents: null,
+	amountDueCents: null,
 	items: [
 		{
 			rawName: "SOPA",

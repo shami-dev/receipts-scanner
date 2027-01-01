@@ -43,6 +43,7 @@ const RIGHT = {
 	reportedSavingsCents: null,
 	basketDiscountCents: null,
 	cardBalanceUsedCents: null,
+	amountDueCents: null,
 	items: [line("TAMARAS", 400, 60), line("SOPA", 200, 40)],
 };
 /** The same receipt with the second discount missed: 40 cents over. */

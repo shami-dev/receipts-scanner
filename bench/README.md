@@ -30,12 +30,12 @@ canonical contract (`app/lib/extraction-schema.ts`, re-exported by
 The app ships the config this bench chose, so a second copy of any of them would
 be a second experiment. Which prompt version runs is the app's own switch,
 `EXTRACTION_PROMPT_VERSION` in `app/lib/extraction-prompt-version.ts`, along with
-the request text sent beside the receipt. v2 and v3 add today's date to that text, and a
+the request text sent beside the receipt. v2 to v4 add today's date to that text, and a
 manifest doesn't record it: two runs of one of them on different days send slightly different
 messages under one `promptHash`.
 `bench/src/prompt.test.ts` pins each version's hash: `c94cac838173` for v1, the
-value every stored run was scored under, `fd7b85de4a8f` for v2 and `3b006e16926f` for
-v3, the live one. Neither v2 nor v3 has a run yet.
+value every stored run was scored under, `fd7b85de4a8f` for v2, `3b006e16926f` for v3
+and `1a865e71e2f8` for v4, the live one. None of v2, v3 and v4 has a run yet.
 
 `bench/` is its own standalone npm package — own `package.json`, own
 `node_modules`, not an npm workspace — so a root `npm ci` (and every Vercel
@@ -100,12 +100,14 @@ an unresolved question in it.
 
 Per receipt: `store`, `transactionDate`, `currency`, **`receiptKind`**, **`pantryRelevant`**,
 `totalPaidCents`, and where printed `totalSavingsCents`, `loyaltySavingsCents`,
-`reportedSavingsCents`, `basketDiscountCents`, `cardBalanceUsedCents`, `lineRoundingDeltaCents`.
+`reportedSavingsCents`, `basketDiscountCents`, `cardBalanceUsedCents`, `amountDueCents`,
+`lineRoundingDeltaCents`.
 
-`cardBalanceUsedCents` is loyalty- or gift-card balance spent on the receipt. It is payment, not a
-discount, so `totalPaidCents` is the amount *before* it came off, and no oracle reads the field. No
-gold receipt has one yet and the scorer leaves it unscored, so a run can't yet show v3's card-balance
-rule working.
+`cardBalanceUsedCents` is loyalty-card balance printed as coming off before the total to pay.
+`totalPaidCents` is the amount *before* it, and no oracle reads the field. `amountDueCents` is the
+printed total to pay, after it. A store card printed *below* that total is how it was paid, and goes
+in neither. No gold receipt has either field yet and the scorer leaves them unscored, so a run can't
+yet show v4's card-balance rules working.
 
 Per line: `rawName`, `quantity`, `unit` (`pieces` | `kg` | `l`), `unitPriceCents`,
 `grossPriceCents`, `discountCents`, `totalPriceCents`, `taxClass`, `taxRatePercent`, and where

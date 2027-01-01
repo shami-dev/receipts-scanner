@@ -23,6 +23,8 @@ export type MadeUpReceipt = {
 	totalCents?: number;
 	/** Paid with money the store gave back on its card. */
 	cardBalanceCents?: number;
+	/** Paid with money loaded onto the card, which a scan can take for the other. */
+	paidWithCard?: boolean;
 	currency?: string;
 	/** How long the scan takes. */
 	takesMs?: number;
@@ -57,18 +59,23 @@ function asRead(receipt: MadeUpReceipt): OpenAiReceipt {
 		};
 	});
 	const sum = items.reduce((total, item) => total + item.totalPriceCents, 0);
+	const totalPaidCents = receipt.totalCents ?? sum;
+	const givenBack = receipt.cardBalanceCents ?? 0;
 	return {
 		store: { name: receipt.store, address: "1 Made-up Street, Lisbon" },
 		transactionDate: `${receipt.date}T12:30:00`,
 		currency: receipt.currency ?? "EUR",
 		receiptKind: "purchase",
 		pantryRelevant: true,
-		totalPaidCents: receipt.totalCents ?? sum,
+		totalPaidCents,
 		totalSavingsCents: null,
 		loyaltySavingsCents: null,
 		reportedSavingsCents: null,
 		basketDiscountCents: null,
-		cardBalanceUsedCents: receipt.cardBalanceCents ?? null,
+		cardBalanceUsedCents: receipt.paidWithCard
+			? totalPaidCents
+			: (receipt.cardBalanceCents ?? null),
+		amountDueCents: totalPaidCents - givenBack,
 		items,
 	};
 }

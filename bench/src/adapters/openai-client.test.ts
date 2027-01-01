@@ -27,6 +27,7 @@ function validRawReceipt(): OpenAiReceipt {
 		reportedSavingsCents: null,
 		basketDiscountCents: null,
 		cardBalanceUsedCents: null,
+		amountDueCents: null,
 		items: [
 			{
 				rawName: "PRODUTO ALFA",

@@ -474,7 +474,7 @@ export type ExtractionResult = {
  * `bench/results/dev-shortlist.md`: 97.7% `lineF1` (mean of 3) against
  * `gpt-4o`'s 71.0%, at $0.0250 a receipt instead of $0.0101.
  *
- * They were measured with prompt v1. The live prompt is v3
+ * They were measured with prompt v1. The live prompt is v4
  * (`extraction-prompt-version.ts`), which has no bench run yet.
  *
  * Those are **dev** numbers, on 13 receipts. This config has never been sent to

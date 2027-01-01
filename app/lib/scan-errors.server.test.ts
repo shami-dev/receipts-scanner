@@ -69,6 +69,7 @@ const readOf = (totalPaidCents: number, currency = "EUR") =>
 		reportedSavingsCents: null,
 		basketDiscountCents: null,
 		cardBalanceUsedCents: null,
+		amountDueCents: null,
 		items: [
 			{
 				rawName: "SOPA",

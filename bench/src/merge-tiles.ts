@@ -134,6 +134,7 @@ export function mergeTiledReceipts(
 		reportedSavingsCents: lastDefined(receipts, (r) => r.reportedSavingsCents),
 		basketDiscountCents: lastDefined(receipts, (r) => r.basketDiscountCents),
 		cardBalanceUsedCents: lastDefined(receipts, (r) => r.cardBalanceUsedCents),
+		amountDueCents: lastDefined(receipts, (r) => r.amountDueCents),
 		lineRoundingDeltaCents: lastDefined(
 			receipts,
 			(r) => r.lineRoundingDeltaCents,

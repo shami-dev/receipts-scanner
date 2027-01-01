@@ -188,7 +188,7 @@ describe("settleReceipt: savings already inside the printed price", () => {
 });
 
 describe("settleReceipt: card balance", () => {
-	const balance = { cardBalanceUsedCents: 80 };
+	const balance = { cardBalanceUsedCents: 80, amountDueCents: 420 };
 	/** PEIXE 5,00 / Desconto Cartao Utilizado 0,80 / TOTAL A PAGAR 4,20 */
 	const spent = { total: 420, lines: [500], discounts: [0], basket: 80 };
 	const fish = [line("PEIXE", 500)];
@@ -206,7 +206,7 @@ describe("settleReceipt: card balance", () => {
 
 	it("reads a balance given with a minus sign the same way", () => {
 		const settled = settleReceipt(
-			receipt(420, fish, { cardBalanceUsedCents: -80 }),
+			receipt(420, fish, { ...balance, cardBalanceUsedCents: -80 }),
 		);
 		expect(money(settled)).toEqual(spent);
 	});
@@ -231,11 +231,10 @@ describe("settleReceipt: card balance", () => {
 
 	it("settles it together with a saving and a deposit", () => {
 		const settled = settleReceipt(
-			receipt(
-				430,
-				[line("AGUA", 100, 20), line("SOPA", 400), deposit(10)],
-				balance,
-			),
+			receipt(430, [line("AGUA", 100, 20), line("SOPA", 400), deposit(10)], {
+				...balance,
+				amountDueCents: 430,
+			}),
 		);
 		expect(money(settled)).toEqual({
 			total: 430,
@@ -247,7 +246,10 @@ describe("settleReceipt: card balance", () => {
 
 	it("handles a balance that covered everything", () => {
 		const settled = settleReceipt(
-			receipt(80, [line("AGUA", 70), deposit(10)], balance),
+			receipt(80, [line("AGUA", 70), deposit(10)], {
+				...balance,
+				amountDueCents: 0,
+			}),
 		);
 		expect(money(settled)).toMatchObject({ total: 0, basket: 80 });
 		// Which tells it from a coupon, where nothing was charged.
@@ -256,7 +258,10 @@ describe("settleReceipt: card balance", () => {
 
 	it("keeps a real discount beside it", () => {
 		const onItem = settleReceipt(
-			receipt(320, [line("PEIXE", 500, 100)], balance),
+			receipt(320, [line("PEIXE", 500, 100)], {
+				...balance,
+				amountDueCents: 320,
+			}),
 		);
 		expect(money(onItem)).toEqual({
 			total: 320,
@@ -265,18 +270,111 @@ describe("settleReceipt: card balance", () => {
 			basket: 80,
 		});
 		const onReceipt = settleReceipt(
-			receipt(400, fish, { ...balance, basketDiscountCents: 100 }),
+			receipt(400, fish, {
+				cardBalanceUsedCents: 80,
+				amountDueCents: 320,
+				basketDiscountCents: 100,
+			}),
 		);
 		expect(money(onReceipt)).toMatchObject({ total: 320, basket: 180 });
 	});
 
-	it("leaves one that is more than the total for review", () => {
-		const read = receipt(50, fish, balance);
-		expect(settleReceipt(read)).toEqual(read);
+	it("leaves the total alone when the balance is more than it", () => {
+		const settled = settleReceipt(receipt(50, fish, balance));
+		expect(money(settled)).toMatchObject({ total: 50, basket: undefined });
+	});
+
+	it("still says something was charged when a covered receipt has a gap", () => {
+		// Read after the balance, with a line missed: a second read can find it.
+		const settled = settleReceipt(
+			receipt(0, [line("AGUA", 70)], { ...balance, amountDueCents: 0 }),
+		);
+		expect(money(settled)).toMatchObject({ total: 0, basket: undefined });
+		expect(chargedCents(settled)).toBe(80);
+	});
+
+	it("needs no printed total when the items show it came off", () => {
+		const settled = settleReceipt(
+			receipt(420, fish, { cardBalanceUsedCents: 80 }),
+		);
+		expect(money(settled)).toEqual(spent);
+	});
+});
+
+describe("settleReceipt: money loaded onto the store's card", () => {
+	const fish = [line("PEIXE", 500)];
+	const asPaid = {
+		total: 500,
+		lines: [500],
+		discounts: [0],
+		basket: undefined,
+	};
+
+	it("stays spending when the payment was read as balance", () => {
+		// PEIXE 5,00 / TOTAL A PAGAR 5,00 / Cartao Cliente 5,00
+		const settled = settleReceipt(
+			receipt(500, fish, { cardBalanceUsedCents: 500, amountDueCents: 500 }),
+		);
+		expect(money(settled)).toEqual(asPaid);
+		expect(chargedCents(settled)).toBe(500);
+		expect(oracles(settled)).toEqual([]);
+	});
+
+	it("stays spending when only part was paid with it", () => {
+		// TOTAL A PAGAR 5,00 / Cartao Cliente 3,00 / Multibanco 2,00
+		const settled = settleReceipt(
+			receipt(500, fish, { cardBalanceUsedCents: 300, amountDueCents: 500 }),
+		);
+		expect(money(settled)).toEqual(asPaid);
+	});
+
+	it("stays spending when the payment was filed as a discount as well", () => {
+		const settled = settleReceipt(
+			receipt(500, fish, {
+				cardBalanceUsedCents: 500,
+				basketDiscountCents: 500,
+				amountDueCents: 500,
+			}),
+		);
+		expect(money(settled)).toEqual(asPaid);
+	});
+
+	it("stays spending when no printed total says which it was", () => {
+		const settled = settleReceipt(
+			receipt(500, fish, { cardBalanceUsedCents: 500 }),
+		);
+		expect(money(settled)).toEqual(asPaid);
+	});
+
+	it.each([
+		["the money given back", 80],
+		["the payment", 420],
+		["both together", 500],
+	])("takes off only what was given back, having read %s", (_, read) => {
+		// Desconto Cartao Utilizado 0,80 / TOTAL A PAGAR 4,20 / Cartao Cliente 4,20
+		const settled = settleReceipt(
+			receipt(500, fish, { cardBalanceUsedCents: read, amountDueCents: 420 }),
+		);
+		expect(money(settled)).toEqual({ ...asPaid, total: 420, basket: 80 });
+		expect(chargedCents(settled)).toBe(500);
+	});
+
+	it("leaves the total alone when the two amounts don't fit", () => {
+		const settled = settleReceipt(
+			receipt(500, fish, { cardBalanceUsedCents: 80, amountDueCents: 410 }),
+		);
+		expect(money(settled)).toEqual(asPaid);
 	});
 });
 
 describe("settleReceipt: what adding up can't tell", () => {
+	it("leaves money given back as spending when no printed total proves it", () => {
+		const settled = settleReceipt(
+			receipt(500, [line("PEIXE", 500)], { cardBalanceUsedCents: 80 }),
+		);
+		expect(money(settled)).toMatchObject({ total: 500, basket: undefined });
+	});
+
 	it("leaves card balance that was filed as a discount to begin with", () => {
 		const read = receipt(420, [line("PEIXE", 500)], {
 			basketDiscountCents: 80,
@@ -340,7 +438,11 @@ describe("settleReceipt: discounts that really come off", () => {
 		});
 		expect(settleReceipt(read)).toEqual(read);
 		// With the balance off both the total and the items, it is as wide.
-		const settled = settleReceipt({ ...read, cardBalanceUsedCents: 30 });
+		const settled = settleReceipt({
+			...read,
+			cardBalanceUsedCents: 30,
+			amountDueCents: 970,
+		});
 		expect(money(settled)).toMatchObject({ total: 970, basket: 80 });
 	});
 });
