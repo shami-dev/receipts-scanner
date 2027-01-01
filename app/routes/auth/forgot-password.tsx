@@ -1,9 +1,21 @@
-import { data, Link, redirect, useSearchParams } from "react-router";
-import { AuthForm, useAuthPending } from "~/components/auth/auth-form";
+import { data, Form } from "react-router";
+import letter from "~/assets/pictures/letter.svg";
+import {
+	AuthAlert,
+	AuthForm,
+	useAuthPending,
+} from "~/components/auth/auth-form";
+import { AuthPaper, BackToSignIn } from "~/components/auth/auth-paper";
+import { CheckLine } from "~/components/line-icons";
 import { auth, withResetOrigin } from "~/lib/auth.server";
 import { readAuthRefusal } from "~/lib/auth-error.server";
 import {
-	authRateLimitedResponse,
+	type AuthAnswer,
+	findFieldErrors,
+	readAuthField,
+} from "~/lib/auth-fields";
+import {
+	authRateLimitMessage,
 	consumeAuthAttempt,
 } from "~/lib/auth-rate-limit.server";
 import { isDemoEmail } from "~/lib/demo.server";
@@ -14,26 +26,34 @@ import { RESET_PASSWORD_PATH } from "~/lib/reset-link";
 import type { Route } from "./+types/forgot-password";
 
 export function meta() {
-	return [{ title: "Forgot password · Receipts Scanner" }];
+	return [{ title: "Forgot your password? · Receipts Scanner" }];
 }
+
+/** With `sentTo`, the page says that an email is on its way. */
+type Answer = AuthAnswer & {
+	sentTo?: string;
+	/** Asked for a second time, from the page that says so. */
+	isAgain?: boolean;
+};
 
 export async function action({ request }: Route.ActionArgs) {
 	const formData = await readFormData(request);
-	const email = formData.get("email");
-
-	if (typeof email !== "string" || !email) {
-		return data({ error: "Enter your email" }, { status: 400 });
-	}
+	const fields = findFieldErrors("forgot", formData);
+	if (fields) return data<Answer>({ fields }, { status: 400 });
+	const email = readAuthField(formData, "email");
+	const isAgain = formData.has("again");
+	const sent: Answer = { sentTo: email, isAgain };
+	// A second request that fails keeps the page that it was made from.
+	const fail = (answer: AuthAnswer, status: number) =>
+		data<Answer>(isAgain ? { ...answer, sentTo: email } : answer, { status });
 
 	const attempt = await consumeAuthAttempt(request, "password_reset", email);
 	if (!attempt.allowed) {
-		return authRateLimitedResponse(attempt);
+		return fail({ error: authRateLimitMessage(attempt) }, 429);
 	}
 
 	// Nobody can own the sample account; the usual answer, with nothing sent.
-	if (isDemoEmail(email)) {
-		return redirect("/forgot-password?submitted=1");
-	}
+	if (isDemoEmail(email)) return data<Answer>(sent);
 
 	// Same answer whether or not an account exists, so a deployment with no
 	// trustworthy origin logs it and sends nothing rather than telling the
@@ -43,7 +63,7 @@ export async function action({ request }: Route.ActionArgs) {
 		console.error(
 			"Password reset not sent: set BETTER_AUTH_URL to this deployment's origin.",
 		);
-		return redirect("/forgot-password?submitted=1");
+		return data<Answer>(sent);
 	}
 
 	try {
@@ -54,93 +74,69 @@ export async function action({ request }: Route.ActionArgs) {
 			}),
 		);
 	} catch (error) {
-		const refusal = readAuthRefusal(error, "Couldn't send the reset link");
-		if (refusal) {
-			return data({ error: refusal.message }, { status: 400 });
-		}
+		const refusal = readAuthRefusal(
+			error,
+			"Couldn't send the link. Try again in a moment.",
+		);
+		if (refusal) return fail(refusal.answer, 400);
 		throw error;
 	}
 
-	return redirect("/forgot-password?submitted=1");
+	return data<Answer>(sent);
 }
 
 export default function ForgotPassword({ actionData }: Route.ComponentProps) {
-	const [searchParams] = useSearchParams();
-	const isSubmitting = useAuthPending();
-
-	if (searchParams.get("submitted") === "1") {
-		return (
-			<div className="flex min-h-screen items-center justify-center p-4">
-				<div className="card w-full max-w-md bg-base-100 shadow-xl">
-					<div className="card-body">
-						<h1 className="card-title text-2xl">Check your email</h1>
-						<p className="text-base-content/70">
-							If an account exists for this email, we&apos;ve sent a link to
-							reset your password.
-						</p>
-						<div className="card-actions mt-6 flex flex-col gap-2">
-							<Link to="/login" className="btn btn-primary w-full text-center">
-								Back to sign in
-							</Link>
-						</div>
-					</div>
-				</div>
-			</div>
-		);
+	if (actionData?.sentTo) {
+		return <LinkSent key="sent" {...actionData} sentTo={actionData.sentTo} />;
 	}
-
 	return (
-		<div className="flex min-h-screen items-center justify-center p-4">
-			<div className="card w-full max-w-md bg-base-100 shadow-xl">
-				<div className="card-body">
-					<h1 className="card-title text-2xl">Forgot password</h1>
-					<p className="text-base-content/70">
-						Enter your email and we&apos;ll send you a link to reset your
-						password.
-					</p>
+		<AuthPaper
+			key="ask"
+			title="Forgot your password?"
+			note="We’ll email you a link to set a new one."
+		>
+			<AuthForm
+				kind="forgot"
+				answer={actionData}
+				button="Email me a link"
+				pendingButton="Sending…"
+			/>
+			<BackToSignIn />
+		</AuthPaper>
+	);
+}
 
-					<AuthForm
-						result={actionData}
-						pending={isSubmitting}
-						focusField="email"
-					>
-						<div className="flex flex-col gap-2">
-							<label
-								className="font-medium text-sm text-base-content"
-								htmlFor="email"
-							>
-								Email
-							</label>
-							<input
-								id="email"
-								name="email"
-								type="email"
-								placeholder="you@example.com"
-								className="input input-bordered w-full"
-								required
-								autoComplete="email"
-							/>
-						</div>
-
-						<div className="card-actions mt-6 flex flex-col gap-2">
-							<button
-								type="submit"
-								className="btn btn-primary w-full"
-								disabled={isSubmitting}
-							>
-								{isSubmitting ? (
-									<span className="loading loading-spinner loading-sm" />
-								) : (
-									"Send reset link"
-								)}
-							</button>
-							<Link to="/login" className="btn btn-ghost w-full text-center">
-								Back to sign in
-							</Link>
-						</div>
-					</AuthForm>
-				</div>
-			</div>
-		</div>
+/** The same whether or not the email has an account. */
+function LinkSent({ sentTo, error, isAgain }: Answer & { sentTo: string }) {
+	const isPending = useAuthPending();
+	return (
+		<AuthPaper
+			title="Check your email"
+			note={`If ${sentTo} has an account, a link is on its way.`}
+			picture={letter}
+			hasBarcode={false}
+		>
+			<Form method="post">
+				<input type="hidden" name="email" value={sentTo} />
+				<input type="hidden" name="again" value="1" />
+				<AuthAlert>{!isPending && error}</AuthAlert>
+				<button
+					type="submit"
+					disabled={isPending}
+					className="btn btn-block focus-ring mt-5 h-[50px] rounded-key border-rule bg-transparent font-semibold text-base text-ink"
+				>
+					{isPending ? "Sending…" : "Send it again"}
+				</button>
+				<output className="pass-note justify-center">
+					{!isPending && isAgain && (
+						<>
+							<CheckLine className="size-4" />
+							Sent again
+						</>
+					)}
+				</output>
+			</Form>
+			<BackToSignIn />
+		</AuthPaper>
 	);
 }

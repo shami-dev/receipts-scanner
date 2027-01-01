@@ -1,68 +1,128 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub, Outlet } from "react-router";
 import { describe, expect, it } from "vitest";
-import { AuthFormError, isNewFailure } from "./auth-form";
+import type { AuthAnswer, AuthFormKind } from "~/lib/auth-fields";
+import { AuthAlert, AuthForm, fieldToFocus, withoutField } from "./auth-form";
 
 /**
- * Server-rendered markup only, as in `components/ui/banner.test.tsx` — this
- * repo has no DOM environment, so the clear-and-focus effect itself was checked
- * in a browser. What's pinned here: the error is absent while an attempt is in
- * flight (so the next identical result mounts fresh) inside a region that is
- * always present, and which action results count as a new failure.
+ * Server-rendered markup only: this repo has no DOM environment, so checking
+ * before sending, and where the focus goes, were tried in a browser.
  */
-describe("AuthFormError", () => {
-	it("shows the error once the attempt has settled", () => {
-		const html = renderToStaticMarkup(
-			<AuthFormError error="Invalid email or password" pending={false} />,
-		);
-		expect(html).toContain("Invalid email or password");
+function render(
+	kind: AuthFormKind,
+	{ answer, email = "" }: { answer?: AuthAnswer; email?: string } = {},
+): string {
+	const Stub = createRoutesStub([
+		{
+			path: "/",
+			Component: () => (
+				<Outlet context={{ email, onEmail: () => undefined, isNext: false }} />
+			),
+			children: [
+				{
+					index: true,
+					Component: () => (
+						<AuthForm
+							kind={kind}
+							answer={answer}
+							button="Send"
+							pendingButton="Sending…"
+							token="t0k3n"
+						/>
+					),
+				},
+			],
+		},
+	]);
+	return renderToStaticMarkup(<Stub />);
+}
+
+const inputNames = (html: string) =>
+	[...html.matchAll(/<input[^>]* name="([^"]+)"/g)].map(([, name]) => name);
+
+describe("AuthForm", () => {
+	it("has the fields of its page", () => {
+		expect(inputNames(render("register"))).toEqual([
+			"token",
+			"name",
+			"email",
+			"password",
+		]);
+		expect(inputNames(render("reset"))).toEqual(["token", "password"]);
 	});
 
-	it("keeps the alert region mounted but empty while the next attempt is in flight", () => {
-		const html = renderToStaticMarkup(
-			<AuthFormError error="Invalid email or password" pending />,
-		);
-		expect(html).not.toContain("Invalid email or password");
-		expect(html).toContain('role="alert"');
+	// What a browser or a password manager goes by to fill an account in.
+	it("tells password managers which password it asks for", () => {
+		const login = render("login");
+		expect(login).toContain('autoComplete="username"');
+		expect(login).toContain('autoComplete="current-password"');
+		expect(render("register")).toContain('autoComplete="new-password"');
+		expect(render("reset")).toContain('autoComplete="new-password"');
 	});
 
-	it("announces through one live region, not two", () => {
-		const html = renderToStaticMarkup(
-			<AuthFormError error="Invalid email or password" pending={false} />,
+	it("starts with the email typed on the page before", () => {
+		expect(render("forgot", { email: "sam@example.com" })).toContain(
+			'value="sam@example.com"',
 		);
-		expect(html).not.toContain("<output");
 	});
 
-	it("hides the empty region from the form's spacing", () => {
-		const html = renderToStaticMarkup(
-			<AuthFormError error={undefined} pending={false} />,
-		);
-		expect(html).toContain("empty:hidden");
+	it("marks both fields of a wrong pair, and says it once", () => {
+		const html = render("login", {
+			answer: { error: "Wrong email or password", isWrongPair: true },
+		});
+		expect(html.match(/aria-invalid="true"/g)).toHaveLength(2);
+		expect(html.match(/Wrong email or password/g)).toHaveLength(1);
+	});
+
+	it("ties an error to its field", () => {
+		const html = render("register", {
+			answer: { fields: { password: "Use at least 8 characters" } },
+		});
+		expect(html.match(/aria-invalid="true"/g)).toHaveLength(1);
+		expect(html).toContain('aria-describedby="password-note"');
+		expect(html).toMatch(/id="password-note"[^>]*>Use at least 8 characters/);
+	});
+
+	it("offers to sign in with an email that has an account", () => {
+		const html = render("register", {
+			answer: {
+				fields: { email: "This email has an account." },
+				hasAccount: true,
+			},
+		});
+		expect(html).toMatch(/This email has an account\.<a [^>]*href="\/login"/);
 	});
 });
 
-describe("isNewFailure", () => {
-	const first = { error: "Invalid password" };
-	// Same text, new object: what React Router returns for a second attempt.
-	const second = { error: "Invalid password" };
+describe("AuthAlert", () => {
+	it("keeps its region when there is nothing to say", () => {
+		const html = renderToStaticMarkup(<AuthAlert>{undefined}</AuthAlert>);
+		expect(html).toBe('<div role="alert"></div>');
+	});
+});
 
-	it("counts a failed result that has settled", () => {
-		expect(isNewFailure(first, undefined, false)).toBe(true);
+describe("fieldToFocus", () => {
+	it("is the first field that is wrong, as the form shows them", () => {
+		expect(
+			fieldToFocus("register", { fields: { password: "x", email: "x" } }),
+		).toBe("email");
 	});
 
-	it("counts a second identical error, because it is a new result", () => {
-		expect(isNewFailure(second, first, false)).toBe(true);
+	it("is the password of a wrong pair, and none when no field is wrong", () => {
+		expect(fieldToFocus("login", { error: "x", isWrongPair: true })).toBe(
+			"password",
+		);
+		expect(fieldToFocus("login", { error: "Too many attempts" })).toBeNull();
 	});
+});
 
-	it("does not count the result already handled", () => {
-		expect(isNewFailure(first, first, false)).toBe(false);
-	});
-
-	it("waits while an attempt is in flight, so an abandoned one never re-fires", () => {
-		expect(isNewFailure(second, first, true)).toBe(false);
-	});
-
-	it("ignores no result and results without an error", () => {
-		expect(isNewFailure(undefined, first, false)).toBe(false);
-		expect(isNewFailure({}, first, false)).toBe(false);
+describe("withoutField", () => {
+	it("drops what was said about a field being corrected, and about the whole", () => {
+		expect(
+			withoutField(
+				{ error: "x", isWrongPair: true, fields: { email: "a", name: "b" } },
+				"email",
+			),
+		).toEqual({ fields: { name: "b" } });
 	});
 });

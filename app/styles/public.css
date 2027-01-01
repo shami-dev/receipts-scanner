@@ -1,0 +1,252 @@
+/* -------------------------------------------------------------------------- */
+/* The pages anyone can open: their header and footer, the belt of groceries,  */
+/* the account pages and Privacy. The home page is in `marketing.css`.         */
+/*                                                                            */
+/* Only what utilities can't say well. Colours are roles (`roles.css`) or the  */
+/* drawing colours (`dashboard.css`).                                          */
+/* -------------------------------------------------------------------------- */
+@layer components {
+	/* ---------- Header and footer ---------- */
+
+	/* As wide as the page, with its contents in line with the page's own. */
+	.site-bar,
+	.site-foot,
+	.site {
+		--edge: 16px;
+		--gutter: max(var(--edge), calc((100% - 1200px) / 2));
+
+		@media (width >= 43.75rem) {
+			--edge: 32px;
+		}
+		@media (width >= 62.5rem) {
+			--edge: 40px;
+		}
+	}
+	.site-bar {
+		position: sticky;
+		top: 0;
+		z-index: 40;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: 56px;
+		padding-inline: calc(var(--gutter) - 12px);
+		border-bottom: 1px solid var(--role-quiet);
+		background: var(--role-card);
+
+		@media (width >= 43.75rem) {
+			height: 64px;
+		}
+	}
+	.site-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		min-height: 72px;
+		padding: 8px var(--gutter);
+		border-top: 1px solid var(--role-quiet);
+		background: var(--role-card);
+	}
+
+	/* ---------- Groceries on the belt ---------- */
+
+	.belt {
+		overflow: hidden;
+
+		& > div {
+			display: flex;
+			align-items: flex-end;
+			gap: 14px;
+			width: max-content;
+			padding-left: 14px;
+			transition: translate 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+
+			@media (prefers-reduced-motion: reduce) {
+				transition: none;
+			}
+			@media (width >= 43.75rem) {
+				gap: 20px;
+			}
+		}
+		& svg {
+			flex: none;
+			width: 44px;
+			height: 44px;
+			margin-bottom: -3px;
+
+			@media (width >= 43.75rem) {
+				width: 60px;
+				height: 60px;
+				margin-bottom: -4px;
+			}
+		}
+	}
+	/* The bar that papers come out of, as `.peg` draws it over a ticket. */
+	.metal-bar {
+		position: relative;
+		z-index: 1;
+		display: block;
+		height: 14px;
+		background: linear-gradient(
+			var(--metal-light) 0 3px,
+			var(--metal) 3px 11px,
+			var(--metal-dark) 11px
+		);
+	}
+	.barcode {
+		display: flex;
+		gap: 2px;
+
+		& > i {
+			flex: 1 1 0;
+			min-width: 0;
+		}
+	}
+
+	/* ---------- The account pages ---------- */
+
+	/* Papers hang from the bar side by side; the form is one of them. */
+	.pass-row {
+		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 20px;
+		margin-top: -3px;
+
+		@media (width >= 62.5rem) {
+			gap: 24px;
+		}
+	}
+	.pass,
+	.pass-side {
+		flex: none;
+		/* Nothing over the bar, while the paper is fed out of it. */
+		clip-path: inset(0 -14px -24px);
+		filter: drop-shadow(0 5px 7px var(--paper-shadow));
+	}
+	.pass {
+		width: calc(100% - 32px);
+		max-width: 400px;
+
+		& > .ticket {
+			display: block;
+			padding: 24px 18px 26px;
+
+			@media (width >= 43.75rem) {
+				padding: 34px 32px 38px;
+			}
+		}
+	}
+	.pass > .ticket,
+	.pass-side > .ticket {
+		min-height: 0;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.pass[data-fed] > .ticket {
+			animation: paper-down 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+		}
+	}
+	.pass-side {
+		display: none;
+		width: 184px;
+
+		@media (width >= 62.5rem) {
+			width: 212px;
+		}
+		& > .ticket {
+			padding: 18px 16px 24px;
+		}
+		& .barcode {
+			height: 34px;
+		}
+	}
+	.pass-code {
+		height: 40px;
+		margin-top: 18px;
+
+		@media (width >= 43.75rem) {
+			height: 48px;
+			margin-top: 22px;
+		}
+	}
+	.pass-field {
+		margin-top: 16px;
+
+		& > label {
+			display: block;
+			margin-bottom: 5px;
+			font-weight: 500;
+			line-height: 20px;
+		}
+	}
+	.pass-input {
+		width: 100%;
+		height: 50px;
+		padding-inline: 14px;
+		border: 1px solid var(--role-rule);
+		border-radius: var(--radius-key);
+		background: var(--role-card);
+		color: var(--role-ink);
+
+		&:focus {
+			outline: 3px solid var(--role-ink);
+			outline-offset: -2px;
+		}
+		/* A pixel more of border, a pixel less inside: the text stays put. */
+		&[aria-invalid="true"] {
+			border: 2px solid var(--role-danger-ink);
+			padding-left: 13px;
+		}
+	}
+	/* What fills up under a new password. */
+	.pass-meter {
+		gap: 1.5px;
+		height: 22px;
+		margin-top: 8px;
+
+		& > i {
+			transition: background 0.2s;
+
+			@media (prefers-reduced-motion: reduce) {
+				transition: none;
+			}
+		}
+	}
+	.pass-note {
+		display: flex;
+		align-items: center;
+		gap: 2px 6px;
+		margin-top: 6px;
+		font-size: 0.9375rem;
+		line-height: 20px;
+	}
+	.pass-alert {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 14px;
+		padding: 11px 12px;
+		border-radius: var(--radius-key);
+		background: var(--look);
+		color: var(--role-ink);
+		font-weight: 600;
+	}
+	/* A link in running text with room around it for a thumb. */
+	.pass-way {
+		display: inline-block;
+		margin: -12px -4px;
+		padding: 12px 4px;
+		border-radius: var(--radius-key);
+		color: var(--role-primary-ink);
+		font-weight: 600;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		cursor: pointer;
+
+		&:focus-visible {
+			outline: 1px solid var(--role-ink);
+			outline-offset: -6px;
+		}
+	}
+}

@@ -9,6 +9,7 @@
 @import "./styles/upload.css";
 @import "./styles/receipts.css";
 @import "./styles/prices.css";
+@import "./styles/public.css";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./**/*.server.ts";
