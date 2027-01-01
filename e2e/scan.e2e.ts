@@ -72,3 +72,21 @@ test("keeps going without a connection", async ({
 	// By itself, once the connection is back.
 	await expect(app.ticketOf("Lantern Market")).toBeVisible({ timeout: 15_000 });
 });
+
+test("sends a photo by itself after a weak signal", async ({
+	app,
+	browser,
+	page,
+}) => {
+	await app.register();
+	const photo = await photoOf(browser, receiptFrom("Lantern Market", 20));
+	// The browser believes it is online, and nothing it asks for arrives.
+	await app.open("/upload");
+	await page.route("**/*", (route) => route.abort("internetdisconnected"));
+	await app.pick([photo]);
+	await expect(page.locator('a[href*="#see-photo"]')).toBeVisible();
+	await page.waitForTimeout(1_000);
+	await page.unroute("**/*");
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect(app.ticketOf("Lantern Market")).toBeVisible({ timeout: 15_000 });
+});

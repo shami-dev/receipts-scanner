@@ -66,10 +66,16 @@ export function uploadErrorMessage(err: unknown, fallback: string): string {
 export async function loadUploadSchemas() {
 	try {
 		return await import("./receipt-upload-schema");
+	} catch {
+		// `navigator.onLine` can't say why: it is true on a signal too weak to use,
+		// and again already when the signal is back by now. So the server is asked.
+		// Without an answer this throws what any lost request does, and the photo
+		// is sent by itself once there is a connection.
+		await fetch("/favicon.svg", { method: "HEAD", cache: "no-store" });
+	}
+	try {
+		return await import("./receipt-upload-schema");
 	} catch (error) {
-		// Without a connection, what it lacks is that and not a newer page. Left as
-		// it is, so the photo is sent by itself once there is one.
-		if (!navigator.onLine) throw error;
 		throw new UploadError(
 			"Couldn't check this receipt. Reload the page and try again.",
 			{ cause: error },
